@@ -6,18 +6,23 @@ instructions and its own cards to decide on; one **Desks** page switches between
 lists what needs you across all of them. All desks are built on one framework, `desk_core`
 (see [docs/framework.md](docs/framework.md)).
 
-The desk today is the **Build desk**, which takes your ideas and GitHub issues to merged pull
-requests: the **Build orchestrator** routes each piece of work through a sandboxed **work
-session** that builds it on its own branch. Nothing starts without your Start click, and
-nothing reaches GitHub without a click, except a work session's push to its own branch. The
-[review desk](https://github.com/agent-of-empires/plugin-review-desk) moves in as a second desk
-next.
+There are two desks:
+
+- The **Build desk** takes your ideas and GitHub issues to merged pull requests: the **Build
+  orchestrator** routes each piece of work through a sandboxed **work session** that builds it
+  on its own branch. Nothing starts without your Start click, and nothing reaches GitHub
+  without a click, except a work session's push to its own branch.
+- The **Review desk** turns the open PRs and issues of your repositories into cards: the
+  **Review orchestrator** decides what needs you and starts sandboxed **review sessions**, whose
+  drafts become the cards. Nothing posts, merges, closes or approves a workflow run until you
+  click. It was the [review desk plugin](https://github.com/agent-of-empires/plugin-review-desk)
+  (`dev.njbrake.review-desk`).
 
 ## Desks
 
 **Which desks are on.** A fresh install has none on: the Desks page asks which you want, with a
 line on what each does, and keeps your choice. The plugin's **Desks** setting (one desk per
-line, `build`) overrides the page when it lists any; the page then shows the choice read only.
+line, `build` or `review`) overrides the page when it lists any; the page then shows the choice read only.
 A desk that is off starts no orchestrator and no sessions, its commands refuse with the reason,
 and its data stays for when it is turned on again. Turn desks on or off later with **Choose
 desks** on the Desks page's Home.
@@ -40,6 +45,19 @@ earlier `dev.njbrake.build-desk` plugin into its Build desk (the old folder stay
 A Build desk you had set up there is on here; its orchestrator session carries on and is briefed
 again with the new commands. Uninstall the old plugin afterwards
 (`aoe plugin uninstall dev.njbrake.build-desk`) so two workers do not drive the same session.
+
+**Moving from the Review desk plugin.** On its first start the plugin also takes in the data of
+`dev.njbrake.review-desk` (the old folder stays as it was) and converts it: every card with its
+decision, history and result, the instructions and their history, the orchestrator's memory,
+its placements and order, the skip list, the watched repositories, the paused state, and each
+review session's binding to its card. A card that was queued or being carried out comes across
+as it was. Live review sessions keep working: they are the same aoe sessions. A Review desk you
+had set up there is on here. Its commands are now `review.*` (`desk.card.put` is
+`review.card.put`); the new Review orchestrator is told so once, in an event asking it to update
+the command names in its saved instructions with `review.instructions.put`, and the desk does
+not rewrite them itself. The new *Review orchestrator* session replaces the old *Orchestrator*;
+the old session belongs to the old plugin, and removing it is yours to do at the cutover
+(the new one leaves it alone), along with `aoe plugin uninstall dev.njbrake.review-desk`.
 
 ## What the Build desk does
 
@@ -93,6 +111,48 @@ the desk's state, Instructions with their History, a phone layout with the note 
 top of the screen, the warning banner. A section on the dashboard overview shows how many
 items need you and the top three.
 
+## What the Review desk does
+
+```mermaid
+flowchart LR
+  GH[GitHub] -- reads what changed --> W[Plugin worker<br/>facts, cards, posting guard]
+  W -- one-line messages --> O[Review orchestrator<br/>terminal session]
+  O -- review.* commands --> W
+  O -- aoe add, aoe send --> R[Review sessions<br/>sandboxed]
+  R -- result files --> O
+  W -- cards --> P[Desks page<br/>Review desk]
+  You -- decides --> P
+  P -- a decision --> W
+  O -- guarded review.post.*, review.merge --> W
+  W == posts what you decided ==> GH
+```
+
+A card is keyed by what it is about: `owner/repo#17` a PR review, `#i17` an issue reply,
+`#s17` a stale PR, `#m17` a merge, `#ci` the repository's fork CI runs waiting for approval.
+
+- **The Review orchestrator** decides which repositories to watch, what needs you, where each
+  card goes and which review sessions to start, by its brief and your desk instructions. Items
+  it chose not to look at are listed under Done, each with its reason and **Bring back**.
+- **Review sessions** draft PR reviews, issue replies and stale-PR nudges, each in a sandbox
+  and a worktree of its own, and write one result file; the orchestrator reads it and writes
+  the card. A session at work with no card yet has a row in In progress.
+- **A PR card** shows the orchestrator's note, the review the click posts and its inline
+  comments, verbatim, the PR's place in a stack, and only the draft's own verdict as a decide
+  button (Approve, Request changes or Comment); the others are **Rewrite as** buttons that send
+  it back to the review session. Stale reviews are a checklist the click dismisses, named in
+  the button ("Approve and dismiss bob's review"). **Approve and queue** shows only when the
+  orchestrator offers it.
+- **Issue and stale cards** post a reply or a nudge, and may also mark the issue ready for an
+  agent or close it; **the fork CI card** approves the
+  ticked PRs' runs, each PR saying what it touches; **a merge card** is the Build desk's (Merge,
+  or Admin merge behind a switch naming its reason and what it bypasses).
+- **Send back** goes to the review session with your note, **Review again** starts a new look,
+  **Set aside** parks a card and **Bring back** returns it. A card whose review session closed
+  says so and offers to bring the session back.
+- A click records your decision (**Queued**, with Undo); the orchestrator takes it (**Working**)
+  and carries it out through the guarded commands; the result shows what was posted, at which
+  head. A done card is not changed again: a new draft writes a new card in its place.
+
 ## Install
 
 ```sh
@@ -124,10 +184,10 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 |---|---|
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
-| `session.message` | One-line messages typed into the orchestrator's terminal and, for your answers, into a work session's (`sessions.message.send`). |
+| `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a work session's (`sessions.message.send`). |
 | `process.spawn` | Run `gh`, `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), the page's choice of desks beside them, the Build desk plugin's old folder (read once, to import it), and each work session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), the page's choice of desks beside them, the Build and Review desk plugins' old folders (read once, to import them), and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
 the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
@@ -149,6 +209,21 @@ decision you clicked and re-checking what it guards:
 | `build.work.drop` | Not while another command on the item runs; closes the PR only for Drop and close the PR. |
 
 `build.merge.ready` reads what a merge of an item's PR needs.
+
+The Review desk has the same core commands under `review.` (its `review.card.put`, `state`,
+`github.read`, `session.attach` and `session.forget` keep the review desk's own params), and
+`review.review.start` (the plan for a review session), `review.card.fail`, `review.card.revive`
+and `review.merge.ready`. Its effects:
+
+| Effect | Guards |
+|---|---|
+| `review.post.review` | The PR is open at the head the card showed; an approve is refused while a person's change request stands (Approve over it is its own button); inline comments only on lines of the diff. |
+| `review.post.dismiss` | Once per ticked stale review, before the review; a refusal is recorded and the review goes on. |
+| `review.post.comment`, `review.post.close` | The item is open and nobody wrote on it since the card. |
+| `review.merge`, `review.merge.admin` | The shared merge checks; an admin merge only for an Admin merge decision, with the card's reason. |
+| `review.runs.approve` | Only the runs of the ticked PRs, each still at the head the card showed. |
+
+Every review command re-checks the head and refuses anything the decision did not ask for.
 
 **Who can click.** The worker refuses a page action whose host-set `origin` is not
 `dashboard`, so an agent on the daemon socket cannot decide anything. Serve aoe with `--auth
@@ -193,16 +268,24 @@ any of the last 50 versions can be restored. They hold, among what you tell it:
   them alone.
 - `## Card style`: how the orchestrator writes card bodies.
 
+The Review desk's instructions hold, among what you tell its orchestrator: which
+repositories to watch and what needs you there, how reviews are done, `Keep at most N desk
+sessions at a time, yourself included.` (the cap it reads), the posting style of reviews,
+replies and nudges (with any footer you want: the desk adds none), whose PRs get merge cards and
+when an admin merge or Approve and queue may be offered, and its card style.
+
 When you ask for something the desk cannot do because the plugin lacks it, the orchestrator
 says so and points you to https://github.com/agent-of-empires/plugin-desks/issues with a
 drafted issue to paste. It never posts it itself.
 
 ## How the orchestrator works
 
-The orchestrator is one long-lived terminal session that the worker creates with `aoe add`
-(terminal view, the *Build desk* group) and types short lines into when it is Idle. Its brief
-(`build.brief`, written to a file) is the core's rules, the Build desk's rules and commands, your
-instructions and its memory from the last session.
+Each orchestrator is one long-lived terminal session that the worker creates with `aoe add`
+(terminal view, its desk's group, *Build desk* or *Review desk*) and types short lines into when
+it is Idle. Its brief (`build.brief`, `review.brief`, written to a file) is the desk's rules and
+commands (for the Build desk after the core's), your instructions and its memory from the last
+session. The Build desk's, below; the Review desk's works the same way with review sessions,
+whose one result file is the review done event.
 
 - **Messages are batched**: "Desk: 3 events, 1 decision" at most once every 5 minutes, and
   "Desk refresh HH:MM" about every 15 minutes. A click, new work from the page and a session's
@@ -231,8 +314,9 @@ instructions and its memory from the last session.
 - **Session cap**: each desk's instructions' number; every session the desk started counts until
   it is purged, trashed ones too. No desk starts a session below 40 GB free on aoe's volume or
   while fewer than 1,500 GitHub requests are left; one GitHub client serves every desk.
-- **Done items** go 14 days after their PR merged or closed; `build.state` lists ended items only
-  as counts unless asked.
+- **Done items** go 14 days after their PR merged or closed (a done fork CI card after a day);
+  `build.state` and `review.state` list ended items (and the Review desk's closed ones) only as
+  counts unless asked.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`
   (aoe issue #6911), so no video plays on the page: the Demo card shows a poster frame or
   screenshots and links to the recording.
@@ -250,9 +334,12 @@ instructions and its memory from the last session.
 ## Development
 
 ```sh
-python3 -m unittest            # core, desks and Build desk: decision flow, guards, orchestrator,
-                               # desks on and off, GitHub budget, manifest, and a contract test
-                               # that plays the host
+python3 -m unittest            # core, desks, the Build desk and the Review desk (tests/review):
+                               # decision flow, guards, orchestrator, desks on and off, GitHub
+                               # budget, the import of the old plugins, manifest, and contract
+                               # tests that play the host
+python3 -m tests.review.page_fixture   # rewrites page-src/harness/review-desk.json, the
+                               # Review desk payloads the page's tests run on
 cd page-src && npm ci
 npm run typecheck && npm run lint && npm run test:unit
 npm run build                  # writes ../page/desk.html; commit it with the source
@@ -262,8 +349,9 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 
 `gh` is faked in every test (`tests/fake_gh.py` refuses writes); no test touches GitHub.
 `desk_core/` is the framework, `desks/` the list of desks and each desk's declaration
-(`desks/build/`: kinds, effects, facts, prompts); [docs/framework.md](docs/framework.md) is the
-seam between them and maps every review desk feature onto it.
+(`desks/build/`, `desks/review/`: kinds, effects, facts, prompts; the Review desk also has its own
+worker subclass and the conversion of the old plugin's store); [docs/framework.md](docs/framework.md)
+is the seam between them.
 `scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
 `.aoe-build/bin/desks-worker`. Worker diagnostics go to stderr, each line naming its desk
 (`aoe plugin logs dev.njbrake.desks`).

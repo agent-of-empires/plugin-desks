@@ -3,7 +3,7 @@
 A desk is one long-lived orchestrator session, the work or review sessions it starts, and a
 page of cards the maintainer decides on. The Desks plugin (`dev.njbrake.desks`) runs every desk
 that is on in one worker process. `desk_core` (Python) and the shared page (`page-src`) are the
-parts every desk has; a desk module (the Build desk is `desks/build/`) declares what is its own.
+parts every desk has; a desk module (`desks/build/`, `desks/review/`) declares what is its own.
 This document is the seam between them, kept to what the Build desk and the Review desk need.
 
 ## What the core owns
@@ -15,8 +15,10 @@ decides which desks are on: the plugin's `desks` setting when it lists any, else
 page's choice (`desks.json`, written by the `desks.set` page action, since a plugin cannot write
 its own settings). It starts a Worker for each desk that is on and stops the Worker of a desk
 turned off; a command of a desk that is off answers `ok: false` with the reason. On first start
-it copies a desk's old plugin folder (`Desk.imports`) into the desk's folder, once. It sends the
-Desks page its index and the home pane its combined count.
+it copies a desk's old plugin folder (`Desk.imports`) into the desk's folder, once, through the
+desk's `convert` when the old store has another shape, and turns on each desk that was set up
+there (several in one start when there are several). It sends the Desks page its index and the
+home pane its combined count.
 
 **Worker.** One per desk that is on, on the host's threads. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
@@ -83,8 +85,8 @@ code: it renders the `desk` schema in the payload.
 | `imports` | Plugin ids whose data folder the desk takes over on its first start (the Build desk: `dev.njbrake.build-desk`). |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label)]`, in order; the In progress subgroups. |
-| `kinds` | `Kind(id, label, buttons, shown, stage, choices, media, ticks)`: a card kind, its buttons, the shown text fields that post (`Shown(field, label, format)`), the stage its card puts the item in, and whether it carries choices, the session's media pick or a checklist. |
-| `effects` | `Effect(id, command, run, timeout_ms)`: a guarded command. `run(ctx, item, decision, params, dry)` returns `Done(line, text, changed, answer)`, or `Pending(line, answer)` when a later command completes it; it raises `Refused` (the decision fails with its words) or `Retry` (nothing written, run it again). |
+| `kinds` | `Kind(id, label, buttons, shown, stage, choices, media, ticks, fact)`: a card kind, its buttons, the shown text fields that post (`Shown(field, label, format, optional)`, format markdown, plain or inline: a list of `{path, line, text}` review comments; an optional one may be left out), the stage its card puts the item in, whether it carries choices, the session's media pick or a checklist, and `fact`: the desk's facts write these cards (fork CI), turned off per repository with `view.set {"factCards": {repo: {kind: false}}}`. |
+| `effects` | `Effect(id, command, run, timeout_ms, each, soft)`: a guarded command. `run(ctx, item, decision, params, dry)` returns `Done(line, text, changed, answer)`, or `Pending(line, answer)` when a later command completes it; it raises `Refused` (the decision fails with its words) or `Retry` (nothing written, run it again). `each` runs it once per ticked row, named by that param (a dismissal per `login`); a `soft` one's refusal is recorded as not done and the decision goes on. |
 | `plans` | `{action: [effect id, ...]}`: what each decision action runs. |
 | `roles` | `Role(name, files)`: a session role's result files, each `File(name, urgent)`. |
 | `facts` | `read(ctx, repo)` and `apply(ctx, facts)`: the GitHub reads for one watched repository, and what they change on items. |
@@ -96,12 +98,26 @@ code: it renders the `desk` schema in the payload.
 | `attached(ctx, item, session)` | After a session attach (the Build desk completes its start there). |
 | `facts_of(ctx, item)` | What `<prefix>.state` says of an item beyond the core's fields. |
 | `extra` | Commands that are not effects (`{name: (handler, timeout_ms)}`). |
+| `overrides` | Core commands whose handler the desk replaces (`{"card.put": (handler, timeout_ms)}`): the params are the desk's own, and so are the checks, with the core's helpers. |
+| `own_rules` | The desk's rules replace the core's in the orchestrator's brief (the Review desk's brief is its own). |
+| `hidden` | States `<prefix>.state` only counts, beside the ended ones (the Review desk's closed cards). |
+| `skip_kinds` | Item kinds the orchestrator may skip (`view.set` `skip`, `unskip`, `skips`), as a tuple or `{kind: "the word for one"}`; the page lists them under Done with Bring back. |
+| `finish`, `why_not`, `record`, `taken`, `failed` | Hooks on the decision path, each optional: the desk closes an item its own way when every effect ran; refuses a click for its own reasons; adds to a decision at the click; adds to `decision.take`'s answer; acts after a refusal failed a decision. |
+| `convert(old, old_id)` | The old plugin's store in this desk's shape, at the import. |
+| `worker` | The desk's own Worker subclass, for what a declaration does not say: its GitHub reads, its page projection (group, status, chip), its session records. |
 
-`Button(action, label, tone, note, group, when, label_of, switch, choice, aside)`: `tone` is go, stop or say
-(the filled colour); `note` is optional, required or none; `group` is decide, send or aside
-(where it sits under More); `when(item)` says whether it is offered now and `label_of(item)` its label now; `switch` is a
-label (or a function of the item) the maintainer turns on before the button acts; `choice` makes one button per card choice; `aside`
-parks the item at the click with no decision to carry out.
+`Button(action, label, tone, note, group, when, label_of, switch, choice, aside, ticks, ticked, offer,
+variants, states, on_note)`: `tone` is go, stop or say (the filled colour); `note` is optional,
+required or none; `group` is decide, send or aside (where it sits under More); `when(item)` says
+whether it is offered now and `label_of(item)` its label now; `switch` is a label (or a function
+of the item) the maintainer turns on before the button acts; `choice` makes one button per card
+choice; `aside` parks the item at the click with no decision to carry out. `ticks` is "carry"
+(the click carries the ticked rows) or "required" (at least one); `ticked` words the label as
+the ticks stand (`{"some": "{label} and dismiss {names}'s review", "none": "Tick a review
+first", "hide": True}`, with `{names}`, `{n}`, `{s}` filled on the page); `offer` shows it only
+while the card's `offer` (the orchestrator's) lists it; `variants(item)` gives one more button
+per `(id, label)`, needing no note (Rewrite as); `states` are the item states it is offered in
+(open and failed by default); `on_note` makes it the filled button while a note is typed.
 
 ### The page schema
 
@@ -115,13 +131,22 @@ which it was opened as, and it reads the index and every desk's entry. Every act
 carries `desk`; `desks.set {enabled}` chooses the desks while the setting is blank.
 
 A desk's payload carries `desk`: `{id, title, prefix, stages: [{id, label}], kinds: {id: {label}},
-intake: {label, placeholder} | null}`. Each item summary carries `key, title, url, num, repo,
-author, stage, state, head7, note, rec, result, updatedAt, decision, session, card: {kind, n}`.
-The full item adds `card: {kind, n, body, shown: [{field, label, text, format}], choices:
-[{id, label, text, pick}], media, actions: [{action, label, tone, note, group, switch, choice, aside}],
-ticks: [{id, label, url, on}]}` and `history: [{kind, n, action, label, choice, note, result,
-at}]`; a decision and a history entry keep the `label` of the button clicked. A click sends `decide {key, action, choice?,
-reason, ticks?, switches?, seen: {updatedAt, head7}}`; the intake box sends `intake {text}`.
+skips?: {kind: word}, intake: {label, placeholder} | null}`. Each item summary carries `key,
+ref, title, url, num, repo, author, stage, state, head7, note, rec, result, updatedAt, decision,
+session, card: {kind, n}`, and when the desk works them out itself `group` (need, wait, done),
+`status` (`{tone, title, text}`, the state line, or none), `chip` (`{label, tone, spin}`, the
+row's word), `related` (`[{label, items: [{num, key, url}], text, session}]`: a stack, a new
+review at work) and `badge`. `ref` names a row with no number (the fork CI card's `CI`). The
+full item adds `card: {kind, n, body, shown: [{field, label, text, format}], choices: [{id,
+label, text, pick}], media, actions: [{action, label, tone, note, group, switch, choice,
+variant, aside, ticks, ticked, on_note}], ticks: [{id, label, name, text, url, on}]}` and
+`history: [{kind, n, action, label, choice, note, result, at}]`; a decision and a history entry
+keep the `label` of the button clicked. The payload also lists `sessions` (a session at work
+with no card yet is `pending`: the page gives it a row in In progress) and, for a desk with skip
+kinds, `skips: [{key, repo, kind, num, reason}]`. A click sends `decide {key, action, choice?,
+variant?, reason, ticks?, switches?, seen: {updatedAt, head7}}`; Bring back on a skip sends its
+`skip:` key; the intake box sends `intake {text}`. A deep link names an item by its key with
+`/` and `#` written as `~` (`acme~widgets~17` for `acme/widgets#17`).
 
 ## The Build desk on the core
 
@@ -136,18 +161,23 @@ watched repository's open PRs (its `build/` branches), then the PR of each item 
 (merged: done; closed: dropped) and the issue of each item not started (closed: dropped). A head
 that moved withdraws an Open PR or Merge card bound to the old one.
 
-## The Review desk as a declaration
+## The Review desk on the core
 
-Each review desk feature, expressed with the same parts (for its later move onto the core):
+`desks/review/`, prefix `review`, imported from `dev.njbrake.review-desk` (`legacy.convert`:
+cards to items with their decisions bound to the card they showed, workers to sessions of role
+`review`, the orchestrator's view to placements and order, its skips to the skip list, one
+`commands_renamed` event, the old orchestrator session left for the maintainer to remove).
 
 | Feature | Declaration |
 |---|---|
-| Review posting | Kind `pr` with buttons approve, approve_over, request_changes, comment, each with `when` matching the draft's verdict; shown fields body (markdown) and inline (path, line, text); effect `review.post.review` guarded by the head and standing change requests. |
-| Send back, Rewrite as | Buttons with group send, note required, and `choice`-less variants per verdict; effect `review.session.answer` into the review session. |
-| Dismiss stale review | Card `ticks` (one per stale reviewer); a button whose plan runs `review.post.dismiss` per ticked login before the review. |
-| Stale nudges | Kind `stale` (Post nudge, Post note and close), shown field body; effects comment then close. |
-| Fork CI approval | Kind `ci` with `ticks` per fork PR, the facts read making the card (a card put by the desk itself); effect `review.runs.approve` with only the ticked runs. |
-| Issue replies | Kind `issue` (Post reply, Mark ready, Close), shown field body; effects comment, label, close. |
-| Merge and admin merge | Kind `merge`, shared with the Build desk: `desk_core.merge` holds the merge checks, the queue and the admin merge behind its switch. |
-| Approve and queue | A `pr` button with `when` set by the orchestrator's offer; plan review then merge. |
+| Review posting | Kind `pr`: approve, approve_over, request_changes, comment, each offered when it is the draft's verdict (`when`), carrying the ticked stale reviews (`ticks="carry"`, its label naming them); shown fields draft (markdown) and inline (inline, optional); plan dismiss (each login, soft) then `review.post.review`, guarded by the head and standing change requests. |
+| Send back, Rewrite as | `send_back` (group send, note required, `on_note`) with `variants` per other verdict; Review again; both go to the review session and post nothing. |
+| Dismiss stale review | Card `ticks` (one per stale reviewer); `dismiss_stale` with `ticks="required"`. |
+| Stale nudges | Kind `stale` (Post nudge; Post note and close the PR), shown field draft; effects comment, then close. |
+| Fork CI approval | Kind `ci` (`fact=True`, written by the desk's facts read, one per repository) with `ticks` per fork PR; effect `review.runs.approve` with only the ticked runs. |
+| Issue replies | Kind `issue` (Post reply; Post reply, mark ready for an agent; Post reply, close as not planned), shown field draft; effects comment, then close. |
+| Merge and admin merge | Kind `merge` from `desk_core.merge.kind`, shared with the Build desk, with Set aside and Bring back. |
+| Approve and queue | A `pr` button with `offer=True`: shown only while the orchestrator offers it; plan dismiss, review, then merge. |
 | Review sessions | Role `review` with one result file; its write is the review done event. |
+| Sections, order, skips | The orchestrator's placements (`card.put` section and note), `view.set` order, `skip_kinds` pr and issue. |
+| Its own worker | `ReviewWorker`: the GitHub facts and their cache, the card projection (`item["card"]`) and the page's group, status and chip, review session records, the disk and session cap checks, the 14-day prune (a done CI card after a day). |
