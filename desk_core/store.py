@@ -2,7 +2,8 @@
 
 The host gives a worker no data directory (it sets only AOE_PLUGIN_ID and AOE_PLUGIN_WORKER_ID,
 with the plugin directory as cwd, which an update replaces), so the store lives at
-~/.agent-of-empires/plugin-data/<plugin id>/desk.json. DESK_DATA_DIR overrides it (tests).
+~/.agent-of-empires/plugin-data/<plugin id>/<desk id>/desk.json, a folder per desk. DESK_DATA_DIR
+overrides the plugin folder (tests).
 """
 import json
 import os

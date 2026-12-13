@@ -125,7 +125,7 @@ class FakeHost:
 
 def build_plugin(dst):
     """Copy the plugin source and run the manifest's build steps in it."""
-    for name in ("aoe-plugin.toml", "build_desk", "desk_core", "scripts", "page"):
+    for name in ("aoe-plugin.toml", "desks", "desk_core", "scripts", "page"):
         src = ROOT / name
         (shutil.copytree if src.is_dir() else shutil.copy)(src, dst / name)
     manifest = tomllib.loads((dst / "aoe-plugin.toml").read_text())
@@ -172,7 +172,7 @@ class WorkerContract(unittest.TestCase):
                "FAKE_GH_ROUTES": str(routes_file), "FAKE_GH_LOG": str(self.gh_log), "DESK_TICK": "0",
                "AOE_BIN": str(self.aoe), "FAKE_AOE_LOG": str(self.aoe_log), "DESK_AOE_DIR": str(self.aoe_dir),
                "DESK_NUDGE_GAP": "0", "DESK_BATCH": "0", "DESK_DISK_FLOOR_GB": "0",
-               "AOE_PLUGIN_ID": "dev.njbrake.build-desk", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
+               "AOE_PLUGIN_ID": "dev.njbrake.desks", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
         proc = subprocess.Popen([str(self.plugin / self.command[0]), *self.command[1:]], cwd=self.plugin, env=env,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close(), proc.stderr.close(),
@@ -186,7 +186,8 @@ class WorkerContract(unittest.TestCase):
     def test_a_command_answers_while_the_first_github_read_waits(self):
         data = Path(self.tmp.name) / "data-slow"
         data.mkdir(exist_ok=True)
-        (data / "desk.json").write_text(json.dumps({"watch": [REPO]}))  # so the first read lists PRs
+        (data / "build").mkdir(parents=True, exist_ok=True)
+        (data / "build" / "desk.json").write_text(json.dumps({"watch": [REPO]}))  # so the first read lists PRs
         proc, host, _ = self.start(FAKE_GH_SLOW_PULLS="8", DESK_DATA_DIR=str(data))
         t0 = datetime.now()
         out = host.command("build.state", {}, "h-1")
@@ -211,7 +212,7 @@ class WorkerContract(unittest.TestCase):
         # folder, is told to set the desk up with the maintainer
         self.said(host, lambda m: "not set up yet" in m and "build.brief" in m)
         (argv,) = [json.loads(x) for x in self.aoe_log.read_text().splitlines()]
-        home = data / "orchestrator"
+        home = data / "build" / "orchestrator"
         self.assertEqual(argv, ["add", str(home), "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])
         brief = Path(host.command("build.brief", {}, "h-brief")["file"]).read_text()
@@ -247,7 +248,7 @@ class WorkerContract(unittest.TestCase):
         self.assertEqual([a["action"] for a in p["focus"]["card"]["actions"]], ["start", "not_now", "drop"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
-                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.build-desk/desk?link=w1")
+                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/desk?link=w1")
 
         # Start: a socket click is refused; a dashboard click records it and posts nothing
         host.send({"jsonrpc": "2.0", "method": "decide", "params": {"key": "w1", "action": "start", "origin": "socket"}})
@@ -320,9 +321,9 @@ class WorkerContract(unittest.TestCase):
         gh_calls = [json.loads(x) for x in self.gh_log.read_text().splitlines()]
         writes = [c for c in gh_calls if ("-X" in c or "--input" in c or c[:2] == ["pr", "merge"]) and "graphql" not in c]
         self.assertEqual(writes, [["api", "-X", "POST", f"repos/{REPO}/pulls", "--input", "-"]])
-        store = json.loads((data / "desk.json").read_text())
+        store = json.loads((data / "build" / "desk.json").read_text())
         self.assertEqual((store["items"]["w1"]["branch"], store["orch"]["session"]), (BRANCH, "orch-1"))
-        self.assertEqual(oct((data / "desk.json").stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct((data / "build" / "desk.json").stat().st_mode & 0o777), "0o600")
 
     def test_exits_on_eof_at_once(self):
         proc, host, _ = self.start()

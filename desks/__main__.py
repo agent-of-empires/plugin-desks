@@ -1,5 +1,5 @@
 from desk_core.worker import main
 
-from . import DESK
+from .build import DESK
 
 main(DESK)

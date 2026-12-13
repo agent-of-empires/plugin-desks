@@ -1,9 +1,9 @@
-id = "dev.njbrake.build-desk"
-name = "Build desk"
+id = "dev.njbrake.desks"
+name = "Desks"
 version = "0.1.0"
 api_version = 35
 aoe_version = ">=1.27.0, <2.0.0"
-description = "A build desk for GitHub: an orchestrator terminal session takes your ideas and issues to merged pull requests through sandboxed work sessions; a page of cards to decide on. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
+description = "Desks for GitHub work, each with its own orchestrator terminal session and a page of cards to decide on. The Build desk takes your ideas and issues to merged pull requests through sandboxed work sessions. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
 
 # runtime.worker: run the worker at all.
 # session.read: sessions.list, status and lifecycle events, projects.list, page bridge plugins.uiState.
@@ -25,7 +25,7 @@ capabilities = [
 
 [runtime]
 kind = "command"
-command = [".aoe-build/bin/build-desk-worker"]
+command = [".aoe-build/bin/desks-worker"]
 
 # One step: write a launcher that pins the python3 on the user's PATH. The worker is stdlib
 # only, so there is nothing to install.
@@ -34,8 +34,8 @@ command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.build-desk <name> --params '<json>'` (desk_core/commands.py and the Build desk's
-# effects in build_desk/__init__.py).
+# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py and each desk's effects,
+# such as desks/build/__init__.py).
 [[provider_calls]]
 name = "build.brief"
 timeout_ms = 10000

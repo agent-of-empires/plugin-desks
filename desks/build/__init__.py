@@ -1,4 +1,4 @@
-"""The Build desk (dev.njbrake.build-desk): an idea or an issue to a merged pull request, declared
+"""The Build desk: an idea or an issue to a merged pull request, declared
 on desk_core (docs/framework.md "The Build desk on the core")."""
 from desk_core import merge
 from desk_core.desk import Button, Desk, Effect, Facts, File, Intake, Kind, Refused, Retry, Role, Shown
@@ -7,9 +7,7 @@ from desk_core.gh import GhError, short_reason
 
 from . import effects, facts, prompts
 
-PLUGIN_ID = "dev.njbrake.build-desk"
-__version__ = "0.1.0"  # x-release-please-version
-ISSUES = "https://github.com/agent-of-empires/plugin-build-desk/issues"
+ISSUES = "https://github.com/agent-of-empires/plugin-desks/issues"
 
 STAGES = [("idea", "Idea"), ("start", "Start"), ("plan", "Plan"), ("build", "Build"), ("demo", "Demo"),
           ("pr", "Open PR"), ("review", "Review"), ("merge", "Merge"), ("done", "Done"), ("dropped", "Dropped")]
@@ -181,7 +179,7 @@ def finished(w, it, d):
 
 
 DESK = Desk(
-    id=PLUGIN_ID, title="Build desk", prefix="build", icon="hammer", orch_title="Build orchestrator",
+    id="build", title="Build desk", prefix="build", icon="hammer", orch_title="Build orchestrator",
     group="Build desk", issues_url=ISSUES, stages=STAGES, kinds=KINDS, effects=EFFECTS, plans=PLANS,
     roles=[Role("work", [File("plan"), File("question", urgent=True), File("demo"), File("pr"), File("reply"),
                          File("done")])],

@@ -17,7 +17,7 @@ RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}
 PORT=${E2E_PORT:-18480}
 AOE_VERSION=${AOE_VERSION:-1.28.0}
 STATE=$RIG/state
-PASSPHRASE=${E2E_PASSPHRASE:-build-desk-e2e-local}
+PASSPHRASE=${E2E_PASSPHRASE:-desks-e2e-local}
 # aoe puts unix sockets at $XDG_CONFIG_HOME/agent-of-empires/acp-workers/<16 hex>.control.sock;
 # a path past the 108-byte socket limit makes every session fail with "runner control attach failed"
 if [ $(( ${#RIG} + 75 )) -gt 107 ]; then

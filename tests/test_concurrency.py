@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 
-from build_desk import DESK
+from desks.build import DESK
 from desk_core.config import Config
 from desk_core.gh import Gh
 from desk_core.store import Store

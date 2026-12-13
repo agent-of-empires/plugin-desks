@@ -47,8 +47,8 @@ jobs:
       - name: The launcher starts and exits on EOF
         run: |
           set -euo pipefail
-          test -x .aoe-build/bin/build-desk-worker
-          timeout 20 .aoe-build/bin/build-desk-worker < /dev/null
+          test -x .aoe-build/bin/desks-worker
+          timeout 20 .aoe-build/bin/desks-worker < /dev/null
 
       # A release installs straight from the git tree, so the tree must hold
       # nothing but what git tracks, and no symlinks (aoe refuses them).

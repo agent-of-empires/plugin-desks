@@ -3,6 +3,7 @@ page state. It counts and lists items the way the page's Needs you group does. O
 desk (the count row); aoe draws the pane title as plain text."""
 import re
 
+from .config import PLUGIN_ID
 from .state import ordered
 
 PAGE_ID = "desk"
@@ -15,7 +16,7 @@ LINK_OK = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 
 
 def page_href(desk):
-    return f"/plugins/{desk.id}/{PAGE_ID}"
+    return f"/plugins/{PLUGIN_ID}/{PAGE_ID}"
 
 
 def needs_you(items, order):

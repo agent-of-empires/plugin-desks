@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 export const RIG = process.env.E2E_RIG || `${process.env.TMPDIR || "/tmp"}/bdesk-e2e`;
 export const STATE = `${RIG}/state`;
-export const PLUGIN = "dev.njbrake.build-desk";
+export const PLUGIN = "dev.njbrake.desks";
 export const REPO = "acme/widgets";
 export const ART = "../e2e-artifacts";
 

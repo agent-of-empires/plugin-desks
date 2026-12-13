@@ -10,6 +10,6 @@ mkdir -p "$HERE/dist/page" "$HERE/dist/scripts"
 cp "$HERE/aoe-plugin.toml" "$HERE/README.md" "$HERE/LICENSE" "$HERE/dist/"
 cp "$HERE/page/desk.html" "$HERE/dist/page/"
 cp "$HERE/scripts/write_worker_launcher.py" "$HERE/dist/scripts/"
-# the desk and the core it is declared on: each desk's dist/ carries its own copy of desk_core
-cp -R "$HERE/build_desk" "$HERE/desk_core" "$HERE/dist/"
+# the core and every desk declared on it
+cp -R "$HERE/desks" "$HERE/desk_core" "$HERE/dist/"
 find "$HERE/dist" -name __pycache__ -type d -prune -exec rm -rf {} +

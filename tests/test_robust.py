@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_desk import DESK
+from desks.build import DESK
 from desk_core.config import Config
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store

@@ -6,7 +6,7 @@
   "pull-request-title-pattern": "chore(release): ${version}",
   "packages": {
     ".": {
-      "package-name": "aoe-build-desk-plugin",
+      "package-name": "aoe-desks-plugin",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
@@ -16,7 +16,7 @@
         },
         {
           "type": "generic",
-          "path": "build_desk/__init__.py"
+          "path": "desks/__init__.py"
         },
         {
           "type": "json",

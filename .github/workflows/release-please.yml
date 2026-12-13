@@ -2,7 +2,7 @@ name: Release Please
 
 # Mirrors the core repo's release-plz flow, as the sibling plugins do. Every push
 # to main refreshes one `chore(release): X.Y.Z` PR that bumps `__version__` in
-# build_desk/__init__.py and the versions in aoe-plugin.toml and
+# desks/__init__.py and the versions in aoe-plugin.toml and
 # page-src/package.json, and writes CHANGELOG.md from the commit subjects. Merging that PR creates the
 # `vX.Y.Z` tag and a GitHub Release whose notes are that changelog section, and
 # the publish job below calls release.yml to attach the source archive to it.

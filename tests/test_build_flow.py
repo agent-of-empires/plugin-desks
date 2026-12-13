@@ -493,7 +493,7 @@ class Page(Case):
         self.assertEqual([bool(a.get("aside")) for a in f["card"]["actions"]], [False, True, False])
         home = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
         self.assertEqual(home["blocks"][0]["label"], "1 needs you")
-        self.assertEqual(home["blocks"][1]["href"], "/plugins/dev.njbrake.build-desk/desk?link=w1")
+        self.assertEqual(home["blocks"][1]["href"], "/plugins/dev.njbrake.desks/desk?link=w1")
 
     def test_the_payload_stays_under_the_cap(self):
         from desk_core.state import LIMIT, size

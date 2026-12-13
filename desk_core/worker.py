@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import commands, flow, media, rules
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_TITLE, QUOTA_FLOOR, Config,
+from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_TITLE, PLUGIN_ID, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
 from .desk import Refused
 from .facts import iso, ts
@@ -118,7 +118,7 @@ class StateLock:
 
 class Worker:
     def __init__(self, desk, inp=sys.stdin, out=sys.stdout, gh=None, store=None):
-        NAME[0] = desk.id.rsplit(".", 1)[-1]
+        NAME[0] = desk.id
         self.desk = desk
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
@@ -134,7 +134,7 @@ class Worker:
         self.t = Transport(inp, out, self.route, self.provider_call)
         self.gh = gh or Gh()
         self.gh.waiting = self.lock.released
-        self.store = store or Store(data_dir(desk.id) / "desk.json")
+        self.store = store or Store(data_dir(PLUGIN_ID) / desk.id / "desk.json")
         self.media = {}  # the focused card's media for the page, in memory only
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []

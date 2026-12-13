@@ -28,7 +28,7 @@ def documented_capabilities():
 class Manifest(unittest.TestCase):
     def test_top_level_and_identity(self):
         self.assertLessEqual(set(M), TOP)
-        self.assertEqual(M["id"], "dev.njbrake.build-desk")
+        self.assertEqual(M["id"], "dev.njbrake.desks")
         self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
         self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
@@ -77,7 +77,7 @@ class Manifest(unittest.TestCase):
         for c in M["provider_calls"]:
             self.assertRegex(c["name"], r"^build\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
-        from build_desk import DESK
+        from desks.build import DESK
         from desk_core.commands import handlers
         self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, DESK.commands())
         self.assertEqual(set(handlers(DESK)), set(DESK.commands()))  # every command has a handler
@@ -165,7 +165,7 @@ class Manifest(unittest.TestCase):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
                            capture_output=True, text=True, timeout=900)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OK dev.njbrake.build-desk", r.stdout)
+        self.assertIn("OK dev.njbrake.desks", r.stdout)
 
 
 
@@ -174,10 +174,10 @@ class Versions(unittest.TestCase):
 
     def test_version_fields_agree(self):
         import json
-        import build_desk
+        import desks
         page = json.loads((ROOT / "page-src" / "package.json").read_text())["version"]
         rp = json.loads((ROOT / ".release-please-manifest.json").read_text())["."]
-        self.assertEqual({M["version"], build_desk.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
+        self.assertEqual({M["version"], desks.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
 
 
 if __name__ == "__main__":

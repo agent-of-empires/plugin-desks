@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+PLUGIN_ID = "dev.njbrake.desks"  # the one plugin that holds every desk
 INSTRUCTIONS_MAX = 32 * 1024  # bytes of UTF-8; the page refuses to save more, and so does the worker
 
 AGENT = "claude"

@@ -10,7 +10,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, aoe_bin
+from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin
 from .facts import iso, ts
 from .rpc import HostError, log
 
@@ -127,7 +127,7 @@ def pflag(cfg):
 
 
 def command(cfg, desk, name, params="{}"):
-    return f"aoe {pflag(cfg)}plugin call {desk.id} {desk.prefix}.{name} --params '{params}'"
+    return f"aoe {pflag(cfg)}plugin call {PLUGIN_ID} {desk.prefix}.{name} --params '{params}'"
 
 
 # ---- the brief ---------------------------------------------------------------------------
@@ -184,7 +184,7 @@ Commands while setting up: run them as `aoe {p}plugin call {id} <name> --params 
 
 
 def fill(text, cfg, desk):
-    return (text.replace("{P}", f"{desk.prefix}").replace("{p}", pflag(cfg)).replace("{id}", desk.id)
+    return (text.replace("{P}", f"{desk.prefix}").replace("{p}", pflag(cfg)).replace("{id}", PLUGIN_ID)
             .replace("{issues}", desk.issues_url).replace("{floor}", f"{DISK_FLOOR_GB:g}")
             .replace("{{", "{").replace("}}", "}"))
 
