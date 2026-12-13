@@ -1,0 +1,54 @@
+# Contributing
+
+Unit tests and the page harness are in the README's Development section. This file covers
+the end to end rig.
+
+## `npm run e2e`
+
+Runs the page on a real aoe and clicks through every decision a card offers, timing what
+the maintainer sees and checking what would have reached GitHub.
+
+```sh
+cd page-src && npm ci
+npx playwright install chromium   # arm64 Linux: see the note below
+npm run e2e
+```
+
+What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
+
+- Downloads the aoe Linux release named in `rig.sh` (sha256-checked, cached in
+  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Needs `tmux` and `git`.
+  aoe's tmux server is the rig's own (`AOE_TMUX_SOCKET`), never the caller's, even when run
+  from inside tmux.
+- Serves it on `localhost:18480` with `--auth passphrase` from its own HOME and XDG dirs
+  under `/tmp/rdesk-e2e`. Desk clicks need a signed-in login; token auth is refused.
+- Puts a fake `gh` (`scripts/e2e/fake_gh.py`) first on the worker's PATH. It serves
+  fixtures for `acme/widgets` (`scripts/e2e/fixture.py`), keeps reviews, comments, merges
+  and dismissals in memory, and logs every write to `gh-writes.jsonl`. Tests add latency
+  or failures through `gh-control.json`. Nothing reaches GitHub.
+- Puts a stand-in `claude` on PATH. In the orchestrator's folder it runs
+  `scripts/e2e/fake_claude.py`: it draws Claude's input box, takes the lines the desk types,
+  and works through `aoe plugin call` and the fake gh, sets the fresh desk up at once
+  (it saves instructions without asking), and writes each card from the draft a
+  review session would leave in its result file. `agent-control.json` makes it slow, show a
+  trust prompt, or quit. Elsewhere it only waits for input, so the terminal-review scenario
+  runs the orchestrator's plan (`aoe add`, `aoe send`, attach, trash, restore) for real. No
+  worker code is stubbed; `REVIEW_DESK_E2E_NO_SANDBOX=1` only turns off the container
+  sandbox, and `REVIEW_DESK_NUDGE_GAP` shortens the pause between two messages to the
+  orchestrator.
+- Installs this checkout with `aoe plugin install`.
+
+The desktop project (1440x900) runs every scenario; the iPhone project (Chromium with
+iPhone 13 emulation) taps Approve. `E2E_WEBKIT=1` adds the iPhone on WebKit where
+Playwright supports it.
+
+Output, all in `e2e-artifacts/` (gitignored): `videos/` (one per test), `screenshots/`,
+`report/` (HTML), `results/` (raw). Timings are printed and kept as test annotations.
+
+Knobs: `E2E_KEEP=1` leaves the rig running after the run, `E2E_REUSE=1` runs against a
+running rig (its cards are used up by a run; `rig.sh up` again for fresh ones),
+`sh scripts/e2e/rig.sh down` stops it.
+
+On arm64 Linux, which Playwright does not list, install and run with
+`PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-arm64` and
+`PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`.

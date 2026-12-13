@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <!-- First paint: the inlined bundle puts its stylesheet after ~500 KB of script, and until
+         then a frame in a dark dashboard paints the browser's white canvas. aoe's default dark
+         surface until the theme push. -->
+    <style>
+      html { color-scheme: dark; background: var(--color-surface-950, #111111); color: var(--color-text-primary, #e5e5e5); }
+    </style>
+    <!-- `ready` before the bundle downloads: the dashboard answers with its theme, so a light theme
+         replaces the dark first paint at once. bridge.ts adopts this channel (id 1 is `ready`). -->
+    <script>
+      (function () {
+        var c = new MessageChannel(), q = [];
+        c.port1.onmessage = function (e) {
+          q.push(e);
+          var m = e.data, t = m && m.aoeBridge === 1 && m.event === "theme" && m.data;
+          if (!t) return;
+          var r = document.documentElement, v = t.cssVars || {};
+          r.style.colorScheme = t.appearance === "light" ? "light" : "dark";
+          for (var k in v) if (/^--[\w-]+$/.test(k)) r.style.setProperty(k, String(v[k]));
+        };
+        window.__deskBridge = { port: c.port1, queue: q };
+        parent.postMessage({ aoeBridge: 1, id: 1, method: "ready", params: { nonce: location.hash.slice(1) } }, "*", [c.port2]);
+      })();
+    </script>
+    <title>Review desk</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,126 @@
+#!/bin/sh
+# The end-to-end rig: a real `aoe serve` with this checkout's plugin installed, a fake gh and
+# a scripted fake claude. Nothing reaches GitHub or a model.
+#
+#   scripts/e2e/rig.sh up     fresh home, fixture, daemon, plugin; prints the dashboard URL
+#   scripts/e2e/rig.sh down   stop the daemon and the fake agents
+#   scripts/e2e/rig.sh env    print the environment the rig's aoe runs with (for debugging:
+#                             eval "$(scripts/e2e/rig.sh env)"; aoe plugin logs ...)
+#
+# E2E_RIG (default /tmp/rdesk-e2e) holds the isolated home and the state the fakes read and
+# write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
+# AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.28.0) is
+# downloaded once into e2e-artifacts/cache and checked against its published sha256.
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+RIG=${E2E_RIG:-${TMPDIR:-/tmp}/rdesk-e2e}
+PORT=${E2E_PORT:-18480}
+AOE_VERSION=${AOE_VERSION:-1.28.0}
+STATE=$RIG/state
+PASSPHRASE=${E2E_PASSPHRASE:-review-desk-e2e-local}
+# aoe puts unix sockets at $XDG_CONFIG_HOME/agent-of-empires/acp-workers/<16 hex>.control.sock;
+# a path past the 108-byte socket limit makes every session fail with "runner control attach failed"
+if [ $(( ${#RIG} + 75 )) -gt 107 ]; then
+  echo "E2E_RIG is too long for aoe's unix sockets (${#RIG} chars; keep it under 32): $RIG" >&2
+  exit 2
+fi
+
+# tmux and python3 where they are (Homebrew on macOS), taken before rig_env narrows PATH
+TOOLS="$(dirname "$(command -v tmux || echo /usr/bin/tmux)"):$(dirname "$(command -v python3 || echo /usr/bin/python3)")"
+
+rig_env() {
+  # Everything aoe and its children see: a home of their own, its own tmux server (never the
+  # caller's: TMUX would point tmux at it), and the fakes first on PATH.
+  # GitHub credentials are dropped so even a stray real gh could not write anywhere.
+  unset TMUX TMUX_PANE
+  export AOE_TMUX_SOCKET="$RIG/tmux/aoe.sock" HOME="$RIG/home" XDG_CONFIG_HOME="$RIG/home/.config" XDG_DATA_HOME="$RIG/home/.local/share" \
+    XDG_STATE_HOME="$RIG/home/.local/state" XDG_CACHE_HOME="$RIG/home/.cache" TMUX_TMPDIR="$RIG/tmux" \
+    GH_CONFIG_DIR="$RIG/home/.config/gh" PATH="$RIG/bin:$TOOLS:/usr/local/bin:/usr/bin:/bin" \
+    E2E_STATE="$STATE" REVIEW_DESK_GH="$RIG/bin/gh" REVIEW_DESK_E2E_NO_SANDBOX=1 AOE_BIN="$RIG/bin/aoe" \
+    REVIEW_DESK_TICK="${REVIEW_DESK_TICK:-5}" REVIEW_DESK_NUDGE_GAP="${REVIEW_DESK_NUDGE_GAP:-3}" REVIEW_DESK_BATCH="${REVIEW_DESK_BATCH:-5}" AOE_SERVE_PORT="$PORT" \
+    REVIEW_DESK_DISK_FLOOR_GB="${REVIEW_DESK_DISK_FLOOR_GB:-0}"
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN AOE_DAEMON_URL AOE_DAEMON_TOKEN || true
+}
+
+fetch_aoe() {
+  if [ -n "${AOE_BIN:-}" ]; then echo "$AOE_BIN"; return; fi
+  case $(uname -m) in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) echo "unsupported arch" >&2; exit 1 ;; esac
+  cache="$ROOT/e2e-artifacts/cache"
+  bin="$cache/aoe-$AOE_VERSION-linux-$arch"
+  if [ ! -x "$bin" ]; then
+    mkdir -p "$cache/dl"
+    url="https://github.com/agent-of-empires/agent-of-empires/releases/download/v$AOE_VERSION/aoe-linux-$arch.tar.gz"
+    curl -fsSL "$url" -o "$cache/dl/aoe.tar.gz"
+    want=$(curl -fsSL "$url.sha256" | cut -d' ' -f1)
+    got=$(sha256sum "$cache/dl/aoe.tar.gz" | cut -d' ' -f1)
+    [ "$want" = "$got" ] || { echo "aoe download: sha256 mismatch" >&2; exit 1; }
+    tar -xzf "$cache/dl/aoe.tar.gz" -C "$cache/dl"
+    mv "$cache/dl/aoe-linux-$arch" "$bin"
+    rm -rf "$cache/dl"
+  fi
+  echo "$bin"
+}
+
+down() {
+  [ -d "$RIG/home" ] || return 0
+  ( rig_env; aoe serve --stop >/dev/null 2>&1 || true )
+  pkill -f "fake_claude.py $STATE" 2>/dev/null || true
+  [ -S "$RIG/tmux/aoe.sock" ] && ( rig_env; tmux -S "$AOE_TMUX_SOCKET" kill-server 2>/dev/null || true )
+  return 0
+}
+
+up() {
+  down
+  AOE=$(fetch_aoe)
+  rm -rf "$RIG/home" "$STATE" "$RIG/bin" "$RIG/tmux" "$RIG/projects"
+  mkdir -p "$RIG/home" "$STATE" "$RIG/bin" "$RIG/tmux" "$RIG/projects"
+  chmod 700 "$RIG/tmux"
+  ln -s "$AOE" "$RIG/bin/aoe"
+  # wrappers bake in the state path and the checkout
+  cat > "$RIG/bin/gh" <<EOF
+#!/bin/sh
+E2E_STATE="$STATE" exec python3 "$ROOT/scripts/e2e/fake_gh.py" "\$@"
+EOF
+  # the orchestrator runs in the desk's own folder; a review session's agent only waits for input
+  # (the spec writes the result file the session would)
+  cat > "$RIG/bin/claude" <<EOF
+#!/bin/sh
+case "\$PWD" in
+  */orchestrator) exec python3 "$ROOT/scripts/e2e/fake_claude.py" "$STATE" "$ROOT" "\$@" ;;
+esac
+printf "> "
+exec cat
+EOF
+  chmod +x "$RIG/bin/gh" "$RIG/bin/claude"
+  python3 "$ROOT/scripts/e2e/fixture.py" "$STATE"
+
+  # the registered project: its remote names the fixture repository (never fetched)
+  git -C "$RIG/projects" init -q -b main widgets
+  git -C "$RIG/projects/widgets" -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init
+  git -C "$RIG/projects/widgets" remote add origin https://github.com/acme/widgets.git
+
+  rig_env
+  # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
+  # the worker requires before it posts (the token URL is a token holder, refused like a script)
+  echo "$PASSPHRASE" > "$RIG/passphrase"
+  AOE_SERVE_PASSPHRASE="$PASSPHRASE" $(command -v setsid || echo nohup) aoe serve --port "$PORT" --auth passphrase > "$RIG/serve.log" 2>&1 < /dev/null &
+  i=0
+  until aoe url >/dev/null 2>&1; do
+    i=$((i + 1)); [ $i -lt 60 ] || { cat "$RIG/serve.log" >&2; echo "aoe serve did not come up" >&2; exit 1; }
+    sleep 0.5
+  done
+  # a fresh home has not let aoe write agent hooks, and every session create is refused until it has
+  aoe hooks approve < /dev/null > /dev/null
+  aoe project add "$RIG/projects/widgets" > /dev/null
+  sh "$ROOT/tools/stage.sh"
+  aoe plugin install "$ROOT/dist" --yes > "$RIG/install.log" 2>&1 || { cat "$RIG/install.log" >&2; exit 1; }
+  aoe url | tail -1 > "$RIG/url"
+  cat "$RIG/url"
+}
+
+case "${1:-}" in
+  up) up ;;
+  down) down ;;
+  env) rig_env; env | grep -E '^(HOME|XDG_[A-Z_]+|TMUX_TMPDIR|AOE_TMUX_SOCKET|GH_CONFIG_DIR|PATH|E2E_STATE|REVIEW_DESK_[A-Z_]+|AOE_SERVE_PORT|AOE_BIN)=' | sed 's/^/export /' ;;
+  *) echo "usage: $0 up|down|env" >&2; exit 2 ;;
+esac

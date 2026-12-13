@@ -1,0 +1,124 @@
+// The Instructions view: the desk instructions, read-only, in place of the cards. The
+// orchestrator keeps them: a change is asked for in its session, and it saves the change.
+// The worker publishes the text only while this view is shown (focus "instructions"), so the
+// rest of the time the page stays well under the 64 KiB payload cap.
+import clsx from "clsx";
+import { History } from "lucide-react";
+import { INSTRUCTIONS, lastChange } from "../model";
+import type { Desk } from "../useDesk";
+import { Markdown } from "./Markdown";
+import { OpenSession } from "./OpenSession";
+import { RulesHistory } from "./RulesHistory";
+import { SetUp } from "./SetUp";
+import { Button, Label, Msg, Note } from "./ui";
+
+export function InstructionsView({
+  d,
+  className,
+}: {
+  d: Desk;
+  className?: string;
+}) {
+  const { s } = d;
+  const ins = s.payload?.instructions;
+  const orch = s.payload?.orch?.session;
+  const msg = s.msgs[INSTRUCTIONS] || s.payload?.ctx?.msgs?.[INSTRUCTIONS];
+  const history = !!s.open["rules:history"];
+  const none = !!ins && !ins.text.trim();
+  return (
+    <main
+      aria-label="Instructions"
+      className={clsx(
+        "card-shadow flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-700 bg-surface-900",
+        className,
+      )}
+    >
+      <div className="flex flex-none items-center gap-2 border-b border-surface-700 px-4 py-2 max-sm:px-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-[13px] font-semibold text-text-primary">
+            Desk instructions
+          </h2>
+          <p
+            className="m-0 truncate text-xs text-text-secondary"
+            title={ins ? lastChange(ins.history?.[0], ins.custom) : undefined}
+          >
+            {ins ? lastChange(ins.history?.[0], ins.custom) : "Loading…"}
+          </p>
+        </div>
+        <Button
+          small
+          aria-pressed={history}
+          onClick={() => {
+            d.dispatch({
+              type: "toggle",
+              key: "rules:history",
+              open: !history,
+            });
+            if (history) d.showVersion(null);
+          }}
+          aria-label="History"
+          className={clsx(
+            "max-sm:min-w-11 max-sm:px-1.5",
+            history && "border-accent-500/60 bg-surface-700",
+          )}
+          title="Every change, who made it and why"
+        >
+          <History size={13} aria-hidden />
+          <Label full="History" short="History" />
+        </Button>
+      </div>
+      {!none && (
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-700 px-4 py-2.5 max-sm:px-3">
+          {orch ? (
+            <OpenSession
+              d={d}
+              id={orch}
+              main
+              label="Change with the orchestrator"
+              buttonClass="tap:h-11"
+            >
+              Change with the orchestrator
+            </OpenSession>
+          ) : (
+            <Button small main disabled>
+              Change with the orchestrator
+            </Button>
+          )}
+          <p className="m-0 min-w-0 flex-1 basis-60 text-xs text-text-secondary">
+            {orch
+              ? "Ask it in its session in plain words; it saves the change, and it shows here."
+              : "The orchestrator is not running yet; this opens it once it is."}
+          </p>
+        </div>
+      )}
+      {msg && (
+        <div className="flex-none px-4 pt-2 max-sm:px-3">
+          {/^Restored/.test(msg) ? <Note>{msg}</Note> : <Msg>{msg}</Msg>}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 gap-3 p-3 max-sm:p-2">
+        {history && (
+          <RulesHistory
+            d={d}
+            className="w-[22rem] flex-none max-[719px]:w-full max-[719px]:flex-1"
+          />
+        )}
+        {none ? (
+          <SetUp d={d} className="h-fit flex-1" />
+        ) : ins ? (
+          <article
+            aria-label="Desk instructions"
+            className={clsx(
+              "scroll-box min-h-0 min-w-0 flex-1 px-2 text-sm select-text",
+              history && "max-[719px]:hidden",
+            )}
+          >
+            <Markdown text={ins.text} />
+          </article>
+        ) : (
+          <Note className="p-2">Loading the instructions…</Note>
+        )}
+      </div>
+    </main>
+  );
+}

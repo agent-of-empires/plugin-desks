@@ -1,0 +1,361 @@
+import clsx from "clsx";
+import { Check, ChevronRight, Copy, LoaderCircle } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import type { Intent } from "../model";
+
+// Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
+// and 44px phone tap targets.
+/** Filled primary buttons by intent; each fill takes the theme's text colour for it, so the
+ *  label meets WCAG AA on any theme aoe pushes. */
+const FILL: Record<Intent, string> = {
+  go: "border-brand-500 bg-brand-500 text-text-on-brand enabled:hover:border-brand-600 enabled:hover:bg-brand-600",
+  stop: "border-status-error bg-status-error text-text-on-status-error enabled:hover:brightness-110",
+  say: "border-accent-500 bg-accent-500 text-text-on-accent enabled:hover:brightness-110",
+};
+
+export function Button({
+  main,
+  tone = "go",
+  small,
+  pending,
+  className,
+  children,
+  onClick,
+  ...rest
+}: ComponentProps<"button"> & {
+  main?: boolean;
+  /** the primary's intent, which picks its fill */
+  tone?: Intent;
+  small?: boolean;
+  /** Waiting for what the button acts on (the card's full draft): it keeps its look but does
+   *  nothing, and the main button shows a small spinner. No grey flash while a card opens.
+   *  "sending": this is the button that was pressed, and its action is on its way: it spins,
+   *  whichever button it is. "quiet": inert with no spinner. */
+  pending?: boolean | "quiet" | "sending";
+}) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      aria-disabled={pending ? true : rest["aria-disabled"] || undefined}
+      aria-busy={pending ? true : undefined}
+      onClick={pending ? (e) => e.preventDefault() : onClick}
+      className={clsx(
+        pending && "cursor-progress",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border font-medium whitespace-nowrap transition-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
+        "disabled:cursor-default disabled:opacity-45",
+        small
+          ? "h-7 px-2.5 text-xs tap:h-11 tap:px-3.5"
+          : "h-8 px-3 text-[13px] tap:h-11 tap:px-4",
+        main
+          ? FILL[tone]
+          : "border-surface-700 bg-surface-800 text-text-primary enabled:hover:border-surface-600 enabled:hover:bg-surface-700",
+        className,
+      )}
+    >
+      {((pending === true && main) || pending === "sending") && (
+        <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
+      )}
+      {children}
+    </button>
+  );
+}
+
+export type Tone = "ok" | "warn" | "err" | "none";
+
+const TONE: Record<Tone, string> = {
+  ok: "border-status-running/45 bg-status-running/10 text-status-running",
+  warn: "border-status-warning/45 bg-status-warning/10 text-status-warning",
+  err: "border-status-error/45 bg-status-error/10 text-status-error-text",
+  none: "border-surface-600 text-text-secondary",
+};
+
+export function Chip({
+  tone = "none",
+  children,
+  className,
+}: {
+  tone?: Tone;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      data-chip
+      className={clsx(
+        "mr-2 inline-flex h-[18px] items-center rounded-full border px-2 align-[1px] font-mono text-[11px] leading-none font-medium whitespace-nowrap",
+        TONE[tone],
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** "PR #6807" or "Issue #52" for a GitHub URL; with `repo`, "widgets PR #6807". */
+function linkLabel(url: string, repo = false) {
+  const m = /github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/.exec(url);
+  if (!m) return url.replace(/^https:\/\//, "");
+  const what = `${m[2] === "pull" ? "PR" : "Issue"} #${m[3]}`;
+  return repo ? `${m[1].split("/")[1]} ${what}` : what;
+}
+
+/** Copy text: the frame's permissions policy usually blocks the Clipboard API, so a
+ *  selected off-screen textarea and execCommand go first. */
+async function copyText(text: string) {
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.setAttribute("readonly", "");
+  t.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+  document.body.appendChild(t);
+  t.select();
+  let ok: boolean;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  t.remove();
+  if (!ok && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+/** A copy button for a URL, with the full URL as its tooltip. */
+export function CopyLink({ url, className }: { url: string; className?: string }) {
+  const [done, setDone] = useState<"" | "ok" | "no">("");
+  const copy = async () => {
+    setDone((await copyText(url)) ? "ok" : "no");
+    window.setTimeout(() => setDone(""), 1500);
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title={done === "no" ? "Copy failed: select the link and press ⌘C" : `Copy ${url}`}
+      aria-label={`Copy ${url}`}
+      data-copy={url}
+      className={clsx(
+        "relative grid size-6 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-800 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:size-11",
+        className,
+      )}
+    >
+      {done === "ok" ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+      <span className="sr-only" aria-live="polite">
+        {done === "ok" ? "Copied" : done === "no" ? "Copy failed" : ""}
+      </span>
+    </button>
+  );
+}
+
+/** A GitHub link, short ("PR #6807"), that opens it in a new tab, with a copy button beside it:
+ *  the full URL is the tooltip and what gets copied. */
+export function ShortLink({
+  url,
+  repo,
+  className,
+  label: shown,
+}: {
+  url?: string;
+  /** name the repository too (several are watched) */
+  repo?: boolean;
+  className?: string;
+  /** in place of "PR #17" */
+  label?: string;
+}) {
+  if (!url || !url.startsWith("https://")) return null;
+  const label = shown || linkLabel(url, repo);
+  return (
+    <span className={clsx("inline-flex items-center gap-0.5 align-middle", className)}>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        draggable={false}
+        title={`Open ${url}`}
+        data-pr-link
+        className="rounded-sm font-mono text-xs text-text-secondary underline-offset-2 select-text hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500"
+      >
+        {label}
+      </a>
+      <CopyLink url={url} />
+    </span>
+  );
+}
+
+/** A folded block: one line (label and chips) that opens to its content. Starts closed;
+ *  the open state is kept per card in the desk state. */
+export function Fold({
+  open,
+  onToggle,
+  label,
+  chips,
+  children,
+}: {
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  label: ReactNode;
+  chips?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      open={open}
+      onToggle={(e) => {
+        const o = (e.currentTarget as HTMLDetailsElement).open;
+        if (o !== open) onToggle(o);
+      }}
+      className="border-t border-surface-700 first:border-t-0"
+    >
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
+        {label}
+        {chips && <span className="ml-1 inline-flex items-center gap-1">{chips}</span>}
+      </summary>
+      <div className="pb-3 pl-5 text-sm max-sm:pl-0">{children}</div>
+    </details>
+  );
+}
+
+export function Note({
+  children,
+  className,
+  title,
+}: {
+  children: ReactNode;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <p className={clsx("m-0 text-[13px] text-text-secondary", className)} title={title}>
+      {children}
+    </p>
+  );
+}
+
+/** A button label: in full on a wide screen, as a small caption under the icon on a phone. */
+export function Label({ full, short }: { full: string; short?: string }) {
+  return (
+    <>
+      <span className="max-sm:hidden">{full}</span>
+      <span className="hidden text-[10px] leading-none font-normal max-sm:block">{short || full}</span>
+    </>
+  );
+}
+
+export function Msg({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p
+      className={clsx(
+        "m-0 text-[13px] font-medium whitespace-pre-wrap text-status-error-text",
+        className,
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** A panel that opens under the control that owns it (the top bar's status and notices), as
+ *  aoe's dropdowns do: Escape or a click outside closes it and focus goes back to the control.
+ *  Fixed to the frame, so a pane's overflow never clips it; under 640px it spans the width. */
+export function Popover({
+  anchor,
+  open,
+  onClose,
+  label,
+  id,
+  align = "end",
+  className,
+  children,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  open: boolean;
+  onClose: () => void;
+  label: string;
+  id?: string;
+  align?: "start" | "end";
+  className?: string;
+  children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !anchor.current) return;
+    const place = () => {
+      const r = anchor.current!.getBoundingClientRect();
+      const narrow = innerWidth < 640;
+      setPos(
+        narrow
+          ? { top: r.bottom + 6, left: 8, right: 8 }
+          : align === "end"
+            ? { top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }
+            : { top: r.bottom + 6, left: Math.max(8, r.left) },
+      );
+    };
+    place();
+    addEventListener("resize", place);
+    return () => removeEventListener("resize", place);
+  }, [open, anchor, align]);
+  useEffect(() => {
+    if (!open) return;
+    const back = anchor.current;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        back?.focus();
+      }
+    };
+    const away = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!panel.current?.contains(t) && !back?.contains(t)) onClose();
+    };
+    addEventListener("keydown", key, true);
+    addEventListener("mousedown", away, true);
+    return () => {
+      removeEventListener("keydown", key, true);
+      removeEventListener("mousedown", away, true);
+    };
+  }, [open, onClose, anchor]);
+  if (!open) return null;
+  return (
+    <div
+      ref={panel}
+      id={id}
+      role="dialog"
+      aria-label={label}
+      style={{ ...(pos || { visibility: "hidden" }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px)` : undefined }}
+      className={clsx(
+        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-[13px] text-text-primary",
+        className,
+        "max-sm:w-auto",
+      )}
+    >
+      {children}
+    </div>
+  );
+}

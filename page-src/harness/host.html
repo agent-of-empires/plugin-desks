@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review desk harness</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--color-surface-950, #111); }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts
+     allow-downloads and nothing else, a fresh nonce in the fragment. -->
+<iframe id="page" title="Review desk" sandbox="allow-scripts allow-downloads"></iframe>
+<script>
+// window.__HARNESS = { payload, full, media?, theme, ctx } is set by the Playwright test before load.
+const H = window.__HARNESS;
+const NONCE = "n" + Math.random().toString(36).slice(2);
+window.__calls = [];
+window.__actions = [];
+let port = null;
+
+// paint the host in the same theme, as the dashboard would be
+for (const [k, v] of Object.entries(H.theme.cssVars)) document.documentElement.style.setProperty(k, v);
+document.documentElement.style.colorScheme = H.theme.appearance;
+
+const push = (event, data) => port.postMessage({ aoeBridge: 1, event, data });
+window.__push = push;
+
+const reply = (id, result, error) => port.postMessage(error ? { aoeBridge: 1, id, error } : { aoeBridge: 1, id, result });
+
+// the worker's instructions history (review_desk/rules.py), with a naive line diff
+function addVersion(text, by, kind, why) {
+  const old = H.instructions.text;
+  if (text === old) return;
+  const a = old.split("\n"), b = text.split("\n");
+  const diff = [...a.filter((l) => !b.includes(l)).map((l) => "-" + l), ...b.filter((l) => !a.includes(l)).map((l) => "+" + l)].join("\n");
+  H.rules = H.rules || [];
+  const id = Math.max(0, ...H.rules.map((v) => v.id)) + 1;
+  H.rules.push({ id, at: new Date().toISOString(), by, kind, why, text, diff });
+  H.rules = H.rules.slice(-50);
+  H.instructions = { ...H.instructions, text, custom: text !== H.instructions.default };
+  syncRules();
+}
+function syncRules() {
+  const r = H.rules || [];
+  const v = r.find((x) => x.id === H.rulesVersion);
+  H.instructions = {
+    ...H.instructions,
+    history: [...r].reverse().map(({ id, at, by, kind, why }) => ({ id, at, by, kind, why })),
+    version: v ? { id: v.id, diff: v.diff } : null,
+  };
+}
+
+function onRequest({ data: m }) {
+  if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
+  window.__calls.push(m.method);
+  const p = H.payload;
+  switch (m.method) {
+    case "plugins.uiState":
+      // other plugins' entries ride in the same body
+      return reply(m.id, {
+        entries: [
+          { plugin_id: "other.plugin", slot: "page", id: "desk", payload: { bogus: true } },
+          ...(p ? [{ plugin_id: H.ctx.pluginId, slot: "page", id: "desk", payload: p }] : []),
+        ],
+      });
+    case "action": {
+      if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
+      window.__actions.push(m.params);
+      if (m.params.method === "focus" && p) {
+        const k = m.params.params.key;
+        // the worker publishes the card in full (and, like it, its neighbours) on its next
+        // push; focusDelay stands in for that push's latency
+        const apply = () => {
+          p.focus = H.full[k] || null;
+          // the worker sends the focused card's media beside it
+          if ((H.media || {})[k]) p.media = H.media[k];
+          else delete p.media;
+          if (H.details) {
+            const order = (p.cards || []).map((c) => c.key);
+            const i = order.indexOf(k);
+            p.details = Object.fromEntries(
+              [order[i + 1], order[i - 1]].filter((x) => x && H.full[x]).map((x) => [x, H.full[x]]),
+            );
+          }
+          if (k === "instructions") {
+            H.rulesVersion = m.params.params.version ?? null;
+            syncRules();
+            p.instructions = H.instructions;
+          } else delete p.instructions;
+          p.ctx.rev += 1;
+        };
+        if (H.focusDelay) setTimeout(apply, H.focusDelay);
+        else apply();
+      }
+      if (m.params.method === "desk.pause" && p) {
+        p.ctx.paused = m.params.params.paused ? "2026-12-10T14:05:00Z" : null;
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "folds.set" && p) {
+        p.ctx.folds = { ...(p.ctx.folds || {}), ...m.params.params.folded };
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "instructions.restore" && p) {
+        const v = (H.rules || []).find((x) => x.id === m.params.params.id);
+        if (v) addVersion(v.text, "you", "restore", `Restored version ${v.id}`);
+        p.instructions = H.instructions;
+        p.ctx.msgs = { ...(p.ctx.msgs || {}), instructions: "Restored. The orchestrator reads them in its next turn." };
+        p.ctx.rev += 1;
+      }
+      return reply(m.id, { baselineRevision: 1 });
+    }
+    case "openSession":
+      window.__actions.push({ openSession: m.params.id });
+      // the dashboard's refusal for a session sessions.list no longer has
+      if ((H.goneSessions || []).includes(m.params.id))
+        return reply(m.id, null, { code: "invalid_params", message: `No session ${m.params.id} in this profile.` });
+      return reply(m.id, null);
+    default:
+      return reply(m.id, null, { code: "unknown_method", message: m.method });
+  }
+}
+
+addEventListener("message", (e) => {
+  const m = e.data;
+  // one ready per frame, from the frame, with this opening's nonce
+  if (port || !m || m.aoeBridge !== 1 || m.method !== "ready") return;
+  if (e.source !== document.getElementById("page").contentWindow) return;
+  if (!m.params || m.params.nonce !== NONCE || !e.ports[0]) return;
+  port = e.ports[0];
+  port.onmessage = onRequest;
+  reply(m.id, null);
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desk", bridgeVersion: 1, link: H.ctx.link ?? null });
+  push("theme", H.theme);
+  push("selection", { sessionId: null });
+});
+
+document.getElementById("page").src = "desk.html#" + NONCE;
+</script>
+</body>
+</html>

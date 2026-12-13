@@ -1,0 +1,183 @@
+id = "dev.njbrake.review-desk"
+name = "Review desk"
+version = "0.1.0"
+api_version = 35
+aoe_version = ">=1.27.0, <2.0.0"
+description = "A review desk for GitHub: an orchestrator terminal session finds what needs you, runs the review sessions and writes the cards; a page of cards to decide on. Posts to GitHub only on a click."
+
+# runtime.worker: run the worker at all.
+# session.read: sessions.list, status and lifecycle events, projects.list, page bridge plugins.uiState.
+# session.message: type short messages into the orchestrator's terminal session (sessions.message.send).
+# process.spawn, net: run gh against GitHub's REST API, git remote get-url to find each
+#   registered project's repository, and the aoe CLI to create the orchestrator's terminal
+#   session (plugins can create only structured ones).
+# fs.read, fs.write: the desk store file under ~/.agent-of-empires/plugin-data/.
+capabilities = [
+  "runtime.worker",
+  "session.read",
+  "session.message",
+  "process.spawn",
+  "net",
+  "fs.read",
+  "fs.write",
+]
+
+[runtime]
+kind = "command"
+command = [".aoe-build/bin/review-desk-worker"]
+
+# One step: write a launcher that pins the python3 on the user's PATH. The worker is stdlib
+# only, so there is nothing to install.
+[[runtime.build]]
+command = ["python3", "scripts/write_worker_launcher.py"]
+platforms = ["linux", "macos"]
+
+# The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
+# dev.njbrake.review-desk <name> --params '<json>'` (review_desk/commands.py).
+[[provider_calls]]
+name = "desk.brief"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.events"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.state"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.view.set"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.review.start"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.card.put"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.card.drop"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.card.fail"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.card.revive"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "desk.session.attach"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "desk.session.forget"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.github.read"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.instructions.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.decision.take"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.decision.fail"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.post.review"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.post.dismiss"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.post.comment"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.post.close"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.merge"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.runs.approve"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "desk.merge.ready"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "desk.merge.admin"
+timeout_ms = 60000
+
+[[ui]]
+slot = "page"
+id = "desk"
+title = "Review desk"
+icon = "inbox"
+entry = "page/desk.html"
+deep_link = true
+
+# The other way in besides aoe's page button beside the TopBar search: a section on the
+# dashboard overview with the Needs you count and the top cards (api_version >= 13).
+[[ui]]
+slot = "home-pane"
+id = "desk"
+
+# Settings for the orchestrator's own terminal session only; review sessions take theirs from
+# the orchestrator's start requests. The manifest has no setting groups, so the five share the
+# "Orchestrator" label prefix. All optional: blank keeps the desk's defaults. A change replaces
+# the running session when it is next idle. The maintainer is the login gh is signed in as, and
+# the desk instructions are edited on the desk page.
+[[settings]]
+key = "orchestrator_agent"
+label = "Orchestrator session: agent"
+description = "The agent the orchestrator runs as (aoe add --tool). Blank: the desk's default (claude). Pick a custom agent defined in aoe to give it extra arguments, environment or its own config dir."
+type = "dynamic_select"
+option_source = "acp.agents"
+
+[[settings]]
+key = "orchestrator_model"
+label = "Orchestrator session: model"
+description = "Blank: the agent's default model."
+type = "dynamic_select"
+option_source = "acp.models"
+depends_on = ["orchestrator_agent"]
+advanced = true
+
+[[settings]]
+key = "orchestrator_mode"
+label = "Orchestrator session: mode"
+description = "Claude's permission mode. Blank: auto, which judges each action. If the orchestrator stops on a prompt, the desk shows that it waits; open its session to answer."
+type = "dynamic_select"
+option_source = "acp.modes"
+depends_on = ["orchestrator_agent"]
+advanced = true
+
+[[settings]]
+key = "orchestrator_dir"
+label = "Orchestrator session: harness folder"
+description = "A folder the orchestrator starts in, with its own CLAUDE.md, skills and .mcp.json. It need not be a registered project, and must not be a repository the desk reviews. Blank: the desk's own folder under plugin-data, so Claude asks to trust it only once."
+type = "string"
+
+[[settings]]
+key = "orchestrator_title"
+label = "Orchestrator session: title"
+description = "The orchestrator session's name in aoe's sidebar. Blank: Orchestrator. Applies when the next orchestrator session starts; the running one keeps its name (rename it in aoe if you like: the desk knows it by id)."
+type = "string"

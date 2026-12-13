@@ -1,0 +1,152 @@
+name: Checks
+
+# The worker is stdlib only: no dependencies, no virtualenv, so its check is
+# `python3 -m unittest`. The matrix covers an interpreter older than the
+# maintainer's; 3.11 is the floor because the tests read the manifest with tomllib.
+# The page is built from page-src/ into page/desk.html, which is committed so an
+# install needs no Node; the page job checks the committed file is the build of
+# the committed source.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    name: Worker (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # No network and no gh: tests/fake_gh.py stands in for gh, and the
+      # contract test drives the worker over stdio as the host would.
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      # The build step is the only thing between a clean checkout and a runnable
+      # worker, so a failing launcher has to fail here rather than at install.
+      - name: Build the worker launcher
+        run: python3 scripts/write_worker_launcher.py
+
+      # The host starts the worker with a pipe on stdin, so an empty stdin is a
+      # clean shutdown. `timeout` makes this a test rather than a hang.
+      - name: The launcher starts and exits on EOF
+        run: |
+          set -euo pipefail
+          test -x .aoe-build/bin/review-desk-worker
+          timeout 20 .aoe-build/bin/review-desk-worker < /dev/null
+
+      # A release installs straight from the git tree, so the tree must hold
+      # nothing but what git tracks, and no symlinks (aoe refuses them).
+      - name: Clean tree, no symlinks
+        run: |
+          set -euo pipefail
+          git status --porcelain --untracked-files=all
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test -z "$(git ls-files -s | awk '$1 == "120000"')"
+
+  page:
+    name: Page (typecheck, lint, unit tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: page-src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: page-src/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+
+      # page/desk.html is what installs; it has to be the build of this source.
+      - name: Committed page matches the source
+        run: |
+          set -euo pipefail
+          npm run build
+          git diff --stat --exit-code -- ../page/desk.html \
+            || { echo "::error::page/desk.html is stale: run 'npm run build' in page-src and commit it."; exit 1; }
+
+  browser:
+    name: Page in a browser (Playwright, informational)
+    runs-on: ubuntu-latest
+    # Layout checks at three sizes and two themes. Useful, slow, and sensitive to
+    # font rendering, so a failure here does not block a merge.
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: page-src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: page-src/package-lock.json
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+
+  e2e:
+    name: End to end (real aoe, fake gh and agent)
+    runs-on: ubuntu-latest
+    # Downloads the aoe release named in scripts/e2e/rig.sh (sha256-checked), serves it on
+    # localhost with passphrase auth, installs this checkout, and drives the dashboard with
+    # Playwright. gh and the agent are local fakes: nothing reaches GitHub. About 3 minutes.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: page-src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: page-src/package-lock.json
+
+      - run: sudo apt-get install -y tmux
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+      - name: Videos, screenshots and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e-artifacts/videos
+            e2e-artifacts/screenshots
+            e2e-artifacts/report
+          if-no-files-found: ignore
+          retention-days: 7

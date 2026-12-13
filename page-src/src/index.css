@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+/* Token names follow aoe's web/src/index.css @theme, so utilities such as bg-surface-900 and
+   text-status-running mean what they mean in the dashboard. The values are aoe's build-time
+   zinc defaults, used only until the bridge's first `theme` push: that push sets the
+   dashboard's resolved --color-* and --term-* variables on <html>, which override these. */
+/* Touch sizes (44px tap targets, 16px inputs so iOS does not zoom on focus) follow the input
+   device, so a landscape phone wider than the phone layout still gets them; a narrow window
+   gets them too. Layout follows width (max-sm, max-[719px]). */
+/* The block form: a comma list in the short form compiles to its first query only, which
+   left a narrow window with a mouse at 32px buttons. */
+@custom-variant tap {
+  @media (pointer: coarse) {
+    @slot;
+  }
+  @media (max-width: 639px) {
+    @slot;
+  }
+}
+
+@theme {
+  --shadow-md: 0 0 0 1px rgb(255 255 255 / 0.03), 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.55);
+
+  --color-brand-100: #fdecce;
+  --color-brand-200: #fcddaa;
+  --color-brand-300: #faca79;
+  --color-brand-400: #f7b13c;
+  --color-brand-500: #f59e0b;
+  --color-brand-600: #d08609;
+  --color-brand-700: #ac6f08;
+  --color-brand-800: #865606;
+  --color-brand-900: #6e4705;
+  --color-text-on-brand: #000000;
+
+  --color-accent-500: #14b8a6;
+  --color-accent-600: #0d9488;
+  --color-accent-700: #0f766e;
+  /* aoe has no on-accent token: the bridge derives it from each theme's accent (bridge.ts) */
+  --color-text-on-accent: #000000;
+
+  --color-surface-500: #666666;
+  --color-surface-600: #535353;
+  --color-surface-700: #404040;
+  --color-surface-800: #313131;
+  --color-surface-850: #2a2a2a;
+  --color-surface-900: #1f1f1f;
+  --color-surface-950: #111111;
+
+  --color-text-primary: #e5e5e5;
+  --color-text-secondary: #a3a3a3;
+  --color-text-muted: #737373;
+  --color-text-dim: #9a9a9a;
+  --color-text-subtle: #9a9a9a;
+  --color-text-bright: #fafafa;
+
+  --color-status-running: #22c55e;
+  --color-status-waiting: #fbbf24;
+  --color-status-warning: #fbbf24;
+  --color-status-idle: #737373;
+  --color-status-error: #ef4444;
+  --color-status-error-text: #f26969;
+  --color-text-on-status-error: #000000;
+  --color-status-stopped: #525252;
+
+  --color-selection: #404040;
+  --color-diff-add: #22c55e;
+  --color-diff-delete: #ef4444;
+
+  /* The sandbox blocks font loads: these resolve to Geist where it is installed, else the system face. */
+  --font-sans: "Geist Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+}
+
+html {
+  color-scheme: dark;
+}
+
+/* Card elevation from aoe's shadow-md; a light page needs far less (aoe's index.css, light root). */
+:root {
+  --card-shadow: var(--shadow-md);
+  /* aoe's --float-shadow (web/src/index.css), for controls that float on a phone */
+  --float-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.6);
+}
+:root[data-theme-appearance="light"] {
+  --float-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -6px rgb(0 0 0 / 0.12);
+  --card-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px -6px rgb(0 0 0 / 0.1);
+}
+@utility card-shadow {
+  box-shadow: var(--card-shadow);
+}
+
+/* aoe's float-control: a solid surface with its own edge and shadow, so it reads over
+   whatever scrolls beneath it (a phone's pinned action bar). */
+@utility float-control {
+  background-color: var(--color-surface-800);
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+  box-shadow: var(--float-shadow);
+}
+
+/* A pane that scrolls in its own box: momentum on iOS, and the scroll never chains to the
+   dashboard behind the frame (no rubber-banding it). */
+@utility scroll-box {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--color-surface-950);
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* an app shell: the page never scrolls, its panes do. The frame's size is all it follows: an
+     on-screen keyboard resizes aoe's window, which the frame cannot see, so a phone types its
+     note in a sheet at the top (components/NoteSheet.tsx). */
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html,
+#root {
+  height: 100%;
+}
+
+/* Content text selects (summary, notes, card fields, drafts); controls and chips do not, so a
+   click or a drag on them never starts a selection. */
+body {
+  -webkit-user-select: text;
+  user-select: text;
+}
+button,
+summary,
+label:has(> input[type="checkbox"]),
+[data-chip] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+::selection {
+  background: var(--color-selection);
+}
+
+/* Draft bodies render as GitHub will show them. Plain element selectors, as aoe's .acp-markdown does. */
+.draft-md {
+  overflow-wrap: anywhere;
+}
+.draft-md > * + * {
+  margin-top: 0.5rem;
+}
+.draft-md ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.draft-md ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.draft-md li + li {
+  margin-top: 0.25rem;
+}
+.draft-md h1,
+.draft-md h2,
+.draft-md h3,
+.draft-md h4 {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.draft-md code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  background: var(--color-surface-800);
+  border-radius: 4px;
+  padding: 0 0.25rem;
+}
+.draft-md pre {
+  background: var(--color-surface-950);
+  border: 1px solid var(--color-surface-700);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+}
+.draft-md pre code {
+  background: none;
+  padding: 0;
+}
+.draft-md blockquote {
+  border-left: 2px solid var(--color-surface-600);
+  padding-left: 0.75rem;
+  color: var(--color-text-secondary);
+}
+.draft-md em {
+  color: var(--color-text-secondary);
+}
+.draft-md a,
+.draft-md .md-link {
+  color: var(--color-accent-500);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.draft-md table {
+  border-collapse: collapse;
+}
+.draft-md th,
+.draft-md td {
+  border: 1px solid var(--color-surface-700);
+  padding: 0.125rem 0.5rem;
+}
+
+/* A combined action's two labels (Cards.tsx): the full one, except as the lead of a phone's
+   bar (Actions.tsx), which has room for the short one only. */
+[data-short] {
+  display: none;
+}
+[data-lead] [data-short] {
+  display: inline;
+}
+[data-lead] [data-full] {
+  display: none;
+}
+

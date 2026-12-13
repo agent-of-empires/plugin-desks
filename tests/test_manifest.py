@@ -1,0 +1,165 @@
+"""aoe-plugin.toml against the schema in aoe's plugin API docs (plugin-api.md; AOE_DOCS),
+and, when AOE_SRC names an agent-of-empires checkout, against the aoe-plugin-api crate."""
+import os
+import re
+import subprocess
+import tomllib
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+# aoe's plugin API docs, kept outside the repo: AOE_DOCS names the folder that holds plugin-api.md
+DOC = Path(os.environ.get("AOE_DOCS") or ROOT.parent / "aoe-review-desk-reference" / "aoe-docs") / "plugin-api.md"
+M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
+
+TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
+       "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
+       "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "lazy"}
+
+
+def documented_capabilities():
+    text = DOC.read_text() if DOC.exists() else ""
+    section = text.split("## Capabilities", 1)[1].split("\n## ", 1)[0]
+    return set(re.findall(r"^\| `([a-z._]+)` \|", section, re.M))
+
+
+class Manifest(unittest.TestCase):
+    def test_top_level_and_identity(self):
+        self.assertLessEqual(set(M), TOP)
+        self.assertEqual(M["id"], "dev.njbrake.review-desk")
+        self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
+        self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
+        self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(M["api_version"], 35)
+        self.assertEqual(M["aoe_version"], ">=1.27.0, <2.0.0")
+
+    @unittest.skipUnless(DOC.exists(), "reference docs not present")
+    def test_capabilities_documented_and_as_designed(self):
+        caps = M["capabilities"]
+        self.assertEqual(len(caps), len(set(caps)))
+        self.assertLessEqual(set(caps), documented_capabilities())
+        self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
+                                     "fs.read", "fs.write"})
+
+    def test_nothing_needs_api_above_35(self):
+        # 36: launch.blocked_markers, 37: acp tables / acp.agent.provide, 38: free_text_options
+        self.assertNotIn("agent_integrations", M)
+        keys = set()
+
+        def walk(v):
+            if isinstance(v, dict):
+                keys.update(v)
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+        walk(M)
+        self.assertFalse(keys & {"blocked_markers", "acp", "free_text_options"})
+        self.assertNotIn("acp.agent.provide", M["capabilities"])
+
+    def test_runtime(self):
+        rt = M["runtime"]
+        self.assertEqual(rt["kind"], "command")
+        self.assertIn("/", rt["command"][0])
+        self.assertFalse(rt["command"][0].startswith("/"))
+        self.assertTrue(rt["command"][0].startswith(".aoe-build/"))
+        for step in rt["build"]:
+            self.assertLessEqual(set(step), {"command", "platforms"})
+            self.assertLessEqual(set(step["platforms"]), {"linux", "macos", "windows"})
+            self.assertTrue(step["command"][0] == "python3" or "/" in step["command"][0])
+
+    def test_provider_calls_and_no_suggestions(self):
+        # review sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
+        self.assertNotIn("suggestions", M)
+        for c in M["provider_calls"]:
+            self.assertRegex(c["name"], r"^desk\.[a-z_.]+$")
+            self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
+        from review_desk.commands import COMMANDS
+        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, COMMANDS)
+
+
+    def test_ui_slots_and_their_api_versions(self):
+        # slot -> the api_version that introduced it (plugin-api.md, UI slots table)
+        minimum = {"page": 16, "home-pane": 13}
+        # no header-start chip: in the header the desk shows once, as aoe's page button
+        self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]], [("page", "desk"), ("home-pane", "desk")])
+        for u in M["ui"]:
+            self.assertLessEqual(set(u), UI_KEYS)
+            self.assertLessEqual(minimum[u["slot"]], M["api_version"])
+        for u in M["ui"][1:]:
+            self.assertEqual(set(u), {"slot", "id"})
+
+    @unittest.skipUnless(DOC.exists(), "reference docs not present")
+    def test_slot_minimum_versions_match_the_docs(self):
+        text = DOC.read_text()
+        self.assertRegex(text, r"\| `home-pane` \| global \|[^\n]*api_version >= 13")
+
+    def test_page(self):
+        page = M["ui"][0]
+        self.assertLessEqual(set(page), UI_KEYS)
+        self.assertEqual((page["slot"], page["id"], page["title"], page["deep_link"]), ("page", "desk", "Review desk", True))
+        self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
+        self.assertTrue(page["entry"].endswith(".html"))
+        self.assertNotIn("..", page["entry"])
+        self.assertTrue((ROOT / page["entry"]).is_file())
+
+    def test_page_is_self_contained_and_uses_the_bridge(self):
+        html = (ROOT / M["ui"][0]["entry"]).read_text()
+        self.assertNotRegex(html, r"<(script|img|link|iframe|video)[^>]+(src|href)=")
+        self.assertNotRegex(html, r"url\(\s*['\"]?https?:")
+        self.assertNotIn("fetch(", html)
+        self.assertTrue(html.lower().startswith("<!doctype html>"))
+        self.assertIn("<style", html)
+        # built from page-src/ (minified): look for names any build keeps
+        for needle in ("aoeBridge", "MessageChannel", "ready", "plugins.uiState", "focus", "decide",
+                       "openSession", "cssVars", "--color-surface-950"):
+            self.assertIn(needle, html)
+        self.assertNotIn("/src/main.tsx", html)  # the dev entry never ships
+
+    def test_settings_are_the_orchestrator_session_ones(self):
+        # the maintainer is gh's login and the desk instructions are edited on the page; the only
+        # settings shape the orchestrator's own session, and the worker reads every one of them
+        from review_desk.config import ORCH_SETTINGS, ORCH_TITLE
+        decl = {s["key"]: s for s in M["settings"]}
+        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, ORCH_TITLE]))
+        keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
+                "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
+                "max_items", "per_project"}
+        for s in M["settings"]:
+            self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
+            self.assertTrue(s["label"].startswith("Orchestrator session: "))
+            self.assertNotIn("default", {k for k in s if s.get("type") != "bool"} - {"key"})
+        sources = {k: (s.get("option_source"), s.get("depends_on"), s.get("advanced", False))
+                   for k, s in decl.items() if s["type"] == "dynamic_select"}
+        self.assertEqual(sources, {
+            "orchestrator_agent": ("acp.agents", None, False),
+            "orchestrator_model": ("acp.models", ["orchestrator_agent"], True),
+            "orchestrator_mode": ("acp.modes", ["orchestrator_agent"], True)})
+        self.assertEqual(decl["orchestrator_dir"]["type"], "string")
+        self.assertNotIn("orchestrator_sandbox", decl)
+        self.assertIn("must not be a repository the desk reviews", decl["orchestrator_dir"]["description"])
+
+    @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
+    def test_crate_parser_accepts_it(self):
+        r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
+                           capture_output=True, text=True, timeout=900)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("OK dev.njbrake.review-desk", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class Versions(unittest.TestCase):
+    """release-please bumps three version fields together; release.yml refuses a tag they disagree with."""
+
+    def test_version_fields_agree(self):
+        import json
+        import review_desk
+        page = json.loads((ROOT / "page-src" / "package.json").read_text())["version"]
+        rp = json.loads((ROOT / ".release-please-manifest.json").read_text())["."]
+        self.assertEqual({M["version"], review_desk.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
