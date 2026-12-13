@@ -1,10 +1,10 @@
 # plugin-desks (`dev.njbrake.desks`)
 
 An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
-GitHub work. Each desk you turn on has its own orchestrator (an aoe terminal session), its own
-instructions and its own cards to decide on; one **Desks** page switches between them and
-lists what needs you across all of them. All desks are built on one framework, `desk_core`
-(see [docs/framework.md](docs/framework.md)).
+GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
+instructions and its own page of cards to decide on; a section on the dashboard overview lists
+what needs you across all of them. All desks are built on one framework, `desk_core` (see
+[docs/framework.md](docs/framework.md)).
 
 There are two desks:
 
@@ -20,19 +20,16 @@ There are two desks:
 
 ## Desks
 
-**Which desks are on.** A fresh install has none on: the Desks page asks which you want, with a
-line on what each does, and keeps your choice. The plugin's **Desks** setting (one desk per
-line, `build` or `review`) overrides the page when it lists any; the page then shows the choice read only.
-A desk that is off starts no orchestrator and no sessions, its commands refuse with the reason,
-and its data stays for when it is turned on again. Turn desks on or off later with **Choose
-desks** on the Desks page's Home.
+**Which desks are on.** Each desk has a switch in the plugin's settings, **Build desk on** and
+**Review desk on**, both on by default. A desk that is off starts no orchestrator and no
+sessions, its commands refuse with the reason, its page says it is off and names the setting,
+and its data stays for when it is turned on again.
 
-**The Desks page.** The top bar switches between **Home** and each desk that is on, each with
-its Needs you count. Home lists the cards that need you across desks, each row opening its card
-in its own desk, with the shared disk and GitHub warnings. Each desk also has a page of its
-own (*Build desk* in aoe's page buttons and command palette) that opens straight on it. The
-dashboard overview's section counts across desks, lists the top three with their desk, and
-pauses or resumes every orchestrator at once.
+**The pages.** Each desk has its own page (*Build desk*, *Review desk* in aoe's page buttons and
+command palette) that opens straight on it. The dashboard overview's *Desks* section counts what
+needs you across the desks that are on, with a row per desk opening its page, lists the top
+three with their desk, and pauses or resumes every orchestrator at once. With one desk on it is
+that desk's section.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
@@ -42,8 +39,7 @@ quota floor. Every desk's sessions count toward the disk check, a desk that is o
 
 **Moving from the Build desk plugin.** On its first start the plugin copies the data of the
 earlier `dev.njbrake.build-desk` plugin into its Build desk (the old folder stays as it was).
-A Build desk you had set up there is on here; its orchestrator session carries on and is briefed
-again with the new commands. Uninstall the old plugin afterwards
+Its orchestrator session carries on and is briefed again with the new commands. Uninstall the old plugin afterwards
 (`aoe plugin uninstall dev.njbrake.build-desk`) so two workers do not drive the same session.
 
 **Moving from the Review desk plugin.** On its first start the plugin also takes in the data of
@@ -51,8 +47,7 @@ again with the new commands. Uninstall the old plugin afterwards
 decision, history and result, the instructions and their history, the orchestrator's memory,
 its placements and order, the skip list, the watched repositories, the paused state, and each
 review session's binding to its card. A card that was queued or being carried out comes across
-as it was. Live review sessions keep working: they are the same aoe sessions. A Review desk you
-had set up there is on here. Its commands are now `review.*` (`desk.card.put` is
+as it was. Live review sessions keep working: they are the same aoe sessions. Its commands are now `review.*` (`desk.card.put` is
 `review.card.put`); the new Review orchestrator is told so once, in an event asking it to update
 the command names in its saved instructions with `review.instructions.put`, and the desk does
 not rewrite them itself. The new *Review orchestrator* session replaces the old *Orchestrator*;
@@ -63,7 +58,7 @@ the old session belongs to the old plugin, and removing it is yours to do at the
 
 ```mermaid
 flowchart LR
-  You -- New work, clicks --> P[Desks page<br/>Build desk]
+  You -- New work, clicks --> P[Build desk page]
   P -- a decision --> W[Plugin worker<br/>store, guards, facts]
   W -- "Desk: 1 decision" --> O[Build orchestrator<br/>terminal session]
   O -- build.* commands --> W
@@ -120,7 +115,7 @@ flowchart LR
   O -- review.* commands --> W
   O -- aoe add, aoe send --> R[Review sessions<br/>sandboxed]
   R -- result files --> O
-  W -- cards --> P[Desks page<br/>Review desk]
+  W -- cards --> P[Review desk page]
   You -- decides --> P
   P -- a decision --> W
   O -- guarded review.post.*, review.merge --> W
@@ -166,13 +161,13 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 daemon's PATH, signed in.
 
 Then register the projects the Build desk should build in (any aoe project with a GitHub
-remote), open the *Desks* page (the button beside the dashboard search, the *Desks* section on
-the overview, or the command palette), turn the Build desk on and click **Set up with the
-orchestrator**. It asks, one
-question at a time, which repositories to build in, which issues get Start cards on their
-own, how many work sessions may run at once (it offers 3), when work needs a Plan card, when
-and how to record a demo, how PR text and replies should read, and how PRs merge; then it
-proposes the desk instructions and saves them once you agree.
+remote), open the *Build desk* page (its button beside the dashboard search, the *Desks* section
+on the overview, or the command palette) and click **Set up with the orchestrator**. It asks,
+one question at a time, which repositories to build in, which issues get Start cards on their
+own, how many work sessions may run at once (it offers 3), when work needs a Plan card, when and
+how to record a demo, how PR text and replies should read, and how PRs merge; then it proposes
+the desk instructions and saves them once you agree. A desk you do not want is turned off in the
+plugin's settings.
 
 To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
 the manifest, `desks/`, `desk_core/`, the built page and the build script. The checkout
@@ -322,14 +317,11 @@ whose one result file is the review done event.
   screenshots and links to the recording.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB per desk: summaries, the open card in full, and its
-  neighbours when they fit. The Desks page's Home lists the first 60 cards that need you.
-- **Choosing desks on the page** writes the plugin's data, not its settings: a plugin cannot
-  change its own settings in aoe, so the page's choice holds only while the Desks setting is
-  blank.
-- **Each desk's page** is its own entry in aoe's page buttons, beside *Desks*: page state is
-  capped per entry, and this keeps each desk's own 64 KiB.
+  neighbours when they fit.
+- **Each desk's page** is its own entry in aoe's page buttons: page state is capped per entry,
+  and this keeps each desk's own 64 KiB.
 - **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.desks/`, a folder per desk
-  and `desks.json` (the page's choice and what was imported); `DESK_DATA_DIR` overrides it.
+  and `desks.json` (which old plugin folders were imported); `DESK_DATA_DIR` overrides it.
 
 ## Development
 

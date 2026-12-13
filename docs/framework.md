@@ -11,14 +11,13 @@ This document is the seam between them, kept to what the Build desk and the Revi
 **Host.** One per process (`desk_core.host`): JSON-RPC over stdio with aoe, one job thread that
 runs every desk's jobs in order under one lock, page clicks on their own thread, a sender thread
 for `ui.state.set`, one GitHub client (so the quota floor is shared) and the disk reading. It
-decides which desks are on: the plugin's `desks` setting when it lists any, else the Desks
-page's choice (`desks.json`, written by the `desks.set` page action, since a plugin cannot write
-its own settings). It starts a Worker for each desk that is on and stops the Worker of a desk
-turned off; a command of a desk that is off answers `ok: false` with the reason. On first start
-it copies a desk's old plugin folder (`Desk.imports`) into the desk's folder, once, through the
-desk's `convert` when the old store has another shape, and turns on each desk that was set up
-there (several in one start when there are several). It sends the Desks page its index and the
-home pane its combined count.
+decides which desks are on from one bool setting per desk (`desk_<id>`, labelled "<title> on",
+default true), read at start and again when one of them changes. It starts a Worker for each
+desk that is on and stops the Worker of a desk turned off; a command of a desk that is off
+answers `ok: false` naming the setting, and its page entry says it is off. On first start it
+copies a desk's old plugin folder (`Desk.imports`) into the desk's folder, once (recorded in
+`desks.json`), through the desk's `convert` when the old store has another shape. It sends the
+home pane its count across desks.
 
 **Worker.** One per desk that is on, on the host's threads. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
@@ -62,10 +61,9 @@ A guard's refusal fails the decision with its words verbatim. When every effect 
 `finished` hook says where the item goes next. `<prefix>.decision.fail` fails one the
 orchestrator cannot carry out; `"resume": true` takes one an earlier session left working.
 
-**Page.** One built page (`page/desk.html`) for every desk: a switcher between the Desks Home
-(what needs you across desks) and each desk that is on, the chooser of desks, and in a desk the
-list beside the open card, a home pane, the warning banner, the phone layout and note sheet,
-Instructions and History. The list groups items as Needs you (an open or failed card), In
+**Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page
+entry: the list beside the open card, a home pane, the warning banner, the phone layout and note
+sheet, Instructions and History. The list groups items as Needs you (an open or failed card), In
 progress (decided, working, or no card, subgrouped by stage, set aside last), Done (done,
 dropped). The card view shows only the item's link and title, its stage, the head the decision
 is bound to, the state, a refusal verbatim, the orchestrator's markdown body, the choices, the
@@ -76,12 +74,13 @@ code: it renders the `desk` schema in the payload.
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`; the host loads each desk by name. A new desk also adds its page entry
-(`[[ui]] slot = "page"`, id the desk's id) and its commands to the manifest.
+(`[[ui]] slot = "page"`, id the desk's id), its on setting (`desk_<id>`, bool, default true) and
+its commands to the manifest.
 
 | Field | What |
 |---|---|
-| `id`, `title`, `prefix`, `icon` | Desk id (its data folder, its page id, its name in the `desks` setting), title, command prefix (`build`), icon. |
-| `about` | One line on what the desk does, for the chooser. |
+| `id`, `title`, `prefix`, `icon` | Desk id (its data folder, its page id, its setting `desk_<id>`), title, command prefix (`build`), icon. |
+| `about` | One line on what the desk does: the start of its on setting's description. |
 | `imports` | Plugin ids whose data folder the desk takes over on its first start (the Build desk: `dev.njbrake.build-desk`). |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label)]`, in order; the In progress subgroups. |
@@ -122,13 +121,11 @@ per `(id, label)`, needing no note (Rewrite as); `states` are the item states it
 ### The page schema
 
 Every desk's payload goes to the page entry named by its id (`ui.state.set` slot `page`, id
-`build`), so the 64 KiB cap is per desk; a desk turned off gets `{v, off: true}`. The Desks
-page's index goes to id `desk`: `{desks: [{id, title, icon, about, on, setup, need, paused,
-orch}], choice: {from: "setting" | "page" | null, enabled, unknown}, home: {items, more},
-status: {disk, github}, msgs, msgAt}`, where each Home item is an item summary with `desk`,
-`stageLabel` and `kindLabel`. The page is one build for every entry; the bridge's `pageId` says
-which it was opened as, and it reads the index and every desk's entry. Every action it sends
-carries `desk`; `desks.set {enabled}` chooses the desks while the setting is blank.
+`build`), so the 64 KiB cap is per desk; a desk that is off gets `{v, off: true, title,
+setting}` and its page shows one line naming the setting. The page is one build for every
+entry; the bridge's `pageId` says which desk it was opened as, and it reads only that desk's
+entry. Every action it sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what
+needs the maintainer across the desks that are on, a row per desk linking to its page.
 
 A desk's payload carries `desk`: `{id, title, prefix, stages: [{id, label}], kinds: {id: {label}},
 skips?: {kind: word}, intake: {label, placeholder} | null}`. Each item summary carries `key,
