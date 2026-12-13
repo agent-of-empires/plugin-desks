@@ -102,6 +102,10 @@ def why_not(desk, item, params):
         return "Tick a row first."
     if b.switch and not (params.get("switches") or {}).get(action):
         return "Nothing done: turn the switch on first."
+    if b.form:
+        _, why = b.form(item["card"], params.get("answers"))
+        if why:
+            return why
     if (item.get("card") or {}).get("cut"):
         return "Nothing done: the card was cut to fit the page; open the session to read it."
     return None
@@ -124,6 +128,11 @@ def record(w, item, params):
         ch = next(x for x in c.get("choices") or [] if x["id"] == str(params.get("choice")))
         d["choice"] = {"id": ch["id"], "label": ch["label"], "text": ch.get("text") or ""}
         d["label"] = f"{b.label} {ch['label']}".strip()
+    if b.form:
+        from .question import summary
+        d["answers"], _ = b.form(c, params.get("answers"))
+        d["choice"] = {"id": "form", "label": summary(d["answers"]), "text": ""}
+        d["label"] = "Answered"
     v = variant_of(b, item, params)
     if v:
         d["variant"] = v[0]
@@ -138,7 +147,9 @@ def record(w, item, params):
         w.desk.record(w, item, d, params)
     item.update({"state": "decided", "decision": d, "result": None, "updatedAt": w.stamp()})
     w.orch.event({"type": "decided", "key": item["key"], "action": action,
-                  **({"choice": d["choice"]["id"]} if d.get("choice") else {}), **({"note": note[:600]} if note else {})})
+                  **({"answers": d["choice"]["label"]} if d.get("answers") else
+                     {"choice": d["choice"]["id"]} if d.get("choice") else {}),
+                  **({"note": note[:600]} if note else {})})
 
 
 def undo(w, item):
@@ -203,7 +214,7 @@ def take(w, p):
     out = {"ok": True, "key": key, "kind": d["card"].get("kind"), "action": d["action"], "head": d.get("head"),
            "steps": steps(w.desk, item, d), "note": d.get("note") or None, "shown": d["card"].get("shown") or {},
            "effects": d.get("effects") or []}
-    for k in ("choice", "ticks", "switch"):
+    for k in ("answers", "ticks", "switch") if d.get("answers") else ("choice", "ticks", "switch"):
         if d.get(k):
             out[k] = d[k]
     if d.get("variant"):
@@ -348,7 +359,7 @@ def result_of(d):
     """What a finished decision did, its lines joined, with any text adjusted to the note in full."""
     effects = d.get("effects") or []
     result = ". ".join(e["line"].rstrip(".") for e in effects) + "." if effects else \
-        (f"Answered: {d['choice']['label']}." if d.get("choice") else "Done.")
+        (f"Answered: {d['choice']['label']}." if d.get("choice") else f"{d.get('label') or 'Done'}.")
     for e in effects:
         if e.get("ok") and e.get("changed") and e.get("text") is not None:
             result += f"\n\nPosted text ({e['effect']}, adjusted to your note):\n\n{e['text']}"

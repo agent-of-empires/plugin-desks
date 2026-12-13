@@ -151,7 +151,7 @@ def job_session(s):
 def job_group(it):
     st = it.get("state") or "active"
     if st in ("open", "failed"):
-        return "need"
+        return "task" if (it.get("card") or {}).get("kind") == "task" else "need"
     return "done" if st in (*flow.ENDED, "set_aside") else "wait"
 
 
@@ -276,7 +276,8 @@ class ReviewWorker(Worker):
         x = {**self.page_card(c), **self.placed(c["key"])}
         self.project(c)
         out = {k: c[k] for k in ("key", "title", "url", "repo", "author", "state", "result", "updatedAt", "session",
-                                 "setAsideAt", "card", "decision") if c.get(k) not in (None, "", [], {})}
+                                 "setAsideAt", "card", "decision", "updates", "lastUpdate")
+               if c.get(k) not in (None, "", [], {})}
         if c.get("kind") != "ci":
             out["num"] = c.get("num")
         else:
@@ -317,7 +318,7 @@ class ReviewWorker(Worker):
         (cards back from the reviewer first until opened), In progress with his own follow-ups
         first, Done and set aside newest first."""
         rank = {k: i for i, k in enumerate(self.store.data["orch"]["order"])}
-        groups = {"need": [], "wait": [], "done": []}
+        groups = {"need": [], "task": [], "wait": [], "done": []}
         for c in self.store.items.values():
             x = {**c, **self.placed(c["key"])}
             groups[job_group(c) if c.get("job") else page.group_of(x)].append(c)
@@ -331,7 +332,7 @@ class ReviewWorker(Worker):
         done = sorted(groups["done"], key=lambda c: str(c.get("doneAt") or c.get("setAsideAt") or (c.get("closed") or {}).get("at")
                                                          or c.get("updatedAt") or ""), reverse=True)
         out = {}
-        for i, c in enumerate(need + wait + done):
+        for i, c in enumerate(need + groups["task"] + wait + done):
             out[c["key"]] = self.page_item(c, i)
         return out
 
@@ -342,7 +343,8 @@ class ReviewWorker(Worker):
         return flow.buttons(self.desk, c) if c else []
 
     def needs_you(self):
-        return [it for it in self.page_items().values() if it.get("group") == "need"]
+        # the overview counts the maintainer's tasks with what needs him
+        return [it for it in self.page_items().values() if it.get("group") in ("need", "task")]
 
     def session_lines(self):
         return self.desk_sessions()

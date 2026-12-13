@@ -61,6 +61,10 @@ name = "build.item.put"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "build.item.update"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "build.card.drop"
 timeout_ms = 10000
 
@@ -150,6 +154,10 @@ timeout_ms = 60000
 
 [[provider_calls]]
 name = "review.item.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.item.update"
 timeout_ms = 10000
 
 [[provider_calls]]

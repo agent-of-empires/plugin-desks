@@ -279,22 +279,23 @@ class WorkerContract(unittest.TestCase):
         evs = host.command("build.events", {}, "h-ev2")["events"]
         self.assertIn(("session_file", "plan"), [(e["type"], e.get("file")) for e in evs])
         put = host.command("build.card.put", {"key": "w1", "kind": "question", "body": "Two files.", "from": "plan",
-                                              "stage": "plan", "rec": "approve_plan",
-                                              "options": [{"id": "approve_plan", "label": "Approve plan"},
-                                                          {"id": "send_back", "label": "Send back", "note": "required"}]},
+                                              "stage": "plan",
+                                              "questions": [{"header": "Plan", "question": "Approve the plan?",
+                                                             "options": [{"label": "Approve plan"}, {"label": "Send back"}],
+                                                             "rec": "Approve plan"}]},
                            "h-plan")
         self.assertTrue(put["ok"], put)
         p = self.page(host, lambda p: (p["items"][0].get("card") or {}).get("kind") == "question")
         self.assertEqual(p["items"][0]["stage"], "plan")
         host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
         p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "question")
-        self.click(host, p["focus"], "pick", choice="approve_plan")
+        self.click(host, p["focus"], "submit", answers={"q1": {"picks": ["Approve plan"]}})
         self.page(host, lambda p: p["items"][0]["state"] == "decided")
         host.command("build.decision.take", {"key": "w1"}, "h-take2")
         out = host.command("build.session.answer", {"key": "w1"}, "h-answer")
         self.assertTrue(out["ok"], out)
         host.seen(lambda m: m.get("method") == "sessions.message.send" and m["params"]["session_id"] == "sess-1"
-                  and "answers/1-approve_plan.md" in m["params"]["message"])
+                  and "answers/1-submit.md" in m["params"]["message"])
 
         # the PR card: the fake gh refuses the write, so the command says so and nothing changes
         (folder / "pr.json").write_text(json.dumps({"title": "feat: a thing", "body": "Adds it.", "head": HEAD}))

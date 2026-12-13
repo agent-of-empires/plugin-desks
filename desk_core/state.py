@@ -12,7 +12,7 @@ SUMMARY = ("key", "ref", "title", "url", "num", "repo", "author", "stage", "stat
            "session", "setAsideAt", "closedAt", "sessionGone", "by",
            # what a desk's own worker says of an item for the page (docs/framework.md "The page schema"):
            # its group and status when the state alone does not say them, related items, a badge
-           "group", "status", "chip", "related", "badge")
+           "group", "status", "chip", "related", "badge", "lastUpdate")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DECISION = ("action", "label", "note", "at", "takenAt")
 DETAILS_MAX = 6
@@ -64,11 +64,15 @@ def full(desk, it, buttons):
         out["card"] = {"kind": c.get("kind"), "n": c.get("n"), "body": c.get("body") or "",
                        **({"shown": shown} if shown else {}),
                        **({"choices": c["choices"]} if c.get("choices") else {}),
+                       **({"questions": c["questions"]} if c.get("questions") else {}),
+                       **({"steps": c["steps"]} if c.get("steps") else {}),
                        **({"ticks": c["ticks"]} if c.get("ticks") else {}),
                        **({"cut": True} if c.get("cut") else {}),
                        "actions": buttons(it)}
     if it.get("idea"):
         out["idea"] = it["idea"]
+    if it.get("updates"):
+        out["updates"] = it["updates"][-30:]
     out["history"] = [{k: h.get(k) for k in ("kind", "n", "action", "label", "choice", "note", "result", "at")
                        if h.get(k)}
                       for h in (it.get("history") or [])][-12:]
@@ -123,6 +127,8 @@ def build(desk, data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None
     f = payload["focus"]
     if f and size(payload) > limit:
         f["history"] = f["history"][-3:]
+        if f.get("updates"):
+            f["updates"] = f["updates"][-5:]
     if f and f.get("card") and size(payload) > limit:
         c = f["card"]
         c["body"] = clip(c["body"], 1500)

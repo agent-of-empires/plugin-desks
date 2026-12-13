@@ -14,7 +14,8 @@ from tests.review.compat import Worker, commands
 from tests.review.helpers import REPO, FakeGh
 
 RULES = "## Sessions\n- Keep at most 3 desk sessions at a time, yourself included."
-OPTS = [{"id": "rerun", "label": "Rerun it", "note": "optional"}, {"id": "leave", "label": "Leave it", "note": "none"}]
+QS = [{"header": "CI", "question": "Rerun it?", "options": [{"label": "Rerun it"}, {"label": "Leave it"}], "rec": "Rerun it"}]
+PICK = {"answers": {"q1": {"picks": ["Rerun it"]}}}
 
 
 class Jobs(unittest.TestCase):
@@ -56,15 +57,14 @@ class Jobs(unittest.TestCase):
         self.assertEqual(self.run_("state", key="j1")["item"]["key"], "j1")
 
     def test_a_question_card_waits_for_a_pick_and_with_no_session_it_is_the_orchestrators(self):
-        out = self.run_("card.put", kind="question", title="Rerun CI on main?", body="Two jobs flaked.", options=OPTS,
-                        rec="rerun")
+        out = self.run_("card.put", kind="question", title="Rerun CI on main?", body="Two jobs flaked.", questions=QS)
         self.assertTrue(out["ok"], out)
         key = out["key"]
         self.assertEqual(self.w.page_items()[key]["group"], "need")
         acts = flow.buttons(self.w.desk, self.w.store.items[key])
-        self.assertEqual([(a["action"], a.get("choice")) for a in acts],
-                         [("pick", "rerun"), ("pick", "leave"), ("set_aside", None)])
-        self.assertEqual(self.click(key, "pick", choice="rerun"), "")
+        self.assertEqual([a["action"] for a in acts], ["submit", "set_aside"])
+        self.assertIn("Answer every question first", self.click(key, "submit"))
+        self.assertEqual(self.click(key, "submit", **PICK), "")
         self.assertEqual(self.w.store.items[key]["state"], "decided")
         out = self.run_("decision.take", key=key)
         self.assertTrue(out["ok"], out)
@@ -72,8 +72,21 @@ class Jobs(unittest.TestCase):
         self.assertEqual((self.w.store.items[key]["state"], self.w.store.items[key]["card"]), ("active", None))
         self.assertFalse(self.w.gh.writes if hasattr(self.w.gh, "writes") else [])
 
+    def test_a_task_is_its_own_group_and_an_update_is_on_the_item(self):
+        out = self.run_("card.put", kind="task", title="Sign in", body="Run grok login on your Mac.",
+                        steps=[{"text": "Sign in", "command": "grok login"}])
+        self.assertTrue(out["ok"], out)
+        key = out["key"]
+        page = self.w.page_items()[key]
+        self.assertEqual(page["group"], "task")
+        self.assertEqual([x["key"] for x in self.w.needs_you()], [key])  # the overview counts it
+        self.assertTrue(self.run_("item.update", key=key, text="Waiting on the sign-in.")["ok"])
+        self.assertEqual(self.w.page_items()[key]["updates"][-1]["text"], "Waiting on the sign-in.")
+        self.assertEqual(self.click(key, "done"), "")
+        self.assertEqual(self.run_("decision.take", key=key)["steps"], [])
+
     def test_a_question_goes_on_a_job_item_not_a_review_card(self):
-        out = self.run_("card.put", key=f"{REPO}#17", kind="question", body="b", options=OPTS)
+        out = self.run_("card.put", key=f"{REPO}#17", kind="question", body="b", questions=QS)
         self.assertIn("is a review card", out["error"])
 
     def test_a_session_taken_on_in_another_profile_is_tracked_counted_and_answered(self):
@@ -94,16 +107,16 @@ class Jobs(unittest.TestCase):
         (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "session_file"]
         self.assertEqual((ev["key"], ev["file"]), ("j1", "question"))
         # a pick and its note into it
-        out = self.run_("card.put", key=key, kind="question", body="Whole matrix?", options=OPTS, session="A1")
+        out = self.run_("card.put", key=key, kind="question", body="Whole matrix?", questions=QS, session="A1")
         self.assertTrue(out["ok"], out)
-        self.click(key, "pick", choice="rerun", note="Only the linux jobs.")
+        self.click(key, "submit", note="Only the linux jobs.", **PICK)
         out = self.run_("decision.take", key=key)
         self.assertEqual([s["command"] for s in out["steps"]], ["review.session.answer"])
         self.assertTrue(self.run_("session.answer", key=key)["ok"])
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "other", "send", "A1"])
-        text = (d / "answers" / "1-rerun.md").read_text()
-        self.assertIn("The maintainer picked Rerun it.", text)
+        text = (d / "answers" / "1-submit.md").read_text()
+        self.assertIn("Answer: Rerun it", text)
         self.assertIn("Only the linux jobs.", text)
         # gone from aoe: the item notes it
         self.aoe["other"] = []

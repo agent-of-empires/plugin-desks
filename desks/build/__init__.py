@@ -28,8 +28,10 @@ KINDS = [
     # and the quota floor, and checks the issue is open and the repository has a project here
     Kind("start", "Start", [Button("start", "Start", "go"), Button("not_now", "Not now", group="aside", aside=True),
                             *DROP]),
-    # a plan to approve, a choice, a demo to look at, or a one-off job to go ahead with
+    # a form of 1 to 4 questions: a plan to approve, choices, a demo to look at, a one-off job to go
+    # ahead with; and a task only the maintainer can do
     question.kind(DROP),
+    question.task_kind(DROP),
     Kind("pr", "Open PR", [Button("open_pr", "Open PR", "go", when=lambda it: not has_pr(it)),
                            Button("open_draft", "Open as draft", when=lambda it: not has_pr(it)),
                            Button("pr_ready", "Mark ready for review", "go",
@@ -60,7 +62,7 @@ EFFECTS = [
 
 PLANS = {
     "start": ["work_start"],
-    "pick": question.plan,
+    **question.PLANS,
     **{a: ["answer"] for a in ("edit_pr", "change_reply", "leave_reply")},
     "open_pr": ["post_pr", "answer"], "open_draft": ["post_pr", "answer"],
     "post_reply": ["post_reply", "answer"],
@@ -72,14 +74,9 @@ PLANS = {
 FROM = {"pr": "pr", "reply": "reply"}  # the session file each of these cards shows
 
 
-def upgrade(data):
-    """Plan, Decision and Demo cards from older stores read as question cards, and so do the
-    decisions on them and the ones in history; stage ids stay (they are labels now)."""
-    for it in (data.get("items") or {}).values():
-        question.upgrade_card(it.get("card"), it.get("decision"), it.get("session"))
-        d = it.get("decision") or {}
-        if not it.get("card") and d.get("card"):  # a decision taken on an old card
-            question.upgrade_card(d["card"], d, it.get("session"))
+# Plan, Decision and Demo cards and one-question cards from older stores read as one-question
+# forms, and so do the decisions on them; stage ids stay (they are labels now)
+upgrade = question.upgrade
 
 
 def read_issue(w, repo, num):

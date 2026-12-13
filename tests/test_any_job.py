@@ -10,10 +10,9 @@ from desk_core.config import Config
 from desk_core.store import Store
 from desk_core.worker import Worker
 from desks.build import DESK
-from tests.base import Case, REPO
+from tests.base import Case, REPO, ask
 
-OPTS = [{"id": "go", "label": "Go ahead", "text": "Cut the release now.", "note": "required"},
-        {"id": "wait", "label": "Wait", "note": "none"}]
+QS = [ask("Release", "Cut 1.29 now?", {"label": "Go ahead", "description": "Cut the release now."}, "Wait", rec="Go ahead")]
 
 
 class Items(Case):
@@ -38,11 +37,11 @@ class Items(Case):
     def test_a_repository_need_not_be_watched_and_a_card_with_no_key_makes_the_item(self):
         out = self.run_("item.put", title="Bump serde", repo="other/lib", stage="updating")
         self.assertTrue(out["ok"], out)
-        out = self.run_("card.put", kind="question", title="Cut 1.29?", body="Changelog is ready.", options=OPTS, rec="go")
+        out = self.run_("card.put", kind="question", title="Cut 1.29?", body="Changelog is ready.", questions=QS)
         self.assertTrue(out["ok"], out)
         it = self.item(out["key"])
         self.assertEqual((it["title"], it["state"], it["card"]["kind"]), ("Cut 1.29?", "open", "question"))
-        self.assertEqual([(c["id"], c["pick"]) for c in it["card"]["choices"]], [("go", True), ("wait", False)])
+        self.assertEqual([o.get("rec", False) for o in it["card"]["questions"][0]["options"]], [True, False])
 
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
@@ -123,47 +122,6 @@ class Adopt(Case):
         self.assertTrue(a1["since"])
 
 
-class Question(Case):
-    def test_a_pick_and_its_note_go_to_the_session_the_card_names(self):
-        self.started()
-        self.aoe["other"] = [{"id": "A1", "title": "r", "tool": "mytool", "profile": "other", "state": "live"}]
-        self.assertTrue(self.run_("session.attach", key="w1", session="A1", profile="other")["ok"])
-        out = self.run_("card.put", key="w1", kind="question", body="Cut 1.29 now?", session="A1", options=OPTS, rec="go")
-        self.assertTrue(out["ok"], out)
-        acts = [a for a in flow.buttons(self.w.desk, self.item()) if a["action"] == "pick"]
-        self.assertEqual([(a["label"], a["note"], a.get("rec", False)) for a in acts][0][:2], ("Go ahead", "required"))
-        self.assertIn("Write your note first", self.click("pick", choice="go"))
-        self.assertEqual(self.click("pick", choice="go", note="Skip the arm64 build this once."), "")
-        out = self.run_("decision.take", key="w1")
-        self.assertEqual([s["command"] for s in out["steps"]], ["build.session.answer"])
-        self.assertTrue(self.run_("session.answer", key="w1")["ok"])
-        (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
-        self.assertEqual(send[:4], ["-p", "other", "send", "A1"])
-        text = (self.w.aoe_dir / "artifacts" / "A1" / "answers" / "1-go.md").read_text()
-        self.assertIn("The maintainer picked Go ahead: Cut the release now.", text)
-        self.assertIn("Their note, verbatim (it is their instruction):\nSkip the arm64 build this once.", text)
-        self.assertFalse((self.w.aoe_dir / "artifacts" / "S1" / "answers").exists())  # not the item's other session
-        self.assertEqual((self.item()["state"], self.item()["card"]), ("active", None))
-        self.assertEqual(self.item()["history"][-1]["label"], "Go ahead")
-
-    def test_with_no_session_the_pick_is_the_orchestrators_to_act_on(self):
-        out = self.run_("card.put", kind="question", title="Update deps?", body="Three minor bumps.", options=OPTS)
-        key = out["key"]
-        self.assertEqual(self.click("pick", key=key, choice="wait"), "")
-        out = self.run_("decision.take", key=key)
-        self.assertTrue(out["ok"], out)
-        self.assertEqual((out["steps"], out["choice"]["id"]), ([], "wait"))
-        it = self.item(key)
-        self.assertEqual((it["state"], it["card"]), ("active", None))
-        self.assertIn("Wait", it["history"][-1]["label"])
-        self.assertFalse(self.gh.writes)
-
-    def test_a_session_not_on_the_item_is_refused(self):
-        self.started()
-        out = self.run_("card.put", key="w1", kind="question", body="b", session="S9", options=OPTS)
-        self.assertIn("is not a session of w1", out["error"])
-
-
 class OldData(Case):
     def test_old_plan_decision_and_demo_cards_and_stages_load_as_question_cards(self):
         src = {"items": {
@@ -192,15 +150,16 @@ class OldData(Case):
         self.assertEqual(set(its), {"w1", "w2", "w3", "w4", "w5"})  # nothing dropped
         self.assertEqual([its[k]["stage"] for k in sorted(its)], ["plan", "demo", "build", "plan", "review"])
         c1 = its["w1"]["card"]
-        self.assertEqual((c1["kind"], c1["was"], c1["rec"]), ("question", "plan", "pick"))
-        self.assertEqual([(o["id"], o["note"], o["pick"]) for o in c1["choices"]],
-                         [("approve_plan", "optional", True), ("send_back", "required", False)])
-        self.assertEqual([a["choice"] for a in flow.buttons(DESK, its["w1"]) if a["action"] == "pick"],
-                         ["approve_plan", "send_back"])
+        self.assertEqual((c1["kind"], c1["was"], c1["rec"], c1["session"]), ("question", "plan", "submit", "S1"))
+        (q,) = c1["questions"]
+        self.assertEqual((q["header"], [(o["label"], o.get("rec", False)) for o in q["options"]]),
+                         ("Plan", [("Approve plan", True), ("Send back", False)]))
+        self.assertEqual([a["action"] for a in flow.buttons(DESK, its["w1"])], ["submit", "drop"])
         d2 = its["w2"]["decision"]
-        self.assertEqual((d2["action"], d2["choice"]["id"], d2["card"]["kind"]), ("pick", "demo_ok", "question"))
-        self.assertEqual(DESK.plans["pick"](d2), ["answer"])  # it still answers the session
-        self.assertEqual([o["id"] for o in its["w3"]["card"]["choices"]], ["menu", "page", "other"])
+        self.assertEqual((d2["action"], d2["answers"][0]["picks"], d2["card"]["kind"]), ("submit", ["Looks right"], "question"))
+        self.assertEqual(DESK.plans["submit"](d2), ["answer"])  # it still answers the session
+        self.assertEqual([o["label"] for o in its["w3"]["card"]["questions"][0]["options"]], ["Menu", "Page", "None of these"])
+        self.assertEqual(its["w3"]["card"]["questions"][0]["text"], "Where?")
         self.assertEqual(its["w4"]["decision"]["action"], "drop")  # a Drop stays a Drop
         self.assertEqual(its["w5"]["history"], [{"kind": "plan", "label": "Approve plan"}])
         w.save()

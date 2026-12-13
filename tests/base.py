@@ -23,6 +23,22 @@ def issue_of(n, state="open", title=None):
             "html_url": f"https://github.com/{REPO}/issues/{n}"}
 
 
+def ask(header, question, *options, rec=None, multi=False):
+    """A question of a question card: options are labels or {"label", "description"}."""
+    return {"header": header, "question": question, "options": [o if isinstance(o, dict) else {"label": o} for o in options],
+            **({"rec": rec} if rec else {}), **({"multi": True} if multi else {})}
+
+
+def answers(*each):
+    """Submit's params: per question a label, a list of labels, or {"other": text} (and "picks")."""
+    return {"answers": {f"q{i}": a if isinstance(a, dict) else {"picks": [a] if isinstance(a, str) else list(a)}
+                        for i, a in enumerate(each, 1)}}
+
+
+PLAN_Q = ask("Plan", "Approve the plan?", {"label": "Approve plan", "description": "Build it as planned."}, "Send back",
+             rec="Approve plan")
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

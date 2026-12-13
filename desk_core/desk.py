@@ -48,6 +48,9 @@ class Button:
     variants: Optional[Callable] = None  # variants(item) -> [(id, label)]: one more button each, no note needed
     states: tuple = ("open", "failed")  # the item states it is offered in
     on_note: bool = False  # the filled button while a note is typed (Send back), over the recommended one
+    # the card is a form: form(card, answers) -> (the answers as the decision keeps them, None) or
+    # (None, why not); the click carries "answers" and records nothing until they are whole
+    form: Optional[Callable] = None
     # its label as the ticks stand: {"some": "Approve and dismiss {names}'s review", "none": "Tick a
     # review first", "hide": True to leave it out with none ticked}; {names}, {n} and {s} are filled
     ticked: Optional[dict] = None
@@ -65,6 +68,8 @@ class Button:
         for flag in ("aside", "on_note"):
             if getattr(self, flag):
                 out[flag] = True
+        if self.form:
+            out["form"] = True
         if self.ticks:
             out["ticks"] = self.ticks
         if self.ticked:
@@ -90,7 +95,7 @@ class Kind:
     label: str
     buttons: list
     shown: list = field(default_factory=list)
-    choices: bool = False  # the card carries 2 to 6 choices, one button each
+    choices: bool = False  # the card carries 2 to 4 choices, one button each
     media: bool = False  # the card shows the session's media pick
     ticks: bool = False  # the card carries a checklist; the decision records the ticked ids
     fact: bool = False  # the desk's facts write these cards; factCards turns them off per repository

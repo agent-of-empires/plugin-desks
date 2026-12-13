@@ -402,6 +402,25 @@ def put_item(w, p):
             "note": "write its card when it needs the maintainer, or attach a session to it"}
 
 
+UPDATES_MAX, UPDATE_MAX = 30, 300
+
+
+def update_item(w, p):
+    """A dated line on the item's feed of updates: a result or progress, for the maintainer to
+    read on its page; no card, no click. The feed keeps its last 30."""
+    item = w.item(p)
+    text = " ".join(str(p.get("text") or "").split())
+    if not text:
+        raise CommandError("text: the update, a short plain line")
+    if len(text) > UPDATE_MAX:
+        raise CommandError(f"text: at most {UPDATE_MAX} characters ({len(text)} sent); say the rest on a card or in "
+                           "the session")
+    at = iso(w.now())
+    item["updates"] = [*(item.get("updates") or []), {"at": at, "text": text}][-UPDATES_MAX:]
+    item["lastUpdate"] = at  # not updatedAt: a card being read stays the one clicked on
+    return {"ok": True, "key": item["key"], "updates": len(item["updates"])}
+
+
 def put_card(w, p):
     """Write the item's card (with "kind"), create an item (no key), or change the open card's note,
     body or rec. The core checks the shape; the desk's check_card the rest."""
@@ -425,7 +444,10 @@ def put_card(w, p):
         raise CommandError(f"kind: one of {', '.join(k.id for k in desk.kinds)}")
     stage = stage_of(p)
     warnings = []
-    card = {"kind": kind.id, "body": cut_at_line(text_of(p.get("body"), BODY_MAX * 2, "body"), BODY_MAX),
+    own = kind.id in ("question", "task")  # the core's kinds: their shape is checked here alone
+    # a question card's questions say it all; its body is optional context
+    optional = kind.id == "question" and not (isinstance(p.get("body"), str) and p["body"].strip())
+    card = {"kind": kind.id, "body": "" if optional else cut_at_line(text_of(p.get("body"), BODY_MAX * 2, "body"), BODY_MAX),
             "asOf": iso(w.now())}
     shown = {}
     for s in kind.shown:
@@ -438,14 +460,16 @@ def put_card(w, p):
     if shown:
         card["shown"] = shown
     if kind.id == "question":
-        card["choices"] = question.options(p)
-        if any(c["pick"] for c in card["choices"]):
-            card["rec"] = "pick"
+        card["questions"] = question.questions(p)
+        card["rec"] = "submit"
+    elif kind.id == "task":
+        card["steps"] = question.steps(p)
+        card["rec"] = "done"
     elif kind.choices:
         card["choices"] = choices_of(p)
     if kind.ticks:
         card["ticks"] = ticks_of(p)
-    if p.get("rec") is not None and kind.id != "question":
+    if p.get("rec") is not None and not own:
         if p["rec"] not in {b.action for b in kind.buttons}:
             raise CommandError(f"rec: one of {', '.join(b.action for b in kind.buttons)}")
         card["rec"] = p["rec"]
@@ -454,14 +478,14 @@ def put_card(w, p):
         item = new_item(w, p)
     if p.get("from") is not None:
         card["source"] = w.source(item, str(p["from"]), str(p.get("session") or "") or None)
-    if kind.id == "question" and p.get("session") and not card.get("source"):
+    if own and p.get("session") and not card.get("source"):
         sid = str(p["session"])
         if sid not in {s["session"] for s in w.item_sessions(item)}:
             raise CommandError(f"session: {sid} is not a session of {item['key']}; attach it first")
         card["session"] = sid
     if "media" in p:  # a pick of the session's own files, on any card
         card["media"], warnings = media_of(w, item, p, (card.get("source") or {}).get("session") or card.get("session"))
-    if kind.id != "question":
+    if not own:
         card = desk.check_card(w, item, card, p)
     if not item.get("title"):
         raise CommandError("title: what the item is, in a line")
@@ -489,12 +513,7 @@ def place(w, item, p):
     if isinstance(p.get("body"), str) and p["body"].strip():
         c["body"] = cut_at_line(p["body"].strip(), BODY_MAX)
     if p.get("rec") is not None and c["kind"] == "question":
-        ids = {x["id"] for x in c.get("choices") or []}
-        if str(p["rec"]) not in ids:
-            raise CommandError(f"rec: one of the option ids ({', '.join(sorted(ids))})")
-        for x in c["choices"]:
-            x["pick"] = x["id"] == str(p["rec"])
-        c["rec"] = "pick"
+        raise CommandError("rec: a question card recommends an option per question; send the card again to change it")
     elif p.get("rec") is not None:
         k = w.desk.kind(c["kind"])
         if p["rec"] not in {b.action for b in k.buttons}:
@@ -680,7 +699,7 @@ def instructions_put(w, p):
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 10000), "state": (state, 10000), "view.set": (view_set, 10000),
-    "item.put": (put_item, 10000), "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
+    "item.put": (put_item, 10000), "item.update": (update_item, 10000), "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
     "decision.take": (flow.take, 10000), "decision.fail": (flow.fail, 10000),
     "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "github.read": (github_read, 10000), "instructions.put": (instructions_put, 10000),

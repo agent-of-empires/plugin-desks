@@ -62,7 +62,9 @@ CI = Kind("ci", "Fork CI", [
 ], ticks=True, fact=True)
 
 # a job item's card (key "j12"): any one-off work the orchestrator takes on, answered by a pick
-QUESTION = question.kind([Button("set_aside", "Set aside", group="aside", note="none", aside=True)])
+ASIDE = Button("set_aside", "Set aside", group="aside", note="none", aside=True)
+QUESTION = question.kind([ASIDE])
+TASK = question.task_kind([ASIDE])
 
 EFFECTS = [
     question.effect("review"),
@@ -76,12 +78,12 @@ EFFECTS = [
 ]
 
 ACTIONS = [*EVENTS, "merge_admin", "dismiss_stale", *COMMENT_ACTIONS, "merge", "ci_approve"]
-PLANS = {**{a: plan_of({"action": a}) for a in ACTIONS}, "pick": question.plan}
+PLANS = {**{a: plan_of({"action": a}) for a in ACTIONS}, **question.PLANS}
 
 
 def job_card(w, it, card, p):
-    """A job item holds question cards; review cards are keyed by their PR or issue."""
-    raise commands.CommandError(f"{it.get('key')} is a job item: it takes a question card; a {card['kind']} card "
+    """A job item holds question and task cards; review cards are keyed by their PR or issue."""
+    raise commands.CommandError(f"{it.get('key')} is a job item: it takes a question or task card; a {card['kind']} card "
                                 "goes on its PR or issue (key owner/repo#N)")
 
 
@@ -98,9 +100,9 @@ DESK = Desk(
     id="review", title="Review desk", prefix="review", icon="git-pull-request", orch_title="Review orchestrator",
     about="The PRs and issues that need you, each with a review session's draft; only what you click posts.",
     imports=("dev.njbrake.review-desk",), group="Review desk", issues_url=ISSUES,
-    stages=[("review", "Review")], kinds=[PR, STALE, ISSUE, MERGE, CI, QUESTION], effects=EFFECTS, plans=PLANS,
+    stages=[("review", "Review")], kinds=[PR, STALE, ISSUE, MERGE, CI, QUESTION, TASK], effects=EFFECTS, plans=PLANS,
     roles=[Role("review", [File("results")])], facts=Facts(lambda w, repo: None, lambda w, f: None),
-    check_card=job_card, new_item=None, finished=finished, item_prefix="j",
+    check_card=job_card, new_item=None, finished=finished, item_prefix="j", upgrade=question.upgrade,
     rules=brief.RULES, commands_help="", setup=brief.SETUP, own_rules=True, hidden=("closed",), skip_kinds={"pr": "Pull request", "issue": "Issue"},
     overrides={"state": commands.state, "card.put": (commands.put_card, 60000), "card.drop": commands.drop,
                "session.attach": commands.attach, "session.forget": commands.forget,
