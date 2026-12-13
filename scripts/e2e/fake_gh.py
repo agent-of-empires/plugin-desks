@@ -2,18 +2,15 @@
 """A fake `gh` for the end-to-end rig. Nothing reaches GitHub.
 
 State lives in the rig directory given by $E2E_STATE (the wrapper the rig writes bakes it in):
-  gh-routes.json   fixture JSON keyed by API path (query sorted, per_page/page dropped)
-  gh-control.json  {"latency_ms": {"read": 0, "write": 0}, "slow_match": "",  (latency only for targets holding it)
-                    "fail": [{"method": "POST", "match": "/reviews", "message": "...", "times": 1}]}
+  github.json      the repository, its issues and pull requests (scripts/e2e/fixture.py writes it)
   gh-calls.jsonl   every invocation (argv, time)
   gh-reads.jsonl   every GET answered: path, status (200, or 304 for an If-None-Match that
-                   still matches), time; the spec counts a read pass's requests here
-  gh-writes.jsonl  every write: reviews, comments, dismissals, labels, closes, run approvals, merges
+                   still matches), time
+  gh-writes.jsonl  every write: a PR opened (with its title and body), a PR closed, a merge
 
-Writes change the routes the way GitHub would (a posted review is listed by the reviews
-endpoint, a dismissal marks the review DISMISSED, a merge closes the PR), so the worker's
-"already posted" checks and later reads see them. Approving a run that is not from a fork
-pull request fails with GitHub's own 403 message.
+It answers as GitHub would: any build/ branch exists, at a head derived from its name (the
+work session's push); a PR opened from one is listed open, and the reviewer approves it at its
+head at once; a merge closes it with merged_at, so the desk's next read sees it merged.
 """
 import fcntl
 import hashlib
@@ -24,9 +21,10 @@ import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from urllib.parse import parse_qs
 
 STATE = os.environ["E2E_STATE"]
-ME = "alice"
+INCLUDE = "-i" in sys.argv or "--include" in sys.argv  # gh api -i: the status line and headers too
 
 
 def path(name):
@@ -43,31 +41,18 @@ def append(name, obj):
 
 
 @contextmanager
-def locked():
+def github():
+    """The fake GitHub, locked for one call; saved when the call changed it."""
     with open(path("gh.lock"), "a") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
-        yield
-
-
-def load(name, default):
-    try:
-        with open(path(name)) as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return default
-
-
-def save(name, obj):
-    tmp = path(name + ".tmp")
-    with open(tmp, "w") as f:
-        json.dump(obj, f)
-    os.replace(tmp, path(name))
-
-
-def norm(p):
-    base, _, q = p.partition("?")
-    parts = sorted(x for x in q.split("&") if x and not re.match(r"(per_page|page|sort|direction)=", x))
-    return base + ("?" + "&".join(parts) if parts else "")
+        with open(path("github.json")) as f:
+            data = json.load(f)
+        before = json.dumps(data, sort_keys=True)
+        yield data
+        if json.dumps(data, sort_keys=True) != before:
+            with open(path("github.json.tmp"), "w") as f:
+                json.dump(data, f, indent=1)
+            os.replace(path("github.json.tmp"), path("github.json"))
 
 
 def fail(msg, code=1):
@@ -75,96 +60,96 @@ def fail(msg, code=1):
     sys.exit(code)
 
 
-def control(kind, method, target):
-    """Apply the configured latency, and fail when a matching failure is armed."""
-    with locked():
-        ctl = load("gh-control.json", {})
-        rules = ctl.get("fail") or []
-        hit = None
-        for r in rules:
-            if (r.get("method", method) == method and r.get("match", "") in target
-                    and r.get("times", 1) != 0):
-                hit = r
-                if r.get("times", 1) > 0:
-                    r["times"] = r.get("times", 1) - 1
-                break
-        if hit:
-            save("gh-control.json", ctl)
-    delay = ((ctl.get("latency_ms") or {}).get(kind) or 0) / 1000
-    if delay and ctl.get("slow_match", "") in target:
-        time.sleep(delay)
-    if hit:
-        fail(hit.get("message") or "gh: injected failure (HTTP 500)")
+def not_found(p):
+    if INCLUDE:
+        print('HTTP/2.0 404 Not Found\r\n\r\n{"message": "Not Found"}')
+    fail(f"gh: Not Found (HTTP 404) [fake gh: no route for {p}]")
 
 
-def read(p):
-    key = norm(p)
-    page = int((re.search(r"(?:\?|&)page=(\d+)", p) or [0, 1])[1])
-    routes = load("gh-routes.json", {})
-    if key in routes:
-        v = routes[key]
-        return [] if page > 1 and isinstance(v, list) else v
-    base = key.partition("?")[0]
-    if base.endswith(("/check-runs", "/status")) or "/actions/runs" in base:
-        return {}
-    if re.search(r"/rules/branches/", base):
+def head_of(repo, branch):
+    """A pushed branch's head: fixed by its name, so the work session's pr.json can name it."""
+    return hashlib.sha1(f"{repo}:{branch}".encode()).hexdigest()
+
+
+def read(data, p):
+    base, _, q = p.partition("?")
+    query = {k: v[-1] for k, v in parse_qs(q).items()}
+    if int(query.get("page") or 1) > 1:
         return []
-    if base.endswith(("/reviews", "/comments", "/files", "/commits", "/members", "/pulls", "/issues", "/labels")):
+    if base == "user":
+        return {"login": data["me"], "type": "User"}
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)(?:/(.*))?", base)
+    if not m or m.group(1) not in data["repos"]:
+        not_found(p)
+    repo, rest, r = m.group(1), m.group(2) or "", data["repos"][m.group(1)]
+    if not rest:
+        return r["info"]
+    if re.fullmatch(r"issues/\d+", rest):
+        return r["issues"].get(rest.split("/")[1]) or not_found(p)
+    if re.fullmatch(r"issues/\d+/comments", rest):
         return []
-    fail(f"gh: Not Found (HTTP 404) [fake gh: no route for {key}]")
+    if rest.startswith("branches/"):
+        branch = rest[len("branches/"):]
+        if branch != "main" and not branch.startswith("build/"):
+            not_found(p)
+        return {"name": branch, "commit": {"sha": head_of(repo, branch)}, "protected": branch == "main"}
+    if rest == "pulls":
+        prs = [x for x in r["pulls"].values() if query.get("state", "open") in ("all", x["state"])]
+        if query.get("head"):
+            prs = [x for x in prs if f"{repo.split('/')[0]}:{x['head']['ref']}" == query["head"]]
+        return [{k: v for k, v in x.items() if k != "reviews"} for x in prs]
+    m = re.fullmatch(r"pulls/(\d+)(/reviews)?", rest)
+    if m:
+        pr = r["pulls"].get(m.group(1)) or not_found(p)
+        return pr["reviews"] if m.group(2) else {k: v for k, v in pr.items() if k != "reviews"}
+    if rest.startswith("rules/branches/"):
+        return []
+    if re.fullmatch(r"commits/\w+/check-runs", rest):
+        return {"total_count": 1, "check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]}
+    if re.fullmatch(r"commits/\w+/status", rest):
+        return {"state": "success", "statuses": []}
+    not_found(p)
 
 
-STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED"}
+def open_pr(data, repo, body):
+    r = data["repos"][repo]
+    branch = (body or {}).get("head") or ""
+    if not branch.startswith("build/"):
+        fail(f"gh: Validation Failed: head {branch!r} does not exist (HTTP 422)")
+    if any(x["head"]["ref"] == branch and x["state"] == "open" for x in r["pulls"].values()):
+        fail(f"gh: Validation Failed: A pull request already exists for acme:{branch}. (HTTP 422)")
+    num = r["next"]
+    r["next"] += 1
+    head = head_of(repo, branch)
+    pr = {"number": num, "title": body.get("title") or "", "body": body.get("body") or "", "state": "open",
+          "draft": bool(body.get("draft")), "merged": False, "merged_at": None, "closed_at": None,
+          "html_url": f"https://github.com/{repo}/pull/{num}", "user": {"login": data["me"], "type": "User"},
+          "head": {"ref": branch, "sha": head, "repo": {"full_name": repo}},
+          "base": {"ref": body.get("base") or "main"}, "mergeable": True, "mergeable_state": "clean",
+          "created_at": now(), "updated_at": now(),
+          # the reviewer approves at once, so the merge card has its approval at the head
+          "reviews": [{"id": num * 10, "user": {"login": data["reviewer"], "type": "User"}, "state": "APPROVED",
+                       "commit_id": head, "submitted_at": now(), "body": ""}]}
+    r["pulls"][str(num)] = pr
+    return {k: v for k, v in pr.items() if k != "reviews"}
 
 
 def write(method, p, body):
-    """Record the write and apply it to the routes."""
-    with locked():
-        routes = load("gh-routes.json", {})
-        seq = load("gh-seq.json", {"id": 9000})
-        seq["id"] += 1
-        rid = seq["id"]
-        save("gh-seq.json", seq)
-        out = {}
-        m = re.match(r"repos/([^/]+/[^/]+)/(.*)$", p)
-        repo, rest = (m.group(1), m.group(2)) if m else ("", p)
-        if method == "POST" and re.fullmatch(r"pulls/\d+/reviews", rest):
-            r = {"id": rid, "user": {"login": ME, "type": "User"}, "state": STATES.get(body.get("event"), "COMMENTED"),
-                 "body": body.get("body", ""), "commit_id": body.get("commit_id", ""), "submitted_at": now(),
-                 "author_association": "OWNER"}
-            routes.setdefault(f"repos/{repo}/{rest}", []).append(r)
-            out = r
-        elif method == "PUT" and re.fullmatch(r"pulls/\d+/reviews/\d+/dismissals", rest):
-            n, review_id = re.findall(r"\d+", rest)
-            for r in routes.get(f"repos/{repo}/pulls/{n}/reviews", []):
-                if str(r.get("id")) == review_id:
-                    r["state"] = "DISMISSED"
-            one = routes.get(f"repos/{repo}/pulls/{n}/reviews/{review_id}")
-            if isinstance(one, dict):
-                one["state"] = "DISMISSED"
-            out = {"id": int(review_id), "state": "DISMISSED"}
-        elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rest):
-            c = {"id": rid, "user": {"login": ME, "type": "User"}, "body": body.get("body", ""),
-                 "created_at": now(), "updated_at": now(), "author_association": "OWNER"}
-            routes.setdefault(f"repos/{repo}/{rest}", []).append(c)
-            out = c
-        elif method == "POST" and re.fullmatch(r"actions/runs/\d+/approve", rest):
-            run_id = int(re.findall(r"\d+", rest)[0])
-            run = None
-            for k, v in routes.items():
-                if "/actions/runs" in k and isinstance(v, dict):
-                    run = next((r for r in v.get("workflow_runs", []) if r.get("id") == run_id), run)
-            src = ((run or {}).get("head_repository") or {}).get("full_name", "").lower()
-            if not run or run.get("event") != "pull_request" or src == repo.lower() \
-                    or run.get("conclusion") != "action_required":
-                fail("gh: This run is not from a fork pull request or queued by the Actions bot (HTTP 403)")
-            run.update({"status": "queued", "conclusion": None})
-        elif method == "PATCH" and re.fullmatch(r"(pulls|issues)/\d+", rest):
-            for k in (f"repos/{repo}/{rest}", f"repos/{repo}/{rest.replace('issues', 'pulls')}"):
-                if isinstance(routes.get(k), dict):
-                    routes[k].update(body or {})
-            out = {"state": (body or {}).get("state")}
-        save("gh-routes.json", routes)
+    with github() as data:
+        m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.*)", p)
+        if not m or m.group(1) not in data["repos"]:
+            not_found(p)
+        repo, rest = m.group(1), m.group(2)
+        if method == "POST" and rest == "pulls":
+            out = open_pr(data, repo, body)
+        elif method == "PATCH" and re.fullmatch(r"pulls/\d+", rest):
+            pr = data["repos"][repo]["pulls"].get(rest.split("/")[1]) or not_found(p)
+            pr.update({k: v for k, v in (body or {}).items() if k in ("state", "title", "body")})
+            if pr["state"] == "closed":
+                pr["closed_at"] = now()
+            out = {k: v for k, v in pr.items() if k != "reviews"}
+        else:
+            fail(f"fake gh: no write {method} {p}")
         append("gh-writes.jsonl", {"t": time.time(), "at": now(), "method": method, "path": p, "body": body})
         return out
 
@@ -174,16 +159,15 @@ def merge(args):
     repo = args[args.index("-R") + 1]
     head = args[args.index("--match-head-commit") + 1]
     how = next((a[2:] for a in args if a in ("--squash", "--merge", "--rebase")), None)
-    admin = "--admin" in args
-    with locked():
-        routes = load("gh-routes.json", {})
-        p = routes.get(f"repos/{repo}/pulls/{n}") or {}
-        if (p.get("head") or {}).get("sha") != head:
+    with github() as data:
+        pr = data["repos"].get(repo, {}).get("pulls", {}).get(n)
+        if not pr or pr["state"] != "open":
+            fail(f"gh: pull request #{n} is not open")
+        if pr["head"]["sha"] != head:
             fail(f"gh: head moved; expected {head[:7]} (HTTP 409)")
-        p.update({"state": "closed", "merged": True})
-        save("gh-routes.json", routes)
-        append("gh-writes.jsonl", {"t": time.time(), "at": now(), "method": "MERGE",
-                                   "path": f"repos/{repo}/pulls/{n}/merge", "body": {"head": head, "how": how, **({"admin": True} if admin else {})}})
+        pr.update({"state": "closed", "merged": True, "merged_at": now(), "closed_at": now()})
+        append("gh-writes.jsonl", {"t": time.time(), "at": now(), "method": "MERGE", "path": f"repos/{repo}/pulls/{n}/merge",
+                                   "body": {"head": head, "how": how, **({"admin": True} if "--admin" in args else {})}})
     print(f"Merged pull request #{n}" if how else f"Pull request #{n} will be added to the merge queue")
 
 
@@ -198,7 +182,8 @@ def answer(p, data, include, tag):
     if not include:
         print(body)
         return
-    head = f"Etag: {etag}\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: 4999\r\nX-Ratelimit-Reset: {int(time.time()) + 3600}\r\nX-Ratelimit-Resource: core\r\n"
+    head = (f"Etag: {etag}\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: 4999\r\n"
+            f"X-Ratelimit-Reset: {int(time.time()) + 3600}\r\nX-Ratelimit-Resource: core\r\n")
     if status == 304:
         print(f"HTTP/2.0 304 Not Modified\r\n{head}\r\n")
         fail("gh: HTTP 304")
@@ -212,10 +197,9 @@ def main():
         print("gh version 2.99.0 (fake, e2e rig)")
         return
     if args[:2] == ["auth", "status"]:
-        print(f"github.com\n  Logged in to github.com account {ME} (fake e2e rig)")
+        print("github.com\n  Logged in to github.com account alice (fake e2e rig)")
         return
     if args[:2] == ["pr", "merge"]:
-        control("write", "MERGE", f"pulls/{args[2]}/merge")
         merge(args)
         return
     if args[:1] != ["api"]:
@@ -234,16 +218,13 @@ def main():
         raw = sys.stdin.read()
         body = json.loads(raw) if raw.strip() else None
     if p == "graphql":
-        # a read (the desk's first-read batch of PRs); the rig serves REST only, so the desk
-        # reads those PRs over REST, as it does when GitHub refuses a GraphQL batch
-        control("read", "POST", p)
         print('HTTP/2.0 200 OK\r\n\r\n{"data": null, "errors": [{"message": "fake gh: no GraphQL in the rig"}]}')
         return
     if method == "GET":
-        control("read", "GET", p)
-        answer(p, read(p), "-i" in args or "--include" in args, tag)
+        with github() as data:
+            out = read(data, p)
+        answer(p, out, INCLUDE, tag)
         return
-    control("write", method, p)
     print(json.dumps(write(method, p, body or {})))
 
 

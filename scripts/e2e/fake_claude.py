@@ -1,54 +1,55 @@
 #!/usr/bin/env python3
-"""The rig's `claude` for the orchestrator's terminal session. It draws Claude's input box (aoe's
-ready marker), reads each line aoe types, shows a spinner while it works (aoe reads Running from
-the pane) and does what a real orchestrator would with the desk's commands, through the rig's aoe
-CLI and fake gh: set a fresh desk up at once (the maintainer's answers taken as given), watch
-every project's repo, write a card for every PR and issue (titles holding
-"[no-review]" excepted) from the draft the fixture names for it (agent-drafts.json), write a merge
-card for a PR the fixture marks "merge" once desk.merge.ready calls it ready, answer follow-ups,
-and carry out each decision: take it, dry-run each step, then run it (with a note, the text
-adjusted to it).
+"""A stand-in Claude for the Build desk's orchestrator session in the e2e rig.
 
-argv[1] is the rig state directory, argv[2] the checkout. agent-control.json:
-  {"delay_ms": 0}          slows every message
-  {"trust_prompt": true}   shows Claude's folder-trust dialog until cleared (aoe reads Waiting)
-  {"exit_on_message": true} quits at the next message
-  {"hold_decisions": true}  leaves decisions queued (for Undo)
+It draws what aoe watches for (Claude's input box when idle, a spinner while working), reads
+each line the desk types and does what the brief asks, through `aoe plugin call` and the fake
+gh. On a fresh desk it saves the instructions and the watch list at once. Each turn it reads
+the events: new work becomes a Start card, a decision is taken, each step dry-run and then run,
+a purge event purges the session. It also stands in for the work session: after starting one
+for real (the start plan's `aoe add`, then session.attach) it writes the result files the
+session would (plan.json, pr.json) and puts the card each answers.
+
+  fake_claude.py <state dir> <checkout> [claude's own arguments]
+
+Everything it reads goes to <state>/orch-events.jsonl and every command to <state>/orchestrator.log.
 """
 import json
 import os
 import re
 import select
+import shlex
 import subprocess
 import sys
 import time
 
-STATE, ROOT = sys.argv[1], sys.argv[2]
-sys.path.insert(0, ROOT)
+STATE = sys.argv[1]
+PLUGIN = "dev.njbrake.build-desk"
+REPO = "acme/widgets"
+INSTRUCTIONS = """\
+Build desk instructions for the e2e rig.
 
-PLUGIN = "dev.njbrake.review-desk"
+## Work
+- Repositories: acme/widgets
+- Start cards on their own for: nothing; only what the maintainer brings.
+
+## Sessions
+- Keep at most 3 work sessions at a time.
+
+## Plan
+- A Plan card before building anything.
+"""
 seen = []
 busy = False
-
-
-def load(name, default):
-    try:
-        with open(os.path.join(STATE, name)) as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return default
-
-
-def save(name, obj):
-    p = os.path.join(STATE, name)
-    with open(p + ".tmp", "w") as f:
-        json.dump(obj, f)
-    os.replace(p + ".tmp", p)
 
 
 def log(*a):
     with open(os.path.join(STATE, "orchestrator.log"), "a") as f:
         f.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+
+
+def record(kind, obj):
+    with open(os.path.join(STATE, "orch-events.jsonl"), "a") as f:
+        f.write(json.dumps({"t": time.time(), "as": kind, **obj}) + "\n")
 
 
 def show(*lines):
@@ -67,180 +68,189 @@ def box():
     sys.stdout.flush()
 
 
-def trust():
-    show()
-    sys.stdout.write(" Do you trust the files in this folder?\n\n Is this a project you created or one you trust?\n\n"
-                     " ❯ 1. Yes, I trust this folder\n   2. No, exit\n")
-    sys.stdout.flush()
+def run(argv, timeout=120):
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        res = out.returncode, out.stdout, out.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        res = -1, "", str(e)
+    log("$", shlex.join(argv), "->", res[0], res[1].strip()[:400], res[2].strip()[:400])
+    return res
 
 
 def desk(name, params=None):
-    out = subprocess.run(["aoe", "plugin", "call", PLUGIN, name, "--params", json.dumps(params or {})],
-                         capture_output=True, text=True, timeout=120)
-    log(name, out.returncode, out.stdout.strip()[:300], out.stderr.strip()[:300])
     show(f"⏺ Bash(aoe plugin call {PLUGIN} {name})")
+    code, out, err = run(["aoe", "plugin", "call", PLUGIN, name, "--params", json.dumps(params or {})])
     try:
-        return json.loads(out.stdout)
+        return json.loads(out)
     except ValueError:
-        return {"ok": False, "error": out.stderr.strip()}
+        return {"ok": False, "error": err.strip() or out.strip()}
 
 
-def gh_list(path):
-    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+def branch_head(branch):
+    code, out, _ = run(["gh", "api", f"repos/{REPO}/branches/{branch}"], 60)
+    return json.loads(out)["commit"]["sha"] if code == 0 else ""
+
+
+def load(name):
     try:
-        return json.loads(out.stdout) if out.returncode == 0 else []
-    except ValueError:
-        return []
+        with open(os.path.join(STATE, name)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
-# ---- one look: what a real orchestrator does after the brief, a refresh or events ---------------
-def look():
-    st = desk("desk.state")
-    if not st.get("ok"):
-        return
+def write_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(obj, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+# ---- one turn ---------------------------------------------------------------------------
+def turn(text):
+    if "build.brief" in text:
+        desk("build.brief")
+    st = desk("build.state")
     if st.get("setup"):
-        desk("desk.instructions.put", {"text": "E2E desk: card every open PR and issue.", "why": "Set up with the maintainer"})
-    ev = desk("desk.events")
-    for e in ev.get("events") or []:
-        if e.get("type") == "followup":
-            desk("desk.card.put", {"key": e["key"], **followup_answer(e)})
-    carry(ev.get("decisions") or [], st.get("cards") or [])
-    repos = sorted({p["repo"] for p in st.get("projects") or [] if p.get("repo")})
-    if repos and st.get("watch") != repos:
-        desk("desk.view.set", {"watch": repos})
-    done = load("orch-carded.json", [])
-    keys = [c["key"] for c in st.get("cards") or []]
-    for repo in repos:
-        items = [("pr", i) for i in gh_list(f"repos/{repo}/pulls?state=open")]
-        items += [("issue", i) for i in gh_list(f"repos/{repo}/issues?state=open") if "pull_request" not in i]
-        for kind, i in items:
-            if "[no-review]" in (i.get("title") or ""):
-                continue
-            num = i["number"]
-            if kind == "issue":
-                key, d = f"{repo}#i{num}", issue_draft(num)
-            else:
-                d = pr_draft(repo, num)
-                key = f"{repo}#{'s' if d['kind'] == 'stale' else ''}{num}"
-            if key in keys or key in done:
-                continue
-            if desk("desk.card.put", {"key": key, "draft": d, "section": "needs_you", "note": ""}).get("ok"):
-                done.append(key)
-                keys.append(key)
-        for num in [int(k.split(":")[1]) for k, v in load("agent-drafts.json", {}).items()
-                    if k.startswith("pr:") and v.get("merge")]:
-            key = f"{repo}#m{num}"
-            if key in keys or key in done or not desk("desk.merge.ready", {"repo": repo, "num": num}).get("ready"):
-                continue
-            if desk("desk.card.put", {"key": key, "body": f"PR {num} is approved at its head and green.",
-                                      "section": "needs_you"}).get("ok"):
-                done.append(key)
-                keys.append(key)
-    save("orch-carded.json", done)
-    order = [k for k in st.get("order") or [] if k in keys] + [k for k in keys if k not in (st.get("order") or [])]
-    if order != st.get("order"):
-        desk("desk.view.set", {"order": order})
-
-
-# ---- decisions: take, re-check by dry run, carry out ----------------------------------------------
-def carry(decisions, cards):
-    if load("agent-control.json", {}).get("hold_decisions"):
+        desk("build.instructions.put", {"text": INSTRUCTIONS, "why": "Set up with the maintainer"})
+        desk("build.view.set", {"watch": [REPO]})
         return
-    keys = [d["key"] for d in decisions]
-    keys += [c["key"] for c in cards if c.get("state") in ("decided", "working") and c["key"] not in keys]
-    for key in keys:
-        took = desk("desk.decision.take", {"key": key})
-        if not took.get("ok") and "being carried out" in str(took.get("error")):
-            took = desk("desk.decision.take", {"key": key, "resume": True})
-        if not took.get("ok"):
+    handle(desk("build.events"))
+    # a decision that came in during the turn: carried out before going idle
+    st = desk("build.state")
+    for it in st.get("items") or []:
+        if it.get("state") == "decided":
+            carry(it["key"])
+
+
+def handle(out):
+    done = []
+    for ev in out.get("events") or []:
+        record("event", ev)
+        t = ev.get("type")
+        if t == "intake":
+            intake(ev)
+        elif t == "purge":
+            purge(ev)
+            done.append(ev)
+    for d in out.get("decisions") or []:
+        record("decision", d)
+        carry(d["key"])
+    return done
+
+
+def intake(ev):
+    """New work from the page: an issue number gets its Start card."""
+    text = ev.get("text") or ""
+    m = re.search(r"(?:^|#|/issues/)(\d+)\s*$", text.strip())
+    if m:
+        desk("build.card.put", {"key": ev["key"], "kind": "start", "repo": REPO, "issue": int(m.group(1)),
+                                "body": f"Issue #{m.group(1)} in {REPO}. Start a work session on it?"})
+    else:
+        desk("build.card.put", {"key": ev["key"], "kind": "start", "repo": REPO, "title": text[:80],
+                                "body": f"{text[:200]}\n\nStart a work session on it?"})
+
+
+def purge(ev):
+    run(shlex.split(ev["run"]))
+    desk("build.session.forget", {"session": ev["session"]})
+
+
+# ---- decisions: take, dry-run each step, carry it out -------------------------------------
+def carry(key):
+    took = desk("build.decision.take", {"key": key})
+    if not took.get("ok") and "being carried out" in str(took.get("error")):
+        took = desk("build.decision.take", {"key": key, "resume": True})
+    if not took.get("ok"):
+        return
+    for step in took["steps"]:
+        if step.get("done"):
             continue
-        for step in took["steps"]:
-            if step.get("done"):
-                continue
-            p = {**step["params"], **adjusted(took, step["command"])}
-            if not desk(step["command"], {**p, "dry": True}).get("ok"):
-                break
+        p = {**step["params"], **adjusted(took, step["command"])}
+        if not desk(step["command"], {**p, "dry": True}).get("ok"):
+            return
+        out = {}
+        for _ in range(5):  # a Retry (a busy session, GitHub not answering) asks to try again
             out = desk(step["command"], p)
-            if not out.get("ok") and "GitHub refused it" in str(out.get("error")):
-                out = desk(step["command"], p)  # a transient GitHub error: once more (a retry never posts twice)
-            if not out.get("ok"):
+            if out.get("ok") or "Try again" not in str(out.get("error")):
                 break
+            time.sleep(2)
+        if not out.get("ok"):
+            if "Try again" in str(out.get("error")):
+                desk("build.decision.fail", {"key": key, "why": str(out.get("error"))[:300]})
+            return
+        if out.get("pending") and step["command"] == "build.work.start" and not start_session(key, out["plan"]):
+            return
+    after(key, took)
 
 
 def adjusted(took, command):
-    """With a note, the text changed to do what it says: here, one line added."""
+    """With a note, the PR text changed to do what it says: here, one line added to the body."""
     note = (took.get("note") or "").strip()
     body = (took.get("shown") or {}).get("body")
-    if not note or command not in ("desk.post.review", "desk.post.comment") or not body:
+    if not note or command != "build.post.pr" or not body:
         return {}
-    return {"body": f"{body}\n\nAdjusted to the note: {note.rstrip('.')}."}
+    return {"body": f"{body}\n\n{note}"}
 
 
-# ---- the drafts a review session would leave in its result file ---------------------------------
-def head_of(repo, num):
-    routes = load("gh-routes.json", {})
-    return ((routes.get(f"repos/{repo}/pulls/{num}") or {}).get("head") or {}).get("sha", "")
+def start_session(key, plan):
+    """The start plan for real: `aoe add`, then attach the session it printed."""
+    code, out, err = run(shlex.split(plan["run"][0]), 180)
+    m = re.search(r"\bID:\s*([A-Za-z0-9_-]+)", out + err)
+    if code or not m:
+        desk("build.decision.fail", {"key": key, "why": f"aoe add failed: {(err or out).strip()[:200]}"})
+        return False
+    sid = m.group(1)
+    at = desk("build.session.attach", {**plan["attach"], "session": sid})
+    if not at.get("ok"):
+        desk("build.decision.fail", {"key": key, "why": f"attach failed: {at.get('error')}"})
+        return False
+    results = load("results.json")
+    results[key] = at["results"]
+    write_json(os.path.join(STATE, "results.json"), results)
+    # the session read its brief and wrote its plan
+    write_json(at["results"]["plan"], {"summary": "Keep the widget's color through a resize.",
+                                       "steps": ["Find where resize resets the style.", "Keep the color.", "Add a test."]})
+    desk("build.card.put", {"key": key, "kind": "plan",
+                            "body": "1. Find where resize resets the style.\n2. Keep the color.\n3. Add a test."})
+    return True
 
 
-def pr_draft(repo, num):
-    spec = load("agent-drafts.json", {}).get(f"pr:{num}", {})
-    verdict = spec.get("verdict", "APPROVE")
-    lead = {"APPROVE": "Approve.", "REQUEST_CHANGES": "Request changes: the exit code is lost on error.",
-            "COMMENT": "Comment: one question on the retry loop."}[verdict]
-    if spec.get("stale_kind"):
-        return {"kind": "stale", "pr": num, "head": head_of(repo, num), "stage": spec["stale_kind"],
-                "what": "erin asked for a test; no push since.", "waitingSince": "2026-11-20T00:00:00Z",
-                "stageNote": "Waiting 20 days.", "recNote": "No reply to the change request.",
-                "body": f"PR {num} e2e nudge: the requested test is still missing."}
-    return {"kind": "pr_review", "pr": num, "head": head_of(repo, num), "verdict": verdict,
-            "what": spec.get("what", f"E2E PR {num}."), "impact": "None visible.", "fit": "fits",
-            "fitNote": "Small and in scope.", "findings": spec.get("findings", []),
-            "rec": {"APPROVE": "approve", "REQUEST_CHANGES": "request_changes", "COMMENT": "comment"}[verdict],
-            "recNote": "Scripted draft.", "inline": [], "stale": spec.get("stale", []),
-            "body": f"{lead} PR {num} e2e draft."}
+def after(key, took):
+    """What follows a decision carried out, as the work session and the brief have it."""
+    action = took.get("action")
+    if action == "approve_plan":
+        # the session built it, pushed its branch and wrote pr.json
+        it = desk("build.state", {"key": key}).get("item") or {}
+        branch = it.get("branch")
+        head = branch_head(branch)
+        title = f"Keep the widget color on resize (#{it.get('issue')})"
+        body = f"Fixes #{it.get('issue')}.\n\nThe resize handler no longer resets the widget's style."
+        write_json(load("results.json")[key]["pr"], {"title": title, "body": body, "head": head})
+        desk("build.card.put", {"key": key, "kind": "pr", "head": head, "shown": {"title": title, "body": body},
+                                "body": f"The session pushed {branch} at {head[:7]}; open the PR?"})
+    elif action in ("open_pr", "open_draft"):
+        ready = desk("build.merge.ready", {"key": key})
+        if ready.get("ready"):
+            desk("build.card.put", {"key": key, "kind": "merge",
+                                    "body": f"PR #{ready.get('num')} is approved at {ready.get('head7')} and CI passed."})
+    elif action in ("merge", "merge_admin"):
+        # the next read sees it merged and ends the item; its purge event follows
+        desk("build.github.read")
+        until = time.time() + 60
+        while time.time() < until:
+            if any(e.get("key") == key for e in handle(desk("build.events"))):
+                return
+            time.sleep(1)
 
 
-def issue_draft(num):
-    spec = load("agent-drafts.json", {}).get(f"issue:{num}", {})
-    decision = spec.get("decision", "REPLY")
-    rec = {"REPLY": "issue_reply", "READY_FOR_AGENT": "issue_ready", "CLOSE": "issue_close",
-           "NO_REPLY": "issue_skip"}[decision]
-    return {"kind": "issue_triage", "issue": num, "asOf": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "decision": decision, "type": "bug", "what": f"E2E issue {num}.", "checked": "Read it.",
-            "findings": [], "related": "", "fit": "fits", "fitNote": "In scope.", "options": "Reply.",
-            "rec": rec, "recNote": "Scripted draft.",
-            "body": "" if decision == "NO_REPLY" else f"Issue {num} e2e reply."}
-
-
-def followup_answer(e):
-    """A send back: an answer to the note, or the draft rewritten as the verdict asked for."""
-    kind = "issue" if "#i" in e["key"] else "pr"
-    num = re.sub(r"\D", "", e["key"].split("#", 1)[1])
-    rewrite = e.get("rewrite")
-    if not rewrite:
-        return {"answer": f"E2E answer to: {e.get('note', '')}"}
-    if rewrite == "decline":
-        return {"decline": f"Declining PR {num}: e2e decline."}
-    n = load("agent-redrafts.json", {})
-    key = f"{kind}:{num}"
-    n[key] = n.get(key, 0) + 1
-    save("agent-redrafts.json", n)
-    note = (e.get("note") or "").strip()
-    return {"draft": {"recNote": "Redrafted.", "inline": [],
-                      "body": f"Redraft {n[key]} as {rewrite}" + (f" ({note})" if note else "")
-                              + f" on {kind} {num}."}}
-
-
-# ---- the terminal ------------------------------------------------------------------------------
+# ---- the terminal ------------------------------------------------------------------------
 def main():
     global busy
     log("started", " ".join(sys.argv[3:]), os.getcwd())
-    trusting = None
+    box()
     while True:
-        ctl = load("agent-control.json", {})
-        if bool(ctl.get("trust_prompt")) != trusting:
-            trusting = bool(ctl.get("trust_prompt"))
-            trust() if trusting else box()
         if not select.select([sys.stdin], [], [], 0.5)[0]:
             continue
         line = sys.stdin.readline()
@@ -251,22 +261,11 @@ def main():
             box()
             continue
         log("message", repr(text[:200]))
-        if ctl.get("exit_on_message"):
-            log("exit_on_message: quitting")
-            os._exit(3)
+        record("message", {"text": text[:300]})
         busy = True
         show(f"> {text[:100]}")
-        if ctl.get("delay_ms"):
-            time.sleep(ctl["delay_ms"] / 1000)
         try:
-            if "desk.brief" in text:
-                brief = desk("desk.brief")
-                log("brief", brief.get("bytes"))
-            look()
-            # decisions that came in during the turn: carry them out before going idle
-            st = desk("desk.state")
-            if any(c.get("state") == "decided" for c in st.get("cards") or []):
-                carry([], st.get("cards") or [])
+            turn(text)
         except Exception as e:  # a broken script must still finish the turn
             log("error", type(e).__name__, e)
         box()

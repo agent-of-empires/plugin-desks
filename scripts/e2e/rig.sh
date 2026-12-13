@@ -7,17 +7,17 @@
 #   scripts/e2e/rig.sh env    print the environment the rig's aoe runs with (for debugging:
 #                             eval "$(scripts/e2e/rig.sh env)"; aoe plugin logs ...)
 #
-# E2E_RIG (default /tmp/rdesk-e2e) holds the isolated home and the state the fakes read and
+# E2E_RIG (default /tmp/bdesk-e2e) holds the isolated home and the state the fakes read and
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
 # AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.28.0) is
 # downloaded once into e2e-artifacts/cache and checked against its published sha256.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-RIG=${E2E_RIG:-${TMPDIR:-/tmp}/rdesk-e2e}
+RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}
 PORT=${E2E_PORT:-18480}
 AOE_VERSION=${AOE_VERSION:-1.28.0}
 STATE=$RIG/state
-PASSPHRASE=${E2E_PASSPHRASE:-review-desk-e2e-local}
+PASSPHRASE=${E2E_PASSPHRASE:-build-desk-e2e-local}
 # aoe puts unix sockets at $XDG_CONFIG_HOME/agent-of-empires/acp-workers/<16 hex>.control.sock;
 # a path past the 108-byte socket limit makes every session fail with "runner control attach failed"
 if [ $(( ${#RIG} + 75 )) -gt 107 ]; then
@@ -36,9 +36,9 @@ rig_env() {
   export AOE_TMUX_SOCKET="$RIG/tmux/aoe.sock" HOME="$RIG/home" XDG_CONFIG_HOME="$RIG/home/.config" XDG_DATA_HOME="$RIG/home/.local/share" \
     XDG_STATE_HOME="$RIG/home/.local/state" XDG_CACHE_HOME="$RIG/home/.cache" TMUX_TMPDIR="$RIG/tmux" \
     GH_CONFIG_DIR="$RIG/home/.config/gh" PATH="$RIG/bin:$TOOLS:/usr/local/bin:/usr/bin:/bin" \
-    E2E_STATE="$STATE" REVIEW_DESK_GH="$RIG/bin/gh" REVIEW_DESK_E2E_NO_SANDBOX=1 AOE_BIN="$RIG/bin/aoe" \
-    REVIEW_DESK_TICK="${REVIEW_DESK_TICK:-5}" REVIEW_DESK_NUDGE_GAP="${REVIEW_DESK_NUDGE_GAP:-3}" REVIEW_DESK_BATCH="${REVIEW_DESK_BATCH:-5}" AOE_SERVE_PORT="$PORT" \
-    REVIEW_DESK_DISK_FLOOR_GB="${REVIEW_DESK_DISK_FLOOR_GB:-0}"
+    E2E_STATE="$STATE" DESK_GH="$RIG/bin/gh" DESK_E2E_NO_SANDBOX=1 AOE_BIN="$RIG/bin/aoe" \
+    DESK_TICK="${DESK_TICK:-5}" DESK_NUDGE_GAP="${DESK_NUDGE_GAP:-3}" DESK_BATCH="${DESK_BATCH:-5}" AOE_SERVE_PORT="$PORT" \
+    DESK_DISK_FLOOR_GB="${DESK_DISK_FLOOR_GB:-0}"
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN AOE_DAEMON_URL AOE_DAEMON_TOKEN || true
 }
 
@@ -81,8 +81,8 @@ up() {
 #!/bin/sh
 E2E_STATE="$STATE" exec python3 "$ROOT/scripts/e2e/fake_gh.py" "\$@"
 EOF
-  # the orchestrator runs in the desk's own folder; a review session's agent only waits for input
-  # (the spec writes the result file the session would)
+  # the orchestrator runs in the desk's own folder; a work session's agent only waits for input
+  # (the fake orchestrator writes the result files the session would)
   cat > "$RIG/bin/claude" <<EOF
 #!/bin/sh
 case "\$PWD" in
@@ -121,6 +121,6 @@ EOF
 case "${1:-}" in
   up) up ;;
   down) down ;;
-  env) rig_env; env | grep -E '^(HOME|XDG_[A-Z_]+|TMUX_TMPDIR|AOE_TMUX_SOCKET|GH_CONFIG_DIR|PATH|E2E_STATE|REVIEW_DESK_[A-Z_]+|AOE_SERVE_PORT|AOE_BIN)=' | sed 's/^/export /' ;;
+  env) rig_env; env | grep -E '^(HOME|XDG_[A-Z_]+|TMUX_TMPDIR|AOE_TMUX_SOCKET|GH_CONFIG_DIR|PATH|E2E_STATE|DESK_[A-Z_]+|AOE_SERVE_PORT|AOE_BIN)=' | sed 's/^/export /' ;;
   *) echo "usage: $0 up|down|env" >&2; exit 2 ;;
 esac

@@ -5,8 +5,8 @@ the end to end rig.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe and clicks through every decision a card offers, timing what
-the maintainer sees and checking what would have reached GitHub.
+Runs the page on a real aoe and takes one issue from the New work box to a merged PR,
+checking what would have reached GitHub.
 
 ```sh
 cd page-src && npm ci
@@ -21,32 +21,37 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   aoe's tmux server is the rig's own (`AOE_TMUX_SOCKET`), never the caller's, even when run
   from inside tmux.
 - Serves it on `localhost:18480` with `--auth passphrase` from its own HOME and XDG dirs
-  under `/tmp/rdesk-e2e`. Desk clicks need a signed-in login; token auth is refused.
+  under `/tmp/bdesk-e2e`. Desk clicks need a signed-in login; token auth is refused.
+- Registers a git project for `acme/widgets` with a `main` branch, so a work session's
+  `aoe add -w build/... -b` makes a real worktree.
 - Puts a fake `gh` (`scripts/e2e/fake_gh.py`) first on the worker's PATH. It serves
-  fixtures for `acme/widgets` (`scripts/e2e/fixture.py`), keeps reviews, comments, merges
-  and dismissals in memory, and logs every write to `gh-writes.jsonl`. Tests add latency
-  or failures through `gh-control.json`. Nothing reaches GitHub.
+  `acme/widgets` with two open issues (`scripts/e2e/fixture.py`), reports any `build/`
+  branch as pushed, approves a PR as soon as it is opened, merges at the matching head, and
+  logs every write to `gh-writes.jsonl`. Nothing reaches GitHub.
 - Puts a stand-in `claude` on PATH. In the orchestrator's folder it runs
-  `scripts/e2e/fake_claude.py`: it draws Claude's input box, takes the lines the desk types,
-  and works through `aoe plugin call` and the fake gh, sets the fresh desk up at once
-  (it saves instructions without asking), and writes each card from the draft a
-  review session would leave in its result file. `agent-control.json` makes it slow, show a
-  trust prompt, or quit. Elsewhere it only waits for input, so the terminal-review scenario
-  runs the orchestrator's plan (`aoe add`, `aoe send`, attach, trash, restore) for real. No
-  worker code is stubbed; `REVIEW_DESK_E2E_NO_SANDBOX=1` only turns off the container
-  sandbox, and `REVIEW_DESK_NUDGE_GAP` shortens the pause between two messages to the
-  orchestrator.
+  `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
+  types and works through `aoe plugin call` and the fake gh. It sets the fresh desk up
+  at once, turns new work into a Start card, carries out each decision (take it, dry-run
+  each step, run it, with the PR body changed to follow a note), runs the start plan's
+  `aoe add` for real, and stands in for the work session by writing its `plan.json` and
+  `pr.json`. It purges a finished session as the purge event says. Elsewhere `claude`
+  only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
+  the container sandbox, and `DESK_NUDGE_GAP` shortens the pause between two messages to
+  the orchestrator.
 - Installs this checkout with `aoe plugin install`.
 
-The desktop project (1440x900) runs every scenario; the iPhone project (Chromium with
-iPhone 13 emulation) taps Approve. `E2E_WEBKIT=1` adds the iPhone on WebKit where
+The desktop project (1440x900) runs the whole flow: New work, Start (a session on a
+`build/` branch), Approve plan (the answer in the session's folder), Open PR with a note,
+Merge, then the item done and its session purged. The iPhone project (Chromium with
+iPhone 13 emulation) adds an issue by URL, writes a note in the sheet, sets the item aside
+with Not now and brings it back. `E2E_WEBKIT=1` adds the iPhone on WebKit where
 Playwright supports it.
 
 Output, all in `e2e-artifacts/` (gitignored): `videos/` (one per test), `screenshots/`,
-`report/` (HTML), `results/` (raw). Timings are printed and kept as test annotations.
+`report/` (HTML), `results/` (raw).
 
 Knobs: `E2E_KEEP=1` leaves the rig running after the run, `E2E_REUSE=1` runs against a
-running rig (its cards are used up by a run; `rig.sh up` again for fresh ones),
+running rig (a run uses up its issues; `rig.sh up` again for fresh ones),
 `sh scripts/e2e/rig.sh down` stops it.
 
 On arm64 Linux, which Playwright does not list, install and run with
