@@ -7,7 +7,8 @@ import {
   btnId,
   BUSY,
   decideParams,
-  findEntry,
+  deskBodies,
+  findIndex,
   fullOf,
   initialState,
   INSTRUCTIONS,
@@ -23,7 +24,7 @@ import type { CardAction, Context, Item } from "./types";
 
 export const POLL_MS = 3000;
 export const NOT_PUBLISHED =
-  "The desk worker has not published yet. Check that the plugin is enabled and its worker is running.";
+  "The desks worker has not published yet. Check that the plugin is enabled and its worker is running.";
 
 export interface DeskStore {
   get(): DeskState;
@@ -48,6 +49,10 @@ export interface DeskStore {
   setPaused(paused: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
+  /** show a desk ("" for the Desks Home), opening one of its items when key is given */
+  switchDesk(desk: string, key?: string): void;
+  /** the chooser's Turn on: the desks that are on from now */
+  setDesks(enabled: string[]): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -63,7 +68,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
   // view focuses "instructions", so the worker publishes the text only while it is shown
   const syncFocus = () => {
-    if (!state.payload || isReadOnly(state)) return;
+    if (!state.payload || !state.desk || isReadOnly(state)) return;
     const sel = selOf(state);
     const ins = state.page === "instructions";
     const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
@@ -73,7 +78,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       return;
     }
     focusSent = k;
-    bridge.call("action", { method: "focus", params: ins ? { key: k, version } : { key: k } }).then(
+    act("focus", ins ? { key: k, version } : { key: k }).then(
       () => catchUp(k),
       () => {
         focusSent = "";
@@ -94,9 +99,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
+  // a page action of the desk shown: the worker routes it by `desk`
+  const act = (method: string, params: Record<string, unknown>) =>
+    bridge.call("action", { method, params: { ...params, desk: state.desk } });
+
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
+    // another desk: its focus is its own
+    if (next.desk !== state.desk) focusSent = "";
     state = next;
     for (const fn of subs) fn();
     syncFocus();
@@ -113,8 +124,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
-      const p = findEntry(body, state.ctx.pluginId);
-      dispatch({ type: "payload", payload: p, err: p ? "" : NOT_PUBLISHED, now: Date.now() });
+      const index = findIndex(body, state.ctx.pluginId);
+      dispatch({ type: "uistate", index, bodies: deskBodies(body, state.ctx.pluginId), err: index ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
@@ -150,7 +161,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const c = summary(key);
     dispatch({ type: "busy", key, busy: { state: c?.state, updatedAt: c?.updatedAt, at: Date.now(), action: pressed } });
     try {
-      await bridge.call("action", { method: "decide", params });
+      await act("decide", params);
       dispatch({ type: "sent", key, action: String(params.action) });
     } catch (e) {
       dispatch({ type: "busy", key, busy: null });
@@ -226,7 +237,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: key } });
       try {
-        await bridge.call("action", { method: "intake", params: { text } });
+        await act("intake", { text });
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
@@ -242,7 +253,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       // busy until a push shows the desk no longer blocked (or the worker answers with a message)
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: "retry" } });
       try {
-        await bridge.call("action", { method: "orch.retry", params: {} });
+        await act("orch.retry", {});
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
@@ -258,7 +269,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       // press it just took
       dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(paused), action: paused ? "pause" : "resume" } });
       try {
-        await bridge.call("action", { method: "desk.pause", params: { paused } });
+        await act("desk.pause", { paused });
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
@@ -269,7 +280,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     showVersion(id) {
       version = id;
       if (isReadOnly(state)) return;
-      bridge.call("action", { method: "focus", params: { key: INSTRUCTIONS, version: id } }).then(
+      act("focus", { key: INSTRUCTIONS, version: id }).then(
         () => catchUp(INSTRUCTIONS),
         () => {},
       );
@@ -280,7 +291,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now() } });
       try {
-        await bridge.call("action", { method: "instructions.restore", params: { id } });
+        await act("instructions.restore", { id });
       } catch (e) {
         dispatch({ type: "msg", key, text: "Could not restore: " + errText(e) });
       }
@@ -290,7 +301,39 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     setFold(group, folded) {
       dispatch({ type: "fold", group, folded });
       if (isReadOnly(state)) return;
-      bridge.call("action", { method: "folds.set", params: { folded: { [group]: folded } } }).catch(() => {});
+      act("folds.set", { folded: { [group]: folded } }).catch(() => {});
+    },
+    switchDesk(desk, key) {
+      dispatch({ type: "desk", desk, key, now: Date.now() });
+    },
+    async setDesks(enabled) {
+      const key = "desks";
+      if (state.busy[key] || isReadOnly(state) || state.index?.choice?.from === "setting") return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: key } });
+      try {
+        await bridge.call("action", { method: "desks.set", params: { enabled } });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      // the worker's answer is the next index: the desks on, or its message
+      const at = state.index?.msgAt?.[key] ?? 0;
+      const want = [...enabled].sort().join(",");
+      const settled = () => {
+        const ix = state.index;
+        const on = (ix?.desks || []).filter((d) => d.on).map((d) => d.id).sort().join(",");
+        return on === want || (ix?.msgAt?.[key] ?? 0) !== at;
+      };
+      const t0 = Date.now();
+      for (const wait of [150, 300, 500, 800, 1200, 1500, 2000, 2000, 3000, 3000]) {
+        await new Promise((r) => setTimeout(r, wait));
+        await poll();
+        if (settled() || Date.now() - t0 > 15_000) break;
+      }
+      dispatch({ type: "busy", key, busy: null });
+      if (settled()) dispatch({ type: "choosing", open: false });
     },
     openSession(id) {
       // the failure shows beside the button that was clicked (OpenSession), for a while

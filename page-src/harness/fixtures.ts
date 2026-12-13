@@ -1,14 +1,15 @@
 // Page payloads as desk_core/state.py builds them, with Build desk data: summaries for every
 // item, and the full item for whichever one the page focuses. Shared by the Playwright harness
 // and Vitest.
-import type { CardAction, DeskSchema, Item, Media, Orch, Payload } from "../src/types";
+import type { CardAction, DeskIndex, DeskRow, DeskSchema, HomeItem, Item, Media, Orch, Payload } from "../src/types";
 
-export const PLUGIN = "dev.njbrake.build-desk";
+export const PLUGIN = "dev.njbrake.desks";
 export const R = "acme/widgets";
 const URL = `https://github.com/${R}`;
 
-/** The Build desk's schema (build_desk/__init__.py, Desk.schema). */
+/** The Build desk's schema (desks/build, Desk.schema). */
 export const DESK: DeskSchema = {
+  id: "build",
   title: "Build desk",
   prefix: "build",
   stages: [
@@ -294,3 +295,128 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "warnings", payload: "warnings", link: "w1" },
   { name: "instructions", payload: "desk", link: "instructions" },
 ];
+
+// ---- a second desk and the Desks index ---------------------------------------------------------
+
+/** A second desk beside the Build desk, so two desks are tested side by side. Only its words
+ *  differ: the page has no code of its own for it. */
+export const REVIEW: DeskSchema = {
+  id: "review",
+  title: "Review desk",
+  prefix: "review",
+  stages: [
+    { id: "triage", label: "Triage" },
+    { id: "review", label: "Review" },
+    { id: "merge", label: "Merge" },
+    { id: "done", label: "Done" },
+  ],
+  kinds: { review: { label: "Review" }, merge: { label: "Merge" } },
+  intake: null,
+};
+
+const APPROVE: CardAction = { action: "approve", label: "Approve", tone: "go", note: "optional", group: "decide" };
+const CHANGES: CardAction = { action: "changes", label: "Request changes", tone: "say", note: "required", group: "send" };
+
+export const REVIEW_FULL: Record<string, Item> = {
+  p17: {
+    key: "p17", title: "Fix the resize flicker on narrow windows", url: `${URL}/pull/17`, num: 17, repo: R, author: "erin",
+    stage: "review", state: "open", note: "Small and tested; CI green.", updatedAt: "2026-12-10T13:10:00Z", head7: "1a2b3c4",
+    rec: "approve",
+    card: { kind: "review", n: 1, body: "The flicker came from a second layout pass. **One change**, one test.", actions: [APPROVE, CHANGES] },
+    history: [],
+  },
+  p18: {
+    key: "p18", title: "Bump the tmux minimum to 3.3", url: `${URL}/pull/18`, num: 18, repo: R, author: "dave",
+    stage: "merge", state: "open", note: "Approved and green.", updatedAt: "2026-12-10T13:05:00Z", head7: "5e6f7a8",
+    rec: "merge",
+    card: { kind: "merge", n: 1, body: "Approved at the head; checks pass.", actions: [{ action: "merge", label: "Merge", tone: "go", note: "optional", group: "decide" }] },
+    history: [],
+  },
+  p19: {
+    key: "p19", title: "Document the sandbox image tags", url: `${URL}/pull/19`, num: 19, repo: R, author: "carol",
+    stage: "triage", state: "active", updatedAt: "2026-12-10T12:00:00Z", history: [],
+  },
+};
+
+export function reviewPayload(focus: string | null = null, rev = 1): Payload {
+  const f = focus ? REVIEW_FULL[focus] : undefined;
+  return {
+    v: 1,
+    status: { lastPass: "2026-12-10T14:00:00Z", nextPass: "2026-12-10T14:15:00Z" },
+    items: ["p17", "p18", "p19"].map((k) => summary(REVIEW_FULL[k])),
+    focus: f ? structuredClone(f) : null,
+    omitted: 0,
+    ctx: { rev, repos: [R], paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, msgs: {}, msgAt: {} },
+    orch: { status: "idle", session: "orch-r1", gen: 1, genStarted: "2026-12-10T10:00:00Z", turns: 3, at: "2026-12-10T13:50:00Z" },
+    sessions: [{ id: "orch-r1", title: "Review orchestrator", role: "orchestrator", state: "idle" }],
+    desk: structuredClone(REVIEW),
+  };
+}
+
+export const ABOUT: Record<string, string> = {
+  build: "An idea or an issue to a merged pull request.",
+  review: "Pull requests and issues from others, reviewed and answered with you.",
+};
+
+const NEED = ["open", "failed"];
+
+/** The Desks index (the "desk" page entry) for these desk payloads: every desk, on or off. */
+export function indexPayload(
+  bodies: Record<string, Payload>,
+  opts: { on?: string[]; from?: "setting" | "page" | null; unknown?: string[]; setup?: string[]; rev?: number; status?: DeskIndex["status"] } = {},
+): DeskIndex {
+  const ids = ["build", "review"];
+  const on = opts.on ?? ids;
+  const desks: DeskRow[] = ids.map((id) => {
+    const p = bodies[id];
+    const setup = (opts.setup || []).includes(id) || !!p?.ctx?.setup;
+    return {
+      id,
+      title: id === "build" ? "Build desk" : "Review desk",
+      icon: id === "build" ? "hammer" : "inbox",
+      about: ABOUT[id],
+      on: on.includes(id),
+      setup: on.includes(id) && setup,
+      need: (p?.items || []).filter((x) => NEED.includes(x.state || "")).length,
+      paused: p?.ctx?.paused ?? null,
+      orch: on.includes(id) ? ((p?.orch?.status as DeskRow["orch"]) ?? null) : null,
+    };
+  });
+  const items: HomeItem[] = [];
+  for (const k of desks) {
+    if (!k.on || k.setup) continue;
+    const p = bodies[k.id];
+    for (const it of p?.items || [])
+      if (NEED.includes(it.state || ""))
+        items.push({
+          ...it,
+          desk: k.id,
+          stageLabel: p.desk?.stages?.find((x) => x.id === it.stage)?.label || it.stage,
+          kindLabel: it.card?.kind ? p.desk?.kinds?.[it.card.kind]?.label || it.card.kind : "",
+        });
+  }
+  return {
+    v: 1,
+    rev: opts.rev ?? 1,
+    desks,
+    choice: { from: opts.from === undefined ? (on.length ? "page" : null) : opts.from, enabled: on, unknown: opts.unknown || [] },
+    home: { items: items.slice(0, 60), more: Math.max(0, items.length - 60) },
+    status: { disk: { freeGB: 300, floorGB: 40, low: false }, github: null },
+    msgs: {},
+    msgAt: {},
+  };
+}
+
+/** A plugins.uiState body: the index and each desk that is on, beside another plugin's entry. */
+export function uiBody(index: DeskIndex | null, bodies: Record<string, Payload>) {
+  const on = new Set((index?.desks || []).filter((d) => d.on).map((d) => d.id));
+  return {
+    entries: [
+      { plugin_id: "other.plugin", slot: "page", id: "desk", payload: { bogus: true } },
+      ...(index ? [{ plugin_id: PLUGIN, slot: "page", id: "desk", payload: index }] : []),
+      ...Object.entries(bodies)
+        .filter(([id]) => on.has(id))
+        .map(([id, payload]) => ({ plugin_id: PLUGIN, slot: "page", id, payload })),
+    ],
+  };
+}

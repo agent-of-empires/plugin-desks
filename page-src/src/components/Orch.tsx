@@ -2,8 +2,9 @@
 import clsx from "clsx";
 import { FileText, Info, LoaderCircle, Pause, Play } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { age, deskStatus, deskTitle, readingLine, when } from "../model";
+import { age, deskStatus, deskTitle, modeOf, readingLine, when } from "../model";
 import type { Desk } from "../useDesk";
+import { DeskSwitcher } from "./Desks";
 import { OpenSession } from "./OpenSession";
 import { Button, Msg, Popover } from "./ui";
 
@@ -31,7 +32,9 @@ const SHORT: Record<string, string> = {
 export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const statusRef = useRef<HTMLButtonElement>(null);
-  const p = d.s.payload;
+  // the desk's own part (status, Needs you, its toolbar) only while a desk is shown
+  const shown = modeOf(d.s) === "desk";
+  const p = shown ? d.s.payload : null;
   const o = p?.orch;
   const paused = p?.ctx?.paused || null;
   const st = deskStatus(p);
@@ -55,9 +58,13 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const phoneBtn = "max-sm:w-11 max-sm:px-0";
   const need = g.need.length;
   return (
-    <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:flex-nowrap max-sm:gap-x-1.5">
-      <h1 className="sr-only">{p ? deskTitle(p) : "Desk"}</h1>
-      {!p && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
+    <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5">
+      <h1 className="sr-only">{!shown ? "Desks" : p ? deskTitle(p) : "Desk"}</h1>
+      <DeskSwitcher
+        d={d}
+        className="max-sm:-mx-1 max-sm:basis-full sm:mr-1 sm:border-r sm:border-surface-700 sm:pr-2"
+      />
+      {!p && shown && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
       {p && (
         <button
           ref={statusRef}

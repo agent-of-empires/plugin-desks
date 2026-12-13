@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
-import { FULL, MEDIA, payloadFor, PLUGIN, type PayloadName } from "../harness/fixtures";
+import { ABOUT, FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
 import type { Item, Payload } from "../src/types";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -32,9 +32,18 @@ export type Opts = {
   height?: number;
   readOnly?: boolean;
   data?: { payload: Payload; full: Record<string, Item> };
-  /** more harness fields: focusDelay, decideDelay, details, rules, goneSessions */
+  /** more harness fields: focusDelay, decideDelay, details, rules, goneSessions, sharedStatus, homeMax */
   extra?: Record<string, unknown>;
+  /** the page entry the dashboard opened: "desk" (Desks) or a desk id; default "build" */
+  pageId?: string;
+  /** which desks are on and who said so; default both, chosen on the page */
+  desks?: { on?: string[]; from?: "setting" | "page" | null; unknown?: string[]; setup?: string[] };
 };
+
+export const DESK_META = [
+  { id: "build", title: "Build desk", icon: "hammer", about: ABOUT.build },
+  { id: "review", title: "Review desk", icon: "inbox", about: ABOUT.review },
+];
 
 export async function open(page: Page, o: Opts = {}) {
   const errors: string[] = [];
@@ -57,7 +66,15 @@ export async function open(page: Page, o: Opts = {}) {
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly },
+    ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly, pageId: o.pageId ?? "build" },
+    review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
+    desks: {
+      meta: DESK_META,
+      on: o.desks?.on ?? ["build", "review"],
+      from: o.desks?.from === undefined ? ((o.desks?.on ?? ["build", "review"]).length ? "page" : null) : o.desks.from,
+      unknown: o.desks?.unknown ?? [],
+      setup: o.desks?.setup ?? [],
+    },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {
@@ -65,19 +82,29 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  await expect(frame.getByRole("heading", { name: "Build desk", level: 1 })).toBeAttached();
+  const on = harness.desks.on;
+  // a deep link on the Desks page ("review.p18") opens its desk
+  const linked = harness.ctx.pageId === "desk" && /^\w+\./.test(harness.ctx.link || "") ? harness.ctx.link!.split(".")[0] : null;
+  const pid = linked || harness.ctx.pageId;
+  const h1 = !on.length || pid === "desk" || !on.includes(pid) ? "Desks" : DESK_META.find((x) => x.id === pid)!.title;
+  await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }
 
-/** What the page sent with the action bridge call, by method. */
-export const actions = (page: Page, method: string) =>
-  page.evaluate(
-    (m) =>
-      (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions
-        .filter((a) => a.method === m)
-        .map((a) => a.params),
-    method,
-  );
+/** Every action the page sent with the bridge, as sent. */
+export const sentActions = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method));
+
+/** What the page sent with the action bridge call, by method, for one desk (by default the
+ *  build desk), without the desk param. */
+export const actions = async (page: Page, method: string, desk = "build") =>
+  (await sentActions(page))
+    .filter((a) => a.method === method && a.params?.desk === desk)
+    .map((a) => {
+      const { desk: _desk, ...rest } = a.params || {};
+      void _desk;
+      return rest;
+    });
 
 export const opened = (page: Page) =>
   page.evaluate(() =>

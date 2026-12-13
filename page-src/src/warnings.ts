@@ -1,6 +1,7 @@
 // The warnings that need the maintainer, as the page's banner (components/Warnings.tsx): each
 // shows only while its condition holds, worst first, with no dismiss.
 import { arr, clock } from "./model";
+import type { DeskIndex } from "./types";
 import type { Desk } from "./useDesk";
 
 export type WarningAction = { label: string; onClick: () => void; pending?: boolean; disabled?: boolean };
@@ -81,5 +82,30 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 2,
     });
   if (s.err) out.push({ key: `page:${s.err}`, text: "Page error", detail: s.err, severity: 2 });
+  return out.sort((a, b) => b.severity - a.severity);
+}
+
+/** The Desks Home's banner: the host limits every desk shares (the disk floor, GitHub's quota),
+ *  and a page error. */
+export function sharedWarnings(ix: DeskIndex | null, err: string): Warning[] {
+  const out: Warning[] = [];
+  const q = ix?.status?.github;
+  if (q)
+    out.push({
+      key: `quota:${q.state}:${q.resetAt}`,
+      text: `GitHub quota ${q.state === "low" ? "low" : "used up"}, next read at ${clock(q.resetAt)}`,
+      detail: q.detail || "Every desk reads GitHub with the same quota; no desk reads until it resets.",
+      severity: q.state === "low" ? 2 : 3,
+    });
+  const disk = ix?.status?.disk;
+  if (disk?.low)
+    out.push({
+      key: `disk:${disk.floorGB}`,
+      text: `Disk low: ${disk.freeGB} GB free, no new sessions on any desk`,
+      detail: `No desk starts a session while the disk has under ${disk.floorGB} GB free. Every desk's sessions hold disk until they are purged; the orchestrators purge finished ones.`,
+      severity: 3,
+      alert: true,
+    });
+  if (err) out.push({ key: `page:${err}`, text: "Page error", detail: err, severity: 2 });
   return out.sort((a, b) => b.severity - a.severity);
 }

@@ -1,8 +1,10 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection, the
 // buttons a card offers and the params of a click. No desk's own words live here; they come in
 // payload.desk and on each card.
-import type { CardAction, Decision, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Tone } from "./types";
+import type { CardAction, Decision, DeskIndex, DeskRow, HomeItem, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Tone } from "./types";
 
+/** The Desks page's entry id: the index (desks, choice, combined Home). Each desk's own
+ *  payload rides under its desk id. */
 export const PAGE = "desk";
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -18,25 +20,105 @@ export const multiRepo = (p: Payload | null) => repos(p).length > 1;
 export const linkOf = (key: string) => key;
 export const keyOfLink = (link: string) => link;
 
-/** The page entry in a plugins.uiState body: this plugin's `page` slot for the desk. */
-export function findEntry(v: unknown, pid: string | null, depth = 0): Payload | null {
-  if (!v || depth > 4) return null;
+/** Every `page` entry of this plugin in a plugins.uiState body, by page id. */
+export function pageEntries(v: unknown, pid: string | null, out: Record<string, unknown> = {}, depth = 0): Record<string, unknown> {
+  if (!v || depth > 4) return out;
   if (Array.isArray(v)) {
-    for (const x of v) {
-      const f = findEntry(x, pid, depth + 1);
-      if (f) return f;
-    }
-    return null;
+    for (const x of v) pageEntries(x, pid, out, depth + 1);
+    return out;
   }
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
-    if (o.slot === "page" && o.id === PAGE && (!pid || o.plugin_id === pid) && o.payload) return o.payload as Payload;
-    for (const x of Object.values(o)) {
-      const f = findEntry(x, pid, depth + 1);
-      if (f) return f;
+    if (o.slot === "page" && typeof o.id === "string" && (!pid || o.plugin_id === pid)) {
+      if (o.payload && typeof o.payload === "object" && !(o.id in out)) out[o.id] = o.payload;
+      return out;
     }
+    for (const x of Object.values(o)) pageEntries(x, pid, out, depth + 1);
   }
-  return null;
+  return out;
+}
+
+/** One page entry's payload: a desk's (by its id), or the Desks index (PAGE). */
+export function findEntry(v: unknown, pid: string | null, id = PAGE): Payload | null {
+  return (pageEntries(v, pid)[id] as Payload | undefined) || null;
+}
+
+/** The Desks index: the PAGE entry, when it lists the desks. */
+export function findIndex(v: unknown, pid: string | null): DeskIndex | null {
+  const x = pageEntries(v, pid)[PAGE] as DeskIndex | undefined;
+  return x && Array.isArray(x.desks) ? x : null;
+}
+
+/** The desks' own entries, by desk id (every entry but the index). */
+export function deskBodies(v: unknown, pid: string | null): Record<string, Payload> {
+  const all = pageEntries(v, pid);
+  delete all[PAGE];
+  return all as Record<string, Payload>;
+}
+
+// ---- the desks -------------------------------------------------------------------------------
+
+export const desksOn = (ix: DeskIndex | null): DeskRow[] => arr(ix?.desks).filter((d) => d && d.on);
+export const deskRow = (ix: DeskIndex | null, id: string) => arr(ix?.desks).find((d) => d.id === id) || null;
+/** No desk on: the chooser fills the page. */
+export const noDeskOn = (ix: DeskIndex | null) => !!ix && !desksOn(ix).length;
+/** The combined Needs you count. */
+export const needAll = (ix: DeskIndex | null) => desksOn(ix).reduce((n, d) => n + (d.setup ? 0 : d.need || 0), 0);
+
+/** A desk's line in the switcher and on Home: what it needs of you. */
+export function deskLine(d: DeskRow) {
+  if (d.setup) return "Set up";
+  if (d.orch === "blocked") return "Stopped";
+  const need = d.need || 0;
+  return need ? `${need} need${need === 1 ? "s" : ""} you` : d.paused ? "Paused" : "All clear";
+}
+
+export interface HomeRow {
+  desk: DeskRow;
+  item: HomeItem;
+}
+
+/** The combined Home's rows: what needs you, in the index's order (desk order, then each
+ *  desk's), each with its desk. Rows of a desk that is off or unknown are left out. */
+export function homeRows(ix: DeskIndex | null): HomeRow[] {
+  const on = new Map(desksOn(ix).map((d) => [d.id, d]));
+  return arr(ix?.home?.items)
+    .filter((it) => it && it.key && on.has(it.desk))
+    .map((it) => ({ desk: on.get(it.desk)!, item: it }));
+}
+
+/** The chooser's state: what is ticked to start with, and whether the page may change it. */
+export function chooserOf(ix: DeskIndex | null, readOnly: boolean) {
+  const c = ix?.choice;
+  const fromSetting = c?.from === "setting";
+  const on = desksOn(ix).map((d) => d.id);
+  return {
+    desks: arr(ix?.desks),
+    ticked: on.length ? on : arr(c?.enabled),
+    fromSetting,
+    unknown: arr(c?.unknown),
+    locked: fromSetting || readOnly,
+    first: !on.length,
+  };
+}
+
+/** Which view fills the page: the chooser (no desk on yet, or Choose desks), the Desks Home, a
+ *  desk that is off, or the desk shown (also before the index arrives). */
+export function modeOf(s: { index: DeskIndex | null; desk: string; choosing: boolean }): "choose" | "home" | "off" | "desk" {
+  const ix = s.index;
+  if (!ix) return "desk";
+  if (noDeskOn(ix) || s.choosing) return "choose";
+  if (!s.desk) return "home";
+  return deskRow(ix, s.desk)?.on === false ? "off" : "desk";
+}
+
+/** A deep link on the Desks page names its desk: "build.w12" opens w12 in the build desk. */
+export function splitLink(link: string, desks: string[] = []): { desk: string; key: string } | null {
+  const at = link.indexOf(".");
+  if (at <= 0) return null;
+  const desk = link.slice(0, at);
+  if (desks.length && !desks.includes(desk)) return null;
+  return { desk, key: link.slice(at + 1) };
 }
 
 export const when = (iso?: string | null) => {
@@ -289,6 +371,17 @@ export interface Busy {
 }
 
 export interface DeskState {
+  /** the Desks index: which desks there are, which are on, the combined Home */
+  index: DeskIndex | null;
+  /** every desk's latest entry, by desk id */
+  bodies: Record<string, Payload>;
+  /** the desk shown: "" is the Desks Home */
+  desk: string;
+  /** the other desks' page state (selection, notes, folds), kept while another is shown */
+  stash: Record<string, DeskUi>;
+  /** the chooser, opened from Home while some desk is on */
+  choosing: boolean;
+  /** the current desk's payload */
   payload: Payload | null;
   ctx: import("./types").Context;
   err: string;
@@ -317,6 +410,11 @@ export interface DeskState {
 }
 
 export const initialState: DeskState = {
+  index: null,
+  bodies: {},
+  desk: "",
+  stash: {},
+  choosing: false,
   payload: null,
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
@@ -336,6 +434,45 @@ export const initialState: DeskState = {
   page: "desk",
   cache: [],
 };
+
+/** The page state that belongs to one desk, kept aside while another desk is shown. */
+const DESK_UI = ["lastRev", "busy", "msgs", "notes", "ticks", "switches", "open", "cur", "idx", "fromNeed", "folded", "view", "page", "cache", "armed"] as const;
+export type DeskUi = Partial<Pick<DeskState, (typeof DESK_UI)[number]>>;
+
+function uiOf(s: DeskState): DeskUi {
+  const o: Record<string, unknown> = {};
+  for (const k of DESK_UI) o[k] = s[k];
+  return o as DeskUi;
+}
+
+const freshUi = (): DeskUi => {
+  const o: Record<string, unknown> = {};
+  for (const k of DESK_UI) o[k] = initialState[k];
+  return o as DeskUi;
+};
+
+/** Show desk `id` ("" for the Desks Home): this desk's page state goes aside, the other's
+ *  comes back, and its latest entry becomes the payload. */
+function toDesk(s: DeskState, id: string, now: number): DeskState {
+  if (id === s.desk) return s;
+  const stash = s.desk ? { ...s.stash, [s.desk]: uiOf(s) } : s.stash;
+  const back = stash[id] || freshUi();
+  const x: DeskState = { ...s, ...freshUi(), ...back, stash, desk: id, payload: null, choosing: false };
+  const body = id && deskRow(s.index, id)?.on !== false ? s.bodies[id] : undefined;
+  return body ? reducer(x, { type: "payload", payload: body, err: "", now }) : x;
+}
+
+/** A deep link: on a desk's page it names an item of that desk; on the Desks page it names
+ *  the desk too ("build.w12"). */
+function linkTo(s: DeskState, link: string | null | undefined, now: number): DeskState {
+  if (!link) return s;
+  if (!s.desk) {
+    const at = splitLink(String(link));
+    if (!at) return s;
+    return jump(toDesk(s, at.desk, now), at.key);
+  }
+  return jump(s, link);
+}
 
 /** How long an item that slid into place after a decision keeps its buttons inert. */
 export const ARM_MS = 900;
@@ -365,6 +502,9 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
+  | { type: "uistate"; index: DeskIndex | null; bodies: Record<string, Payload>; err: string; now: number }
+  | { type: "desk"; desk: string; key?: string; now?: number }
+  | { type: "choosing"; open: boolean }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
@@ -416,11 +556,29 @@ export function reducer(s: DeskState, a: Action): DeskState {
     case "connected":
       return { ...s, connected: true };
     case "context": {
-      const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
-      return "link" in a.ctx ? jump(x, a.ctx.link) : x;
+      let x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
+      // opened as a desk's own page entry: that desk; as the Desks page: its Home
+      const pid = a.ctx.pageId;
+      if (pid && pid !== PAGE && pid !== s.ctx.pageId) x = toDesk(x, pid, Date.now());
+      return "link" in a.ctx ? linkTo(x, a.ctx.link, Date.now()) : x;
     }
     case "link":
-      return jump(s, a.link);
+      return linkTo(s, a.link, Date.now());
+    case "uistate": {
+      let x: DeskState = { ...s, index: a.index ?? s.index, bodies: a.bodies, err: a.err };
+      // a desk the index does not list (or no longer has on): back to the Desks Home
+      if (x.desk && a.index && !deskRow(a.index, x.desk)) x = toDesk(x, "", a.now);
+      const row = x.desk ? deskRow(x.index, x.desk) : null;
+      const body = row?.on ? a.bodies[x.desk] : undefined;
+      if (body) return reducer(x, { type: "payload", payload: body, err: a.err, now: a.now });
+      return row && !row.on ? { ...x, payload: null } : x;
+    }
+    case "desk": {
+      const x = toDesk(s, a.desk, a.now ?? Date.now());
+      return a.key ? { ...pick(x, a.key), view: "card", page: "desk" } : x;
+    }
+    case "choosing":
+      return s.choosing === a.open ? s : { ...s, choosing: a.open };
     case "error":
       return { ...s, err: a.err };
     case "payload": {

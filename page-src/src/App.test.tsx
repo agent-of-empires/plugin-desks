@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, MEDIA, payloadFor, PLUGIN } from "../harness/fixtures";
+import { deskPayload, FULL, indexPayload, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { createDeskStore } from "./store";
@@ -18,7 +18,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
-      if (method === "plugins.uiState") return { entries: [{ plugin_id: PLUGIN, slot: "page", id: "desk", payload }] } as T;
+      if (method === "plugins.uiState") return uiBody(indexPayload({ build: payload }, { on: ["build"] }), { build: payload }) as T;
       if (method === "action" && p?.method === "focus") {
         const key = (p.params as { key: string }).key;
         payload.focus = FULL[key] ? structuredClone(FULL[key]) : null;
@@ -39,7 +39,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
     },
     subscribe(l) {
       listener = l;
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, link: null, ...ctx });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "build", link: null, ...ctx });
       return () => {
         listener = null;
       };
@@ -49,7 +49,15 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
 }
 
 const main = () => within(screen.getByRole("main", { name: "Card" }));
-const sent = (calls: Call[], m: string) => calls.filter((c) => c.method === "action" && c.params?.method === m).map((c) => c.params!.params as Record<string, unknown>);
+/** The params of each action sent, each checked to name the build desk and shown without it. */
+const sent = (calls: Call[], m: string) =>
+  calls
+    .filter((c) => c.method === "action" && c.params?.method === m)
+    .map((c) => {
+      const { desk, ...rest } = c.params!.params as Record<string, unknown>;
+      expect(desk).toBe("build");
+      return rest;
+    });
 
 const setup = async (payload: Payload, ctx?: Record<string, unknown>) => {
   const f = fakeBridge(payload, ctx);
@@ -304,5 +312,80 @@ describe("App", () => {
     await main().findByText(FULL.w4.title!);
     await t.user.keyboard("{ArrowDown}");
     expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+  });
+});
+
+/** A dashboard with two desks; desks.set turns desks on or off unless the setting decides. */
+function twoDesks(o: { on?: string[]; from?: "setting" | "page" | null; pageId?: string; readOnly?: boolean } = {}) {
+  const calls: Call[] = [];
+  const bodies = { build: deskPayload(), review: reviewPayload() };
+  let on = o.on ?? ["build", "review"];
+  let from = o.from === undefined ? (on.length ? "page" : null) : o.from;
+  let rev = 1;
+  const bridge: Bridge = {
+    ready: Promise.resolve(),
+    async call<T>(method: string, params?: object): Promise<T> {
+      const p = params as Record<string, unknown> | undefined;
+      calls.push({ method, params: p });
+      if (method === "plugins.uiState") return uiBody(indexPayload(bodies, { on, from, rev }), bodies) as T;
+      if (method === "action" && p?.method === "desks.set") {
+        on = (p.params as { enabled: string[] }).enabled;
+        from = "page";
+        rev += 1;
+      }
+      if (method === "action" && p?.method === "focus") {
+        const q = p.params as { key: string; desk: string };
+        if (q.desk === "review") bodies.review.focus = structuredClone(REVIEW_FULL[q.key]) ?? null;
+      }
+      return null as T;
+    },
+    subscribe(l) {
+      l("context", { readOnly: !!o.readOnly, cityhall: false, pluginId: PLUGIN, pageId: o.pageId ?? "desk", link: null });
+      return () => {};
+    },
+  };
+  render(<App store={createDeskStore(bridge, 60_000)} />);
+  return { calls, user: userEvent.setup() };
+}
+
+const actionsOf = (calls: Call[], m: string) =>
+  calls.filter((c) => c.method === "action" && c.params?.method === m).map((c) => c.params!.params as Record<string, unknown>);
+
+describe("Desks", () => {
+  it("the Desks Home lists what needs you across desks; a row opens its card in its desk", async () => {
+    const t = twoDesks();
+    const home = within(await screen.findByRole("main", { name: "Desks home" }));
+    expect(await home.findByRole("heading", { name: "7 cards need you.", level: 2 })).toBeTruthy();
+    const sw = within(screen.getByRole("navigation", { name: "Desks" }));
+    expect(sw.getByRole("button", { name: "Home: 7 need you" }).getAttribute("aria-current")).toBe("page");
+    expect(actionsOf(t.calls, "focus")).toEqual([]);
+    await t.user.click(home.getByRole("button", { name: /^Review desk: widgets#18/ }));
+    expect(await main().findByText(REVIEW_FULL.p18.title!)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    expect(actionsOf(t.calls, "focus")).toContainEqual({ key: "p18", desk: "review" });
+    // the switcher back to the build desk: its own list
+    await t.user.click(sw.getByRole("button", { name: /^Build desk/ }));
+    expect(await screen.findByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
+    expect(await main().findByText(FULL.w4.title!)).toBeTruthy();
+  });
+
+  it("no desk on: the chooser; Turn on sends desks.set and lands on Home", async () => {
+    const t = twoDesks({ on: [] });
+    const ch = within(await screen.findByRole("main", { name: "Choose desks" }));
+    expect(ch.getByRole("heading", { name: "Which desks do you want?" })).toBeTruthy();
+    const go = ch.getByRole("button", { name: "Turn on" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await t.user.click(ch.getByRole("checkbox", { name: /Review desk/ }));
+    await t.user.click(go);
+    expect(actionsOf(t.calls, "desks.set")).toEqual([{ enabled: ["review"] }]);
+    expect(await screen.findByRole("main", { name: "Desks home" }, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it("from the setting, or read-only: the chooser only shows", async () => {
+    twoDesks({ on: [], from: "setting" });
+    const ch = within(await screen.findByRole("main", { name: "Choose desks" }));
+    expect(ch.getByText(/^Set in the plugin's Desks setting/)).toBeTruthy();
+    expect(ch.getByRole("checkbox", { name: /Build desk/ }).matches(":disabled")).toBe(true);
+    expect(ch.queryByRole("button", { name: "Turn on" })).toBeNull();
   });
 });

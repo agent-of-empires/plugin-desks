@@ -5,15 +5,16 @@ import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { CardView } from "./components/Cards";
+import { Chooser, DeskOff, DesksHome } from "./components/Desks";
 import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
 import { ListPane } from "./components/List";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
 import { Button, Msg, Note } from "./components/ui";
-import { HOME } from "./model";
+import { HOME, modeOf } from "./model";
 import type { DeskStore } from "./store";
-import { warningsOf } from "./warnings";
+import { sharedWarnings, warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { useDesk, type Desk } from "./useDesk";
 import { usePhone } from "./usePhone";
@@ -108,6 +109,9 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   );
 }
 
+const PHONE_SHEET =
+  "max-[719px]:rounded-t-[28px] max-[719px]:rounded-b-none max-[719px]:border-x-0 max-[719px]:border-b-0";
+
 export default function App({ store }: { store: DeskStore }) {
   const d = useDesk(store);
   const { s } = d;
@@ -157,8 +161,12 @@ export default function App({ store }: { store: DeskStore }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [store]);
 
+  // which view: the chooser (no desk on yet, or Choose desks), the Desks Home, a desk that is
+  // off, or the desk shown
+  const ix = s.index;
+  const mode = modeOf(s);
   // what needs the maintainer, in the banner under the top bar (components/Warnings.tsx)
-  const warnings = warningsOf(d);
+  const warnings = mode === "desk" ? warningsOf(d) : sharedWarnings(ix, s.err);
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && s.view === "card" && d.sel.key === HOME;
@@ -173,7 +181,17 @@ export default function App({ store }: { store: DeskStore }) {
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
       <TopBar d={d} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      {ins ? (
+      {mode !== "desk" ? (
+        <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
+          {mode === "choose" ? (
+            <Chooser d={d} className={PHONE_SHEET} />
+          ) : mode === "home" ? (
+            <DesksHome d={d} className={PHONE_SHEET} />
+          ) : (
+            <DeskOff d={d} className={PHONE_SHEET} />
+          )}
+        </div>
+      ) : ins ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
           <InstructionsView
             d={d}
