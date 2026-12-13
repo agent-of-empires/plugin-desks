@@ -98,7 +98,7 @@ def record(w, item, params):
     note = str(params.get("reason") or "").strip()
     c = item["card"]
     b = button(w.desk, item, action)
-    d = {"action": action, "at": iso(w.now()), "version": item.get("updatedAt"), "head": c.get("head"),
+    d = {"action": action, "label": b.page(item)["label"], "at": iso(w.now()), "version": item.get("updatedAt"), "head": c.get("head"),
          "asOf": c.get("asOf"), "was": item.get("state"), "card": snapshot(c), "effects": []}
     if b.choice:
         ch = next(x for x in c.get("choices") or [] if x["id"] == str(params.get("choice")))
@@ -282,7 +282,7 @@ def finish(w, item, d):
 def close_card(w, item, d, result):
     c = item.get("card") or {}
     item.setdefault("history", []).append({
-        "kind": c.get("kind"), "n": c.get("n"), "action": (d or {}).get("action"),
+        "kind": c.get("kind"), "n": c.get("n"), "action": (d or {}).get("action"), "label": (d or {}).get("label"),
         **({"choice": d["choice"]["label"]} if (d or {}).get("choice") else {}),
         "note": (d or {}).get("note") or "", "result": result or "", "at": iso(w.now())})
     item.update({"card": None, "decision": None})

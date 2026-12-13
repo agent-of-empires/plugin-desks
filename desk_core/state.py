@@ -11,7 +11,7 @@ MARGIN = 1024  # headroom for the host's own framing of the payload
 SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt",
            "session", "setAsideAt", "closedAt", "sessionGone", "by")
 SHORT = {"result": 400, "title": 200, "note": 300}
-DECISION = ("action", "note", "at", "takenAt")
+DECISION = ("action", "label", "note", "at", "takenAt")
 DETAILS_MAX = 6
 NEED = ("open", "failed", "decided", "working")
 
@@ -62,7 +62,8 @@ def full(desk, it, buttons):
                        "actions": buttons(it)}
     if it.get("idea"):
         out["idea"] = it["idea"]
-    out["history"] = [{k: h.get(k) for k in ("kind", "n", "action", "choice", "note", "result", "at") if h.get(k)}
+    out["history"] = [{k: h.get(k) for k in ("kind", "n", "action", "label", "choice", "note", "result", "at")
+                       if h.get(k)}
                       for h in (it.get("history") or [])][-12:]
     return out
 

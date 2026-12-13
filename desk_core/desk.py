@@ -50,6 +50,8 @@ class Button:
     def page(self, item):
         out = {"action": self.action, "label": self.label_of(item) if self.label_of else self.label,
                "tone": self.tone, "note": self.note, "group": self.group}
+        if self.aside:
+            out["aside"] = True
         if self.switch:
             out["switch"] = self.switch(item) if callable(self.switch) else self.switch
         return out

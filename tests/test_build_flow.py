@@ -414,6 +414,7 @@ class Review(Case):
         self.run_("merge", key="w1")
         self.assertEqual(self.gh.merges, [(REPO, "41", sha("b"))])
         self.assertEqual(self.item()["stage"], "merge")
+        self.assertEqual(self.item()["history"][-1]["label"], "Add to the merge queue")  # the words clicked
 
     def test_an_admin_merge_is_offered_only_with_its_reason_behind_a_switch(self):
         self.gh[f"repos/{REPO}/rules/branches/main"] = [{"type": "pull_request", "parameters": {
@@ -489,6 +490,7 @@ class Page(Case):
         f = page["focus"]
         self.assertEqual(f["card"]["body"], "Start #7?")
         self.assertEqual([a["action"] for a in f["card"]["actions"]], ["start", "not_now", "drop"])
+        self.assertEqual([bool(a.get("aside")) for a in f["card"]["actions"]], [False, True, False])
         home = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
         self.assertEqual(home["blocks"][0]["label"], "1 needs you")
         self.assertEqual(home["blocks"][1]["href"], "/plugins/dev.njbrake.build-desk/desk?link=w1")
