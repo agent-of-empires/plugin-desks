@@ -34,12 +34,20 @@ Restore on the page. Its brief is the core's rules (messages, decisions, session
 text, instructions, missing features) followed by the desk's own rules, commands and
 instructions.
 
-**Sessions.** A start plan (`aoe add` line: project, title, group, terminal view, tool, sandbox,
-yolo, worktree branch and base), the brief copied into the session's aoe artifact folder at
-attach, and the result files the session's role declares watched there: each file written (new
+**Sessions.** A start plan holds what the desk owns (the item, project, title, group, branch and
+base, the brief, the attach params) and an example `aoe add` marked as a suggestion: how a
+session starts (profile, sandbox, harness, model, any flag) is the orchestrator's choice, from
+the desk instructions. The attach names the session's profile, sandbox and tool; the desk
+checks aoe lists it there, stores them on the session and gives every later line about it
+(send, status, capture, purge) that profile's `-p`. Another profile's sessions are listed and
+messaged through the aoe CLI, since the host covers only its own; a session stored without a
+profile is in the plugin's own. An item may have several sessions, each with its role and
+tool. The brief is copied into the session's aoe artifact folder at attach, and the result
+files the session's role declares are watched there: each file written (new
 or rewritten) is an event, never aoe's Idle alone. Guards on every start: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor. A session counts toward the cap
-until purged (trashed ones too); the orchestrator purges with `aoe remove --purge` and
+until purged (trashed ones too), whatever its profile; the orchestrator purges with the
+session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. Answers go into a session through a file in its artifact folder and
 a one-line `sessions.message.send`.
 

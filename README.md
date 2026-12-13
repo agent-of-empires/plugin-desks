@@ -9,11 +9,11 @@ what needs you across all of them. All desks are built on one framework, `desk_c
 There are two desks:
 
 - The **Build desk** takes your ideas and GitHub issues to merged pull requests: the **Build
-  orchestrator** routes each piece of work through a sandboxed **work session** that builds it
-  on its own branch. Nothing starts without your Start click, and nothing reaches GitHub
+  orchestrator** routes each piece of work through a **work session** that builds it on its own
+  branch. Nothing starts without your Start click, and nothing reaches GitHub
   without a click, except a work session's push to its own branch.
 - The **Review desk** turns the open PRs and issues of your repositories into cards: the
-  **Review orchestrator** decides what needs you and starts sandboxed **review sessions**, whose
+  **Review orchestrator** decides what needs you and starts **review sessions**, whose
   drafts become the cards. Nothing posts, merges, closes or approves a workflow run until you
   click. It was the [review desk plugin](https://github.com/agent-of-empires/plugin-review-desk)
   (`dev.njbrake.review-desk`).
@@ -62,7 +62,7 @@ flowchart LR
   P -- a decision --> W[Plugin worker<br/>store, guards, facts]
   W -- "Desk: 1 decision" --> O[Build orchestrator<br/>terminal session]
   O -- build.* commands --> W
-  O -- aoe add, aoe send --> S[Work sessions<br/>sandboxed, own worktree]
+  O -- aoe add, aoe send --> S[Work sessions<br/>any profile and harness, own worktree]
   S -- push to build/ branch --> GH[GitHub]
   S -- result files --> W
   W -- cards --> P
@@ -75,9 +75,10 @@ demo, pr, review, merge, then done or dropped.
 1. **New work.** Type an idea, an issue number or an issue URL in the page's **New work** box,
    or let the orchestrator find issues your instructions point at. Either way you get a
    **Start** card (Start, Start with a note, Not now).
-2. **Start.** Your click starts a work session: a sandboxed terminal session in a new worktree
-   on `build/<key>-<slug>`, made from the repository's default branch, with a brief that holds
-   the issue or idea, your note verbatim and what your instructions say this work needs.
+2. **Start.** Your click starts a work session: a terminal session in a new worktree on
+   `build/<key>-<slug>`, started the way your instructions say, made from the repository's
+   default branch, with a brief that holds the issue or idea, your note verbatim and what your
+   instructions say this work needs.
 3. **Plan and decisions.** The session writes result files; each becomes a card. A **Plan**
    card (Approve plan, Send back with a note) when your instructions want one; a **Decision**
    card when it needs your choice (one button per option, or Other with a note). Your answer
@@ -113,7 +114,7 @@ flowchart LR
   GH[GitHub] -- reads what changed --> W[Plugin worker<br/>facts, cards, posting guard]
   W -- one-line messages --> O[Review orchestrator<br/>terminal session]
   O -- review.* commands --> W
-  O -- aoe add, aoe send --> R[Review sessions<br/>sandboxed]
+  O -- aoe add, aoe send --> R[Review sessions<br/>any profile and harness]
   R -- result files --> O
   W -- cards --> P[Review desk page]
   You -- decides --> P
@@ -128,9 +129,10 @@ A card is keyed by what it is about: `owner/repo#17` a PR review, `#i17` an issu
 - **The Review orchestrator** decides which repositories to watch, what needs you, where each
   card goes and which review sessions to start, by its brief and your desk instructions. Items
   it chose not to look at are listed under Done, each with its reason and **Bring back**.
-- **Review sessions** draft PR reviews, issue replies and stale-PR nudges, each in a sandbox
-  and a worktree of its own, and write one result file; the orchestrator reads it and writes
-  the card. A session at work with no card yet has a row in In progress.
+- **Review sessions** draft PR reviews, issue replies and stale-PR nudges, each in a worktree of
+  its own (in a sandbox when your instructions say so), and write one result file; the
+  orchestrator reads it and writes the card. A session at work with no card yet has a row in In
+  progress.
 - **A PR card** shows the orchestrator's note, the review the click posts and its inline
   comments, verbatim, the PR's place in a stack, and only the draft's own verdict as a decide
   button (Approve, Request changes or Comment); the others are **Rewrite as** buttons that send
@@ -180,7 +182,7 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a work session's (`sessions.message.send`). |
-| `process.spawn` | Run `gh`, `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions). |
+| `process.spawn` | Run `gh`, `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send` (the host lists and messages only its own profile's sessions). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), the page's choice of desks beside them, the Build and Review desk plugins' old folders (read once, to import them), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -291,14 +293,22 @@ whose one result file is the review done event.
   the note is your instruction and the result shows the posted text in full. A guard's refusal
   fails the card with its words. Two failed creates or sessions in a row stop it until you
   click Retry.
-- **Work sessions**: `build.work.start` answers with a plan; the orchestrator runs its `aoe add`,
-  attaches the session (`build.session.attach` copies the brief into its artifact folder) and
-  sends it the brief. Each result file the session writes (`plan`, `question`, `demo`, `pr`,
-  `reply`, `done`) is an event; aoe's Idle alone never means it is done. Answers go back as a file
-  in the session's folder and one line pointing there. A session may push only to its own
-  branch and never opens PRs, comments, reviews or merges; once its PR is open it follows CI and
-  review comments itself. It lives for days and is purged when its PR merges or closes, or the
-  work is dropped.
+- **Work sessions**: `build.work.start` answers with what the desk owns (the item, the branch
+  and base, the brief, the attach) and an example `aoe add`. The orchestrator starts the session
+  its own way, as your instructions say: the aoe profile, sandbox or not, the harness
+  (`--tool`: claude, codex, opencode, gemini, ...), its flags and the model. It attaches the session
+  with that profile, sandbox and tool (`build.session.attach` checks aoe lists the session in
+  that profile and copies the brief into its artifact folder) and sends it the brief. The desk
+  keeps each session's profile and uses it for every later line about it (send, status, capture,
+  purge), and it reads a session only through aoe's status and its files, whatever its harness.
+  A session stored before profiles were recorded is in the plugin's own profile. An item may
+  have several sessions, for example a second review of the change on another harness, each
+  attached with its own role and tool. Each result file the session writes (`plan`, `question`,
+  `demo`, `pr`, `reply`, `done`) is an event; aoe's Idle alone never means it is done. Answers
+  go back as a file in the session's folder and one line pointing there. A session may push only
+  to its own branch and never opens PRs, comments, reviews or merges; once its PR is open it
+  follows CI and review comments itself. It lives for days and is purged when its PR merges or
+  closes, or the work is dropped.
 - **GitHub reads**: one listing of each watched repository's open PRs (with its ETag), then the PR
   of each item that left the list and the issue of each item not started. A merged PR ends its
   item as done, a closed one as dropped, and a moved head withdraws an Open PR or Merge card
@@ -306,9 +316,10 @@ whose one result file is the review done event.
 
 ## Limits
 
-- **Session cap**: each desk's instructions' number; every session the desk started counts until
-  it is purged, trashed ones too. No desk starts a session below 40 GB free on aoe's volume or
-  while fewer than 1,500 GitHub requests are left; one GitHub client serves every desk.
+- **Session cap**: each desk's instructions' number; every session the desk tracks counts until
+  it is purged, trashed ones too, whatever its profile or harness. No desk starts a session
+  below 40 GB free on aoe's volume or while fewer than 1,500 GitHub requests are left; one
+  GitHub client serves every desk.
 - **Done items** go 14 days after their PR merged or closed (a done fork CI card after a day);
   `build.state` and `review.state` list ended items (and the Review desk's closed ones) only as
   counts unless asked.
