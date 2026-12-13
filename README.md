@@ -85,9 +85,11 @@ item as done or dropped.
    default branch, with a brief that holds the issue or idea, your note verbatim and what your
    instructions say this work needs.
 3. **Questions.** The session writes result files; each becomes a card. A plan to approve, a
-   choice, or a demo to look at is a **question** card: the orchestrator's body and two to six
-   options, each a button with its own note field, one of them recommended. Your pick and note
-   go back into the session the card names.
+   choice, or a demo to look at is a **question** card, a form of one to four questions: each
+   with a short header, two to four options (a label and a line on what it means, one maybe
+   recommended and shown first), pick one or pick several, and always an Other answer in your
+   own words. The card has one note. Submit records nothing until every question has an
+   answer; then all the answers and the note go back into the session the card names.
 4. **Demo.** A demo's question card shows the session's screenshots or a recording's poster
    frame with captions and a link to the recording (any card can carry such a media pick).
 5. **Open PR.** An **Open PR** card shows the title and description the session wrote, bound to
@@ -104,20 +106,30 @@ item as done or dropped.
 **Other jobs.** The orchestrator may take on any job, and may take over a running aoe session it
 did not start (any profile, any harness, no brief) as an item's session. Work outside the
 guarded GitHub effects (a release, a CI rerun, a dependency update) is done by a session after
-your pick on a question card, the way your instructions say. A question card has no GitHub
-effect: its pick and note go to the session it names, or to the orchestrator to act on. Cards
-from before the question card (Plan, Decision, Demo) read as question cards.
+your answer on a question card, the way your instructions say. A question card has no GitHub
+effect: its answers and note go to the session it names, or to the orchestrator to act on.
+Older cards (Plan, Decision, Demo, and one-question cards with option buttons) read as
+one-question forms; a decided one keeps its relay.
+
+**Tasks.** Something only you can do (approve a sign-in on your phone, run a login, push from
+your own machine) is a **task** card under **Your tasks**, apart from Needs you: what to do,
+and optional steps, each command in a block you can copy. Done and Can't do it each take an
+optional note and are relayed like an answer.
+
+**Updates.** Results and progress are not cards: the orchestrator posts short lines to the
+item's feed (`build.item.update`), shown on the item newest first, the last 30 kept. They never
+ask for a click.
 
 Every word a card says is the orchestrator's: the page shows only the item's link and title,
 its stage, the head a decision is bound to, the card's state (Queued, Working, Failed with the
-guard's words verbatim), the orchestrator's body, the choices, the media pick, the shown text a
-decision posts and the buttons the card offers. A click only records your decision; the
+guard's words verbatim), the orchestrator's body, the questions or a task's steps, the media
+pick, the shown text a decision posts and the buttons the card offers. A click only records your decision; the
 orchestrator takes it and carries it out through the desk's guarded commands.
 
-The page: a list (Needs you, In progress by stage, Done) beside the open card, a home pane with
+The page: a list (Needs you, Your tasks, In progress by stage, Done) beside the open card, a home pane with
 the desk's state, Instructions with their History, a phone layout with the note sheet at the
 top of the screen, the warning banner. A section on the dashboard overview shows how many
-items need you and the top three.
+items need you (tasks included) and the top three.
 
 ## What the Review desk does
 
@@ -162,8 +174,8 @@ A card is keyed by what it is about: `owner/repo#17` a PR review, `#i17` an issu
   and carries it out through the guarded commands; the result shows what was posted, at which
   head. A done card is not changed again: a new draft writes a new card in its place.
 - **Job items** (`j12`) are any other work the orchestrator takes on beside reviews, as on the
-  Build desk: a free stage label, question cards, and sessions it started or took over in any
-  profile. The review cards and their buttons are unchanged.
+  Build desk: a free stage label, question and task cards, a feed of updates, and sessions it
+  started or took over in any profile. The review cards and their buttons are unchanged.
 
 ## Install
 
@@ -206,7 +218,7 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
 each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`; every command of a desk
 that is off answers `ok: false` with the reason. The core's: `build.brief`,
-`build.events`, `build.state`, `build.view.set`, `build.item.put`, `build.card.put`,
+`build.events`, `build.state`, `build.view.set`, `build.item.put`, `build.item.update`, `build.card.put`,
 `build.card.drop`, `build.decision.take`, `build.decision.fail`, `build.session.attach`,
 `build.session.forget`, `build.github.read`, `build.instructions.put`. `build.state` lists the
 tracked sessions by tool (`byTool`: running and total per tool; each session's profile, start
@@ -216,7 +228,7 @@ decision you clicked and re-checking what it guards:
 | Effect | Guards |
 |---|---|
 | `build.work.start` | The session cap your instructions name, 40 GB free on aoe's volume, the GitHub quota floor, the issue still open, a registered project for the repository. |
-| `build.session.answer` | The card's question is still the session's open one: the session is live and has not written that file again since the card. A question card's only effect. |
+| `build.session.answer` | The card's question is still the session's open one: the session is live and has not written that file again since the card. The only effect of a question's Submit and a task's Done or Can't do it. |
 | `build.post.pr` | The branch head is the one the card showed; no PR is open for the branch yet. |
 | `build.post.reply` | The thread is unresolved and has no comment newer than the card's. |
 | `build.pr.ready` | The head is the card's; no required check is failing. |
@@ -229,8 +241,8 @@ The Review desk has the same core commands under `review.` (its `review.card.put
 `github.read`, `session.attach` and `session.forget` keep the review desk's own params), and
 `review.review.start` (the plan for a review session), `review.card.fail`, `review.card.revive`
 and `review.merge.ready`. A job item goes through the core's commands (`review.item.put`, and
-`review.card.put`, `review.session.attach` on a `j` key or with no PR number), and a question
-card's pick through `review.session.answer`. Its effects:
+`review.card.put`, `review.session.attach` on a `j` key or with no PR number, `review.item.update`),
+and a question's or task's answer through `review.session.answer`. Its effects:
 
 | Effect | Guards |
 |---|---|
