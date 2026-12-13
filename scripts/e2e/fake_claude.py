@@ -215,9 +215,10 @@ def start_session(key, plan):
     # the session read its brief and wrote its plan
     write_json(at["results"]["plan"], {"summary": "Keep the widget's color through a resize.",
                                        "steps": ["Find where resize resets the style.", "Keep the color.", "Add a test."]})
-    desk("build.card.put", {"key": key, "kind": "question", "from": "plan", "stage": "plan", "rec": "approve_plan",
-                            "options": [{"id": "approve_plan", "label": "Approve plan", "text": "Build it as planned."},
-                                        {"id": "send_back", "label": "Send back", "note": "required"}],
+    desk("build.card.put", {"key": key, "kind": "question", "from": "plan", "stage": "plan",
+                            "questions": [{"header": "Plan", "question": "Build it this way?", "rec": "Approve plan",
+                                           "options": [{"label": "Approve plan", "description": "Build it as planned."},
+                                                       {"label": "Send back", "description": "Say what to change in the note."}]}],
                             "body": "1. Find where resize resets the style.\n2. Keep the color.\n3. Add a test."})
     return True
 
@@ -225,8 +226,9 @@ def start_session(key, plan):
 def after(key, took):
     """What follows a decision carried out, as the work session and the brief have it."""
     action = took.get("action")
-    if action == "pick":
-        action = (took.get("choice") or {}).get("id")
+    if action == "submit":
+        picks = (took.get("answers") or [{}])[0].get("picks") or []
+        action = {"Approve plan": "approve_plan", "Send back": "send_back"}.get(picks[0] if picks else "")
     if action == "approve_plan":
         # the session built it, pushed its branch and wrote pr.json
         it = desk("build.state", {"key": key}).get("item") or {}

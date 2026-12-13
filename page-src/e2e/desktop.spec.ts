@@ -62,12 +62,14 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
   await expect(frame.getByText("Find where resize resets the style.")).toBeVisible();
   await shot(page, "desktop-2-plan");
 
-  // Approve plan: the answer lands in the session's own folder
-  await press(frame, "Approve plan");
+  // Approve plan: picked on the form, then Submit; the answer lands in the session's own folder
+  await expect(frame.locator("[data-actions]").getByRole("button", { name: "Submit", exact: true }).first()).toBeDisabled();
+  await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
+  await press(frame, "Submit");
   const results = JSON.parse(readFileSync(`${STATE}/results.json`, "utf8"))[KEY];
   const answers = `${dirname(results.plan)}/answers`;
   await expect.poll(() => { try { return readdirSync(answers).length; } catch { return 0; } }, { timeout: 60_000 }).toBeGreaterThan(0);
-  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/picked Approve plan/);
+  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/Answer: Approve plan/);
 
   // Open PR with a note: the posted body follows the note
   await until(KEY, (it) => it.card?.kind === "pr", "the Open PR card");
@@ -94,7 +96,7 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
   await expect.poll(() => writes().filter((w) => w.method === "MERGE").length, { timeout: 60_000 }).toBe(1);
   expect(writes().find((w) => w.method === "MERGE")!.path).toBe("repos/acme/widgets/pulls/101/merge");
   const done = await until(KEY, (it) => it.state === "done", "the item done");
-  expect(done.history?.map((h) => h.label).filter(Boolean)).toEqual(["Start", "Approve plan", "Open PR", "Merge"]);
+  expect(done.history?.map((h) => h.label).filter(Boolean)).toEqual(["Start", "Answered", "Open PR", "Merge"]);
   await expect.poll(() => hostSessions().some((s) => s.id === sid), { timeout: 90_000 }).toBe(false);
   await expect.poll(() => sid in store().sessions, { timeout: 30_000 }).toBe(false);
   // Home lists it under Ended lately (the list's Done group starts folded)

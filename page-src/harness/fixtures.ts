@@ -33,6 +33,8 @@ export const DESK: DeskSchema = {
     pr: { label: "Open PR" },
     reply: { label: "Reply" },
     merge: { label: "Merge" },
+    question: { label: "Question" },
+    task: { label: "Task" },
   },
   intake: { label: "New work", placeholder: "An idea, an issue number or an issue URL" },
 };
@@ -170,6 +172,12 @@ export const FULL: Record<string, Item> = {
   w9: {
     key: "w9", title: "Show the session's branch in the sidebar", num: 70, repo: R, url: `${URL}/issues/70`, stage: "build",
     state: "active", note: "Working on step 2 of 3.", updatedAt: "2026-12-10T13:35:00Z", session: "sess-w9", history: [],
+    lastUpdate: "2026-12-10T13:55:00Z",
+    updates: [
+      { at: "2026-12-10T13:20:00Z", text: "Started step 1: the sidebar row reads the branch from the session." },
+      { at: "2026-12-10T13:40:00Z", text: "Step 1 done; tests pass locally." },
+      { at: "2026-12-10T13:55:00Z", text: "CI is green on build/w9-branch. Starting step 2." },
+    ],
   },
   w10: {
     key: "w10", title: "Dark mode for the settings page", num: 71, repo: R, url: `${URL}/issues/71`, stage: "start", state: "set_aside",
@@ -187,6 +195,53 @@ export const FULL: Record<string, Item> = {
   w11: {
     key: "w11", title: "Fix the help text for aoe add", num: 40, repo: R, url: `${URL}/pull/40`, stage: "done", state: "done",
     result: "Merged as 4d5e6f7.", updatedAt: "2026-12-10T09:00:00Z", closedAt: "2026-12-10T09:00:00Z", history: [],
+  },
+  w13: {
+    key: "w13", title: "Ship the theme fix", num: 74, repo: R, url: `${URL}/issues/74`, stage: "build", state: "open",
+    updatedAt: "2026-12-10T13:57:00Z", session: "sess-w13", rec: "submit",
+    card: {
+      kind: "question", n: 1, body: "The fix is committed on build/w13-theme. Two things before the PR.",
+      questions: [
+        {
+          id: "q1", header: "Push", text: "Push the branch now?",
+          options: [
+            { label: "Push now", text: "The session pushes build/w13-theme to origin.", rec: true },
+            { label: "Not yet", text: "Keep it local until the demo is recorded." },
+          ],
+        },
+        {
+          id: "q2", header: "Who", text: "Who pushes it?",
+          options: [
+            { label: "The session", text: "From its sandbox, with its own token." },
+            { label: "You", text: "From your Mac; the desk shows the command." },
+          ],
+        },
+        {
+          id: "q3", header: "Checks", text: "Which checks should run first?", multi: true,
+          options: [{ label: "lint" }, { label: "unit" }, { label: "e2e", text: "About 12 minutes." }],
+        },
+      ],
+      actions: [{ action: "submit", label: "Submit", tone: "go", note: "optional", group: "decide", form: true }, ...DROP],
+    },
+    history: [],
+  },
+  w14: {
+    key: "w14", title: "Sign in to grok", stage: "waiting on you", state: "open", updatedAt: "2026-12-10T13:58:00Z",
+    note: "The release session waits on it.", rec: "done",
+    card: {
+      kind: "task", n: 1, body: "The release session needs grok signed in on this machine.",
+      steps: [
+        { text: "Sign in from a terminal.", command: "grok login" },
+        { text: "Approve the sign-in on your phone." },
+        { text: "Check it took.", command: "grok whoami" },
+      ],
+      actions: [
+        { action: "done", label: "Done", tone: "go", note: "optional", group: "decide" },
+        { action: "cant", label: "Can't do it", tone: "stop", note: "optional", group: "send" },
+        ...DROP,
+      ],
+    },
+    history: [],
   },
   w12: {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "dropped", state: "dropped", result: "Dropped: out of scope.",
@@ -208,7 +263,9 @@ export const MEDIA: Record<string, Media> = {
 
 const ORDER = ["w4", "w1", "w2", "w3", "w5", "w6", "w7", "w9", "w8", "w10", "w11", "w12"];
 const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt", "session",
-  "setAsideAt", "closedAt", "sessionGone", "by", "head7", "rec", "decision"] as const;
+  "setAsideAt", "closedAt", "sessionGone", "by", "head7", "rec", "decision", "lastUpdate"] as const;
+/** The desk with a question form (w13) and a task (w14) beside the rest. */
+export const FORM_ORDER = ["w13", ...ORDER.slice(0, 7), "w14", ...ORDER.slice(7)];
 
 /** An item's summary (state.py summary). */
 export function summary(it: Item): Item {
@@ -248,10 +305,11 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake";
+export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake" | "forms";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
+  if (name === "forms") return deskPayload(null, 1, "idle", FORM_ORDER);
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w6", "w7", "w9", "w8", "w10", "w11", "w12"]);
   if (name === "empty") return deskPayload(null, 1, "idle", []);
@@ -290,6 +348,9 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "merge", payload: "desk", link: "w5" },
   { name: "queued", payload: "desk", link: "w6" },
   { name: "idea", payload: "desk", link: "w8" },
+  { name: "form", payload: "forms", link: "w13" },
+  { name: "task", payload: "forms", link: "w14" },
+  { name: "updates", payload: "forms", link: "w9" },
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },
   { name: "setup", payload: "setup", link: null },

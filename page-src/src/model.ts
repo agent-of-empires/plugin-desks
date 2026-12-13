@@ -1,7 +1,20 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection, the
 // buttons a card offers and the params of a click. No desk's own words live here; they come in
 // payload.desk and on each card.
-import type { CardAction, Decision, DeskOffBody, DeskSession, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Skip, Tone } from "./types";
+import type {
+  CardAction,
+  Decision,
+  DeskOffBody,
+  DeskSession,
+  FormAnswer,
+  Item,
+  MediaItem,
+  Payload,
+  PayloadCtx,
+  RulesVersion,
+  Skip,
+  Tone,
+} from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -121,9 +134,10 @@ export function refOf(it: Item) {
 
 // ---- groups --------------------------------------------------------------------------------
 
-export type GroupName = "need" | "wait" | "done";
+export type GroupName = "need" | "task" | "wait" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
+  { name: "task", label: "Your tasks" },
   { name: "wait", label: "In progress" },
   { name: "done", label: "Done" },
 ];
@@ -134,10 +148,13 @@ export const ENDED = ["done", "dropped"];
 export const BUSY = ["decided", "working"];
 export const SET_ASIDE = "set_aside";
 
+/** A card only the maintainer can act on (sign in, push from a laptop): Your tasks, not Needs you. */
+export const TASK = "task";
+
 export function groupOf(it: Item): GroupName {
-  if (it.group === "need" || it.group === "wait" || it.group === "done") return it.group;
+  if (it.group === "need" || it.group === "task" || it.group === "wait" || it.group === "done") return it.group;
   const st = it.state || "open";
-  if (NEED_STATES.includes(st)) return "need";
+  if (NEED_STATES.includes(st)) return it.card?.kind === TASK ? "task" : "need";
   if (ENDED.includes(st)) return "done";
   return "wait";
 }
@@ -229,6 +246,7 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
 
 export interface Groups {
   need: Item[];
+  task: Item[];
   wait: Item[];
   done: Item[];
 }
@@ -236,7 +254,7 @@ export interface Groups {
 export function groups(p: Payload | null): Groups {
   const e = entries(p);
   const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
-  return { need: of("need"), wait: of("wait"), done: of("done") };
+  return { need: of("need"), task: of("task"), wait: of("wait"), done: of("done") };
 }
 
 export interface Sel {
@@ -324,6 +342,42 @@ export function tickedButton(it: Item, b: CardAction, ticks: Record<string, stri
 
 export const CUT_MSG = "The card was cut to fit the page; open the session to read it.";
 
+/** A question's answer as typed so far. */
+export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, key: string, qid: string): FormAnswer =>
+  forms[key]?.[qid] || { picks: [], other: "" };
+
+/** Whether a question has an answer: a pick, or an Other with words in it. */
+export const answered = (a: FormAnswer) => a.picks.length > 0 || (!!a.otherOn && !!a.other.trim());
+
+/** The questions of a card still without an answer, by header. */
+export function unanswered(it: Item, forms: Record<string, Record<string, FormAnswer>>): string[] {
+  return arr(it.card?.questions)
+    .filter((q) => !answered(answerOf(forms, it.key, q.id)))
+    .map((q) => q.header);
+}
+
+/** Submit's answers: per question its picks in the card's order, and the Other text when on. */
+export function answersOf(it: Item, forms: Record<string, Record<string, FormAnswer>>) {
+  const out: Record<string, { picks: string[]; other?: string }> = {};
+  for (const q of arr(it.card?.questions)) {
+    const a = answerOf(forms, it.key, q.id);
+    const picks = q.options.map((o) => o.label).filter((l) => a.picks.includes(l));
+    out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
+  }
+  return out;
+}
+
+/** One question's answer after a tap: a single-answer question holds one pick or Other. */
+export function choose(prev: FormAnswer, multi: boolean, label: string | null, on: boolean): FormAnswer {
+  if (label === null) {
+    // Other
+    if (multi) return { ...prev, otherOn: on };
+    return on ? { ...prev, picks: [], otherOn: true } : { ...prev, otherOn: false };
+  }
+  if (multi) return { ...prev, picks: on ? [...prev.picks.filter((x) => x !== label), label] : prev.picks.filter((x) => x !== label) };
+  return on ? { ...prev, picks: [label], otherOn: false } : { ...prev, picks: [] };
+}
+
 /** The `decide` params for a button, or the message to show instead. */
 export function decideParams(
   it: Item,
@@ -331,6 +385,7 @@ export function decideParams(
   note: string,
   ticks: Record<string, string[]>,
   switches: Record<string, boolean>,
+  forms: Record<string, Record<string, FormAnswer>> = {},
 ): { params: Record<string, unknown> } | { msg: string; note?: true } {
   note = note.trim();
   if (it.cut || it.card?.cut) return { msg: CUT_MSG };
@@ -347,6 +402,11 @@ export function decideParams(
   if (b.variant) params.variant = b.variant;
   if (arr(it.card?.ticks).length) params.ticks = tickedOf(it, ticks);
   if (b.switch) params.switches = { [b.action]: true };
+  if (b.form) {
+    const left = unanswered(it, forms);
+    if (left.length) return { msg: `Answer every question first (${names(left)}).` };
+    params.answers = answersOf(it, forms);
+  }
   return { params };
 }
 
@@ -384,6 +444,8 @@ export interface DeskState {
   ticks: Record<string, string[]>;
   /** switches turned on per item, by action */
   switches: Record<string, Record<string, boolean>>;
+  /** a question card's answers as typed, per item, by question id */
+  forms: Record<string, Record<string, FormAnswer>>;
   /** folds opened on a card: `<key>:<fold>` */
   open: Record<string, boolean>;
   cur: string;
@@ -412,6 +474,7 @@ export const initialState: DeskState = {
   notes: {},
   ticks: {},
   switches: {},
+  forms: {},
   open: {},
   cur: "",
   idx: 0,
@@ -440,7 +503,8 @@ export function fullOf(s: DeskState, key: string): Item | null {
   if (!p) return null;
   if (p.focus?.key === key) return p.focus;
   const sum = summaryOf(p, key);
-  const fresh = (c?: Item | null) => (c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state ? c : null);
+  const fresh = (c?: Item | null) =>
+    c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state && c.lastUpdate === sum.lastUpdate ? c : null;
   return fresh(p.details?.[key]) || fresh(s.cache.find((c) => c.key === key));
 }
 
@@ -468,6 +532,7 @@ export type Action =
   | { type: "note"; key: string; text: string }
   | { type: "tick"; key: string; value: string[] }
   | { type: "switch"; key: string; action: string; on: boolean }
+  | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "toggle"; key: string; open: boolean }
   | { type: "msg"; key: string; text: string | null }
   | { type: "busy"; key: string; busy: Busy | null }
@@ -580,6 +645,8 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return { ...s, ticks: { ...s.ticks, [a.key]: a.value } };
     case "switch":
       return { ...s, switches: { ...s.switches, [a.key]: { ...(s.switches[a.key] || {}), [a.action]: a.on } } };
+    case "form":
+      return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":
@@ -590,7 +657,13 @@ export function reducer(s: DeskState, a: Action): DeskState {
       // a decision takes the note, ticks and switches with it; Undo and Bring back keep them
       return a.action === UNDO || a.action === BRING_BACK
         ? s
-        : { ...s, notes: without(s.notes, a.key), ticks: without(s.ticks, a.key), switches: without(s.switches, a.key) };
+        : {
+            ...s,
+            notes: without(s.notes, a.key),
+            ticks: without(s.ticks, a.key),
+            switches: without(s.switches, a.key),
+            forms: without(s.forms, a.key),
+          };
   }
 }
 
@@ -677,6 +750,8 @@ export function lastChange(v: RulesVersion | undefined, custom: boolean | undefi
 
 export interface HomeData {
   need: Item[];
+  /** the maintainer's tasks */
+  tasks: Item[];
   /** decided or working: the orchestrator's now */
   busy: Item[];
   /** no card now, by stage */
@@ -704,6 +779,7 @@ export function homeOf(p: Payload | null): HomeData {
   const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "Nothing in progress.";
   return {
     need: g.need,
+    tasks: g.task,
     busy,
     stages,
     aside,

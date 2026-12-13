@@ -5,8 +5,10 @@ import clsx from "clsx";
 import { CircleAlert, File as FileIcon, Image as ImageIcon, Info, MessageSquarePlus, TriangleAlert, Video } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  answerOf,
   ARM_MS,
   arr,
+  choose,
   BODY_SHOWN,
   BRING_BACK,
   btnId,
@@ -32,10 +34,11 @@ import {
   tickedOf,
   titleOf,
   UNDO,
+  unanswered,
   when,
   type CardStatus,
 } from "../model";
-import type { CardAction, HistoryEntry, InlineComment, Item, MediaItem, Related as RelatedRow } from "../types";
+import type { CardAction, FormQuestion, HistoryEntry, InlineComment, Item, MediaItem, Related as RelatedRow } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { Actions, RowActions } from "./Actions";
@@ -224,6 +227,166 @@ function Choices({ c }: { c: Item }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** One question of a question card: its header, its text, an answer per option (one, or any
+ *  for a multi question), and Other in the maintainer's own words. Real radios and checkboxes,
+ *  so Tab, the arrow keys and Space work as anywhere. */
+function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boolean }) {
+  const a = answerOf(d.s.forms, k, q.id);
+  const multi = !!q.multi;
+  const set = (label: string | null, on: boolean) =>
+    d.dispatch({ type: "form", key: k, qid: q.id, value: choose(a, multi, label, on) });
+  const name = `${k}:${q.id}`;
+  const type = multi ? "checkbox" : "radio";
+  const box = (on: boolean) =>
+    clsx(
+      "rounded-lg border transition-colors",
+      on ? "border-accent-500/70 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
+    );
+  const input = "mt-0.5 size-4 flex-none accent-brand-500 tap:size-5";
+  return (
+    <fieldset data-question={q.id} disabled={off} className="m-0 min-w-0 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-sm text-text-primary">
+        <span data-header className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 align-[1px] text-[11px] font-medium text-text-secondary">
+          {q.header}
+        </span>
+        <span className="font-medium">{q.text}</span>
+        {multi && <span className="ml-1.5 text-[13px] text-text-secondary">Pick any</span>}
+      </legend>
+      <div className="grid gap-1.5">
+        {q.options.map((o) => {
+          const on = a.picks.includes(o.label);
+          return (
+            <label
+              key={o.label}
+              data-option={o.label}
+              data-rec={o.rec || undefined}
+              className={clsx(box(on), "flex min-h-9 cursor-pointer items-start gap-2.5 px-3 py-1.5 tap:min-h-11 tap:py-2")}
+            >
+              <input type={type} name={name} checked={on} onChange={(e) => set(o.label, e.target.checked)} className={input} />
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-text-primary">
+                  {o.label}
+                  {o.rec && <Chip className="mr-0">Recommended</Chip>}
+                </span>
+                {o.text && <span className="block text-[13px] text-text-secondary">{o.text}</span>}
+              </span>
+            </label>
+          );
+        })}
+        <div data-option="Other" className={clsx(box(!!a.otherOn), "px-3 py-1.5 tap:py-2")}>
+          <label className="flex min-h-6 cursor-pointer items-start gap-2.5 tap:min-h-9">
+            <input type={type} name={name} checked={!!a.otherOn} onChange={(e) => set(null, e.target.checked)} className={input} />
+            <span className="text-sm font-medium text-text-primary">Other</span>
+          </label>
+          <input
+            type="text"
+            value={a.other}
+            maxLength={1000}
+            aria-label={`${q.header}: your own answer`}
+            placeholder="Your own answer"
+            data-other={q.id}
+            onChange={(e) => {
+              const text = e.target.value;
+              const next = text.trim() ? choose(a, multi, null, true) : a;
+              d.dispatch({ type: "form", key: k, qid: q.id, value: { ...next, other: text } });
+            }}
+            className="mt-1.5 block h-8 w-full rounded-lg border border-surface-700 bg-surface-900 px-2.5 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:text-base"
+          />
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+/** A question card's form; Submit acts once every question has an answer. */
+function Form({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
+  const qs = arr(c.card?.questions);
+  if (!qs.length) return null;
+  const left = unanswered(c, d.s.forms);
+  return (
+    <section aria-label="Questions" data-form className="mt-4 grid max-w-2xl gap-5">
+      {qs.map((q) => (
+        <FormQ key={q.id} d={d} k={c.key} q={q} off={off} />
+      ))}
+      {left.length > 0 && !off && (
+        <p data-form-left className="m-0 text-[13px] text-text-secondary">
+          {qs.length > 1 ? `Answer each question to submit: ${left.join(", ")} left.` : "Pick an answer to submit."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** A question card already answered: each question and the answer it got. */
+function Answered({ c }: { c: Item }) {
+  const qs = arr(c.card?.questions);
+  if (!qs.length) return null;
+  return (
+    <section aria-label="Questions" data-form="read" className="mt-4 grid gap-2">
+      {qs.map((q) => (
+        <p key={q.id} className="m-0 text-sm text-text-primary">
+          <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">{q.header}</span>
+          {q.text}
+        </p>
+      ))}
+    </section>
+  );
+}
+
+/** A task card's steps, each command in a block to copy. */
+function Steps({ c }: { c: Item }) {
+  const l = arr(c.card?.steps);
+  if (!l.length) return null;
+  return (
+    <section aria-label="Steps" data-steps className="mt-4">
+      <h4 className="m-0 mb-1.5 text-xs font-medium text-text-secondary">Steps</h4>
+      <ol className="m-0 list-none space-y-2.5 p-0">
+        {l.map((x, i) => (
+          <li key={i} data-step className="flex gap-2.5 text-sm">
+            <span aria-hidden className="mt-px w-4 flex-none text-right font-mono text-xs text-text-muted">
+              {i + 1}
+            </span>
+            <div className="min-w-0 flex-1">
+              {x.text && <p className="m-0 text-text-primary select-text [overflow-wrap:anywhere]">{x.text}</p>}
+              {x.command && (
+                <div data-command className={clsx("flex items-center gap-1 rounded-lg border border-surface-700 bg-surface-850 py-1 pr-1 pl-3", x.text && "mt-1")}>
+                  <pre className="m-0 min-w-0 flex-1 py-0.5 font-mono text-[13px] whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
+                    {x.command}
+                  </pre>
+                  <CopyLink url={x.command} />
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** The orchestrator's updates on the item, newest first. */
+function Updates({ c }: { c: Item }) {
+  const l = arr(c.updates).slice().reverse();
+  if (!l.length) return null;
+  return (
+    <section aria-label="Updates" data-updates className="mt-4">
+      <h4 className="m-0 mb-1.5 text-xs font-medium text-text-secondary">
+        Updates <span className="font-mono text-text-muted">{l.length}</span>
+      </h4>
+      <ol className="m-0 list-none space-y-1.5 p-0">
+        {l.map((u, i) => (
+          <li key={i} data-update className="flex gap-3 text-[13px] max-sm:flex-col max-sm:gap-0">
+            <time dateTime={u.at} className="w-28 flex-none text-xs text-text-muted tabular-nums max-sm:w-auto">
+              {when(u.at)}
+            </time>
+            <span className="min-w-0 flex-1 text-text-primary select-text [overflow-wrap:anywhere]">{u.text}</span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -520,6 +683,7 @@ function useControls(d: Desk, s: Item, head: boolean) {
     const main = prim === b;
     const needsNote = b.note === "required" && !noted && !b.variant;
     const switchOff = !!b.switch && !switches[b.action];
+    const formLeft = !!b.form && unanswered(c, st.forms).length > 0;
     const tb = tickedButton(c, b, st.ticks);
     return (
       <Button
@@ -534,7 +698,8 @@ function useControls(d: Desk, s: Item, head: boolean) {
         data-primary={(main && !o.inSheet) || undefined}
         data-tone={b.tone}
         aria-keyshortcuts={main && !o.inSheet ? "Control+Enter Meta+Enter" : undefined}
-        disabled={sending === id ? false : off || cut || switchOff || !tb.ok || (o.inSheet && needsNote)}
+        disabled={sending === id ? false : off || cut || switchOff || formLeft || !tb.ok || (o.inSheet && needsNote)}
+        title={formLeft ? "Answer every question first" : undefined}
         pending={sending === id ? "sending" : tapped === id ? "quiet" : quiet}
         // on a phone a button that needs a note opens the note sheet first, with the button in it
         onClick={() => (!head && !o.inSheet && needsNote ? openSheet(b) : d.decide(k, b))}
@@ -650,6 +815,7 @@ function useControls(d: Desk, s: Item, head: boolean) {
 
   const pre = NEED_STATES.includes(state) ? (
     <>
+      {F && <Form d={d} c={F} off={off || cut} />}
       <Ticks d={d} c={c} off={off || cut} />
       <Switches d={d} c={c} off={off || cut} />
       {phoneNote}
@@ -691,10 +857,13 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
         )}
         {F && <Body d={d} k={s.key} text={F.card?.body || ""} card={!!F.card} />}
         {F && <Choices c={F} />}
+        {F && !NEED_STATES.includes(s.state || "open") && <Answered c={F} />}
+        {F && <Steps c={F} />}
         {F && <ShownTexts c={F} />}
         <Media key={s.key} d={d} k={s.key} />
         {waiting && <Skeleton />}
         {a.pre}
+        {F && <Updates c={F} />}
         {F && <History d={d} c={F} />}
       </article>
     </Pane>

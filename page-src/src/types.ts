@@ -31,6 +31,48 @@ export interface CardAction {
   ticked?: { some?: string; none?: string; hide?: boolean };
   /** the filled button while a note is typed */
   on_note?: boolean;
+  /** Submit of a question card: the click carries the answers, and acts once every question has one */
+  form?: boolean;
+}
+
+/** One option of a form question. */
+export interface FormOption {
+  label: string;
+  /** a line under the label */
+  text?: string;
+  /** the orchestrator's recommendation: shown first */
+  rec?: boolean;
+}
+
+/** One question of a question card: every question also takes an Other answer. */
+export interface FormQuestion {
+  id: string;
+  /** at most 12 characters */
+  header: string;
+  text: string;
+  options: FormOption[];
+  /** pick several */
+  multi?: boolean;
+}
+
+/** The maintainer's answer to one question, as Submit sends it. */
+export interface FormAnswer {
+  picks: string[];
+  /** the Other answer's text; with otherOn false it is kept but not sent */
+  other: string;
+  otherOn?: boolean;
+}
+
+/** A task card's step, with a command to copy. */
+export interface TaskStep {
+  text?: string;
+  command?: string;
+}
+
+/** One line of an item's feed of updates. */
+export interface Update {
+  at: string;
+  text: string;
 }
 
 /** A text a decision posts, verbatim. */
@@ -75,6 +117,10 @@ export interface ItemCard {
   body?: string;
   shown?: Shown[];
   choices?: Choice[];
+  /** a question card: its form */
+  questions?: FormQuestion[];
+  /** a task card: what to do, step by step */
+  steps?: TaskStep[];
   ticks?: Tick[];
   /** cut to fit the page: no click acts on it */
   cut?: boolean;
@@ -129,11 +175,15 @@ export interface Item {
   decision?: Decision;
   /** the intake text, on an item the maintainer added */
   idea?: string;
+  /** the orchestrator's updates, oldest first (the full item only) */
+  updates?: Update[];
+  /** when the last update came (the summary), so a cached full item is known stale */
+  lastUpdate?: string;
   history?: HistoryEntry[];
   /** a focused item cut to fit: only key, title, stage and state came */
   cut?: boolean;
   /** the list group, when the desk works it out itself */
-  group?: "need" | "wait" | "done";
+  group?: "need" | "task" | "wait" | "done";
   /** the state line, when the desk words it itself */
   status?: { tone: "err" | "warn" | "info"; title: string; text?: string } | null;
   /** the row's chip, when the desk words it itself */

@@ -212,7 +212,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         void catchUp(key);
         return;
       }
-      const r = decideParams(it, b, state.notes[key] || "", state.ticks, state.switches[key] || {});
+      const r = decideParams(it, b, state.notes[key] || "", state.ticks, state.switches[key] || {}, state.forms);
       if ("msg" in r) {
         dispatch({ type: "msg", key, text: r.msg });
         // a note it needs: the note box opens (under the card's buttons)
