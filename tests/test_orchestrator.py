@@ -105,7 +105,7 @@ class SetUp(Desk):
         self.assertIn("Every word a card says is yours", text)
         self.assertIn("Code writes no facts, summaries or advice on a card", text)
         self.assertIn("With no note, carry out what the card showed, unchanged", text)
-        self.assertIn("the note is his instruction", text)
+        self.assertIn("the note is their instruction", text)
         for gone in ("footer", "_Note:", "hon" + "estly", "exa" + "ctly", "{P}", "{p}", "{{"):
             self.assertNotIn(gone, text, gone)
 
