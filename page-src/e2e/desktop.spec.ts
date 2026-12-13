@@ -1,10 +1,10 @@
-// Milestone 1 end to end on a real aoe: an issue number typed in the New work box becomes a
-// merged PR. The fake orchestrator (scripts/e2e/fake_claude.py) carries out each click through
+// Milestone 1 end to end on a real aoe: a new install turns the Build desk on from the Desks
+// page, then an issue number typed in the New work box becomes a merged PR. The fake orchestrator (scripts/e2e/fake_claude.py) carries out each click through
 // the desk's commands and starts the work session with a real `aoe add` on a build/ branch.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { hostSessions, item, openDesk, rigSh, shot, STATE, store, until, writes } from "./rig";
+import { hostSessions, item, openDesk, REPO, rigSh, shot, STATE, store, until, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
@@ -22,15 +22,36 @@ const press = async (frame: FrameLocator, name: string) => {
   await b.click();
 };
 
+test("a new install turns the Build desk on from the Desks page", async ({ page }) => {
+  const { frame, errors } = await openDesk(page, undefined, "desk");
+  // no desk is on: the chooser fills the page, and nothing has started
+  const chooser = frame.getByRole("main", { name: "Choose desks" });
+  await expect(chooser.getByRole("heading", { name: "Which desks do you want?" })).toBeVisible();
+  expect(hostSessions()).toEqual([]);
+  await shot(page, "desktop-0-chooser");
+  await chooser.locator('[data-choice="build"] input').check();
+  await chooser.getByRole("button", { name: "Turn on" }).click();
+  // the Build orchestrator starts, and (the fake one) sets the desk up at once
+  await expect.poll(() => { try { const s = store(); return !!s.instructions && (s.watch || []).includes(REPO); } catch { return false; } },
+    { timeout: 120_000, intervals: [1000] }).toBe(true);
+  expect(hostSessions().map((s) => s.title)).toEqual(["Build orchestrator"]);
+  await expect(frame.getByRole("navigation", { name: "Desks" }).locator('[data-desk="build"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a note, Merge", async ({ page }) => {
-  const { frame, errors } = await openDesk(page);
+  const { frame, errors } = await openDesk(page, undefined, "desk");
+  await frame.getByRole("navigation", { name: "Desks" }).locator('[data-desk="build"]').click();
 
   // New work: the issue number; the orchestrator writes its Start card
   await frame.getByRole("textbox", { name: "New work" }).fill("7");
   await frame.getByRole("region", { name: "New work" }).getByRole("button", { name: "Add" }).click();
   const started = await until(KEY, (it) => it.card?.kind === "start", "a Start card");
   expect(started.stage).toBe("start");
-  await openItem(frame);
+  // the Desks Home lists it, and its row opens the card in the Build desk
+  await frame.getByRole("navigation", { name: "Desks" }).getByRole("button", { name: /^Home: 1 need you/ }).click();
+  await frame.locator(`[data-home-row="build:${KEY}"]`).click();
+  await expect(frame.getByRole("main", { name: "Card" }).locator("article")).toContainText("Widgets lose their color on resize");
   await shot(page, "desktop-1-start");
 
   // Start: a real aoe session on its own build/ branch, its plan back as a Plan card
