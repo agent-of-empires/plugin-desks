@@ -109,7 +109,7 @@ def isolation(kind, number):
         "checkout, switch, reset, stash, commit or edit there; it is the maintainer's own working "
         f"tree and other workers share it). Create a private worktree and work only in it: {setup} "
         f"(if {path} already exists, run git worktree remove --force {path} first). cd into {path} and "
-        "do all reading, building and testing there; where a skill or step would check out the "
+        "do all reading, building and testing there; where a step would check out the "
         f"branch, use {path} instead. At the end, before writing the result files described below, cd back "
         f"to the starting checkout and remove the worktree and its build output: git worktree remove --force "
         f"{path}, then rm -rf {path} and any CARGO_TARGET_DIR you set (no target dir may stay behind).\n\n")
@@ -151,7 +151,7 @@ def focus_line(focus):
 def pr_prompt(cfg, number, focus, result, style=""):
     repo, me = cfg["repo"], cfg["maintainer"]
     return isolation("pr", number) + focus_line(focus) + style_section(style) + (
-        f"Review PR {number} of {repo} (with the /rpr skill if you have it). Run the relevant tests "
+        f"Review PR {number} of {repo}. Run the relevant tests "
         f"and the repository's own lint and format checks; {BUILD}. Use P1/P2/P3 severities, each with file:line "
         "evidence and a concrete failure scenario. Read every existing reviewer's latest review "
         "and the author's replies, and re-verify each of your findings against them and the "

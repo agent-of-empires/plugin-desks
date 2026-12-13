@@ -90,10 +90,17 @@ class Start(Case):
         dry = self.run_("work.start", key="w1", dry=True)
         self.assertEqual(dry["would"], f"Would start a work session in {REPO} on {BRANCH} from main")
         out = self.run_("work.start", key="w1", brief="Write a Plan card first.")
-        (add,) = out["plan"]["run"]
-        for part in ("aoe add /p", "-g 'Build desk'", "--terminal-view", "--tool claude", " -s ", " -y ",
+        plan = out["plan"]
+        self.assertNotIn("run", plan)  # how the session starts is the orchestrator's call
+        self.assertEqual((plan["key"], plan["project"], plan["branch"], plan["base"]), ("w1", "/p", BRANCH, "main"))
+        self.assertEqual(plan["attach"], {"key": "w1", "session": "<id>", "role": "work", "brief": "work-w1"})
+        add = plan["suggestion"]["aoe add"]
+        self.assertIn("a suggestion only", plan["suggestion"]["note"])
+        for part in ("aoe add /p", "-g 'Build desk'", "--terminal-view", " -s ", " -y ",
                      f"-w {BRANCH} -b --base-branch main", " -l"):
             self.assertIn(part, add)
+        self.assertNotIn("--extra-args", add)
+        self.assertNotIn("--tool", add)  # no harness assumed
         brief = open(out["plan"]["brief"]).read()
         for needle in (f"on the branch {BRANCH}, made from main", "Keep it to the settings page.",
                        "Write a Plan card first.", "Push only to your own branch", "Never open, edit, close or merge a PR",

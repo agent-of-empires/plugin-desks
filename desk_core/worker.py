@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from . import commands, flow, media, rules
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
-from .desk import Refused
+from .desk import Refused, Role
 from .facts import iso, ts
 from .gh import GhError, RateLimited, short_reason
 from .orchestrator import QUOTA_NOTE, Orchestrator, clip
@@ -44,6 +44,9 @@ CACHE_BYTES = 8 * 1024 * 1024
 PERMISSION_TTL = 3600
 INTAKE_MAX = 4000
 # the page's clicks: their own thread, never queued behind the main loop's GitHub reads
+# aoe list --json's state, and session show's status, in sessions.list's words
+SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
+               "starting": "Starting"}
 PAGE_ACTIONS = {"focus", "decide", "intake", "desk.pause", "instructions.restore", "folds.set"}
 
 
@@ -198,18 +201,36 @@ class Worker:
     def session_dir(self, sid):
         return self.aoe_dir / "artifacts" / sid if sid and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) else None
 
-    def source(self, item, name):
-        """The result file a card answers, as it is now: the answer guard compares it later."""
-        s = self.store.data["sessions"].get(item.get("session") or "")
-        role = self.desk.role((s or {}).get("role") or "")
-        if not s or not role or name not in {f.name for f in role.files}:
-            raise flow.CommandError(f"from: a result file of the item's session ({', '.join(f.name for f in role.files) if role else 'none'})")
-        path = self.session_dir(s["session"]) / f"{name}.json"
-        try:
-            at = os.path.getmtime(path)
-        except OSError:
-            raise flow.CommandError(f"from: the session has not written {name}.json") from None
-        return {"session": s["session"], "file": name, "at": at}
+    def item_sessions(self, item):
+        """The tracked sessions working on an item, its first one first."""
+        out = [s for s in self.store.data["sessions"].values() if s.get("key") == item.get("key")]
+        return sorted(out, key=lambda s: (s["session"] != item.get("session"), s.get("created") or ""))
+
+    def source(self, item, name, sid=None):
+        """The result file a card answers, as it is now: the answer guard compares it later. With
+        several sessions on the item: the one named, else the one that wrote the file last."""
+        mine = [s for s in self.item_sessions(item) if name in {f.name for f in (self.desk.role(s.get("role") or "")
+                                                                                 or Role("", [])).files}]
+        if sid:
+            mine = [s for s in mine if s["session"] == sid]
+            if not mine:
+                raise flow.CommandError(f"session: {sid} is not a session of {item.get('key')} that writes {name}")
+        if not mine:
+            raise flow.CommandError(f"from: no session of {item.get('key')} writes a {name} file")
+        found = []
+        for s in mine:
+            try:
+                found.append((os.path.getmtime(self.session_dir(s["session"]) / f"{name}.json"), s["session"]))
+            except OSError:
+                pass
+        if not found:
+            raise flow.CommandError(f"from: the session has not written {name}.json")
+        at, sid = max(found)
+        return {"session": sid, "file": name, "at": at}
+
+    def card_session(self, item):
+        """The session a card's answer and media go to: the one whose file it answers, else the item's."""
+        return ((item.get("card") or {}).get("source") or {}).get("session") or item.get("session")
 
     def still_open(self, item, d):
         """The card's question is still the session's open one: its session is live and has not
@@ -243,9 +264,18 @@ class Worker:
         except OSError as e:
             raise Retry(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
+        message = f"The maintainer answered: read {inside} and go on as it says."
+        profile = self.profile_of(sid)
+        if self.foreign(profile):  # the host reaches its own profile's sessions; aoe send any
+            code, _out, err = self.run_aoe(["-p", profile, "send", sid, message])
+            if code != 0:
+                why = clip(" ".join((err or "").split()) or f"exit {code}", 200)
+                if re.search(r"not found|no session|trash|archived", why, re.I):
+                    raise Refused(f"Nothing sent: the session can't take it ({why}).")
+                raise Retry(f"aoe send did not take it ({why})")
+            return str(path)
         try:
-            self.call("sessions.message.send", {"session_id": sid,
-                                                "message": f"The maintainer answered: read {inside} and go on as it says."})
+            self.call("sessions.message.send", {"session_id": sid, "message": message})
         except HostError as e:
             if e.kind in ("session_not_found", "session_trashed", "session_archived", "ignored"):
                 raise Refused(f"Nothing sent: the session can't take it ({e.kind}).") from None
@@ -274,20 +304,32 @@ class Worker:
                           f"{iso(datetime.fromtimestamp(r['reset'], timezone.utc))}.")
 
     def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
-        """The plan the orchestrator runs: the brief written, the `aoe add` line, the attach params."""
+        """What the desk owns of a start: the item, the project, the branch and base, the brief
+        written, and the attach params. How the session is started (profile, sandbox, agent,
+        model, any aoe add flag) is the orchestrator's choice, from the desk instructions; the
+        `aoe add` line here is only a suggestion."""
         opts = opts or {}
         path = self.store.path.parent / "briefs" / f"{slug}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(brief)
-        sandbox = self.cfg["sandbox"]
-        extra = [f"--model {opts['model']}"] if opts.get("model") else []
+        return {"key": item["key"], "project": project, "title": title, "group": self.desk.group,
+                **({"branch": branch} if branch else {}), **({"base": base} if branch and base else {}),
+                "brief": str(path),
+                "attach": {"key": item["key"], "session": "<id>", "role": role, "brief": slug},
+                "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts)}
+
+    def suggest_add(self, project, title, branch=None, base=None, opts=None):
+        """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
+        opts = opts or {}
+        sandbox = opts["sandbox"] if "sandbox" in opts else self.cfg["sandbox"]
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--terminal-view", "--tool", opts.get("agent") or self.cfg["agent"],
+               "-t", title, "-g", self.desk.group, "--terminal-view", *(["--tool", opts.get("tool") or opts["agent"]] if opts.get("tool") or opts.get("agent") else []),
                *(["-s"] if sandbox else []), "-y",
-               *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []),
-               *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
-        return {"brief": str(path), "run": [shlex.join(add)],
-                "attach": {"key": item["key"], "session": "<id>", "role": role, "brief": slug, "sandbox": bool(sandbox)}}
+               *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
+        return {"aoe add": shlex.join(add),
+                "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
+                         "agent, model, any aoe add flag), then attach it with the profile you used and whether "
+                         "it is sandboxed")}
 
     # plumbing -------------------------------------------------------------------------------
     def make_orch(self):
@@ -671,7 +713,7 @@ class Worker:
         stamp_ = json.dumps(picks)
         if (self.media.get(key) or {}).get("for") == stamp_:
             return
-        folder = self.session_dir(it.get("session"))
+        folder = self.session_dir(self.card_session(it))
         self.media[key] = {"for": stamp_, "items": media.load(folder, picks) if folder else []}
         while len(self.media) > RECENT:
             self.media.pop(next(iter(self.media)))
@@ -898,8 +940,8 @@ class Worker:
         if item.get("card"):
             flow.close_card(self, item, item.get("decision"), result)
         item.update({"state": state, "stage": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
-        sid = item.get("session")
-        if sid and sid in self.store.data["sessions"]:
+        for s in self.item_sessions(item):
+            sid = s["session"]
             self.event({"type": "purge", "key": item["key"], "session": sid, "run": self.purge_cmd(sid),
                         "why": f"the work {state}: purge its session"}, wake=False)
 
@@ -939,7 +981,8 @@ class Worker:
     def session_lines(self):
         data, o = self.store.data, self.store.data["orch"]
         out = [{"id": sid, "title": s.get("title"), "key": s.get("key"), "role": s.get("role"), "since": s.get("created"),
-                "state": s.get("state")} for sid, s in data["sessions"].items()]
+                "state": s.get("state"), "profile": self.profile_of(sid) or "default", "tool": s.get("tool") or "",
+                "sandbox": bool(s.get("sandbox")), "purge": self.purge_cmd(sid)} for sid, s in data["sessions"].items()]
         if o["session"]:
             out.append({"id": o["session"], "title": o.get("title") or self.desk.orch_title,
                         "state": "running" if o["status"] == "thinking" else "idle", "role": "orchestrator"})
@@ -963,7 +1006,7 @@ class Worker:
         return int(m.group(1)) if m else None
 
     def purge_cmd(self, sid):
-        return f"aoe {self.pflag()}remove --purge --delete-worktree {sid}"
+        return f"aoe {self.spflag(sid)}remove --purge --delete-worktree {sid}"
 
     def to_purge(self):
         return [{"id": sid, "key": t.get("key"), "since": t.get("at"), "run": self.purge_cmd(sid)}
@@ -981,19 +1024,108 @@ class Worker:
     def pflag(self):
         return f"-p {self.cfg['profile']} " if self.cfg.get("profile") else ""
 
-    def session_row(self, sid):
-        """sessions.list's row for sid, trashed included; {} when gone, None when the host can't say."""
-        try:
-            rows = (self.call("sessions.list", {}) or {}).get("sessions") or []
-        except HostError as e:
-            log(f"sessions.list: {e}")
+    # sessions in any aoe profile -----------------------------------------------------------
+    # The orchestrator starts each session in the profile the desk instructions say and names it
+    # at attach. The host lists and messages only its own profile's sessions; another profile's
+    # go through the aoe CLI. A session stored with no profile is in the plugin's own.
+    def profile_of(self, sid):
+        rec = self.store.data["sessions"].get(sid) or self.store.data["trashed"].get(sid) or {}
+        return rec.get("profile") or self.cfg.get("profile") or ""
+
+    def foreign(self, profile):
+        return bool(profile) and profile != (self.cfg.get("profile") or "")
+
+    def spflag(self, sid):
+        """The -p flag of a session's own profile, for the lines the orchestrator runs about it."""
+        profile = self.profile_of(sid)
+        return f"-p {profile} " if profile else ""
+
+    def run_aoe(self, args, timeout=60):
+        """The aoe CLI, with the state lock given up; (code, stdout, stderr)."""
+        with self.lock.released():
+            try:
+                r = subprocess.run([self.cfg.get("aoe") or "aoe", *args], capture_output=True, text=True,
+                                   timeout=timeout, stdin=subprocess.DEVNULL)
+                return r.returncode, r.stdout, r.stderr
+            except (OSError, subprocess.TimeoutExpired) as e:
+                return -1, "", str(e)
+
+    def profiles(self):
+        """aoe's profile names, or None when aoe can't say."""
+        code, out, err = self.run_aoe(["profile", "list"])
+        if code != 0:
+            log(f"aoe profile list: {clip(err or out, 200)}")
             return None
+        return {m.group(1) for m in re.finditer(r"^\s*\*?\s*([A-Za-z0-9._-]+)(?:\s+\(default\))?\s*$", out, re.M)
+                if m.group(1) not in ("Profiles", "Total")}
+
+    def profile_rows(self, profile):
+        """Another profile's sessions in sessions.list's shape (trashed ones too), with the status
+        of each live one the desk tracks; None when aoe can't say."""
+        code, out, err = self.run_aoe(["-p", profile, "list", "--json"])
+        try:
+            rows = json.loads(out) if code == 0 else None
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list):
+            log(f"aoe -p {profile} list: {clip(err or out, 200)}")
+            return None
+        tracked = self.store.data["sessions"]
+        out_rows = []
+        for r in rows:
+            if not isinstance(r, dict) or not r.get("id"):
+                continue
+            state = r.get("state") or "live"
+            row = {"id": r["id"], "title": r.get("title") or "", "tool": r.get("tool") or "", "profile": profile,
+                   "trashed": state == "trashed", "archived": state == "archived"}
+            if r["id"] in tracked and state == "live":
+                code, shown, _ = self.run_aoe(["-p", profile, "session", "show", r["id"], "--json"])
+                try:
+                    st = (json.loads(shown) or {}).get("status") if code == 0 else None
+                except ValueError:
+                    st = None
+                if st:
+                    row["status"] = SHOW_STATUS.get(str(st).lower(), str(st)[:1].upper() + str(st)[1:])
+            out_rows.append(row)
+        return out_rows
+
+    def all_rows(self):
+        """sessions.list's rows, and the rows of every other profile a tracked session is in. A
+        profile aoe can't list keeps its sessions as the desk last knew them."""
+        rows = (self.call("sessions.list", {}) or {}).get("sessions", [])
+        data = self.store.data
+        others = {}
+        for sid in [*data["sessions"], *data["trashed"]]:
+            p = self.profile_of(sid)
+            if self.foreign(p):
+                others.setdefault(p, []).append(sid)
+        for p, sids in others.items():
+            got = self.profile_rows(p)
+            if got is None:
+                got = [{"id": sid, "trashed": sid in data["trashed"]} for sid in sids]
+            rows = [*rows, *got]
+        return rows
+
+    def session_row(self, sid, profile=None):
+        """The listed row for sid in its profile (the stored one, or the one given), trashed
+        included; {} when gone, None when aoe can't say."""
+        profile = profile if profile is not None else self.profile_of(sid)
+        if self.foreign(profile):
+            rows = self.profile_rows(profile)
+            if rows is None:
+                return None
+        else:
+            try:
+                rows = (self.call("sessions.list", {}) or {}).get("sessions") or []
+            except HostError as e:
+                log(f"sessions.list: {e}")
+                return None
         return next((x for x in rows if isinstance(x, dict) and x.get("id") == sid), {})
 
     def sync_sessions(self):
         self.last_sync = time.time()
         try:
-            sessions = (self.call("sessions.list", {}) or {}).get("sessions", [])
+            sessions = self.all_rows()
         except HostError as e:
             log(f"sessions.list: {e}")
             return
@@ -1025,7 +1157,7 @@ class Worker:
 
     def forget_gone_at_start(self):
         try:
-            sessions = (self.call("sessions.list", {}) or {}).get("sessions", [])
+            sessions = self.all_rows()
         except HostError as e:
             log(f"sessions.list: {e}")
             return
@@ -1042,14 +1174,16 @@ class Worker:
         s = self.store.data["sessions"].pop(sid, None)
         trash = self.store.data["trashed"]
         if trashed and s:
-            trash[sid] = {"at": iso(now()), "key": s.get("key"), "title": s.get("title") or ""}
+            trash[sid] = {"at": iso(now()), "key": s.get("key"), "title": s.get("title") or "",
+                          **({"profile": s["profile"]} if s.get("profile") else {})}
             self.event({"type": "purge", "session": sid, "key": s.get("key"), "run": self.purge_cmd(sid),
                         "why": "in aoe's trash, its container still holds the disk"}, wake=False)
         elif not trashed:
             trash.pop(sid, None)
         for it in self.store.items.values():
             if it.get("session") == sid:
-                it["session"] = None
+                left = self.item_sessions(it)  # another session on the item takes its place
+                it["session"] = left[0]["session"] if left else None
                 it["updatedAt"] = stamp()
                 if it.get("state") not in flow.ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}

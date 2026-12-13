@@ -39,8 +39,8 @@ def slug_of(item, p):
 
 
 def work_start(w, item, d, p, dry):
-    """A worktree on a new build/ branch from the default branch, a sandboxed session, its brief.
-    Guards: the session cap, the disk floor, the quota floor, the issue still open, a registered
+    """A worktree on a new build/ branch from the default branch, a session the orchestrator
+    starts its own way, its brief. Guards: the session cap, the disk floor, the quota floor, the issue still open, a registered
     project for the repository."""
     w.session_guard()
     repo = item.get("repo")
@@ -67,7 +67,7 @@ def work_start(w, item, d, p, dry):
     work = item.get("idea") or ""
     if item.get("issue"):
         work = f"Issue #{item['issue']}: {item.get('title') or ''}\n{item.get('url') or ''}\nRead it with `gh issue view {item['issue']} -R {repo} --comments`." + (f"\n\n{work}" if work else "")
-    folder = "/aoe/artifacts" if w.cfg["sandbox"] else str(w.aoe_dir / "artifacts" / "<this session's id>")
+    folder = "the folder this brief is in (/aoe/artifacts in a sandbox)"
     note = d.get("note")
     brief = prompts.WORK.format(
         title=w.desk.title, maintainer=w.maintainer or "the maintainer", key=item["key"], repo=repo, branch=branch,
@@ -77,7 +77,9 @@ def work_start(w, item, d, p, dry):
     plan = w.start_plan(item, "work", f"{item['key']}: {item.get('title') or branch}"[:80], project, brief,
                         f"work-{item['key']}", branch=branch, base=base, opts=opts)
     return Pending(f"Planned a work session on {branch}", {"plan": plan,
-                   "note": "run the plan's run line, then session.attach with its attach and the session id"})
+                   "note": ("start the session as the desk instructions say (the plan's suggestion is an example), "
+                            "then session.attach with its attach, the session id, the profile you started it in, "
+                            "whether it is sandboxed and its tool")})
 
 
 def attached(w, item, sid):
@@ -88,7 +90,7 @@ def answer(w, item, d, p, dry):
     """The decision into the session, as a file it is pointed to. Guard: the card's question is
     still the session's open one."""
     w.still_open(item, d)
-    sid = item.get("session")
+    sid = ((d.get("card") or {}).get("source") or {}).get("session") or item.get("session")
     if not sid:
         raise Refused("Nothing sent: the item has no session.")
     lines = [ANSWERS.get(d["action"], f"The maintainer decided: {d['action']}.")]

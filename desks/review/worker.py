@@ -36,7 +36,6 @@ DONE_KEEP = 14 * DAY  # a done card stays this long after its item is merged or 
 ACTIVE = ("running",)  # an attached review session with no card yet
 SESSION_CAP = re.compile(r"at most (\d+) desk sessions", re.I)
 REVIEW_MEDIA_SECONDS = 30  # downloads for a review's brief; review.review.start answers within 60 s
-REVIEW_MODE = "auto"  # review sessions: Claude Code's auto mode, which judges each action
 ITEM_PATH = re.compile(r"^repos/([^/]+/[^/]+)/(?:pulls|issues)/(\d+)(?:[/?]|$)")
 HEAD_PATH = re.compile(r"(?:/commits/|head_sha=)([0-9a-f]{40})")
 CACHE_FILE = "github-cache.json"
@@ -678,7 +677,9 @@ class ReviewWorker(Worker):
             out.append({"id": sid, "title": s.get("sessionTitle"), "repo": s.get("repo"), "kind": s["kind"],
                         "num": int(s["num"]), "item": s.get("title") or "", "author": s.get("author") or "",
                         "since": s.get("created"), "state": s["state"], "card": s.get("card"), "key": s.get("card"),
-                        "role": "review", **({"awaitingRemoval": True} if s["state"] == "replaced" else {}),
+                        "role": s.get("role") or "review", "profile": self.profile_of(sid) or "default",
+                        "tool": s.get("tool") or "", "purge": self.purge_cmd(sid),
+                        **({"awaitingRemoval": True} if s["state"] == "replaced" else {}),
                         # a review at work with no card yet: a row of its own in In progress
                         **({"pending": True} if s["state"] in ACTIVE and not s.get("card") else {})})
         if o["session"]:
@@ -706,7 +707,7 @@ class ReviewWorker(Worker):
         return int(m.group(1)) if m else None
 
     def purge_cmd(self, sid):
-        return f"aoe {self.pflag()}remove --purge {sid}"
+        return f"aoe {self.spflag(sid)}remove --purge {sid}"
 
     def to_purge(self):
         """Trashed desk review sessions, still holding their disk, for the orchestrator to purge."""
@@ -717,7 +718,7 @@ class ReviewWorker(Worker):
         """Catch missed status events, take back revived sessions, and forget sessions that are gone."""
         self.last_sync = time.time()
         try:
-            sessions = (self.call("sessions.list", {}) or {}).get("sessions", [])  # trashed rows too
+            sessions = self.all_rows()  # trashed rows too, from every profile a session is in
         except Exception as e:
             log(f"sessions.list: {e}")
             return
@@ -761,7 +762,8 @@ class ReviewWorker(Worker):
             self.drop_media(sid)
         if trashed and s:
             trash[sid] = {"at": iso(now()), "repo": s.get("repo"), "kind": s.get("kind"), "num": s.get("num"),
-                          "key": s.get("card"), "title": s.get("sessionTitle") or s.get("title") or ""}
+                          "key": s.get("card"), "title": s.get("sessionTitle") or s.get("title") or "",
+                          **({"profile": s["profile"]} if s.get("profile") else {})}
             self.orch.event({"type": "purge", "session": sid, "run": self.purge_cmd(sid),
                              "why": "in aoe's trash, its container still holds the disk"}, wake=False)
         elif not trashed:
@@ -816,7 +818,7 @@ class ReviewWorker(Worker):
             self.reopen(c, by)
             return {"ok": True, "state": c.get("state"), "card": c["key"], "note": "back without its session"}
         row = self.session_row(sid) if sid else {}
-        cmd = f"aoe {self.pflag()}session restore {sid}"
+        cmd = f"aoe {self.spflag(sid)}session restore {sid}"
         if row is None:
             return {"ok": False, "error": "aoe did not list its sessions; try again"}
         if not row:
@@ -862,7 +864,7 @@ class ReviewWorker(Worker):
                         "title": c.get("title") or "", "author": c.get("author") or "", "url": c.get("url") or "",
                         "head": c.get("head")}
                 s = self.worker_record(item, sid, (row or {}).get("title") or "")
-            s.update({"card": c["key"], "key": c["key"], "state": "carded", "role": "review"})
+            s.update({"card": c["key"], "key": c["key"], "state": "carded", "role": s.get("role") or "review"})
             s.setdefault("files", {})
             self.store.data["sessions"][sid] = s
         c.update({"state": "failed" if r.get("was") == "failed" else "open", "session": sid, "updatedAt": stamp()})
@@ -1018,15 +1020,10 @@ class ReviewWorker(Worker):
         text += media_section(self.review_media(i, path.parent / f"{slug}-media"))
         path.write_text(text)
         title = self.draft_title(i)
-        sandbox = st["sandbox"] if "sandbox" in st else self.cfg["sandbox"]
-        claude = [f"--permission-mode {st.get('mode') or REVIEW_MODE}", *([f"--model {st['model']}"] if st.get("model") else [])]
-        add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--terminal-view", "--tool", st.get("agent") or self.cfg["agent"],
-               *(["-s"] if sandbox else []), "--extra-args", " ".join(claude), "-l"]
         return {"ok": True, "state": "plan", "card": key, "head": i["head"], "title": title, "project": project,
-                "brief": str(path), "run": [shlex.join(add)],
-                "attach": {"session": "<id>", "repo": i["repo"], "kind": i["kind"], "num": i["num"], "brief": slug,
-                           "sandbox": bool(sandbox)}}
+                "group": self.desk.group, "brief": str(path),
+                "attach": {"session": "<id>", "repo": i["repo"], "kind": i["kind"], "num": i["num"], "brief": slug},
+                "suggestion": self.suggest_add(project, title, opts=st)}
 
     def review_media(self, i, folder):
         """The item's media, downloaded in full for its review session (moved into the session's

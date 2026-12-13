@@ -184,7 +184,7 @@ class Purge(unittest.TestCase):
 
     def test_the_brief_says_purge_never_only_trash(self):
         b = brief_text({**cfg(), "profile": "work", "desk_instructions": RULES}, "")
-        self.assertIn("aoe -p work remove --purge <id>", b)
+        self.assertIn('its "purge" line (`aoe -p <its profile> remove --purge <id>`', b)
         self.assertIn("--delete-worktree", b)
         self.assertIn("counts toward the session cap until it is purged", b)
         self.assertNotIn("never pass --purge", b)

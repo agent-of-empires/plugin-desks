@@ -195,14 +195,17 @@ def adjusted(took, command):
 
 
 def start_session(key, plan):
-    """The start plan for real: `aoe add`, then attach the session it printed."""
-    code, out, err = run(shlex.split(plan["run"][0]), 180)
+    """The start plan for real: its own `aoe add` (here the plan's suggestion with a harness
+    chosen), then attach the session it printed with how it was started."""
+    add = shlex.split(plan["suggestion"]["aoe add"])
+    add += ["--tool", "claude"]
+    code, out, err = run(add, 180)
     m = re.search(r"\bID:\s*([A-Za-z0-9_-]+)", out + err)
     if code or not m:
         desk("build.decision.fail", {"key": key, "why": f"aoe add failed: {(err or out).strip()[:200]}"})
         return False
     sid = m.group(1)
-    at = desk("build.session.attach", {**plan["attach"], "session": sid})
+    at = desk("build.session.attach", {**plan["attach"], "session": sid, "tool": "claude", "sandbox": "-s" in add})
     if not at.get("ok"):
         desk("build.decision.fail", {"key": key, "why": f"attach failed: {at.get('error')}"})
         return False

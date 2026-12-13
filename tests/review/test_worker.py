@@ -51,13 +51,14 @@ class Glue(unittest.TestCase):
         self.w.cfg["profile"] = "work"
         plan = self.start()
         self.assertEqual((plan["ok"], plan["state"], plan["title"], plan["project"]), (True, "plan", "#17 PR 17", "/p"))
-        (add,) = plan["run"]
-        for part in ("aoe -p work add /p", "-t '#17 PR 17'", "-g 'Review desk'", "--terminal-view", "--tool claude", "-s",
-                     "--extra-args '--permission-mode auto'", " -l"):
+        self.assertNotIn("run", plan)  # how the session starts is the orchestrator's call
+        add = plan["suggestion"]["aoe add"]
+        for part in ("aoe -p work add /p", "-t '#17 PR 17'", "-g 'Review desk'", "--terminal-view", "-s", " -l"):
             self.assertIn(part, add)
+        for claude_only in ("--tool", "--extra-args", "--permission-mode"):
+            self.assertNotIn(claude_only, add)
         slug = f"widgets-pr-17-{sha('a')[:7]}"
-        self.assertEqual(plan["attach"], {"session": "<id>", "repo": REPO, "kind": "pr", "num": 17, "brief": slug,
-                                          "sandbox": True})
+        self.assertEqual(plan["attach"], {"session": "<id>", "repo": REPO, "kind": "pr", "num": 17, "brief": slug})
         with open(plan["brief"]) as f:
             brief = f.read()
         self.assertIn(f"{slug}.json in the folder that holds this brief", brief)
@@ -68,7 +69,7 @@ class Glue(unittest.TestCase):
         self.w.cfg["profile"] = "work"
         self.w.aoe_dir = Path(self.tmp.name) / "aoe"
         plan = self.start()
-        out = self.attach("S1", **{k: v for k, v in plan["attach"].items() if k != "session"})
+        out = self.attach("S1", **{k: v for k, v in plan["attach"].items() if k != "session"}, sandbox=True)
         d = self.w.aoe_dir / "artifacts" / "S1"
         slug = plan["attach"]["brief"]
         with open(plan["brief"]) as f:
@@ -90,13 +91,11 @@ class Glue(unittest.TestCase):
         self.assertNotIn("S1", self.w.store.data["sessions"])
 
     def test_chosen_fields_change_the_plan(self):
-        plan = self.start(model="opus", mode="plan", sandbox=False, agent="codex", project_path="/elsewhere")
-        (add,) = plan["run"]
+        plan = self.start(sandbox=False, tool="codex", project_path="/elsewhere")
+        add = plan["suggestion"]["aoe add"]
         self.assertIn("add /elsewhere", add)
         self.assertIn("--tool codex", add)
-        self.assertIn("--extra-args '--permission-mode plan --model opus'", add)
         self.assertNotIn(" -s ", add)
-        self.assertFalse(plan["attach"]["sandbox"])
 
     def test_an_attached_review_at_the_head_is_the_answer_unless_replaced(self):
         self.attach()

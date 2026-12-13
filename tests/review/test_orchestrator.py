@@ -403,7 +403,7 @@ class Commands(Desk):
         self.assertTrue(out["ok"])
         with open(out["file"]) as f:
             text = f.read()
-        for needle in ("GitHub user alice", "pass `-p work` to every aoe command", "PRs requesting alice",
+        for needle in ("GitHub user alice", "pass `-p work` to every desk command", "PRs requesting alice",
                        "Alice wants short notes.", "Finding work", "gh search prs", "review.view.set",
                        "aoe -p work plugin call dev.njbrake.desks review.events --params '{}'"):
             self.assertIn(needle, text)

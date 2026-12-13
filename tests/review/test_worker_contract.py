@@ -268,7 +268,7 @@ class WorkerContract(unittest.TestCase):
         # it starts a review of #17 (aoe add, aoe send in its shell) and attaches the session
         plan = host.command("review.review.start", {"repo": REPO, "kind": "pr", "num": 17, "focus": "product fit"}, "h-start")
         self.assertEqual((plan["state"], plan["title"], plan["project"]), ("plan", "#17 Add a thing", host.project))
-        self.assertIn("--terminal-view", plan["run"][0])
+        self.assertIn("--terminal-view", plan["suggestion"]["aoe add"])
         self.assertIn("focus on: product fit", Path(plan["brief"]).read_text())
         host.created.append("sess-1")
         att = host.command("review.session.attach", {**plan["attach"], "session": "sess-1"}, "h-att")

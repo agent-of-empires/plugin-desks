@@ -327,11 +327,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -836,11 +839,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -1295,11 +1301,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -1702,11 +1711,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -2109,11 +2121,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -2521,11 +2536,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -2936,11 +2954,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -3362,11 +3383,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -3803,11 +3827,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -4230,11 +4257,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",
@@ -4664,11 +4694,14 @@
     "kind": "pr",
     "num": 29,
     "pending": true,
+    "profile": "default",
+    "purge": "aoe remove --purge sess-29",
     "repo": "acme/widgets",
     "role": "review",
     "since": "2026-12-10T11:30:00Z",
     "state": "running",
-    "title": "#29 Add a theme"
+    "title": "#29 Add a theme",
+    "tool": ""
    },
    {
     "id": "orch-r1",

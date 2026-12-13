@@ -130,7 +130,7 @@ def check_card(w, it, card, p):
         raise CommandError(f"{it['key']} has no work session: a {k} card answers one")
     if k in FROM:
         if p.get("from") is None:
-            card["source"] = w.source(it, FROM[k])
+            card["source"] = w.source(it, FROM[k], str(p.get("session") or "") or None)
         elif card["source"]["file"] != FROM[k]:
             raise CommandError(f"from: a {k} card answers the session's {FROM[k]} file")
     if k == "pr":
@@ -184,7 +184,8 @@ DESK = Desk(
     imports=("dev.njbrake.build-desk",),
     group="Build desk", issues_url=ISSUES, stages=STAGES, kinds=KINDS, effects=EFFECTS, plans=PLANS,
     roles=[Role("work", [File("plan"), File("question", urgent=True), File("demo"), File("pr"), File("reply"),
-                         File("done")])],
+                         File("done")]),
+           Role("review", [File("review"), File("question", urgent=True)])],
     facts=Facts(facts.read, facts.apply), check_card=check_card, new_item=new_item, finished=finished,
     rules=prompts.RULES, commands_help=prompts.COMMANDS, setup=prompts.SETUP.replace("STARTER", prompts.STARTER),
     intake=Intake("New work", "An idea, an issue number or an issue URL", "idea"),

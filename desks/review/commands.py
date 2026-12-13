@@ -20,6 +20,7 @@ from desk_core.config import REPO_RE
 from desk_core.desk import Done, Refused, Retry
 from desk_core.flow import CommandError
 from desk_core.gh import GhError, short_reason
+from desk_core.commands import session_in_profile, session_lines, session_tool
 from desk_core.orchestrator import clip, plain, start_options
 
 from .brief import card_view
@@ -108,7 +109,7 @@ def state(w, p):
              "body": body_state(w, c["key"], c) if c.get("state") not in ("done", "closed") else None}
         cards.append({k: v for k, v in x.items() if v not in (None, "", [], False)})
     sessions = [{k: s[k] for k in ("id", "role", "repo", "kind", "num", "state", "card", "awaitingRemoval",
-                                    "archived", "snoozed") if s.get(k) not in (None, "", False)}
+                                    "archived", "snoozed", "profile", "tool", "purge") if s.get(k) not in (None, "", False)}
                 for s in w.desk_sessions()]
     st = data.get("status") or {}
     return {
@@ -608,12 +609,15 @@ def attach(w, p):
         raise CommandError("session: the aoe session id")
     if sid == w.store.data["orch"]["session"]:
         raise CommandError("that is your own session")
-    row = w.session_row(sid)
-    if row is None:
-        raise CommandError("aoe did not list its sessions; try again")
-    if not row or row.get("trashed"):
-        raise CommandError(f"aoe lists no live session {sid}")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
+        raise CommandError(f"{sid!r} is not an aoe session id")
+    role = str(p.get("role") or "review").strip()
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}", role):
+        raise CommandError("role: a short name for the session's job (review, the default; second-review, ...)")
     sessions = w.store.data["sessions"]
+    if sid not in sessions:
+        profile, row = session_in_profile(w, sid, p)
+        tool = session_tool(row, p)
     ws = sessions.get(sid)
     if ws:
         if ws.get("repo") == repo and str(ws.get("num")) == str(n):
@@ -624,8 +628,14 @@ def attach(w, p):
     except w.LookupFailed as e:
         raise CommandError(str(e)) from None
     i = w.review_item(repo, kind, n, "", raw)
-    handed = hand_brief(w, sid, p) if p.get("brief") else {}
     ws = sessions[sid] = w.worker_record(i, sid, row.get("title") or "")
+    ws.update({"role": role, "sandbox": p.get("sandbox") is True, **({"tool": tool} if tool else {}),
+               **({"profile": profile} if profile else {})})
+    try:
+        handed = hand_brief(w, sid, p) if p.get("brief") else {}
+    except CommandError:
+        sessions.pop(sid, None)
+        raise
     if handed:
         ws["results"] = handed["results"]["json"]
     elif isinstance(p.get("results"), str) and p["results"]:
@@ -635,8 +645,11 @@ def attach(w, p):
         c.update({"session": sid, "updatedAt": w.stamp()})
         c.pop("sessionClosed", None)  # a new review session holds it now
         ws.update({"card": c["key"], "key": c["key"], "state": "carded"})
+    others = [x["session"] for x in sessions.values() if x["session"] != sid and x.get("repo") == repo
+              and str(x.get("num")) == str(n) and x["state"] in ("running", "carded")]
     return {"ok": True, "session": sid, "state": ws["state"], "card": ws.get("card"), "head": i.get("head"),
-            "status": row.get("status"), **handed}
+            "role": role, "tool": tool, **session_lines(w, sid, None), **handed,
+            **({"alongside": others} if others else {})}
 
 
 def hand_brief(w, sid, p):
@@ -661,8 +674,7 @@ def hand_brief(w, sid, p):
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     inside = "/aoe/artifacts" if p.get("sandbox") is True else str(d)
     say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
-    return {"send": f"aoe {w.pflag()}send {sid} {shlex.quote(say)}",
-            "results": {"json": str(d / f"{slug}.json"), "md": str(d / f"{slug}.md")}}
+    return {**session_lines(w, sid, say), "results": {"json": str(d / f"{slug}.json"), "md": str(d / f"{slug}.md")}}
 
 
 def forget(w, p):

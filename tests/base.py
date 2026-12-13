@@ -48,6 +48,32 @@ class Case(unittest.TestCase):
         self.w.store.data["watch"] = [REPO]
         self.w.aoe_dir = Path(self.tmp.name) / "aoe"
         self.w.disk_free_gb = lambda: 500.0
+        # the aoe CLI, for sessions in another profile: {profile: [aoe list --json rows]}
+        self.aoe = {}
+        self.aoe_calls = []
+        self.aoe_status = {}  # session id -> aoe session show's status
+        self.w.run_aoe = lambda args, timeout=60: Case.fake_aoe(self, args, timeout)
+
+    def fake_aoe(self, args, timeout=60):
+        self.aoe_calls.append(list(args))
+        if args == ["profile", "list"]:
+            names = ["main", *self.aoe]
+            return 0, "Profiles:\n" + "".join(f"  {'* ' if n == 'main' else '  '}{n}{' (default)' if n == 'main' else ''}\n"
+                                              for n in names) + f"\nTotal: {len(names)} profiles\n", ""
+        if args[0] == "-p" and args[1] not in self.aoe:
+            return 1, "", f"Error: profile '{args[1]}' does not exist"
+        if args[0] == "-p" and args[2:4] == ["list", "--json"]:
+            return 0, json.dumps(self.aoe[args[1]]), ""
+        if args[0] == "-p" and args[2:4] == ["session", "show"]:
+            row = next((r for r in self.aoe[args[1]] if r["id"] == args[4]), None)
+            if not row:
+                return 1, "", "Error: session not found"
+            return 0, json.dumps({**row, "status": self.aoe_status.get(args[4], "running")}), ""
+        if args[0] == "-p" and args[2] == "send":
+            if not any(r["id"] == args[3] for r in self.aoe[args[1]]):
+                return 1, "", "Error: session not found"
+            return 0, "Sent", ""
+        return 1, "", "unexpected aoe call"
 
     def run_(self, name, **p):
         return commands.run(self.w, f"build.{name}", p)
@@ -82,15 +108,21 @@ class Case(unittest.TestCase):
         self.assertTrue(out.get("ok"), out)
         return out
 
-    def started(self, sid="S1"):
-        """w1 started: Start clicked, taken, planned and attached as session sid."""
+    def started(self, sid="S1", profile=None, tool="claude", sandbox=True):
+        """w1 started: Start clicked, taken, planned and attached as session sid (sandboxed, in the
+        plugin's own profile unless another is named)."""
         self.start_card()
         self.assertEqual(self.click("start"), "")
         self.run_("decision.take", key="w1")
         plan = self.run_("work.start", key="w1")
         self.assertTrue(plan.get("pending"), plan)
-        self.listed.append({"id": sid, "title": "w1: Add a thing", "status": "Running"})
-        out = self.run_("session.attach", **{**plan["plan"]["attach"], "session": sid})
+        row = {"id": sid, "title": "w1: Add a thing", "tool": tool}
+        if profile:
+            self.aoe.setdefault(profile, []).append({**row, "profile": profile, "state": "live"})
+        else:
+            self.listed.append({**row, "status": "Running"})
+        out = self.run_("session.attach", **{**plan["plan"]["attach"], "session": sid, "sandbox": sandbox,
+                                             **({"profile": profile} if profile else {}), "tool": tool})
         self.assertTrue(out.get("ok"), out)
         return plan, out
 

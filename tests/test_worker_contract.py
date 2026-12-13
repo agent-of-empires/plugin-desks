@@ -262,7 +262,7 @@ class WorkerContract(unittest.TestCase):
         took = host.command("build.decision.take", {"key": "w1"}, "h-take")
         self.assertEqual(([s["command"] for s in took["steps"]], took["note"]), (["build.work.start"], "Keep it small."))
         plan = host.command("build.work.start", {"key": "w1"}, "h-start")
-        self.assertIn(f"-w {BRANCH} -b --base-branch main", plan["plan"]["run"][0])
+        self.assertIn(f"-w {BRANCH} -b --base-branch main", plan["plan"]["suggestion"]["aoe add"])
         host.created.append("sess-1")
         att = host.command("build.session.attach", {**plan["plan"]["attach"], "session": "sess-1"}, "h-att")
         self.assertTrue(att["ok"], att)

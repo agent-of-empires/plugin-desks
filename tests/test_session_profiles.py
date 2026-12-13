@@ -1,0 +1,197 @@
+"""Sessions the orchestrator started its own way: in any aoe profile, with any harness, and
+several on one item. The desk reads each through its recorded profile and aoe's status."""
+import desk_core.worker as W
+from desk_core.desk import Refused
+from tests.base import Case, issue_of
+from tests.helpers import REPO
+
+
+class OtherProfile(Case):
+    def test_an_attach_in_another_profile_records_it_and_its_lines_use_it(self):
+        plan, out = self.started(profile="aoe", tool="codex")
+        s = self.w.store.data["sessions"]["S1"]
+        self.assertEqual((s["profile"], s["tool"], s["sandbox"]), ("aoe", "codex", True))
+        self.assertIn(["profile", "list"], self.aoe_calls)
+        self.assertIn(["-p", "aoe", "list", "--json"], self.aoe_calls)
+        self.assertTrue(out["send"].startswith("aoe -p aoe send S1 'Read /aoe/artifacts/brief.md"))
+        self.assertEqual(out["capture"], "aoe -p aoe session capture S1 --json --strip-ansi")
+        self.assertEqual(out["status"], "aoe -p aoe session show S1 --json")
+        self.assertEqual(out["purge"], "aoe -p aoe remove --purge --delete-worktree S1")
+        (line,) = [x for x in self.run_("state")["sessions"] if x["id"] == "S1"]
+        self.assertEqual((line["profile"], line["tool"], line["purge"]),
+                         ("aoe", "codex", "aoe -p aoe remove --purge --delete-worktree S1"))
+
+    def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
+        self.start_card()
+        self.click("start")
+        self.run_("decision.take", key="w1")
+        attach = self.run_("work.start", key="w1")["plan"]["attach"]
+        self.listed.append({"id": "S1", "title": "t", "tool": "claude", "status": "Running"})  # in the plugin's profile
+        out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "nope"})
+        self.assertIn("aoe has no profile 'nope'", out["error"])
+        self.aoe["aoe"] = []
+        out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "aoe"})
+        self.assertIn("aoe lists no live session S1 in profile aoe", out["error"])
+        self.assertNotIn("S1", self.w.store.data["sessions"])
+        self.aoe_calls.clear()
+        out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "a b"})
+        self.assertIn("profile: the aoe profile name", out["error"])
+        self.assertEqual(self.aoe_calls, [])  # refused before aoe is asked
+        self.assertTrue(self.run_("session.attach", **{**attach, "session": "S1"})["ok"])  # where it does run
+
+    def test_relays_and_purge_use_the_stored_profile(self):
+        self.started(profile="aoe")
+        self.write_file("plan", {"summary": "s", "plan": "p"})
+        self.run_("card.put", key="w1", kind="plan", body="b", rec="approve_plan")
+        self.click("approve_plan")
+        self.run_("decision.take", key="w1")
+        out = self.run_("session.answer", key="w1")
+        self.assertTrue(out["ok"], out)
+        (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
+        self.assertEqual(send[:4], ["-p", "aoe", "send", "S1"])
+        self.assertIn("/aoe/artifacts/answers/1-approve_plan.md", send[4])
+        self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "S1"])
+        self.w.end(self.item(), "dropped", "Dropped.")
+        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
+        self.assertEqual(ev["run"], "aoe -p aoe remove --purge --delete-worktree S1")
+        # trashed there: still counted, and its purge line keeps the profile
+        self.aoe["aoe"][0]["state"] = "trashed"
+        self.w.sync_sessions()
+        self.assertEqual([(p["id"], p["run"]) for p in self.w.to_purge()],
+                         [("S1", "aoe -p aoe remove --purge --delete-worktree S1")])
+        self.assertEqual(self.w.counted_sessions(), 1)
+        self.aoe["aoe"] = []  # purged
+        self.w.sync_sessions()
+        self.assertEqual((self.w.to_purge(), self.w.counted_sessions()), ([], 0))
+
+    def test_the_watch_reads_that_profiles_list_and_aoe_status(self):
+        self.started(profile="aoe", tool="codex")
+        self.w.orch.take()
+        self.aoe_status["S1"] = "idle"
+        self.w.sync_sessions()
+        self.assertIn("S1", self.w.store.data["sessions"])  # absent from the host's list, listed in its own
+        (ev,) = [e for e in self.w.orch.take()["events"] if e["type"] == "session_status"]
+        self.assertEqual((ev["session"], ev["status"]), ("S1", "Idle"))
+        self.assertIn(["-p", "aoe", "session", "show", "S1", "--json"], self.aoe_calls)
+        self.aoe_calls.clear()
+        self.w.run_aoe = lambda args, timeout=60: (1, "", "daemon down")  # aoe can't say: nothing is forgotten
+        self.w.sync_sessions()
+        self.assertIn("S1", self.w.store.data["sessions"])
+        self.w.run_aoe = lambda args, timeout=60: Case.fake_aoe(self, args, timeout)
+        self.aoe["aoe"] = []
+        self.w.sync_sessions()
+        self.assertNotIn("S1", self.w.store.data["sessions"])
+        self.assertEqual(self.item()["session"], None)
+
+    def test_blank_keeps_the_plugins_own_profile_and_old_sessions_mean_it(self):
+        self.w.cfg["profile"] = "work"
+        plan, out = self.started()  # no profile at attach
+        self.assertNotIn("profile", self.w.store.data["sessions"]["S1"])
+        self.assertTrue(out["send"].startswith("aoe -p work send S1 "))
+        self.assertEqual(out["purge"], "aoe -p work remove --purge --delete-worktree S1")
+        self.assertEqual(self.aoe_calls, [])  # the host's own list, no CLI
+        # a session stored before profiles were recorded
+        self.w.store.data["sessions"]["OLD"] = {"session": "OLD", "key": "w9", "role": "work", "state": "running",
+                                                "files": {}, "sandbox": False}
+        self.assertEqual((self.w.profile_of("OLD"), self.w.purge_cmd("OLD")),
+                         ("work", "aoe -p work remove --purge --delete-worktree OLD"))
+        self.w.tell("OLD", "go on", "note")
+        (send,) = [p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "OLD"]
+        self.assertIn("go on", (self.w.aoe_dir / "artifacts" / "OLD" / "answers" / "1-note.md").read_text())
+        self.assertEqual(self.aoe_calls, [])
+
+    def test_the_cap_and_the_disk_floor_count_sessions_in_every_profile(self):
+        self.started(profile="aoe")
+        self.w.store.data["sessions"]["S2"] = {"session": "S2", "key": "w9", "role": "work", "state": "running",
+                                               "files": {}}  # the plugin's own profile
+        self.w.store.data["trashed"]["S3"] = {"key": "w8", "profile": "other"}
+        self.assertEqual(self.w.counted_sessions(), 3)
+        self.gh[f"repos/{REPO}/issues/8"] = issue_of(8)
+        out = self.run_("card.put", kind="start", repo=REPO, issue=8, body="Start #8?")
+        key = out["key"]
+        self.click("start", key=key)
+        self.run_("decision.take", key=key)
+        self.assertIn("session limit, 3 sessions count toward the cap of 3", self.run_("work.start", key=key)["error"])
+        del self.w.store.data["trashed"]["S3"]
+        floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
+        try:
+            self.w.disk_free_gb = lambda: 12.0
+            with self.assertRaises(Refused) as e:
+                self.w.session_guard()
+        finally:
+            W.DISK_FLOOR_GB = floor
+        self.assertIn("disk low, 12 GB free (the floor is 40 GB); 2 sessions across the desks", str(e.exception))
+
+
+class Harnesses(Case):
+    def test_an_attach_records_the_tool_aoe_lists_and_refuses_another(self):
+        self.start_card()
+        self.click("start")
+        self.run_("decision.take", key="w1")
+        attach = self.run_("work.start", key="w1")["plan"]["attach"]
+        self.aoe["aoe"] = [{"id": "S1", "title": "t", "tool": "opencode", "profile": "aoe", "state": "live"}]
+        out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "aoe", "tool": "claude"})
+        self.assertIn("aoe lists session S1 with tool opencode, not claude", out["error"])
+        out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "aoe"})
+        self.assertEqual((out["ok"], out["tool"]), (True, "opencode"))
+        self.assertEqual(self.w.store.data["sessions"]["S1"]["tool"], "opencode")
+
+    def test_a_session_is_read_by_aoes_status_and_its_files_whatever_its_tool(self):
+        self.started(tool="gemini")
+        self.w.orch.take()
+        self.w.session_status("S1", "Waiting")
+        self.write_file("plan", {"summary": "s", "plan": "p"})
+        self.w.session_status("S1", "Idle")
+        evs = self.w.orch.take()["events"]
+        self.assertEqual([(e["type"], e.get("status") or e.get("file")) for e in evs],
+                         [("session_status", "Waiting"), ("session_file", "plan"), ("session_status", "Idle")])
+        brief = (self.w.aoe_dir / "artifacts" / "S1" / "brief.md").read_text()
+        for claude_only in ("/rpr", "skill", "--extra-args", "--permission-mode", "Claude"):
+            self.assertNotIn(claude_only, brief)
+
+    def test_two_sessions_on_one_item_each_with_its_role_and_tool(self):
+        self.started(tool="claude")
+        self.aoe["aoe"] = [{"id": "S2", "title": "w1 review", "tool": "codex", "profile": "aoe", "state": "live"}]
+        out = self.run_("session.attach", key="w1", role="review", session="S2", profile="aoe", sandbox=True)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual((out["tool"], sorted(out["results"]), out["folder"]),
+                         ("codex", ["question", "review"], "/aoe/artifacts"))
+        self.assertIn("brief it yourself", out["note"])
+        self.assertNotIn("send", out)
+        it = self.item()
+        self.assertEqual(it["session"], "S1")
+        self.assertEqual([s["session"] for s in self.w.item_sessions(it)], ["S1", "S2"])
+        self.assertEqual(self.run_("state", key="w1")["item"]["sessions"], ["S1", "S2"])
+        self.assertEqual(self.w.counted_sessions(), 2)
+        # the reviewer's question: a card from its file, answered into it, in its profile
+        self.w.orch.take()
+        self.write_file("question", {"question": "Keep the old flag?"}, sid="S2")
+        self.w.watch_files()
+        (ev,) = self.w.orch.take()["events"]
+        self.assertEqual((ev["type"], ev["session"], ev["file"]), ("session_file", "S2", "question"))
+        out = self.run_("card.put", key="w1", kind="decision", body="Keep it?", session="S2",
+                        choices=[{"id": "keep", "label": "Keep", "text": "Keep the flag"},
+                                 {"id": "drop", "label": "Drop", "text": "Drop the flag"}])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.item()["card"]["source"]["session"], "S2")
+        self.click("pick", choice="keep")
+        self.run_("decision.take", key="w1")
+        self.assertTrue(self.run_("session.answer", key="w1")["ok"])
+        (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
+        self.assertEqual(send[:4], ["-p", "aoe", "send", "S2"])
+        self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] in ("S1", "S2")])
+        # a card answers a file of a session on the item
+        self.assertIn("is not a session of w1", self.run_("card.put", key="w1", kind="plan", body="b", session="S9")["error"])
+        # the work's end purges both, each in its own profile
+        self.w.end(self.item(), "dropped", "Dropped.")
+        runs = sorted(e["run"] for e in self.w.store.data["orch"]["events"] if e["type"] == "purge")
+        self.assertEqual(runs, ["aoe -p aoe remove --purge --delete-worktree S2",
+                                "aoe remove --purge --delete-worktree S1"])
+
+    def test_when_the_first_session_goes_another_on_the_item_takes_its_place(self):
+        self.started()
+        self.aoe["aoe"] = [{"id": "S2", "title": "w1 review", "tool": "codex", "profile": "aoe", "state": "live"}]
+        self.assertTrue(self.run_("session.attach", key="w1", role="review", session="S2", profile="aoe")["ok"])
+        self.listed.clear()
+        self.w.sync_sessions()
+        self.assertEqual((self.item()["session"], list(self.w.store.data["sessions"])), ("S2", ["S2"]))

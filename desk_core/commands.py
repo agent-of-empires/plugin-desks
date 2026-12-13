@@ -17,6 +17,8 @@ from .facts import iso
 from .flow import CommandError, ENDED, BUSY
 from .orchestrator import BODY_MAX, MEMORY_LIMIT, clip, cut_at_line, instructions_entry, note_of, plain, words
 
+PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
+
 HIDDEN = ENDED  # state lists them only when asked: a long-lived desk has many
 CHOICE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
 MEDIA_PICK = 4
@@ -56,8 +58,10 @@ def item_line(w, it, full=False):
     c = it.get("card") or {}
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
          "stage": it.get("stage"), "state": it.get("state"), "session": it.get("session"), "note": it.get("note"),
+         **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
          "card": {"kind": c.get("kind"), "n": c.get("n"), "rec": c.get("rec"), "head": (c.get("head") or "")[:7],
-                  "from": (c.get("source") or {}).get("file")} if c else None,
+                  "from": (c.get("source") or {}).get("file"),
+                  **({"session": c["source"]["session"]} if (c.get("source") or {}).get("session") else {})} if c else None,
          "decision": (it.get("decision") or {}).get("action"), "result": clip(it.get("result"), 300 if full else 160)}
     if w.desk.facts_of:
         x["facts"] = w.desk.facts_of(w, it)
@@ -271,12 +275,12 @@ def ticks_of(p):
     return out
 
 
-def media_of(w, item, p):
+def media_of(w, item, p, sid=None):
     """The session's pick: files it wrote in its artifact folder, each with a caption."""
     picks = p.get("media")
     if not isinstance(picks, list):
         raise CommandError('media: a list of {"file", "caption"} from the session\'s own folder; [] for none')
-    folder = w.session_dir(item.get("session"))
+    folder = w.session_dir(sid or item.get("session"))
     out, warnings = [], []
     for x in picks:
         f = (x.get("file") if isinstance(x, dict) else x) or ""
@@ -344,10 +348,10 @@ def put_card(w, p):
     if new:
         fields = desk.new_item(w, p)
         item = {"stage": desk.stages[0][0], "state": "active", "history": [], "createdAt": iso(w.now()), **fields}
-    if kind.media and "media" in p:
-        card["media"], warnings = media_of(w, item, p)
     if p.get("from") is not None:
-        card["source"] = w.source(item, str(p["from"]))
+        card["source"] = w.source(item, str(p["from"]), str(p.get("session") or "") or None)
+    if kind.media and "media" in p:
+        card["media"], warnings = media_of(w, item, p, (card.get("source") or {}).get("session"))
     card = desk.check_card(w, item, card, p)
     old = item.get("card")
     if old:
@@ -408,32 +412,90 @@ def attach(w, p):
         if known.get("key") == item["key"]:
             return {"ok": True, "session": sid, "note": "already tracked"}
         raise CommandError(f"session {sid} works on {known.get('key')}")
-    row = w.session_row(sid)
-    if row is None:
-        raise CommandError("aoe did not list its sessions; try again")
-    if not row or row.get("trashed"):
-        raise CommandError(f"aoe lists no live session {sid}")
+    profile, row = session_in_profile(w, sid, p)
+    tool = session_tool(row, p)
+    first = item.get("session") not in w.store.data["sessions"]
     slug = str(p.get("brief") or "")
     src = w.store.path.parent / "briefs" / f"{slug}.md"
-    if not re.fullmatch(r"[a-z0-9._-]{1,120}", slug) or not src.is_file():
-        raise CommandError(f"no brief {slug!r}: send the \"brief\" from the start plan")
+    if (slug or first) and (not re.fullmatch(r"[a-z0-9._-]{1,120}", slug) or not src.is_file()):
+        raise CommandError(f"no brief {slug!r}: send the \"brief\" from the start plan"
+                           + ("" if first else ", or none for a further session you brief yourself"))
     d = w.aoe_dir / "artifacts" / sid
     try:
         d.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, d / "brief.md")
+        if slug:
+            shutil.copyfile(src, d / "brief.md")
     except OSError as e:
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     sandbox = p.get("sandbox") is True
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
-                                     "created": iso(w.now()), "state": "running", "sandbox": sandbox, "files": {}}
-    item.update({"session": sid, "updatedAt": w.stamp()})
+                                     "created": iso(w.now()), "state": "running", "sandbox": sandbox, "files": {},
+                                     **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {})}
+    if first:
+        item["session"] = sid
+    item["updatedAt"] = w.stamp()
     inside = "/aoe/artifacts" if sandbox else str(d)
-    say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
-    out = {"ok": True, "session": sid, "key": item["key"], "send": f"aoe {w.pflag()}send {sid} {shlex.quote(say)}",
-           "results": {f.name: str(d / f"{f.name}.json") for f in role.files}}
+    results = {f.name: str(d / f"{f.name}.json") for f in role.files}
+    if slug:
+        say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
+        out = {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
+               "results": results}
+    else:
+        out = {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, None),
+               "folder": inside, "results": results,
+               "note": (f"brief it yourself: its job on {item['key']}, and that it writes its result files "
+                        f"({', '.join(f.name + '.json' for f in role.files)}) in {inside}")}
+    if not first:
+        return out
     if w.desk.attached:
         out.update(w.desk.attached(w, item, sid) or {})
     return out
+
+
+def session_in_profile(w, sid, p):
+    """The attach's profile ("profile": the one the orchestrator started the session in, else the
+    plugin's own) and the session's row there; refuses when aoe has no such profile, or no live
+    session sid in it. The profile comes back "" for the plugin's own."""
+    profile = str(p.get("profile") or "").strip()
+    if profile and not PROFILE.fullmatch(profile):
+        raise CommandError("profile: the aoe profile name you started the session in (-p), or leave it out for "
+                           "the plugin's own")
+    if profile == (w.cfg.get("profile") or ""):
+        profile = ""
+    if profile:
+        names = w.profiles()
+        if names is None:
+            raise CommandError("aoe did not list its profiles; try again")
+        if profile not in names:
+            raise CommandError(f"aoe has no profile {profile!r} (aoe profile list): attach with the profile you "
+                               "started the session in")
+    row = w.session_row(sid, profile) if profile else w.session_row(sid)
+    where = f" in profile {profile}" if profile else (f" in profile {w.cfg['profile']}" if w.cfg.get("profile")
+                                                      else " in the plugin's own profile")
+    if row is None:
+        raise CommandError(f"aoe did not list the sessions{where}; try again")
+    if not row or row.get("trashed"):
+        raise CommandError(f"aoe lists no live session {sid}{where}: attach with the profile you started it in")
+    return profile, row
+
+
+def session_tool(row, p):
+    """The session's harness, as aoe lists it; an attach that names another one is refused."""
+    said = str(p.get("tool") or "").strip()
+    listed = str(row.get("tool") or "").strip()
+    if said and listed and said.lower() != listed.lower():
+        raise CommandError(f"aoe lists session {row.get('id')} with tool {listed}, not {said}")
+    return clip(listed or said, 40)
+
+
+def session_lines(w, sid, say):
+    """The lines the orchestrator runs about a session, with its profile's -p: they read it
+    through aoe (its status and pane), whatever its harness."""
+    f = w.spflag(sid)
+    return {**({"send": f"aoe {f}send {sid} {shlex.quote(say)}"} if say else {}),
+            "status": f"aoe {f}session show {sid} --json",
+            "capture": f"aoe {f}session capture {sid} --json --strip-ansi",
+            "purge": w.purge_cmd(sid)}
 
 
 def forget(w, p):
