@@ -3,7 +3,7 @@ name = "Desks"
 version = "0.1.0"
 api_version = 35
 aoe_version = ">=1.27.0, <2.0.0"
-description = "Desks for GitHub work, each with its own orchestrator terminal session and a page of cards to decide on. The Build desk takes your ideas and issues to merged pull requests through sandboxed work sessions. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
+description = "Desks for GitHub work, each with its own orchestrator terminal session and a page of cards to decide on. The Build desk takes your ideas and issues to merged pull requests through sandboxed work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
 
 # runtime.worker: run the worker at all.
 # session.read: sessions.list, status and lifecycle events, projects.list, page bridge plugins.uiState.
@@ -34,8 +34,8 @@ command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py and each desk's effects,
-# such as desks/build/__init__.py).
+# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py and each desk's effects and
+# commands of its own: desks/build/__init__.py, desks/review/__init__.py).
 [[provider_calls]]
 name = "build.brief"
 timeout_ms = 10000
@@ -120,6 +120,98 @@ timeout_ms = 60000
 name = "build.merge.ready"
 timeout_ms = 30000
 
+[[provider_calls]]
+name = "review.brief"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.events"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.state"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.view.set"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.review.start"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.card.put"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.card.drop"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.card.fail"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.card.revive"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.session.attach"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.session.forget"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.github.read"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.instructions.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.decision.take"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.decision.fail"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.post.review"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.post.dismiss"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.post.comment"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.post.close"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.merge"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.merge.admin"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.merge.ready"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.runs.approve"
+timeout_ms = 60000
+
 # The Desks page: the desk switcher, what needs you across desks, and the chooser of desks.
 # Each desk also has a page of its own (the same entry, opened on that desk), because a page's
 # state is capped at 64 KiB per page id and each desk's cards get the whole cap.
@@ -139,6 +231,14 @@ icon = "hammer"
 entry = "page/desk.html"
 deep_link = true
 
+[[ui]]
+slot = "page"
+id = "review"
+title = "Review desk"
+icon = "git-pull-request"
+entry = "page/desk.html"
+deep_link = true
+
 # The other way in besides aoe's page button beside the TopBar search: a section on the
 # dashboard overview with the Needs you count and the top items (api_version >= 13).
 [[ui]]
@@ -150,7 +250,7 @@ id = "desk"
 [[settings]]
 key = "desks"
 label = "Desks"
-description = "The desks that are on, one per line: build. Blank: choose them on the Desks page. A desk that is off starts no orchestrator and no sessions, and its commands refuse."
+description = "The desks that are on, one per line: build, review. Blank: choose them on the Desks page. A desk that is off starts no orchestrator and no sessions, and its commands refuse."
 type = "string_list"
 
 # Settings for the orchestrators' own terminal sessions only, one per desk that is on; work

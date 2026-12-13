@@ -3,7 +3,7 @@
 import importlib
 
 __version__ = "0.1.0"  # x-release-please-version
-NAMES = ("build",)  # in the order the page lists them
+NAMES = ("build", "review")  # in the order the page lists them
 
 
 def load(name):
