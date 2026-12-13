@@ -3,9 +3,9 @@ action queues, the state lock, the page sender and the GitHub client, shared by 
 desk that is on. The host limits are shared too: one GitHub quota and one disk floor, whichever
 desk asks.
 
-Which desks are on: the plugin's Desks setting when it lists any, else the maintainer's choice
-on the Desks page (kept in desks.json). A desk that is off has no Worker: no orchestrator, no
-sessions, and its commands refuse."""
+Which desks are on: one bool setting per desk ("Build desk on", key desk_build), on unless set
+off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse, and
+its page says how to turn it on. desks.json records which old plugin folders were imported."""
 import contextlib
 import json
 import os
@@ -13,7 +13,6 @@ import queue
 import shutil
 import sys
 import threading
-import time
 from pathlib import Path
 
 from . import slots
@@ -21,15 +20,30 @@ from .config import PLUGIN_ID, aoe_app_dir
 from .facts import iso
 from .gh import Gh
 from .rpc import NAME, HostError, Transport, log
-from .state import summary
 from .store import data_dir
-from .worker import PAGE_ACTIONS, StateLock, Worker, not_signed_in, now
+from .worker import PAGE_ACTIONS, StateLock, Worker, now
 
-DESKS_SETTING = "desks"
-CHOICE_FILE = "desks.json"
-HOME_MAX = 60  # Needs you rows on the Desks Home; the rest are counted
+CHOICE_FILE = "desks.json"  # the import record
 TICK = float(os.environ.get("DESK_TICK", "30"))
-HOST_ACTIONS = {"desks.set"}
+OFF_WORDS = {"false", "0", "off", "no"}
+
+
+def setting_key(desk):
+    """The bool setting that turns a desk on or off: desk_build."""
+    return f"desk_{desk.id}"
+
+
+def setting_label(desk):
+    return f"{desk.title} on"
+
+
+def off_body(desk):
+    """A desk's page entry while it is off: the page shows one line naming the setting."""
+    return {"v": 1, "off": True, "title": desk.title, "setting": setting_label(desk)}
+
+
+def off_reason(desk):
+    return f"The {desk.title} is off: nothing done. Turn it on in the plugin's settings ({setting_label(desk)})."
 
 
 @contextlib.contextmanager
@@ -69,11 +83,8 @@ class Host:
         self.legacy = Path(legacy) if legacy else legacy_root()
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
-        self.setting = None  # the Desks setting's desk ids, None while it lists none
-        self.unknown = []  # names in the setting that match no desk
-        self.choice = {"v": 1, "enabled": None, "imported": {}}
-        self.msgs = {}
-        self.rev = 0
+        self.enabled = {did: True for did in self.registry}  # each desk's setting; on by default
+        self.choice = {"v": 1, "imported": {}}
         self.slot_sent = {}
         self.off_counts = {}  # desk id -> (mtime, sessions holding disk) for desks that are off
 
@@ -87,8 +98,6 @@ class Host:
         except (OSError, ValueError):
             return
         if isinstance(d, dict):
-            en = d.get("enabled")
-            self.choice["enabled"] = [x for x in en if x in self.registry] if isinstance(en, list) else None
             self.choice["imported"] = d.get("imported") if isinstance(d.get("imported"), dict) else {}
 
     def save_choice(self):
@@ -97,32 +106,22 @@ class Host:
         tmp.write_text(json.dumps(self.choice, indent=1))
         os.replace(tmp, self.choice_path())
 
-    def match(self, name):
-        n = " ".join(str(name or "").lower().split())
-        for d in self.registry.values():
-            if n in (d.id, d.prefix, d.title.lower(), d.title.lower().removesuffix(" desk")):
-                return d.id
-        return None
-
-    def read_setting(self):
-        try:
-            v = (self.call("config.get", {"key": DESKS_SETTING}) or {}).get("value")
-        except HostError as e:
-            log(f"config.get {DESKS_SETTING}: {e}")
-            return
-        names = [str(x) for x in v if str(x).strip()] if isinstance(v, list) else []
-        ids = [self.match(x) for x in names]
-        self.unknown = [x for x, i in zip(names, ids) if not i]
-        self.setting = list(dict.fromkeys(i for i in ids if i)) if names else None
-        if self.unknown:
-            log(f"the Desks setting names no desk: {', '.join(self.unknown)}")
+    def read_settings(self):
+        """Each desk's on setting. Unset is on (the manifest's default); a read that fails keeps
+        what was read before."""
+        for did, desk in self.registry.items():
+            key = setting_key(desk)
+            try:
+                v = (self.call("config.get", {"key": key}) or {}).get("value")
+            except HostError as e:
+                log(f"config.get {key}: {e}")
+                continue
+            self.enabled[did] = not (v is False or str(v).strip().lower() in OFF_WORDS)
 
     def wanted(self):
         if self.fixed:
             return list(self.workers)
-        if self.setting is not None:
-            return self.setting
-        return list(self.choice["enabled"] or [])
+        return [did for did in self.registry if self.enabled.get(did, True)]
 
     def apply(self):
         """Start a Worker for each desk turned on, drop the one of each desk turned off. A desk
@@ -133,7 +132,9 @@ class Host:
             if did not in want:
                 log(f"{did}: turned off")
                 del self.workers[did]
-                self.send_state("page", did, {"v": 1, "off": True})
+        for did in self.registry:
+            if did not in want and self.slot_sent.get(("page", did)) != off_body(self.registry[did]):
+                self.send_state("page", did, off_body(self.registry[did]))
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
@@ -145,31 +146,11 @@ class Host:
                     self.jobs.put(("__refresh__", {"desk": did}))
                 else:
                     w.refresh(force=True)
-        self.push_overview()
-
-    def set_desks(self, params):
-        if params.get("origin") != "dashboard":
-            self.msg("desks", not_signed_in(params, "Choosing desks"))
-        elif self.setting is not None:
-            self.msg("desks", "The plugin's Desks setting lists the desks that are on: change it there.")
-        else:
-            got = params.get("enabled")
-            ids = [self.match(x) for x in got] if isinstance(got, list) else []
-            if not isinstance(got, list) or not all(ids):
-                self.msg("desks", "Nothing changed: name desks this plugin has.")
-            else:
-                self.choice["enabled"] = [d for d in self.registry if d in ids]
-                self.save_choice()
-                on = [self.registry[d].title for d in self.choice["enabled"]]
-                self.msg("desks", f"On: {', '.join(on)}." if on else "Every desk is off.")
-                self.apply()
-                return
-        self.push_overview()
+        self.push_home()
 
     def import_legacy(self):
         """A desk's data from the plugin it used to be (its Desk.imports), once, before it first
         starts here. The old folder stays as it was."""
-        turned_on = False  # this pass turned desks on (the maintainer had not chosen any yet)
         for did, desk in self.registry.items():
             if did in self.choice["imported"] or (self.root / did / "desk.json").exists():
                 continue
@@ -191,10 +172,6 @@ class Host:
                     log(f"{did}: importing {src} failed: {e}")
                     break
                 self.choice["imported"][did] = {"from": str(src), "at": iso(now())}
-                if (store.get("instructions") or "").strip() and (self.choice["enabled"] is None or turned_on):
-                    # it was set up there: it stays on here
-                    self.choice["enabled"] = [*(self.choice["enabled"] or []), did]
-                    turned_on = True
                 log(f"{did}: imported {src}")
                 self.save_choice()
                 break
@@ -242,7 +219,7 @@ class Host:
             return self.t.call(method, params, **kw)
 
     def route(self, method, params):
-        (self.actions if method in PAGE_ACTIONS | HOST_ACTIONS else self.jobs).put((method, params))
+        (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
         name = method[len("provider."):]
@@ -253,8 +230,7 @@ class Host:
             return {"ok": False, "error": "the desks are still starting; try again in a few seconds"}
         w = self.workers.get(desk.id)
         if not w:
-            return {"ok": False, "error": f"The {desk.title} is off: nothing done. It is turned on on the Desks "
-                                          "page, or in the plugin's Desks setting."}
+            return {"ok": False, "error": off_reason(desk)}
         with as_desk(desk.id):
             return w.provider_call(method, params)
 
@@ -307,17 +283,16 @@ class Host:
     def set_state(self, slot, sid, payload):
         try:
             self.call("ui.state.set", {"slot": slot, "id": sid, "payload": payload})
-            if slot != "page" or sid == slots.INDEX_ID:
+            if slot != "page" or payload.get("off"):
                 self.slot_sent[(slot, sid)] = payload
+            else:
+                self.slot_sent.pop((slot, sid), None)
         except HostError as e:
             log(f"ui.state.set {slot} {sid}: {e}")
 
     def ticker(self):
         while not self.t.closed.wait(TICK):
             self.jobs.put(("__tick__", {}))
-
-    def msg(self, key, text):
-        self.msgs[key] = (text, time.time())
 
     def each(self, fn, what):
         for did, w in list(self.workers.items()):
@@ -332,7 +307,7 @@ class Host:
             self.start()
         elif method == "__tick__":
             self.each(lambda w: w.tick(), "tick")
-            self.push_overview()
+            self.push_home()
         elif method in ("__nudge__", "__spawned__", "__refresh__"):
             w = self.workers.get(params.get("desk"))
             if w:
@@ -340,14 +315,13 @@ class Host:
                     w.handle(method, params)
         elif method == "plugin.settings.changed":
             keys = params.get("changed_keys")
-            if not params.get("project_path") and (not keys or DESKS_SETTING in keys):
-                self.read_setting()
+            ours = {setting_key(d) for d in self.registry.values()}
+            if not params.get("project_path") and (not keys or ours & set(keys)):
+                self.read_settings()
                 self.apply()
             self.each(lambda w: w.handle(method, params), method)
         elif method in ("session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
-        elif method == "desks.set":
-            self.set_desks(params)
         elif method in PAGE_ACTIONS or method == "orch.retry":
             self.page_action(method, params)
 
@@ -364,8 +338,7 @@ class Host:
                 w.handle(method, params)
             return
         desk = self.registry.get(did)
-        self.msg("desks", f"The {desk.title} is off: nothing done." if desk else "That desk is not one of these.")
-        self.push_overview()
+        log(off_reason(desk) if desk else f"{method}: no desk {did!r}")
 
     def start(self):
         if self.fixed:
@@ -374,51 +347,12 @@ class Host:
         self.root.mkdir(parents=True, exist_ok=True)
         self.load_choice()
         self.import_legacy()
-        self.read_setting()
+        self.read_settings()
         self.apply()
 
-    # the Desks page and the home pane -----------------------------------------------------
-    def overview(self):
-        """The Desks page's own payload: every desk on or off, the choice, what needs the
-        maintainer across desks, and the shared limits."""
-        self.rev += 1
-        cutoff = time.time() - 120
-        self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
-        desks, home = [], []
-        for did, desk in self.registry.items():
-            w = self.workers.get(did)
-            row = {"id": did, "title": desk.title, "icon": desk.icon, "about": desk.about, "on": bool(w),
-                   "setup": False, "need": 0, "paused": None, "orch": None}
-            if w:
-                need = w.needs_you()
-                row.update({"setup": w.setting_up(), "need": len(need), "paused": w.paused(),
-                            "orch": w.orch.st.get("status")})
-                for it in need:
-                    k = desk.kind((it.get("card") or {}).get("kind"))
-                    home.append({**summary(it), "desk": did, "stageLabel": dict(desk.stages).get(it.get("stage"), ""),
-                                 "kindLabel": k.label if k else ""})
-            desks.append(row)
-        any_w = next(iter(self.workers.values()), None)
-        disk = any_w.disk() if any_w else None
-        if disk is not None:
-            disk = {**disk, "sessions": self.disk_sessions()}
-        github = None
-        for w in self.workers.values():
-            github = github or (w.store.data.get("status") or {}).get("github")
-        src = "setting" if self.setting is not None else "page" if self.choice["enabled"] is not None else None
-        return {"v": 1, "rev": self.rev, "desks": desks,
-                "choice": {"from": src, "enabled": self.wanted(), "unknown": self.unknown},
-                "home": {"items": home[:HOME_MAX], "more": max(0, len(home) - HOME_MAX)},
-                "status": {"disk": disk, "github": github},
-                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
-
-    def push_overview(self):
-        index = self.overview()
-        last = self.slot_sent.get(("page", slots.INDEX_ID))
-        if not last or {**last, "rev": 0} != {**index, "rev": 0}:
-            self.send_state("page", slots.INDEX_ID, index)
-        else:
-            self.rev -= 1
+    # the home pane -------------------------------------------------------------------------
+    def push_home(self):
+        """The dashboard overview's section: Needs you across the desks that are on."""
         sections = [{"desk": w.desk, "need": w.needs_you(),
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects,
                      "setup": w.setting_up()} for w in self.workers.values()]

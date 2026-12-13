@@ -625,7 +625,7 @@ class Worker:
                         recent=data.get("recent") or (), media=m and {"key": focus, "items": m["items"]},
                         buttons=self.page_buttons)
         self.send_state("page", self.desk.id, payload)
-        self.host.push_overview()
+        self.host.push_home()
 
     def page_items(self):
         """The items as the page gets them: the desk's own, unless a desk's worker projects them."""
@@ -639,8 +639,8 @@ class Worker:
         self.msgs[key or "_"] = (text, time.time())
 
     def needs_you(self):
-        """The items that need the maintainer, in the orchestrator's order (the home pane and the
-        Desks page count and list them)."""
+        """The items that need the maintainer, in the orchestrator's order (the home pane counts
+        and lists them across desks)."""
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 

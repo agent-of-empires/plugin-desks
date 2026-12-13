@@ -238,14 +238,14 @@ class Pushed(unittest.TestCase):
 
     def test_pushed_with_the_page_and_only_when_changed(self):
         self.w.push()
-        self.assertEqual([s[:2] for s in self.sets()], [("page", "review"), ("page", "desk"), ("home-pane", "desk")])
+        self.assertEqual([s[:2] for s in self.sets()], [("page", "review"), ("home-pane", "desk")])
         self.w.push()
         self.assertEqual([s[:2] for s in self.sets()], [("page", "review")])
         self.w.store.items["4"] = card("4", 4)
         self.w.push()
         sets = self.sets()
-        self.assertEqual([s[:2] for s in sets], [("page", "review"), ("page", "desk"), ("home-pane", "desk")])
-        self.assertEqual((sets[2][2]["blocks"][0]["label"], sets[2][2]["blocks"][0]["tone"]), ("1 needs you", "warn"))
+        self.assertEqual([s[:2] for s in sets], [("page", "review"), ("home-pane", "desk")])
+        self.assertEqual((sets[1][2]["blocks"][0]["label"], sets[1][2]["blocks"][0]["tone"]), ("1 needs you", "warn"))
 
     def test_no_chip_and_no_call_for_the_dropped_slot(self):
         # the manifest no longer declares header-start, so the host refuses any call for it

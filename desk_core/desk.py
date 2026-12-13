@@ -153,7 +153,7 @@ class Desk:
     rules: str  # the desk's rules for its orchestrator ({p}: the aoe -p flag, {cmd}: the call prefix)
     commands_help: str
     setup: str  # the onboarding interview's questions and what the instructions hold
-    about: str = ""  # one line for the Desks page's chooser
+    about: str = ""  # one line on what it does: its on setting's description
     imports: tuple = ()  # plugin ids whose data folder this desk takes over on its first start here
     intake: Optional[Intake] = None
     attached: Optional[Callable] = None  # attached(ctx, item, session id): after a session attach

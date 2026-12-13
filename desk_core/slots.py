@@ -1,13 +1,12 @@
 """The plugin's section on the dashboard overview (home-pane), pushed with ui.state.set next to the
 page states. It counts and lists what needs the maintainer across the desks that are on, the way
-each desk's Needs you group does. Links open a desk's own page, or the Desks page; aoe draws the
-pane title as plain text."""
+each desk's Needs you group does. Every link opens a desk's own page; aoe draws the pane title as
+plain text."""
 import re
 
 from .config import PLUGIN_ID
 from .state import ordered
 
-INDEX_ID = "desk"  # the Desks page; each desk's own page has the desk's id
 HOME_ID = "desk"
 TITLE, ICON = "Desks", "layout-grid"
 LOUD, QUIET = "warn", "neutral"  # amber for "needs you": danger red reads as an error
@@ -15,9 +14,6 @@ TOP = 3
 TITLE_MAX = 60
 CC_PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s+", re.I)  # "fix(web): "
 LINK_OK = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
-
-
-DESKS_HREF = f"/plugins/{PLUGIN_ID}/{INDEX_ID}"
 
 
 def page_href(desk):
@@ -101,55 +97,78 @@ def pause_action(paused, desk="*", every=False):
             "tooltip": f"Stop orchestrator messages and new sessions{what}; decisions still work"}
 
 
+def status_note(s, who, name=""):
+    """What a desk's orchestrator needs of the maintainer, or None."""
+    status = (s["orch"] or {}).get("status")
+    if status == "blocked":
+        return {"kind": "note", "text": f"{who} stopped: Retry on the desk", "tone": LOUD}
+    if status == "waiting":
+        return {"kind": "note", "text": f"{who} shows a prompt: open its session", "tone": LOUD}
+    if s["no_projects"]:
+        return {"kind": "note", "text": f"{name}{s['no_projects']}", "tone": QUIET}
+    return None
+
+
 def home(sections):
-    """The count row (the one way in), at most one line per desk under it, the top items across
-    desks, a "+N more" row and Pause or Resume. sections: one per desk that is on, in order:
-    {desk, need, orch, paused, no_projects, setup}."""
+    """One desk on: its count row (the way in), a line on its orchestrator, the top items, a
+    "+N more" row and Pause or Resume. Several: the count across desks, a row per desk with its
+    own count opening its page, the top items across desks and Pause all. sections: one per desk
+    that is on, in order: {desk, need, orch, paused, no_projects, setup}."""
     if not sections:
         return {"title": TITLE, "icon": ICON, "blocks": [
-            {"kind": "row", "icon": ICON, "label": "Choose your desks", "tone": LOUD, "value": "Open Desks",
-             "href": DESKS_HREF, "tooltip": "Open the Desks page to choose which desks to turn on"},
-            {"kind": "note", "text": "No desk is on yet", "tone": QUIET}]}
-    one = len(sections) == 1
-    if one and sections[0]["setup"]:
-        desk = sections[0]["desk"]
-        href = page_href(desk)
+            {"kind": "note", "text": "No desk is on: turn one on in the plugin's settings", "tone": QUIET}]}
+    if len(sections) == 1:
+        return home_one(sections[0])
+    need = [(s["desk"], it) for s in sections if not s["setup"] for it in s["need"]]
+    n = len(need)
+    paused = all(s["paused"] for s in sections)
+    blocks = [{"kind": "note", "text": (f"{need_text(n)}, paused" if n else "Paused") if paused else need_text(n),
+               "tone": LOUD if n and not paused else QUIET}]
+    for s in sections:
+        desk = s["desk"]
+        k = 0 if s["setup"] else len(s["need"])
+        value = "Not set up" if s["setup"] else (f"{need_text(k)}, paused" if k else "Paused") if s["paused"] else need_text(k)
+        blocks.append({"kind": "row", "icon": desk.icon, "label": desk.title, "value": value,
+                       "tone": LOUD if (k and not s["paused"]) or s["setup"] else QUIET, "href": page_href(desk),
+                       "tooltip": f"Open the {desk.title.lower()}"})
+    for s in sections:
+        if not s["setup"]:
+            note = status_note(s, s["desk"].orch_title, f"{s['desk'].title}: ")
+            if note:
+                blocks.append(note)
+    shown = need[:TOP]
+    spans = len({(it.get("repo") or "").lower() for _, it in shown}) > 1
+    blocks += [{"kind": "row", **row(desk, it, spans, named=True)} for desk, it in shown]
+    if n > TOP:
+        blocks.append({"kind": "note", "text": f"+{n - TOP} more on the desks", "tone": QUIET})
+    blocks.append(pause_action(paused, "*", every=True))
+    return {"title": TITLE, "icon": ICON, "blocks": blocks}
+
+
+def home_one(s):
+    desk = s["desk"]
+    href = page_href(desk)
+    if s["setup"]:
         return {"title": TITLE, "icon": desk.icon, "blocks": [
             {"kind": "row", "icon": desk.icon, "label": "Set up your desk", "tone": LOUD, "value": "Open desk",
              "href": href, "tooltip": f"Open the {desk.title.lower()} to set it up with the orchestrator"},
             {"kind": "note", "text": "Not set up yet: tell the orchestrator how you work", "tone": QUIET}]}
-    need = [(s["desk"], it) for s in sections if not s["setup"] for it in s["need"]]
+    need = s["need"]
     n = len(need)
-    paused = all(s["paused"] for s in sections)
-    head = (f"{need_text(n)}, paused" if n else "Paused") if paused else need_text(n)
-    href = page_href(sections[0]["desk"]) if one else DESKS_HREF
-    icon = sections[0]["desk"].icon if one else ICON
-    blocks = [{"kind": "row", "icon": icon, "label": head, "tone": LOUD if n and not paused else QUIET,
-               "value": "Open desk" if one else "Open Desks", "href": href,
-               "tooltip": f"Open the {sections[0]['desk'].title.lower()}" if one else "Open the Desks page"}]
-    for s in sections:
-        name = "" if one else f"{s['desk'].title}: "
-        who = "Orchestrator" if one else s["desk"].orch_title
-        status = (s["orch"] or {}).get("status")
-        if s["setup"]:
-            blocks.append({"kind": "note", "text": f"{name}not set up yet", "tone": QUIET})
-        elif status == "blocked":
-            blocks.append({"kind": "note", "text": f"{who} stopped: Retry on the desk", "tone": LOUD})
-        elif status == "waiting":
-            blocks.append({"kind": "note", "text": f"{who} shows a prompt: open its session", "tone": LOUD})
-        elif s["no_projects"]:
-            blocks.append({"kind": "note", "text": f"{name}{s['no_projects']}", "tone": QUIET})
+    head = (f"{need_text(n)}, paused" if n else "Paused") if s["paused"] else need_text(n)
+    tip = f"Open the {desk.title.lower()}"
+    blocks = [{"kind": "row", "icon": desk.icon, "label": head, "tone": LOUD if n and not s["paused"] else QUIET,
+               "value": "Open desk", "href": href, "tooltip": tip}]
+    note = status_note(s, "Orchestrator")
+    if note:
+        blocks.append(note)
     shown = need[:TOP]
-    spans = len({(it.get("repo") or "").lower() for _, it in shown}) > 1
-    blocks += [{"kind": "row", **row(desk, it, spans, named=not one)} for desk, it in shown]
+    spans = len({(it.get("repo") or "").lower() for it in shown}) > 1
+    blocks += [{"kind": "row", **row(desk, it, spans)} for it in shown]
     if n > TOP:
-        blocks.append({"kind": "row", "label": f"+{n - TOP} more", "href": href, "tone": QUIET,
-                       "tooltip": blocks[0]["tooltip"]})
-    if one:
-        blocks.append(pause_action(sections[0]["paused"], sections[0]["desk"].id))
-    else:
-        blocks.append(pause_action(paused, "*", every=True))
-    return {"title": TITLE, "icon": icon, "blocks": blocks}
+        blocks.append({"kind": "row", "label": f"+{n - TOP} more", "href": href, "tone": QUIET, "tooltip": tip})
+    blocks.append(pause_action(s["paused"], desk.id))
+    return {"title": TITLE, "icon": desk.icon, "blocks": blocks}
 
 
 def build_slots(sections):

@@ -147,12 +147,13 @@ class OnFirstStart(unittest.TestCase):
         self.assertTrue(again["ok"], again)
         self.assertEqual(again["steps"], [{"command": "review.merge.admin", "params": {"key": f"{REPO}#m19"}}])  # not run yet
 
-    def test_the_combined_home_lists_both_desks(self):
+    def test_the_home_pane_lists_both_desks(self):
         self.w.push()
-        ix = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desk")][-1]
-        self.assertEqual([d["id"] for d in ix["desks"]], ["build", "review"])
+        pane = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
+        rows = [b["label"] for b in pane["blocks"] if b["kind"] == "row" and not b.get("prefix")]
+        self.assertEqual(rows, ["Build desk", "Review desk"])
         pages = {p["id"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"}
-        self.assertEqual(pages, {"desk", "build", "review"})
+        self.assertEqual(pages, {"build", "review"})
         self.assertEqual(self.host.disk_sessions(), 2)  # the review desk's two sessions; Build has none
 
 

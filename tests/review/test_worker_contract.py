@@ -81,8 +81,8 @@ class FakeHost:
             self.requests.put(msg)
 
     def answer(self, method, p):
-        if method == "config.get":  # the Review desk is on; every orchestrator setting is blank
-            return {"value": ["review"] if p.get("key") == "desks" else None, "scope": None, "revision": 1}
+        if method == "config.get":  # only the Review desk is on; every orchestrator setting is blank
+            return {"value": False if p.get("key") == "desk_build" else None, "scope": None, "revision": 1}
         if method == "sessions.list":
             return {"sessions": [{"id": sid, "title": "x", "status": "Running"} for sid in self.created]}
         if method == "projects.list":

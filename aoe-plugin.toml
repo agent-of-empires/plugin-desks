@@ -212,17 +212,8 @@ timeout_ms = 30000
 name = "review.runs.approve"
 timeout_ms = 60000
 
-# The Desks page: the desk switcher, what needs you across desks, and the chooser of desks.
-# Each desk also has a page of its own (the same entry, opened on that desk), because a page's
-# state is capped at 64 KiB per page id and each desk's cards get the whole cap.
-[[ui]]
-slot = "page"
-id = "desk"
-title = "Desks"
-icon = "layout-grid"
-entry = "page/desk.html"
-deep_link = true
-
+# A page per desk, the same entry opened on that desk; a page's state is capped at 64 KiB per
+# page id, so each desk's cards get the whole cap.
 [[ui]]
 slot = "page"
 id = "build"
@@ -239,19 +230,28 @@ icon = "git-pull-request"
 entry = "page/desk.html"
 deep_link = true
 
-# The other way in besides aoe's page button beside the TopBar search: a section on the
-# dashboard overview with the Needs you count and the top items (api_version >= 13).
+# The other way in besides aoe's page buttons beside the TopBar search: a section on the
+# dashboard overview with the Needs you count across desks and the top items, each opening its
+# desk's page (api_version >= 13).
 [[ui]]
 slot = "home-pane"
 id = "desk"
 
-# Which desks are on. Blank: chosen on the Desks page (the plugin cannot write its own
-# settings, so the page keeps that choice in the plugin's data). When it lists any, it wins.
+# Which desks are on: one switch per desk, on by default. A desk that is off starts no
+# orchestrator and no sessions, its commands refuse, and its page says it is off.
 [[settings]]
-key = "desks"
-label = "Desks"
-description = "The desks that are on, one per line: build, review. Blank: choose them on the Desks page. A desk that is off starts no orchestrator and no sessions, and its commands refuse."
-type = "string_list"
+key = "desk_build"
+label = "Build desk on"
+description = "An idea or an issue to a merged pull request, through sandboxed work sessions. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
+type = "bool"
+default = true
+
+[[settings]]
+key = "desk_review"
+label = "Review desk on"
+description = "The PRs and issues that need you, each with a review session's draft; only what you click posts. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
+type = "bool"
+default = true
 
 # Settings for the orchestrators' own terminal sessions only, one per desk that is on; work
 # sessions take theirs from the orchestrator's start steps. The manifest has no setting groups,

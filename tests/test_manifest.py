@@ -91,10 +91,10 @@ class Manifest(unittest.TestCase):
         # slot -> the api_version that introduced it (plugin-api.md, UI slots table)
         minimum = {"page": 16, "home-pane": 13}
         # no header-start chip: in the header the desk shows once, as aoe's page button
-        # the Desks page, then a page per desk (its own 64 KiB of page state), then the home pane
+        # a page per desk (its own 64 KiB of page state), no Desks page, then the home pane
         from desks import registry
         self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]],
-                         [("page", "desk"), *[("page", d) for d in registry()], ("home-pane", "desk")])
+                         [*[("page", d) for d in registry()], ("home-pane", "desk")])
         for u in M["ui"]:
             self.assertLessEqual(set(u), UI_KEYS)
             self.assertLessEqual(minimum[u["slot"]], M["api_version"])
@@ -108,9 +108,8 @@ class Manifest(unittest.TestCase):
     def test_pages(self):
         from desks import registry
         pages = [u for u in M["ui"] if u["slot"] == "page"]
-        self.assertEqual([(p["id"], p["title"]) for p in pages],
-                         [("desk", "Desks"), *[(d.id, d.title) for d in registry().values()]])
-        self.assertEqual({p["entry"] for p in pages}, {"page/desk.html"})  # one page, opened on a desk or on all
+        self.assertEqual([(p["id"], p["title"]) for p in pages], [(d.id, d.title) for d in registry().values()])
+        self.assertEqual({p["entry"] for p in pages}, {"page/desk.html"})  # one page, opened on each desk
         for page in pages:
             self.assertLessEqual(set(page), UI_KEYS)
             self.assertTrue(page["deep_link"])
@@ -120,10 +119,10 @@ class Manifest(unittest.TestCase):
 
     def test_worker_publishes_to_the_declared_slots(self):
         """Every ui.state.set the worker sends names a [[ui]] entry (aoe refuses any other)."""
-        from desk_core.slots import INDEX_ID
+        from desk_core.slots import HOME_ID
         from tests.base import Case
         declared = {(u["slot"], u["id"]) for u in M["ui"]}
-        self.assertIn(("page", INDEX_ID), declared)
+        self.assertIn(("home-pane", HOME_ID), declared)
         c = Case()
         c.setUp()
         try:
@@ -151,16 +150,24 @@ class Manifest(unittest.TestCase):
         # the maintainer is gh's login and the desk instructions are edited on the page; the only
         # settings shape the orchestrator's own session, and the worker reads every one of them
         from desk_core.config import ORCH_SETTINGS
-        from desk_core.host import DESKS_SETTING
+        from desk_core.host import setting_key, setting_label
+        from desks import registry
         decl = {s["key"]: s for s in M["settings"]}
-        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, DESKS_SETTING]))
-        self.assertEqual((decl["desks"]["type"], decl["desks"]["label"]), ("string_list", "Desks"))
+        on = [setting_key(d) for d in registry().values()]
+        self.assertEqual(on, ["desk_build", "desk_review"])
+        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, *on]))
+        # one switch per desk, on by default, described by the desk's own line
+        for d in registry().values():
+            s = decl[setting_key(d)]
+            self.assertEqual((s["type"], s["label"], s["default"]), ("bool", setting_label(d), True))
+            self.assertTrue(s["description"].startswith(d.about), s["description"])
+        self.assertEqual([decl[k]["label"] for k in on], ["Build desk on", "Review desk on"])
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
                 "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
                 "max_items", "per_project"}
         for s in M["settings"]:
             self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
-            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] == "desks")
+            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] in on)
             self.assertNotIn("default", {k for k in s if s.get("type") != "bool"} - {"key"})
         sources = {k: (s.get("option_source"), s.get("depends_on"), s.get("advanced", False))
                    for k, s in decl.items() if s["type"] == "dynamic_select"}
