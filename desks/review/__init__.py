@@ -99,7 +99,7 @@ DESK = Desk(
     stages=[("review", "Review")], kinds=[PR, STALE, ISSUE, MERGE, CI], effects=EFFECTS, plans=PLANS,
     roles=[Role("review", [File("results")])], facts=Facts(lambda w, repo: None, lambda w, f: None),
     check_card=no_card, new_item=no_new, finished=finished,
-    rules=brief.RULES, commands_help="", setup=brief.SETUP, own_rules=True, hidden=("closed",), skip_kinds=("pr", "issue"),
+    rules=brief.RULES, commands_help="", setup=brief.SETUP, own_rules=True, hidden=("closed",), skip_kinds={"pr": "Pull request", "issue": "Issue"},
     overrides={"state": commands.state, "card.put": (commands.put_card, 60000), "card.drop": commands.drop,
                "session.attach": commands.attach, "session.forget": commands.forget,
                "github.read": (commands.github_read, 60000)},

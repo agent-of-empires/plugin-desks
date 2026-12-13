@@ -246,7 +246,7 @@ class ReviewWorker(Worker):
         status = page.status_of(x, x.get("note") or "")
         if status:
             if status.get("text") and status["text"] == out.get("result"):
-                status = {k: v for k, v in status.items() if k != "text"}  # the page shows the result
+                out.pop("result")  # said once, in the state line
             out["status"] = status
         out["chip"] = page.chip_of(x)
         related = page.related_of(c)

@@ -343,7 +343,7 @@ class WorkerContract(unittest.TestCase):
         self.assertIn("GitHub refused it", out["error"])
         out = host.command("review.decision.fail", {"key": K17, "why": "GitHub refused the review."}, "h-fail")
         p = self.page(host, lambda p: p["items"][0]["state"] == "failed")
-        self.assertIn("GitHub refused the review", p["payload"]["items"][0]["result"])
+        self.assertIn("GitHub refused the review", p["payload"]["items"][0]["status"]["text"])
         self.idle(host, "orch-1")
         host.send({"jsonrpc": "2.0", "method": "decide",
                    "params": {"key": K17, "action": "send_back", "reason": "Tests?", "origin": "dashboard",

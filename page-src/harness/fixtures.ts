@@ -1,6 +1,7 @@
 // Page payloads as desk_core/state.py builds them, with Build desk data: summaries for every
 // item, and the full item for whichever one the page focuses. Shared by the Playwright harness
 // and Vitest.
+import REVIEW_JSON from "./review-desk.json" with { type: "json" };
 import type { CardAction, DeskIndex, DeskRow, DeskSchema, HomeItem, Item, Media, Orch, Payload } from "../src/types";
 
 export const PLUGIN = "dev.njbrake.desks";
@@ -298,59 +299,25 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
 
 // ---- a second desk and the Desks index ---------------------------------------------------------
 
-/** A second desk beside the Build desk, so two desks are tested side by side. Only its words
- *  differ: the page has no code of its own for it. */
-export const REVIEW: DeskSchema = {
-  id: "review",
-  title: "Review desk",
-  prefix: "review",
-  stages: [
-    { id: "triage", label: "Triage" },
-    { id: "review", label: "Review" },
-    { id: "merge", label: "Merge" },
-    { id: "done", label: "Done" },
-  ],
-  kinds: { review: { label: "Review" }, merge: { label: "Merge" } },
-  intake: null,
-};
-
-const APPROVE: CardAction = { action: "approve", label: "Approve", tone: "go", note: "optional", group: "decide" };
-const CHANGES: CardAction = { action: "changes", label: "Request changes", tone: "say", note: "required", group: "send" };
-
-export const REVIEW_FULL: Record<string, Item> = {
-  p17: {
-    key: "p17", title: "Fix the resize flicker on narrow windows", url: `${URL}/pull/17`, num: 17, repo: R, author: "erin",
-    stage: "review", state: "open", note: "Small and tested; CI green.", updatedAt: "2026-12-10T13:10:00Z", head7: "1a2b3c4",
-    rec: "approve",
-    card: { kind: "review", n: 1, body: "The flicker came from a second layout pass. **One change**, one test.", actions: [APPROVE, CHANGES] },
-    history: [],
-  },
-  p18: {
-    key: "p18", title: "Bump the tmux minimum to 3.3", url: `${URL}/pull/18`, num: 18, repo: R, author: "dave",
-    stage: "merge", state: "open", note: "Approved and green.", updatedAt: "2026-12-10T13:05:00Z", head7: "5e6f7a8",
-    rec: "merge",
-    card: { kind: "merge", n: 1, body: "Approved at the head; checks pass.", actions: [{ action: "merge", label: "Merge", tone: "go", note: "optional", group: "decide" }] },
-    history: [],
-  },
-  p19: {
-    key: "p19", title: "Document the sandbox image tags", url: `${URL}/pull/19`, num: 19, repo: R, author: "carol",
-    stage: "triage", state: "active", updatedAt: "2026-12-10T12:00:00Z", history: [],
-  },
-};
+/** The Review desk's payloads, as its worker sends them for made-up cards
+ *  (tests/review/page_fixture.py writes review-desk.json): by focused key, "" for none. */
+const REVIEW_ALL = REVIEW_JSON as unknown as Record<string, Payload>;
+export const REVIEW: DeskSchema = structuredClone(REVIEW_ALL[""].desk!);
+/** Each review card in full, by key. */
+export const REVIEW_FULL: Record<string, Item> = Object.fromEntries(
+  Object.entries(REVIEW_ALL)
+    .filter(([k]) => k)
+    .map(([k, p]) => [k, p.focus as Item]),
+);
+/** A pull request card (Approve with a stale review ticked) and a merge card. */
+export const RP = "acme/widgets#17";
+export const RM = "acme/widgets#m19";
 
 export function reviewPayload(focus: string | null = null, rev = 1): Payload {
-  const f = focus ? REVIEW_FULL[focus] : undefined;
-  return {
-    v: 1,
-    status: { lastPass: "2026-12-10T14:00:00Z", nextPass: "2026-12-10T14:15:00Z" },
-    items: ["p17", "p18", "p19"].map((k) => summary(REVIEW_FULL[k])),
-    focus: f ? structuredClone(f) : null,
-    omitted: 0,
-    ctx: { rev, repos: [R], paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, msgs: {}, msgAt: {} },
-    orch: { status: "idle", session: "orch-r1", gen: 1, genStarted: "2026-12-10T10:00:00Z", turns: 3, at: "2026-12-10T13:50:00Z" },
-    sessions: [{ id: "orch-r1", title: "Review orchestrator", role: "orchestrator", state: "idle" }],
-    desk: structuredClone(REVIEW),
-  };
+  const p = structuredClone(REVIEW_ALL[""]);
+  p.focus = focus && REVIEW_FULL[focus] ? structuredClone(REVIEW_FULL[focus]) : null;
+  p.ctx = { ...p.ctx, rev };
+  return p;
 }
 
 export const ABOUT: Record<string, string> = {

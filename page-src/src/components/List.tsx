@@ -10,10 +10,12 @@ import { usePhone } from "../usePhone";
 import { SetUp } from "./SetUp";
 import { Button, Msg, Note } from "./ui";
 
-type ChipTone = "warn" | "err" | "quiet";
+type ChipTone = "warn" | "err" | "quiet" | "plain";
 
-/** The state chip: Queued, Working, Failed; Done and Dropped quietly. */
+/** The state chip: the desk's own word for it when it sends one; else Queued, Working, Failed,
+ *  and Done and Dropped quietly. */
 function chipOf(e: Entry): { label: string; tone: ChipTone; spin?: boolean } | null {
+  if (e.item.chip?.label) return e.item.chip;
   const st = e.item.state || "open";
   if (st === "decided") return { label: "Queued", tone: "warn" };
   if (st === "working") return { label: "Working", tone: "warn", spin: true };
@@ -27,6 +29,7 @@ const TONE: Record<ChipTone, string> = {
   warn: "border-status-warning/45 text-status-warning",
   err: "border-status-error/45 text-status-error-text",
   quiet: "border-surface-600 text-text-muted",
+  plain: "border-surface-600 text-text-secondary",
 };
 
 function StateChip({ e }: { e: Entry }) {
@@ -34,7 +37,8 @@ function StateChip({ e }: { e: Entry }) {
   if (!chip) return null;
   return (
     <span
-      data-chip={e.item.state}
+      data-chip={e.item.state || "open"}
+      data-chip-tone={chip.tone}
       className={clsx(
         "inline-flex h-[18px] flex-none items-center gap-1 rounded-full border px-1.5 font-mono text-[11px] leading-none",
         TONE[chip.tone],
@@ -54,6 +58,8 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
   const stage = stageLabel(d.s.payload, it.stage);
+  // an ended row says how it ended, when the desk wrote no note
+  const note = it.note || (e.group === "done" ? it.status?.text || it.result || "" : "");
   return (
     <li>
       <button
@@ -83,6 +89,11 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
             {refOf(it)}
           </b>
           <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(it)}</span>
+          {it.badge && (
+            <span data-badge title={`New: ${it.badge}`} className="size-1.5 flex-none rounded-full bg-accent-500">
+              <span className="sr-only">New: {it.badge}</span>
+            </span>
+          )}
           <StateChip e={e} />
         </span>
         <span className={clsx("mt-0.5 block truncate text-xs", sel ? "text-text-secondary" : "text-text-muted")}>
@@ -93,10 +104,10 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
               <span data-author>{by}</span>
             </>
           )}
-          {it.note && (
+          {note && (
             <>
               {(stage || by) && " · "}
-              <span data-row-note>{it.note}</span>
+              <span data-row-note>{note}</span>
             </>
           )}
         </span>
@@ -220,14 +231,17 @@ function Items({ d }: { d: Desk }) {
               ) : name === "wait" ? (
                 subs.map((sg) => {
                   const l = rows.filter((e) => e.sub === sg.id);
-                  return l.length ? (
+                  if (!l.length) return null;
+                  // rows of no stage (a desk that has one stage, sessions at work) go unheaded
+                  if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
+                  return (
                     <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
                       <h3 className="m-0 px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-muted">
                         {sg.label} <span className="font-mono">{l.length}</span>
                       </h3>
                       {list(l)}
                     </div>
-                  ) : null;
+                  );
                 })
               ) : (
                 list(rows)

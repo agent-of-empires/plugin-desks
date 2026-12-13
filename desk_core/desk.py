@@ -164,7 +164,9 @@ class Desk:
     overrides: dict = field(default_factory=dict)
     own_rules: bool = False  # the desk's rules replace the core's in the orchestrator's brief
     hidden: tuple = ()  # states <prefix>.state only counts, beside the ended ones
-    skip_kinds: tuple = ()  # item kinds the orchestrator may skip (view.set "skip"), listed under Done
+    # item kinds the orchestrator may skip (view.set "skip"), listed under Done: a tuple of kind
+    # ids, or {kind: the word for one ("Pull request")}
+    skip_kinds: object = ()
     # hooks, each optional:
     finish: Optional[Callable] = None  # finish(ctx, item, decision, result) -> True: the desk closed it its way
     why_not: Optional[Callable] = None  # why_not(ctx, item, params) -> the desk's refusal of a click, or None
@@ -199,5 +201,7 @@ class Desk:
         return {"id": self.id, "title": self.title, "prefix": self.prefix,
                 "stages": [{"id": s, "label": label} for s, label in self.stages],
                 "kinds": {k.id: {"label": k.label} for k in self.kinds},
-                **({"skips": True} if self.skip_kinds else {}),
+                **({"skips": {k: (self.skip_kinds[k] if isinstance(self.skip_kinds, dict) else
+                                  (self.kind(k).label if self.kind(k) else k)) for k in self.skip_kinds}}
+                   if self.skip_kinds else {}),
                 "intake": {"label": self.intake.label, "placeholder": self.intake.placeholder} if self.intake else None}

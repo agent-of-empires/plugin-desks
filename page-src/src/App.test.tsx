@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, indexPayload, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, indexPayload, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { createDeskStore } from "./store";
@@ -355,14 +355,14 @@ describe("Desks", () => {
   it("the Desks Home lists what needs you across desks; a row opens its card in its desk", async () => {
     const t = twoDesks();
     const home = within(await screen.findByRole("main", { name: "Desks home" }));
-    expect(await home.findByRole("heading", { name: "7 cards need you.", level: 2 })).toBeTruthy();
+    expect(await home.findByRole("heading", { name: "11 cards need you.", level: 2 })).toBeTruthy();
     const sw = within(screen.getByRole("navigation", { name: "Desks" }));
-    expect(sw.getByRole("button", { name: "Home: 7 need you" }).getAttribute("aria-current")).toBe("page");
+    expect(sw.getByRole("button", { name: "Home: 11 need you" }).getAttribute("aria-current")).toBe("page");
     expect(actionsOf(t.calls, "focus")).toEqual([]);
-    await t.user.click(home.getByRole("button", { name: /^Review desk: widgets#18/ }));
-    expect(await main().findByText(REVIEW_FULL.p18.title!)).toBeTruthy();
+    await t.user.click(home.getByRole("button", { name: /^Review desk: widgets#19/ }));
+    expect(await main().findByText(REVIEW_FULL[RM].title!)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
-    expect(actionsOf(t.calls, "focus")).toContainEqual({ key: "p18", desk: "review" });
+    expect(actionsOf(t.calls, "focus")).toContainEqual({ key: RM, desk: "review" });
     // the switcher back to the build desk: its own list
     await t.user.click(sw.getByRole("button", { name: /^Build desk/ }));
     expect(await screen.findByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();

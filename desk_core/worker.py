@@ -605,7 +605,8 @@ class Worker:
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema(),
                  # the items the orchestrator chose not to look at, listed under Done with Bring back
-                 **({"skips": data["skips"]} if self.desk.skip_kinds else {})}
+                 **({"skips": [{**x, "key": commands.skip_key(x)} for x in data["skips"]]}
+                    if self.desk.skip_kinds else {})}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),

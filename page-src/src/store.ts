@@ -8,6 +8,7 @@ import {
   BUSY,
   decideParams,
   deskBodies,
+  entries,
   findIndex,
   fullOf,
   initialState,
@@ -155,7 +156,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     return !c || !BUSY.includes(c.state || "open");
   };
 
-  const summary = (key: string) => arr(state.payload?.items).find((c) => c.key === key) || null;
+  // an item, or a row the page made of a skip or a session at work
+  const summary = (key: string) =>
+    arr(state.payload?.items).find((c) => c.key === key) || entries(state.payload).find((e) => e.key === key)?.item || null;
 
   const send = async (key: string, params: Record<string, unknown>, pressed: string) => {
     const c = summary(key);

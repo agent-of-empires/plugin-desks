@@ -23,13 +23,29 @@ export interface CardAction {
   choice?: string;
   /** it parks the item at the click: no decision to carry out */
   aside?: boolean;
+  /** one more button of the action (a rewrite, say): the click carries it, no note needed */
+  variant?: string;
+  /** "carry": the click carries the ticked rows; "required": at least one must be ticked */
+  ticks?: "carry" | "required";
+  /** its label as the ticks stand: {names}, {n}, {s} and {label} filled; hide: left out with none ticked */
+  ticked?: { some?: string; none?: string; hide?: boolean };
+  /** the filled button while a note is typed */
+  on_note?: boolean;
 }
 
 /** A text a decision posts, verbatim. */
 export interface Shown {
   field: string;
   label: string;
-  format?: "markdown" | "plain";
+  format?: "markdown" | "plain" | "inline";
+  /** inline: review comments on lines of the diff */
+  text: string | InlineComment[];
+}
+
+export interface InlineComment {
+  path: string;
+  line?: number;
+  side?: string;
   text: string;
 }
 
@@ -44,6 +60,10 @@ export interface Choice {
 export interface Tick {
   id: string;
   label: string;
+  /** how a button label names it ({names}) */
+  name?: string;
+  /** a line under the label */
+  text?: string;
   url?: string;
   on?: boolean;
 }
@@ -112,6 +132,35 @@ export interface Item {
   history?: HistoryEntry[];
   /** a focused item cut to fit: only key, title, stage and state came */
   cut?: boolean;
+  /** the list group, when the desk works it out itself */
+  group?: "need" | "wait" | "done";
+  /** the state line, when the desk words it itself */
+  status?: { tone: "err" | "warn" | "info"; title: string; text?: string } | null;
+  /** the row's chip, when the desk words it itself */
+  chip?: { label: string; tone: "warn" | "err" | "quiet" | "plain"; spin?: boolean };
+  /** related items and sessions, under the header */
+  related?: Related[];
+  /** something new on the item since the maintainer last opened it */
+  badge?: string;
+  /** how a row names it, when it has no number */
+  ref?: string;
+}
+
+export interface Related {
+  label: string;
+  items?: { num?: number | string; key?: string; url?: string }[];
+  text?: string;
+  session?: string;
+}
+
+/** An item the orchestrator chose not to look at; Bring back asks it to. */
+export interface Skip {
+  key: string;
+  repo: string;
+  kind: string;
+  num: number | string;
+  reason?: string;
+  at?: string;
 }
 
 export interface MediaItem {
@@ -182,6 +231,13 @@ export interface DeskSession {
   role?: string;
   since?: string;
   state?: string;
+  repo?: string;
+  num?: number;
+  /** the item's title, for a session with no card yet */
+  item?: string;
+  author?: string;
+  /** at work with no card yet: a row of its own in In progress */
+  pending?: boolean;
   archived?: boolean;
   snoozed?: boolean;
   retired?: boolean;
@@ -196,6 +252,8 @@ export interface DeskSchema {
   prefix?: string;
   stages?: { id: string; label: string }[];
   kinds?: Record<string, { label: string }>;
+  /** the kinds the orchestrator may skip, by the word for one ("Pull request") */
+  skips?: Record<string, string>;
   intake?: { label: string; placeholder: string } | null;
 }
 
@@ -228,6 +286,8 @@ export interface Payload {
   media?: Media;
   /** full items beyond the focused one */
   details?: Record<string, Item>;
+  /** items the orchestrator skipped, listed under Done */
+  skips?: Skip[];
 }
 
 export interface Instructions {

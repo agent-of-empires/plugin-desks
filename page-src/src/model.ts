@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection, the
 // buttons a card offers and the params of a click. No desk's own words live here; they come in
 // payload.desk and on each card.
-import type { CardAction, Decision, DeskIndex, DeskRow, HomeItem, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Tone } from "./types";
+import type { CardAction, Decision, DeskIndex, DeskRow, DeskSession, HomeItem, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Skip, Tone } from "./types";
 
 /** The Desks page's entry id: the index (desks, choice, combined Home). Each desk's own
  *  payload rides under its desk id. */
@@ -16,9 +16,12 @@ export const repoName = (repo?: string) => String(repo || "").split("/").pop() |
 export const repos = (p: Payload | null) => arr(p?.ctx?.repos);
 export const multiRepo = (p: Payload | null) => repos(p).length > 1;
 
-/** Item keys (w12) are link-safe as they are: the deep link is the key. */
-export const linkOf = (key: string) => key;
+/** An item's deep link: its key with "/" and "#" as "~" (desk_core/slots.py link_value), so
+ *  "acme/widgets#17" links as "acme~widgets~17" and w12 as itself. */
+export const linkOf = (key: string) => key.replace(/[/#]/g, "~");
 export const keyOfLink = (link: string) => link;
+/** A row's key matches the selection by its key or by its link. */
+export const sameKey = (key: string, cur: string) => key === cur || linkOf(key) === cur;
 
 /** Every `page` entry of this plugin in a plugins.uiState body, by page id. */
 export function pageEntries(v: unknown, pid: string | null, out: Record<string, unknown> = {}, depth = 0): Record<string, unknown> {
@@ -185,8 +188,9 @@ export function did(d: Decision | undefined, actions: CardAction[] = []) {
 /** The item's title, or its key when it has none. */
 export const titleOf = (it: Item) => String(it.title || "").trim() || it.key;
 
-/** "widgets#17", "#17", or the key: how a row names its item. */
+/** "widgets#17", "#17", the desk's own word (ref) or the key: how a row names its item. */
 export function refOf(it: Item) {
+  if (it.ref) return it.ref;
   if (it.num === undefined || it.num === null || it.num === "") return it.key;
   const r = repoName(it.repo);
   return `${r}#${it.num}`;
@@ -208,19 +212,57 @@ export const BUSY = ["decided", "working"];
 export const SET_ASIDE = "set_aside";
 
 export function groupOf(it: Item): GroupName {
+  if (it.group === "need" || it.group === "wait" || it.group === "done") return it.group;
   const st = it.state || "open";
   if (NEED_STATES.includes(st)) return "need";
   if (ENDED.includes(st)) return "done";
   return "wait";
 }
 
-/** One row: an item, its group, and in In progress its subgroup (a stage id, or set_aside). */
+/** One row: an item, its group, and in In progress its subgroup (a stage id, or set_aside). A
+ *  session at work with no card yet (run) and an item the orchestrator skipped (skip) get rows
+ *  too, made into items here. */
 export interface Entry {
   key: string;
   group: GroupName;
   sub?: string;
   item: Item;
+  run?: DeskSession;
+  skip?: Skip;
 }
+
+export const runKey = (x: DeskSession) => `run:${x.id}`;
+
+/** Sessions at work whose item has no card on the list yet. */
+export function runsOf(p: Payload | null): DeskSession[] {
+  const live = new Set(arr(p?.items).filter((it) => !ENDED.includes(it.state || "open")).map((it) => it.key));
+  return arr(p?.sessions).filter((x) => x && x.pending && !x.retired && !x.awaitingRemoval && !(x.key && live.has(x.key)));
+}
+
+const runItem = (x: DeskSession): Item => ({
+  key: runKey(x),
+  title: (x.item && !/^#\d+$/.test(x.item) ? x.item : "") || x.title || "Session",
+  repo: x.repo,
+  num: x.num,
+  author: x.author,
+  state: "active",
+  session: x.id,
+  note: `${x.since ? `Started ${clock(x.since)}. ` : ""}No card yet.`,
+  chip: { label: "at work", tone: "warn", spin: true },
+  status: { tone: "info", title: "At work", text: `${x.since ? `Started ${clock(x.since)}. ` : ""}No card yet.` },
+});
+
+const skipItem = (p: Payload | null, k: Skip): Item => ({
+  key: k.key,
+  title: `${p?.desk?.skips?.[k.kind] || humanize(k.kind)} not looked at`,
+  repo: k.repo,
+  num: k.num,
+  url: k.kind === "issue" ? `https://github.com/${k.repo}/issues/${k.num}` : `https://github.com/${k.repo}/pull/${k.num}`,
+  state: "done",
+  note: k.reason || "",
+  chip: { label: "not looked at", tone: "quiet" },
+  status: { tone: "info", title: "Not looked at", text: k.reason || undefined },
+});
 
 /** In progress subgroups in the desk's stage order, then any stage it did not list, set aside last. */
 export function subgroups(p: Payload | null): { id: string; label: string }[] {
@@ -228,7 +270,8 @@ export function subgroups(p: Payload | null): { id: string; label: string }[] {
   const used = new Set(wait.map((it) => (it.state === SET_ASIDE ? SET_ASIDE : it.stage || "")));
   const out = stagesOf(p).filter((s) => used.has(s.id));
   const known = new Set(out.map((s) => s.id));
-  for (const id of used) if (id !== SET_ASIDE && !known.has(id)) out.push({ id, label: id || "Other" });
+  if (runsOf(p).length) used.add("");
+  for (const id of used) if (id !== SET_ASIDE && !known.has(id)) out.push({ id, label: id || "" });
   if (used.has(SET_ASIDE)) out.push({ id: SET_ASIDE, label: "Set aside" });
   return out;
 }
@@ -241,10 +284,16 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
   for (const { name } of GROUPS) {
     if (folded?.[name]) continue;
     const mine = items.filter((it) => groupOf(it) === name);
+    if (name === "done") {
+      out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
+      for (const k of arr(p?.skips)) if (k && k.key) out.push({ key: k.key, group: name, item: skipItem(p, k), skip: k });
+      continue;
+    }
     if (name !== "wait") {
       out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
       continue;
     }
+    for (const x of runsOf(p)) out.push({ key: runKey(x), group: name, sub: "", item: runItem(x), run: x });
     for (const sg of subgroups(p)) {
       for (const item of mine) {
         const sub = item.state === SET_ASIDE ? SET_ASIDE : item.stage || "";
@@ -281,7 +330,7 @@ export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = t
   const home = { key: HOME, idx: 0, entry: null };
   if (cur === HOME) return home;
   const need = list.filter((e) => e.group === "need");
-  const e = cur ? list.find((x) => x.key === cur) : undefined;
+  const e = cur ? list.find((x) => sameKey(x.key, cur)) : undefined;
   if (e && (!fromNeed || e.group === "need"))
     return { key: e.key, idx: e.group === "need" ? need.indexOf(e) : idx, entry: e };
   if (need.length) {
@@ -295,17 +344,19 @@ export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = t
 
 export type Intent = Tone;
 
-/** A button's id: its action, and its choice when it picks one. */
-export const btnId = (b: { action: string; choice?: string }) => (b.choice ? `${b.action}:${b.choice}` : b.action);
+/** A button's id: its action, and its choice or variant when it has one. */
+export const btnId = (b: { action: string; choice?: string; variant?: string }) =>
+  b.choice ? `${b.action}:${b.choice}` : b.variant ? `${b.action}~${b.variant}` : b.action;
 
 /** The recommended button: the rec action (for a choice action, the button of the picked
  *  choice), filled and first. null when the card recommends none it offers. */
 export function primaryOf(it: Item | null): CardAction | null {
-  if (!it || !NEED_STATES.includes(it.state || "open")) return null;
+  // a card offers buttons only in the states its desk offers them in; queued and ended ones none
+  if (!it || ENDED.includes(it.state || "open") || BUSY.includes(it.state || "open")) return null;
   const acts = arr(it.card?.actions);
   const rec = it.rec;
   if (!rec) return null;
-  const same = acts.filter((a) => a.action === rec);
+  const same = acts.filter((a) => a.action === rec && !a.variant);
   if (!same.length) return null;
   const picked = arr(it.card?.choices).find((c) => c.pick);
   return same.find((a) => a.choice && a.choice === picked?.id) || same[0];
@@ -328,6 +379,26 @@ export function tickedOf(it: Item, ticks: Record<string, string[]>): string[] {
   return all.filter((t) => (set ? set.includes(t.id) : !!t.on)).map((t) => t.id);
 }
 
+/** "a", "a and b", "a, b and c". */
+export const names = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+
+/** A button as the ticks stand: its label filled in ("Approve and dismiss bob's review"), and
+ *  whether it shows and acts. */
+export function tickedButton(it: Item, b: CardAction, ticks: Record<string, string[]>): { label: string; show: boolean; ok: boolean } {
+  if (!b.ticks) return { label: b.label, show: true, ok: true };
+  const on = tickedOf(it, ticks);
+  const all = arr(it.card?.ticks);
+  const nm = on.map((id) => all.find((t) => t.id === id)?.name || id);
+  const fill = (t: string) =>
+    t.replace(/\{label\}/g, b.label).replace(/\{names\}/g, names(nm)).replace(/\{n\}/g, String(on.length)).replace(/\{s\}/g, on.length === 1 ? "" : "s");
+  const w = b.ticked || {};
+  if (!on.length) {
+    if (w.hide) return { label: b.label, show: false, ok: false };
+    return { label: w.none ? fill(w.none) : b.label, show: true, ok: b.ticks !== "required" };
+  }
+  return { label: w.some ? fill(w.some) : b.label, show: true, ok: true };
+}
+
 export const CUT_MSG = "The card was cut to fit the page; open the session to read it.";
 
 /** The `decide` params for a button, or the message to show instead. */
@@ -348,7 +419,9 @@ export function decideParams(
     reason: b.note === "none" ? "" : note,
     seen: seenOf(it),
   };
+  if (b.ticks === "required" && !tickedOf(it, ticks).length) return { msg: "Tick one first." };
   if (b.choice) params.choice = b.choice;
+  if (b.variant) params.variant = b.variant;
   if (arr(it.card?.ticks).length) params.ticks = tickedOf(it, ticks);
   if (b.switch) params.switches = { [b.action]: true };
   return { params };
@@ -530,8 +603,9 @@ const without = <T>(o: Record<string, T>, ...keys: string[]) => {
 
 /** Show one row: its group opens, and the queue position follows a Needs you pick. */
 function pick(s: DeskState, key: string): DeskState {
-  const e = entries(s.payload).find((x) => x.key === key);
+  const e = entries(s.payload).find((x) => sameKey(x.key, key));
   if (!e) return { ...s, cur: key, fromNeed: false };
+  key = e.key;
   const need = groups(s.payload).need;
   const fromNeed = e.group === "need";
   return {
@@ -678,6 +752,8 @@ export interface CardStatus {
 
 /** An item's state, and its result or refusal verbatim. null for an open card with none. */
 export function cardStatus(it: Item, actions: CardAction[] = []): CardStatus | null {
+  // a desk that words its states itself sends the line (or none)
+  if (it.status !== undefined || it.group) return it.status ? { ...it.status } : null;
   const st = it.state || "open";
   const result = it.result || undefined;
   const d = did(it.decision, actions);

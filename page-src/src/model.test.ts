@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, indexPayload, payloadFor, PLUGIN, reviewPayload, summary, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, indexPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
   chooserOf,
   deskBodies,
@@ -8,6 +8,7 @@ import {
   homeRows,
   modeOf,
   needAll,
+  selOf,
   splitLink,
   stageWords,
   cardStatus,
@@ -144,15 +145,17 @@ describe("desks", () => {
 
   it("the combined Home: each desk's rows with their desk, its count, and none from a desk that is off", () => {
     const ix = indexPayload(bodies());
-    expect(needAll(ix)).toBe(7);
+    expect(needAll(ix)).toBe(11);
     const rows = homeRows(ix);
+    const R = "acme/widgets";
+    const REVIEW = [RP, `${R}#18`, RM, `${R}#ci`, `${R}#i23`, `${R}#s24`];
     expect(rows.map((r) => `${r.desk.id}:${r.item.key}`)).toEqual([
-      "build:w4", "build:w1", "build:w2", "build:w3", "build:w5", "review:p17", "review:p18",
+      "build:w4", "build:w1", "build:w2", "build:w3", "build:w5", ...REVIEW.map((k) => `review:${k}`),
     ]);
     expect(rows[5].item.kindLabel).toBe("Review");
     const one = indexPayload(bodies(), { on: ["review"] });
-    expect(homeRows(one).map((r) => r.item.key)).toEqual(["p17", "p18"]);
-    expect(needAll(one)).toBe(2);
+    expect(homeRows(one).map((r) => r.item.key)).toEqual(REVIEW);
+    expect(needAll(one)).toBe(6);
     // a desk not set up is counted as set up, not by its cards
     const setup = indexPayload(bodies(), { setup: ["review"] });
     expect(needAll(setup)).toBe(5);
@@ -181,7 +184,7 @@ describe("desks", () => {
     s = at(s);
     expect(s.desk).toBe("review");
     expect(s.payload?.desk?.title).toBe("Review desk");
-    expect(s.cur).toBe("p17");
+    expect(selOf(s).key).toBe(RP);
     let h = reducer(initialState, { type: "context", ctx: { pageId: "desk" } });
     h = at(h);
     expect(h.desk).toBe("");
@@ -194,18 +197,18 @@ describe("desks", () => {
     s = reducer(s, { type: "note", key: "w2", text: "half typed" });
     s = reducer(s, { type: "desk", desk: "review", now: 0 });
     expect(s.desk).toBe("review");
-    expect(s.cur).toBe("p17");
+    expect(selOf(s).key).toBe(RP);
     expect(s.notes.w2).toBeUndefined();
     const keys = (s.payload?.items || []).map((x) => x.key);
-    expect(keys).toContain("p19");
+    expect(keys).toContain(RM);
     expect(keys).not.toContain("w2");
     s = reducer(s, { type: "desk", desk: "build", now: 0 });
     expect(s.cur).toBe("w2");
     expect(s.notes.w2).toBe("half typed");
     s = reducer(s, { type: "desk", desk: "", now: 0 });
     expect(s.payload).toBeNull();
-    s = reducer(s, { type: "desk", desk: "review", key: "p18", now: 0 });
-    expect(s.cur).toBe("p18");
+    s = reducer(s, { type: "desk", desk: "review", key: RM, now: 0 });
+    expect(s.cur).toBe(RM);
     expect(s.view).toBe("card");
   });
 
@@ -213,10 +216,10 @@ describe("desks", () => {
     expect(splitLink("build.w12", ["build", "review"])).toEqual({ desk: "build", key: "w12" });
     expect(splitLink("triage.w1", ["build", "review"])).toBeNull();
     expect(splitLink("w12")).toBeNull();
-    let s = reducer(initialState, { type: "context", ctx: { pageId: "desk", link: "review.p18" } });
+    let s = reducer(initialState, { type: "context", ctx: { pageId: "desk", link: "review.acme~widgets~m19" } });
     s = at(s);
     expect(s.desk).toBe("review");
-    expect(s.cur).toBe("p18");
+    expect(selOf(s).key).toBe(RM);
   });
 
   it("the index drops a desk: back to Home; a desk turned off shows no payload", () => {

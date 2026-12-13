@@ -19,6 +19,7 @@ import {
   mediaName,
   mediaOf,
   msgOf,
+  ENDED,
   NEED_STATES,
   ordered,
   posterOf,
@@ -27,13 +28,14 @@ import {
   shownImage,
   roundOf,
   stageWords,
+  tickedButton,
   tickedOf,
   titleOf,
   UNDO,
   when,
   type CardStatus,
 } from "../model";
-import type { CardAction, HistoryEntry, Item, MediaItem } from "../types";
+import type { CardAction, HistoryEntry, InlineComment, Item, MediaItem, Related as RelatedRow } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { Actions, RowActions } from "./Actions";
@@ -89,9 +91,56 @@ function Head({ d, s, c, row }: { d: Desk; s: Item; c: Item; row: ReactNode }) {
   );
 }
 
-/** The orchestrator's markdown, cut at a line past BODY_SHOWN with the rest under "more". */
-function Body({ d, k, text }: { d: Desk; k: string; text: string }) {
-  if (!text.trim()) return null;
+/** Related items and sessions under the header: the PR a stack sits on, a new review at work. */
+function Related({ d, s }: { d: Desk; s: Item }) {
+  const l = arr<RelatedRow>(s.related).filter((r) => r && r.label);
+  if (!l.length) return null;
+  const known = new Set(arr(d.s.payload?.items).map((it) => it.key));
+  return (
+    <ul data-related className="m-0 mt-2 list-none space-y-1 p-0 text-[13px] text-text-secondary">
+      {l.map((r, i) => (
+        <li key={i} data-related-row={r.label} className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <span className="font-medium text-text-primary">{r.label}</span>
+          {arr(r.items).map((x, j) =>
+            x.key && known.has(x.key) ? (
+              <button
+                key={j}
+                type="button"
+                data-related-key={x.key}
+                onClick={() => d.dispatch({ type: "select", key: x.key!, view: true })}
+                className="cursor-pointer font-mono text-xs text-text-secondary underline-offset-2 hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500"
+              >
+                #{x.num}
+              </button>
+            ) : x.url?.startsWith("https://") ? (
+              <ShortLink key={j} url={x.url} label={`#${x.num}`} />
+            ) : (
+              <span key={j} className="font-mono text-xs">
+                #{x.num}
+              </span>
+            ),
+          )}
+          {r.text && <span>{r.text}</span>}
+          {r.session && (
+            <OpenSession d={d} id={r.session} className="ml-1">
+              Open session
+            </OpenSession>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The orchestrator's markdown, cut at a line past BODY_SHOWN with the rest under "more".
+ *  Before it writes one, a card says so. */
+function Body({ d, k, text, card }: { d: Desk; k: string; text: string; card: boolean }) {
+  if (!text.trim())
+    return card ? (
+      <p data-body="none" className="mt-3 mb-0 text-sm text-text-muted italic">
+        No note yet
+      </p>
+    ) : null;
   const [shown, rest] = cutAtLine(text, BODY_SHOWN);
   const key = `${k}:more`;
   const more = !!d.s.open[key];
@@ -179,9 +228,26 @@ function Choices({ c }: { c: Item }) {
   );
 }
 
-/** The texts a click posts, verbatim: plain as written, markdown rendered. */
+/** Review comments on lines of the diff: each one's file and line, then its text. */
+function InlineList({ l }: { l: InlineComment[] }) {
+  return (
+    <ol data-inline className="m-0 list-none space-y-2 p-0">
+      {l.map((x, i) => (
+        <li key={i} className="border-t border-surface-700 pt-2 first:border-t-0 first:pt-0">
+          <p className="m-0 mb-0.5 font-mono text-xs text-text-secondary [overflow-wrap:anywhere]">
+            {x.path}
+            {x.line ? `:${x.line}` : ""}
+          </p>
+          <Markdown text={x.text || ""} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The texts a click posts, verbatim: plain as written, markdown rendered, inline comments listed. */
 function ShownTexts({ c }: { c: Item }) {
-  const l = arr(c.card?.shown).filter((x) => x.text);
+  const l = arr(c.card?.shown).filter((x) => (Array.isArray(x.text) ? x.text.length : x.text));
   if (!l.length) return null;
   return (
     <>
@@ -189,7 +255,9 @@ function ShownTexts({ c }: { c: Item }) {
         <section key={x.field} aria-label={x.label} data-shown={x.field} className="mt-4">
           <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">{x.label}</h4>
           <div className="rounded-lg border border-surface-700 bg-surface-850 px-4 py-3 text-sm select-text">
-            {x.format === "plain" ? (
+            {Array.isArray(x.text) ? (
+              <InlineList l={x.text} />
+            ) : x.format === "plain" ? (
               <pre data-plain className="m-0 font-mono text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {x.text}
               </pre>
@@ -313,7 +381,10 @@ function Ticks({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
                 onChange={(e) => set(t.id, e.target.checked)}
                 className="size-4 flex-none accent-brand-500 tap:size-5"
               />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{t.label}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {t.label}
+                {t.text && <span className="block text-xs text-text-secondary">{t.text}</span>}
+              </span>
             </label>
             {t.url?.startsWith("https://") && <CopyLink url={t.url} />}
           </li>
@@ -422,8 +493,12 @@ function useControls(d: Desk, s: Item, head: boolean) {
   const sending = tapped ? undefined : st.busy[k]?.action;
   const msg = msgOf(st, k);
   const [sheetFor, setSheetFor] = useState<string | null>(null);
-  const acts = ordered(c);
-  const prim = primaryOf(c);
+  // a button that fills while a note is typed (Send back) takes over from the recommended one
+  const prim = (noted && arr(c.card?.actions).find((a) => a.on_note)) || primaryOf(c);
+  const acts = (() => {
+    const l = ordered(c);
+    return prim && l[0] !== prim ? [prim, ...l.filter((a) => a !== prim)] : l;
+  })().filter((b) => tickedButton(c, b, st.ticks).show);
   const switches = st.switches[k] || {};
   const wantsNote = acts.some((a) => a.note && a.note !== "none");
   const sheetKey = `${k}:sheet`;
@@ -443,26 +518,28 @@ function useControls(d: Desk, s: Item, head: boolean) {
   const btn = (b: CardAction, o: { inSheet?: boolean } = {}) => {
     const id = btnId(b);
     const main = prim === b;
-    const needsNote = b.note === "required" && !noted;
+    const needsNote = b.note === "required" && !noted && !b.variant;
     const switchOff = !!b.switch && !switches[b.action];
+    const tb = tickedButton(c, b, st.ticks);
     return (
       <Button
         key={id}
-        aria-label={b.label}
+        aria-label={tb.label}
         main={main || (o.inSheet && noted)}
         tone={b.tone || "say"}
         data-kind={b.group || "decide"}
         data-action={b.action}
         data-choice={b.choice}
+        data-variant={b.variant}
         data-primary={(main && !o.inSheet) || undefined}
         data-tone={b.tone}
         aria-keyshortcuts={main && !o.inSheet ? "Control+Enter Meta+Enter" : undefined}
-        disabled={sending === id ? false : off || cut || switchOff || (o.inSheet && needsNote)}
+        disabled={sending === id ? false : off || cut || switchOff || !tb.ok || (o.inSheet && needsNote)}
         pending={sending === id ? "sending" : tapped === id ? "quiet" : quiet}
         // on a phone a button that needs a note opens the note sheet first, with the button in it
         onClick={() => (!head && !o.inSheet && needsNote ? openSheet(b) : d.decide(k, b))}
       >
-        {tapped === id ? "Loading the card…" : b.label}
+        {tapped === id ? "Loading the card…" : tb.label}
       </Button>
     );
   };
@@ -556,8 +633,10 @@ function useControls(d: Desk, s: Item, head: boolean) {
   let bar: ReactNode = null;
   if (state === "decided") bar = told(<span data-queued>Queued: {d0 || "your decision"}.</span>, one(UNDO, "Undo"));
   else if (state === "working") bar = told(<span data-working>Working: {d0 || "your decision"}.</span>);
-  else if (state === "set_aside") bar = told(<span>Set aside.</span>, one(BRING_BACK, "Bring back"));
-  else if (NEED_STATES.includes(state) && acts.length) {
+  else if (k.startsWith("skip:")) bar = told(<span data-skipped>Not looked at.</span>, one(BRING_BACK, "Bring back"));
+  else if (state === "set_aside" && !acts.some((a) => a.action === BRING_BACK)) bar = told(<span>Set aside.</span>, one(BRING_BACK, "Bring back"));
+  // a card's own buttons, in any state its desk offers them in (a desk with states of its own)
+  else if (acts.length && !ENDED.includes(state)) {
     const row = acts.map((b) => btn(b));
     bar = (
       <>
@@ -603,13 +682,14 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
           </Msg>
         )}
         <Head d={d} s={s} c={c} row={row} />
+        <Related d={d} s={s} />
         {c.idea && (
           <section aria-label="What you asked for" className="mt-3 rounded-r-lg border-l-2 border-accent-500 bg-surface-850 px-4 py-2 text-[13px]">
             <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">What you asked for</h4>
             <p className="m-0 whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">{c.idea}</p>
           </section>
         )}
-        {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
+        {F && <Body d={d} k={s.key} text={F.card?.body || ""} card={!!F.card} />}
         {F && <Choices c={F} />}
         {F && <ShownTexts c={F} />}
         <Media key={s.key} d={d} k={s.key} />
