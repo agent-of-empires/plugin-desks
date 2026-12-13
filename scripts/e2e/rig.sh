@@ -81,12 +81,12 @@ up() {
 #!/bin/sh
 E2E_STATE="$STATE" exec python3 "$ROOT/scripts/e2e/fake_gh.py" "\$@"
 EOF
-  # the orchestrator runs in the desk's own folder; a work session's agent only waits for input
-  # (the fake orchestrator writes the result files the session would)
+  # the Build orchestrator runs in the Build desk's own folder; a work session's agent only waits
+  # for input (the fake orchestrator writes the result files the session would)
   cat > "$RIG/bin/claude" <<EOF
 #!/bin/sh
 case "\$PWD" in
-  */orchestrator) exec python3 "$ROOT/scripts/e2e/fake_claude.py" "$STATE" "$ROOT" "\$@" ;;
+  */build/orchestrator) exec python3 "$ROOT/scripts/e2e/fake_claude.py" "$STATE" "$ROOT" "\$@" ;;
 esac
 printf "> "
 exec cat
@@ -100,6 +100,10 @@ EOF
   git -C "$RIG/projects/widgets" remote add origin https://github.com/acme/widgets.git
 
   rig_env
+  # the plugin's settings, as the settings page saves them: the Review desk off, so the rig
+  # runs the Build desk alone and shows a desk that is off
+  mkdir -p "$XDG_CONFIG_HOME/agent-of-empires"
+  printf '[plugins."dev.njbrake.desks".settings]\ndesk_review = false\n' > "$XDG_CONFIG_HOME/agent-of-empires/config.toml"
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
   # the worker requires before it posts (the token URL is a token holder, refused like a script)
   echo "$PASSPHRASE" > "$RIG/passphrase"
