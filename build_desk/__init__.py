@@ -8,7 +8,7 @@ from desk_core.gh import GhError, short_reason
 from . import effects, facts, prompts
 
 PLUGIN_ID = "dev.njbrake.build-desk"
-__version__ = "0.1.0"  # x-release-please-version
+__version__ = "0.2.0"  # x-release-please-version
 ISSUES = "https://github.com/agent-of-empires/plugin-build-desk/issues"
 
 STAGES = [("idea", "Idea"), ("start", "Start"), ("plan", "Plan"), ("build", "Build"), ("demo", "Demo"),

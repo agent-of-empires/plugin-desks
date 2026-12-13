@@ -1,6 +1,6 @@
 id = "dev.njbrake.build-desk"
 name = "Build desk"
-version = "0.1.0"
+version = "0.2.0"
 api_version = 35
 aoe_version = ">=1.27.0, <2.0.0"
 description = "A build desk for GitHub: an orchestrator terminal session takes your ideas and issues to merged pull requests through sandboxed work sessions; a page of cards to decide on. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
