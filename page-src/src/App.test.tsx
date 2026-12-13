@@ -1,34 +1,37 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deskPayload, emptyPayload, FULL, K, L, MEDIA, payloadFor } from "../harness/fixtures";
-import { clock } from "./model";
+import { deskPayload, FULL, MEDIA, payloadFor, PLUGIN } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { createDeskStore } from "./store";
 import type { Payload } from "./types";
 
-const saved = { text: "" };
+type Call = { method: string; params?: Record<string, unknown> };
 
 /** A dashboard stand-in: answers plugins.uiState and action, records what the page sends. */
 function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
-  saved.text = "Watch acme/widgets only.";
-  const calls: { method: string; params?: Record<string, unknown> }[] = [];
+  const calls: Call[] = [];
   let listener: Listener | null = null;
   const bridge: Bridge = {
     ready: Promise.resolve(),
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
-      if (method === "plugins.uiState") return { entries: [{ plugin_id: "dev.njbrake.review-desk", slot: "page", id: "desk", payload }] } as T;
+      if (method === "plugins.uiState") return { entries: [{ plugin_id: PLUGIN, slot: "page", id: "desk", payload }] } as T;
       if (method === "action" && p?.method === "focus") {
         const key = (p.params as { key: string }).key;
-        payload.focus = FULL[key] || null;
+        payload.focus = FULL[key] ? structuredClone(FULL[key]) : null;
+        if (MEDIA[key]) payload.media = MEDIA[key];
+        else delete payload.media;
         if (key === "instructions")
           payload.instructions = {
-            text: saved.text,
+            text: "## Sessions\n\nAt most three work sessions.",
             custom: true,
-            history: [{ id: 3, at: "2026-12-10T13:00:00Z", by: "orchestrator", kind: "orchestrator", why: "Only widgets, as asked" }],
+            history: [
+              { id: 3, at: "2026-12-10T13:00:00Z", by: "orchestrator", kind: "orchestrator", why: "Three sessions, as asked" },
+              { id: 2, at: "2026-12-10T12:00:00Z", by: "orchestrator", kind: "orchestrator", why: "First draft" },
+            ],
           };
         payload.ctx = { ...payload.ctx, rev: (payload.ctx?.rev || 0) + 1 };
       }
@@ -36,7 +39,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
     },
     subscribe(l) {
       listener = l;
-      l("context", { readOnly: false, cityhall: false, pluginId: "dev.njbrake.review-desk", link: null, ...ctx });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, link: null, ...ctx });
       return () => {
         listener = null;
       };
@@ -45,321 +48,261 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
   return { bridge, calls, push: (e: string, d: unknown) => listener?.(e, d) };
 }
 
-/** The card pane: card titles and notes also show in the list. */
 const main = () => within(screen.getByRole("main", { name: "Card" }));
+const sent = (calls: Call[], m: string) => calls.filter((c) => c.method === "action" && c.params?.method === m).map((c) => c.params!.params as Record<string, unknown>);
 
-const setup = (payload: Payload, ctx?: Record<string, unknown>) => {
+const setup = async (payload: Payload, ctx?: Record<string, unknown>) => {
   const f = fakeBridge(payload, ctx);
   const store = createDeskStore(f.bridge, 60_000);
   render(<App store={store} />);
-  return { ...f, store };
+  await screen.findByRole("heading", { name: "Build desk", level: 1 });
+  return { ...f, store, user: userEvent.setup() };
 };
 
 describe("App", () => {
-  it("shows the first card and asks the worker to focus it", async () => {
-    const { calls, store } = setup(deskPayload());
-    expect(await main().findByText("Add --dry-run to aoe plugin update")).toBeTruthy();
-    expect(calls).toContainEqual({ method: "action", params: { method: "focus", params: { key: K("17") } } });
-    await act(() => store.poll());
-    // the draft opens by default; findings come from the review with their levels
-    expect(await main().findByText("Drafted review")).toBeTruthy();
-    expect(main().getByText("2 inline")).toBeTruthy();
-    // the orchestrator's body, and the code-made CI chip in the header
-    expect(main().getByText(/two small nits, neither blocks/)).toBeTruthy();
-    expect(main().queryByText("CI green")).toBeNull(); // checks are the orchestrator's to write, not a chip
-    expect(main().queryByText("P3 2")).toBeNull();
-    expect(main().queryByRole("region", { name: "Findings" })).toBeNull(); // the review's notes are not the card's text
-    const draft = main().getByText("Drafted review").closest("details")!;
-    expect(draft.open).toBe(true);
-    await userEvent.setup().click(main().getByText("Drafted review"));
-    expect(draft.open).toBe(false);
+  it("titles the page from the desk schema and opens the first that needs you", async () => {
+    const t = await setup(deskPayload());
+    expect(await main().findByText(FULL.w4.title!)).toBeTruthy();
+    expect(sent(t.calls, "focus")).toContainEqual({ key: "w4" });
   });
 
-  it("opens on the deep-linked card", async () => {
-    setup(deskPayload(), { link: L("m40") });
-    expect(await screen.findByRole("article", { name: "Merge #40" })).toBeTruthy();
-    expect(screen.getByRole("button", { current: true }).textContent).toContain("Bump ratatui to 0.30");
+  it("groups the list, In progress by stage with set aside last", async () => {
+    await setup(deskPayload());
+    const need = within(screen.getByRole("region", { name: "Needs you" }));
+    expect(need.getAllByRole("button").length).toBe(6); // the fold and five rows
+    const wait = within(screen.getByRole("region", { name: "In progress" }));
+    expect(wait.getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Idea", "Build", "Review", "Set aside"]);
+    // Done starts folded
+    const done = screen.getByRole("region", { name: "Done" });
+    expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("a typed note leaves the decide buttons on; Send back sends it and clears it", async () => {
-    const user = userEvent.setup();
-    const { calls, store } = setup(deskPayload(), { link: L("i52") });
-    await main().findByText(/Sessions vanish/);
-    await act(() => store.poll());
-    const post = screen.getByRole("button", { name: "Post reply" }) as HTMLButtonElement;
-    expect(post.disabled).toBe(false);
-    // on a desktop the note box is open under the header's buttons
-    const box = screen.getByRole("textbox", { name: "Note to the reviewer on #52" });
-    await user.type(box, "Ask for logs too.");
-    expect(post.disabled).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Send back with note" }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({ method: "action", params: { method: "decide", params: expect.objectContaining({ key: K("i52"), action: "send_back", reason: "Ask for logs too." }) } }),
-    );
-    expect(calls.some((c) => (c.params as { params?: { action?: string } } | undefined)?.params?.action === "issue_reply")).toBe(false);
+  it("shows a row's ref, title, author, stage, state chip and note", async () => {
+    await setup(deskPayload());
+    const row = screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === "w4")!;
+    expect(within(row).getByText("widgets#21")).toBeTruthy();
+    expect(within(row).getByText("Failed")).toBeTruthy();
+    expect(within(row).getByText("Open PR")).toBeTruthy();
+    expect(within(row).getByText(FULL.w4.note!)).toBeTruthy();
+    const w6 = screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === "w6")!;
+    expect(within(w6).getByText("Queued")).toBeTruthy();
+    const w1 = screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === "w1")!;
+    expect(within(w1).getByText("grace")).toBeTruthy();
+    const w8 = screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === "w8")!;
+    expect(within(w8).getByText("w8")).toBeTruthy();
+  });
+
+  it("shows the failed card's refusal verbatim, its shown texts and history", async () => {
+    const t = await setup(deskPayload(), { link: "w4" });
+    await act(() => t.store.poll());
+    expect(await main().findByText(FULL.w4.result!)).toBeTruthy();
+    expect(main().getByRole("region", { name: "Title" }).textContent).toContain("Capture tmux scrollback in 4 KiB chunks");
+    expect(within(main().getByRole("region", { name: "Description" })).getByText("4 KiB chunks").tagName).toBe("STRONG");
+    expect(main().getByText("9f8e7d6")).toBeTruthy();
+    await t.user.click(main().getByText("History"));
+    expect(main().getByText("· Demo ok")).toBeTruthy();
+  });
+
+  it("a click sends decide with the card version, the ticks and the note", async () => {
+    const t = await setup(deskPayload(), { link: "w1" });
+    await act(() => t.store.poll());
+    await main().findByText(/three steps/);
+    await t.user.click(main().getByRole("checkbox", { name: /docs page/ }));
+    await t.user.click(main().getByRole("button", { name: "Add a note" }));
+    await t.user.type(main().getByRole("textbox", { name: "Note on widgets#52" }), "Fine by me");
+    await t.user.click(main().getByRole("button", { name: "Approve plan" }));
+    expect(sent(t.calls, "decide").at(-1)).toEqual({
+      key: "w1",
+      action: "approve_plan",
+      reason: "Fine by me",
+      seen: { updatedAt: FULL.w1.updatedAt, head7: "" },
+      ticks: ["t1", "t2"],
+    });
+  });
+
+  it("the recommended button is first and filled, the aside ones under More", async () => {
+    const t = await setup(deskPayload(), { link: "w1" });
+    await act(() => t.store.poll());
+    await main().findByText(/three steps/);
+    const row = main().getAllByRole("button").filter((b) => b.closest("[data-row]"));
+    expect(row[0].textContent).toBe("Approve plan");
+    expect(row[0].getAttribute("data-primary")).toBe("true");
+    expect(main().queryByRole("button", { name: "Drop" })).toBeNull();
+    await t.user.click(main().getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Drop" })).toBeTruthy();
+  });
+
+  it("a button that requires a note asks for it and opens the note box", async () => {
+    const t = await setup(deskPayload(), { link: "w1" });
+    await act(() => t.store.poll());
+    await main().findByText(/three steps/);
+    await t.user.click(main().getByRole("button", { name: "Send back with note" }));
+    expect(main().getByText("Write your note first.")).toBeTruthy();
+    expect(sent(t.calls, "decide")).toEqual([]);
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-note")).toBe("w1"));
+  });
+
+  it("choices show side by side with the pick marked; a choice button sends its choice", async () => {
+    const t = await setup(deskPayload(), { link: "w2" });
+    await act(() => t.store.poll());
+    const opts = within(await main().findByRole("region", { name: "Options" }));
+    expect(opts.getByText("Recommended").closest("[data-choice]")?.getAttribute("data-choice")).toBe("json");
+    expect(main().getByRole("button", { name: "Pick Keep JSON" }).getAttribute("data-primary")).toBe("true");
+    await t.user.click(main().getByRole("button", { name: "Pick Move to TOML" }));
+    expect(sent(t.calls, "decide").at(-1)).toMatchObject({ action: "pick", choice: "toml" });
+  });
+
+  it("a switch button stays off until its switch is on, and sends the switch", async () => {
+    const t = await setup(deskPayload(), { link: "w5" });
+    await act(() => t.store.poll());
+    await main().findByText(/CODEOWNERS review/);
+    // jsdom has no layout: every decide button fits in the row
+    const admin = () => main().getByRole("button", { name: "Admin merge" }) as HTMLButtonElement;
+    expect(admin().disabled).toBe(true);
+    await t.user.click(main().getByRole("switch", { name: /Merge past branch protection/ }));
+    expect(admin().disabled).toBe(false);
+    await t.user.click(admin());
+    expect(sent(t.calls, "decide").at(-1)).toMatchObject({ action: "merge_admin", switches: { merge_admin: true } });
+  });
+
+  it("media: data: images, a video's poster with its caption, link and why; no video element", async () => {
+    const t = await setup(deskPayload(), { link: "w3" });
+    await act(() => t.store.poll());
+    const m = within(await main().findByRole("region", { name: "Images and videos" }));
+    expect((m.getByRole("img", { name: "The sidebar after the third refresh" }) as HTMLImageElement).src).toMatch(/^data:image\/png/);
+    expect(m.getByRole("img", { name: "A frame of Three refreshes" })).toBeTruthy();
+    expect(m.getByText("the page cannot play video; open the recording")).toBeTruthy();
+    expect(m.getByRole("button", { name: /Copy https:\/\/github.com\/user-attachments/ })).toBeTruthy();
+    expect(m.getByText("trace.json")).toBeTruthy();
+    expect(document.querySelector("video")).toBeNull();
+  });
+
+  it("a queued decision offers Undo, which sends undo", async () => {
+    const t = await setup(deskPayload(), { link: "w6" });
+    await act(() => t.store.poll());
+    expect(await main().findByText("Queued: Post reply.")).toBeTruthy();
+    await t.user.click(main().getByRole("button", { name: "Undo" }));
+    expect(sent(t.calls, "decide").at(-1)).toMatchObject({ key: "w6", action: "undo", reason: "" });
+  });
+
+  it("a set aside item offers Bring back", async () => {
+    const t = await setup(deskPayload(), { link: "w10" });
+    await act(() => t.store.poll());
+    await t.user.click(await main().findByRole("button", { name: "Bring back" }));
+    expect(sent(t.calls, "decide").at(-1)).toMatchObject({ key: "w10", action: "bring_back" });
+  });
+
+  it("a card cut to fit refuses clicks and says to open the session", async () => {
+    const p = deskPayload();
+    const t = await setup(p, { link: "w1" });
+    await act(() => t.store.poll());
+    await main().findByText(/three steps/);
+    p.focus = { ...structuredClone(FULL.w1), card: { ...FULL.w1.card!, cut: true } };
+    p.ctx!.rev = 9;
+    await act(() => t.store.poll());
+    expect(main().getAllByText(/cut to fit the page; open the session to read it/).length).toBeGreaterThan(0);
+    expect((main().getByRole("button", { name: "Approve plan" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("the New work box sends intake and shows the worker's answer", async () => {
+    const p = deskPayload();
+    const t = await setup(p);
+    const box = screen.getByRole("textbox", { name: "New work" });
+    expect(box.getAttribute("placeholder")).toBe("An idea, an issue number or an issue URL");
+    await t.user.type(box, "Retry the sandbox pull");
+    await t.user.click(screen.getByRole("button", { name: "Add" }));
+    expect(sent(t.calls, "intake")).toEqual([{ text: "Retry the sandbox pull" }]);
+    p.items!.push({ key: "w13", title: "Retry the sandbox pull", stage: "idea", state: "active" });
+    p.ctx = { ...p.ctx, rev: 5, msgs: { intake: "Added w13; the orchestrator writes its card." }, msgAt: { intake: 1 } };
+    await act(() => t.store.poll());
+    expect(screen.getByText("Added w13; the orchestrator writes its card.")).toBeTruthy();
     expect((box as HTMLTextAreaElement).value).toBe("");
   });
 
-  it("a decision takes the note along to the orchestrator", async () => {
-    const user = userEvent.setup();
-    const { calls, store } = setup(deskPayload(), { link: L("i52") });
-    await main().findByText(/Sessions vanish/);
-    await act(() => store.poll());
-    await user.type(screen.getByRole("textbox", { name: "Note to the reviewer on #52" }), "Ask for the macOS version.");
-    await user.click(screen.getByRole("button", { name: "Post reply" }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: "action",
-        params: { method: "decide", params: expect.objectContaining({ key: K("i52"), action: "issue_reply", reason: "Ask for the macOS version." }) },
-      }),
-    );
+  it("no New work box when the desk takes none", async () => {
+    await setup(payloadFor("nointake"));
+    expect(screen.queryByRole("textbox", { name: "New work" })).toBeNull();
   });
 
-  it("a queued decision shows Queued and offers Undo; a working one does not", async () => {
-    const user = userEvent.setup();
-    const k = K("i52");
-    const was = FULL[k];
-    const dec = { action: "issue_reply", at: "2026-12-10T13:40:00Z" };
-    FULL[k] = { ...was, state: "decided", decision: dec };
-    try {
-      const p = deskPayload();
-      p.cards = p.cards!.map((c) => (c.key === k ? { ...c, state: "decided", decision: dec } : c));
-      const { calls, store } = setup(p, { link: L("i52") });
-      await main().findByText(/Sessions vanish/);
-      await act(() => store.poll());
-      expect(main().getAllByText(/Queued: Post reply\./).length).toBeGreaterThan(0);
-      await user.click(main().getByRole("button", { name: "Undo" }));
-      await waitFor(() =>
-        expect(calls).toContainEqual({ method: "action", params: { method: "decide", params: expect.objectContaining({ key: k, action: "undo" }) } }),
-      );
-    } finally {
-      FULL[k] = was;
-    }
-  });
-
-  it("only the draft's verdict decides; the others rewrite through the reviewer", async () => {
-    const user = userEvent.setup();
-    const { calls, store } = setup(deskPayload());
-    await main().findByText(/dry-run to aoe/);
-    await act(() => store.poll());
-    expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Rewrite as change request" }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({ method: "action", params: { method: "decide", params: expect.objectContaining({ key: K("17"), action: "send_back", rewrite: "request_changes" }) } }),
-    );
-  });
-
-  it("read-only: no focus action, buttons off, and no warning about it", async () => {
-    const { calls } = setup(deskPayload(), { readOnly: true });
-    await main().findByText("Add --dry-run to aoe plugin update");
-    expect(screen.queryByText(/decisions are off/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "Warnings" })).toBeNull();
-    expect(calls.some((c) => c.method === "action")).toBe(false);
-    expect((screen.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("a used-up GitHub quota and a failed repo are banner lines, worst first, each with its detail", async () => {
-    setup(payloadFor("github-quota"));
-    const banner = await screen.findByRole("region", { name: "Warnings" });
-    const lines = within(banner).getAllByRole("listitem");
-    expect(lines.map((l) => l.getAttribute("data-warning"))).toEqual(["read", "quota"]);
-    expect(lines[0].textContent).toContain("GitHub read failed for grace/gizmo: Not Found (HTTP 404)");
-    expect(lines[0].textContent).toContain("request id 3333:4444");
-    expect(lines[1].textContent).toContain(`GitHub quota used up, next read at ${clock("2026-12-10T15:42:00Z")}`);
-    expect(lines[1].querySelector("[role=alert]")).toBeNull(); // quiet: not an alert
-    expect(lines[1].textContent).toContain("request id 0000:1111:2222");
-    expect(within(banner).queryByRole("button", { name: /^Dismiss/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /notices?/ })).toBeNull();
-  });
-
-  it("a card shows the review's pick in its order, each with its caption and who posted it", async () => {
-    setup({ ...payloadFor("closed"), media: MEDIA[K("50")] }, { link: L("50") });
-    const box = await screen.findByRole("region", { name: "Images and videos" });
-    const items = box.querySelectorAll("[data-media-item]");
-    expect([...items].map((x) => x.querySelector("[data-media-caption]")?.textContent)).toEqual([
-      "Before: the old rows, dark theme",
-      "Demo: collapsing and expanding a group",
-      "The whole sidebar at 1440px",
-      "After: compact rows, dark theme",
-    ]);
-    expect(items[0].textContent).toContain("@frank in the description");
-    expect(within(box).getByRole("button", { name: "Before: the old rows, dark theme: view full size" })).toBeTruthy();
-    expect(within(box).getByRole("img", { name: "A frame of Demo: collapsing and expanding a group" })).toBeTruthy();
-    expect(items[1].textContent).toContain("videos can't play inside aoe");
-    expect(items[2].textContent).toContain("@grace in a review comment");
-    expect(items[3].textContent).toContain("@frank in a comment");
-  });
-
-  it("a card with no pick shows no media block", async () => {
-    setup({ ...payloadFor("closed"), media: null }, { link: L("50") });
-    await screen.findByRole("main");
-    expect(screen.queryByRole("region", { name: "Images and videos" })).toBeNull();
-  });
-
-  it("a disk under the floor is an alert line in the banner that says no review starts", async () => {
-    const p = deskPayload();
-    p.status = { ...p.status, disk: { freeGB: 12, floorGB: 40, low: true } };
-    setup(p);
-    const banner = await screen.findByRole("region", { name: "Warnings" });
-    const line = within(banner).getByRole("alert");
-    expect(line.textContent).toContain("Disk low: 12 GB free, no new reviews");
-    expect(line.textContent).toContain("under 40 GB free");
-  });
-
-  it("a disk with room shows no warning, and no banner at all", async () => {
-    const p = deskPayload();
-    p.status = { ...p.status, disk: { freeGB: 300, floorGB: 40, low: false } };
-    setup(p);
-    await screen.findByRole("main");
-    expect(screen.queryByText(/Disk low/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "Warnings" })).toBeNull();
-  });
-
-  it("a stopped orchestrator leads the banner with its Retry", async () => {
-    const user = userEvent.setup();
-    const p = deskPayload();
-    p.orch = { ...p.orch!, status: "blocked", failure: { code: "create_failed", reason: "unknown tool", hint: "" } };
-    p.status = { ...p.status, disk: { freeGB: 12, floorGB: 40, low: true } };
-    const { calls } = setup(p);
-    const banner = await screen.findByRole("region", { name: "Warnings" });
-    const lines = within(banner).getAllByRole("listitem");
-    expect(lines.map((l) => l.getAttribute("data-warning"))).toEqual(["stopped", "disk"]);
-    expect(lines[0].textContent).toContain("Orchestrator stopped: create_failed");
-    await user.click(within(lines[0]).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(calls.some((c) => JSON.stringify(c).includes("retry"))).toBe(true));
-  });
-
-  it("old Done cards left out to fit the page: a quiet line under Done, no warning", async () => {
-    const user = userEvent.setup();
-    setup({ ...deskPayload(), omitted: 3 });
-    await user.click(await screen.findByRole("button", { name: /^Done and set aside/ }));
-    expect((await screen.findByText(/^showing the latest \d+$/)).getAttribute("data-omitted")).not.toBeNull();
-    expect(screen.queryByText(/left out/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "Warnings" })).toBeNull();
+  it("warnings: a stopped orchestrator leads with Retry, then the rest", async () => {
+    const t = await setup(payloadFor("warnings"));
+    const w = within(screen.getByRole("region", { name: "Warnings" }));
+    const items = w.getAllByRole("listitem").map((x) => x.textContent || "");
+    expect(items[0]).toMatch(/Orchestrator stopped: create_failed/);
+    expect(items.join("|")).toMatch(/GitHub read failed for acme\/widgets/);
+    expect(items.join("|")).toMatch(/Disk low: 12 GB free, no new sessions/);
+    await t.user.click(w.getByRole("button", { name: "Retry" }));
+    expect(sent(t.calls, "orch.retry")).toEqual([{}]);
   });
 
   it("an empty desk opens on the home, calm", async () => {
-    setup(emptyPayload());
-    const home = await screen.findByRole("main", { name: "Desk home" });
-    expect(within(home).getByRole("heading", { name: "Nothing needs you." })).toBeTruthy();
-    expect(within(home).getByText("No reviews running and no cards waiting.")).toBeTruthy();
+    await setup(payloadFor("empty"));
+    const home = within(screen.getByRole("main", { name: "Desk home" }));
+    expect(home.getByRole("heading", { name: "Nothing needs you." })).toBeTruthy();
+    expect(home.getByText(/Add new work in the box/)).toBeTruthy();
   });
 
-  it("a desk with no instructions offers to set it up with the orchestrator", async () => {
-    const user = userEvent.setup();
-    const { calls } = setup(payloadFor("setup"));
-    const home = await screen.findByRole("main", { name: "Desk home" });
-    const panel = within(home).getByRole("region", { name: "Set up the desk" });
-    expect(panel.textContent).toContain("Nothing is watched or reviewed until you agree");
-    await user.click(within(panel).getByRole("button", { name: "Set up with the orchestrator" }));
-    expect(calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
+  it("a desk with no instructions offers set up with the orchestrator", async () => {
+    const t = await setup(payloadFor("setup"));
+    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Set up with the orchestrator" }));
+    expect(t.calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
   });
 
-  it("the Home row opens the home; a card there opens the card", async () => {
-    const user = userEvent.setup();
-    setup(deskPayload());
-    await main().findByText("Add --dry-run to aoe plugin update"); // something needs you: the first card
-    await user.click(screen.getByRole("button", { name: /^Home/ }));
-    const home = await screen.findByRole("main", { name: "Desk home" });
-    expect(within(home).getByRole("heading", { name: "7 cards need you." })).toBeTruthy();
-    await user.click(within(home).getByRole("button", { name: /^#35 Retry plugin installs/ }));
-    expect(await main().findByText("New commits since the draft")).toBeTruthy();
+  it("opens an item's session through the bridge", async () => {
+    const t = await setup(deskPayload(), { link: "w1" });
+    // the header's button (the phone's top bar has one too)
+    await t.user.click((await main().findAllByRole("button", { name: "Open session" })).at(-1)!);
+    expect(t.calls).toContainEqual({ method: "openSession", params: { id: "sess-w1" } });
   });
 
-  it("opens the review session through the bridge", async () => {
-    const user = userEvent.setup();
-    const { calls } = setup(deskPayload(), { link: L("i52") });
-    await main().findByText(/Sessions vanish/);
-    await user.click(screen.getAllByRole("button", { name: "Open review session" })[0]);
-    expect(calls).toContainEqual({ method: "openSession", params: { id: "sess-i52" } });
+  it("Instructions: the text, History and Restore", async () => {
+    const t = await setup(deskPayload());
+    await t.user.click(screen.getByRole("button", { name: "Instructions" }));
+    expect(sent(t.calls, "focus")).toContainEqual({ key: "instructions", version: null });
+    await act(() => t.store.poll());
+    const ins = within(screen.getByRole("main", { name: "Instructions" }));
+    expect(await ins.findByText("At most three work sessions.")).toBeTruthy();
+    await t.user.click(ins.getByRole("button", { name: "History" }));
+    await t.user.click(ins.getByText("First draft"));
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "instructions", version: 2 });
   });
 
-  it("shows the orchestrator's state and note, not its summary", async () => {
-    const user = userEvent.setup();
-    setup(deskPayload(null, 1, "unavailable"));
-    expect((await screen.findAllByText(/Only you can unblock it/)).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/^Six need you;/)).toBeNull();
-    const chip = screen.getByRole("button", { name: "Desk status: Orchestrator unavailable, retrying. Details" });
-    expect(chip.getAttribute("title")).toMatch(/Session \d+.*GitHub read/);
-    await user.click(chip);
-    expect(within(screen.getByRole("dialog", { name: "Desk status" })).getByText(/Session \d+, started/)).toBeTruthy();
-    await user.keyboard("{Escape}");
-    const banner = screen.getByRole("region", { name: "Warnings" });
-    expect(within(banner).getByRole("alert").textContent).toContain("Orchestrator unavailable · retrying");
-    expect(within(banner).getByRole("alert").textContent).toContain("Could not reach the orchestrator");
-    expect((await screen.findAllByText(/Only you can unblock it/)).length).toBeGreaterThan(0);
+  it("Pause sends desk.pause; folds send folds.set", async () => {
+    const t = await setup(deskPayload());
+    await t.user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(sent(t.calls, "desk.pause")).toEqual([{ paused: true }]);
+    await t.user.click(within(screen.getByRole("region", { name: "Done" })).getByRole("button", { name: /Done/ }));
+    expect(sent(t.calls, "folds.set")).toEqual([{ folded: { done: false } }]);
   });
 
-  it("a row names whose item it is, but not on the maintainer's own", async () => {
-    setup(deskPayload());
-    const list = await screen.findByRole("navigation", { name: "Cards" });
-    const row = (n: string) => list.querySelector(`button[data-key="${K(n)}"]`)!;
-    await waitFor(() => expect(row("17")).toBeTruthy());
-    expect(row("17").querySelector("[data-author]")?.textContent).toBe("grace");
-    expect(row("m46").querySelector("[data-author]")?.textContent).toBe("carol");
-    // dave is the maintainer: his merge card names no one
-    expect(row("m40").querySelector("[data-author]")).toBeNull();
-    expect(row("m40").textContent).not.toContain("dave");
-    // plain text, no @
-    expect(list.textContent).not.toContain("@grace");
+  it("read-only: no focus action and buttons off", async () => {
+    const t = await setup(deskPayload("w1"), { readOnly: true, link: "w1" });
+    await main().findByText(/three steps/);
+    expect(sent(t.calls, "focus")).toEqual([]);
+    expect((main().getByRole("button", { name: "Approve plan" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("a row with a note puts the author first: login · note", async () => {
-    const user = userEvent.setup();
-    setup(deskPayload());
-    await user.click(await screen.findByRole("button", { name: /^Done and set aside/ }));
-    // #9 is done: its row's note is its result
-    const row = await waitFor(() => document.querySelector(`button[data-key="${K("9")}"]`)!);
-    const line = row.querySelector("[data-author]")!.parentElement!;
-    expect(line.textContent).toMatch(/^erin · \S/);
+  it("an added idea shows what you asked for", async () => {
+    const t = await setup(deskPayload(), { link: "w8" });
+    await act(() => t.store.poll());
+    expect(within(await main().findByRole("region", { name: "What you asked for" })).getByText(/one in twenty fail/)).toBeTruthy();
+    expect(main().getByText("No card now")).toBeTruthy();
   });
 
-  it("Bring back sends a decide from Done and set aside", async () => {
-    const user = userEvent.setup();
-    const { calls } = setup(deskPayload());
-    await user.click(await screen.findByRole("button", { name: /^Done and set aside/ }));
-    await user.click(screen.getByText(/· Fits; no P2\+; bob is reviewing it\.$/, { selector: "span" }));
-    await user.click(await screen.findByRole("button", { name: "Bring back" }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({ method: "action", params: { method: "decide", params: expect.objectContaining({ key: K("48"), action: "bring_back", reason: "" }) } }),
-    );
-  });
-
-  it("shows the instructions read-only, who changed them last, and one button to the orchestrator", async () => {
-    const user = userEvent.setup();
-    const { calls, store } = setup(deskPayload(), { link: "instructions" });
-    const view = await screen.findByRole("main", { name: "Instructions" });
-    expect(calls).toContainEqual({ method: "action", params: { method: "focus", params: { key: "instructions", version: null } } });
-    await act(() => store.poll());
-    const doc = await within(view).findByRole("article", { name: "Desk instructions" });
-    await waitFor(() => expect(doc.textContent).toContain("Watch acme/widgets only."));
-    expect(within(view).queryByRole("textbox")).toBeNull();
-    expect(within(view).getByText(/^Changed .* by the orchestrator: Only widgets, as asked\.$/)).toBeTruthy();
-    for (const gone of ["Save", "Upload .txt or .md", "Reset to defaults"]) expect(within(view).queryByRole("button", { name: gone })).toBeNull();
-    await user.click(within(view).getByRole("button", { name: "Change with the orchestrator" }));
-    expect(calls.some((c) => c.method === "openSession")).toBe(true);
-  });
-
-  it("the top bar toggles between the cards and the instructions", async () => {
-    const user = userEvent.setup();
-    setup(deskPayload());
-    await main().findByText("Add --dry-run to aoe plugin update");
-    await user.click(screen.getByRole("button", { name: "Instructions" }));
-    expect(await screen.findByRole("main", { name: "Instructions" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Instructions" }));
-    expect(await screen.findByRole("main", { name: "Card" })).toBeTruthy();
-  });
-
-  it("Pause and Resume send desk.pause; paused shows with when", async () => {
-    const user = userEvent.setup();
-    const { calls } = setup(deskPayload());
-    await main().findByText("Add --dry-run to aoe plugin update");
-    await user.click(screen.getByRole("button", { name: "Pause" }));
-    expect(calls).toContainEqual({ method: "action", params: { method: "desk.pause", params: { paused: true } } });
+  it("a worker refusal shows under the buttons", async () => {
     const p = deskPayload();
-    setup({ ...p, ctx: { ...p.ctx, paused: "2026-12-10T14:05:00Z" } });
-    expect((await screen.findAllByRole("button", { name: /^Desk status: Paused, since \d/ })).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("region", { name: "Warnings" })).toBeNull(); // paused is the status, not a warning
-    expect(screen.getAllByRole("button", { name: "Resume" }).length).toBeGreaterThan(0);
+    const t = await setup(p, { link: "w1" });
+    await act(() => t.store.poll());
+    await main().findByText(/three steps/);
+    p.ctx = { ...p.ctx, rev: 7, msgs: { w1: "The card changed since you read it; read it again before you click." }, msgAt: { w1: 2 } };
+    await act(() => t.store.poll());
+    expect(main().getByText("The card changed since you read it; read it again before you click.")).toBeTruthy();
+  });
+
+  it("keyboard: arrows move through the list", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w4.title!);
+    await t.user.keyboard("{ArrowDown}");
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
   });
 });

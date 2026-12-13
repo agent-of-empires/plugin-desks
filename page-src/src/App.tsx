@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { CardView, RunView, SkipView } from "./components/Cards";
+import { CardView } from "./components/Cards";
 import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
 import { ListPane } from "./components/List";
@@ -18,8 +18,8 @@ import { WarningBanner } from "./components/Warnings";
 import { useDesk, type Desk } from "./useDesk";
 import { usePhone } from "./usePhone";
 
-/** The card pane's header on a phone: back to the list, the position in it, and the card's
- *  review session when it has one (a session that is gone is no longer on the card). */
+/** The card pane's header on a phone: back to the list, the position in it, and the item's
+ *  session when it has one. */
 function Back({ d, session }: { d: Desk; session?: string }) {
   const at = d.list.findIndex((e) => e.key === d.sel.key);
   // a failed open is said under the bar, in full: beside the button it would crowd the bar
@@ -42,7 +42,7 @@ function Back({ d, session }: { d: Desk; session?: string }) {
           <OpenSession
             d={d}
             id={session}
-            label="Open review session"
+            label="Open session"
             icon={15}
             errorElsewhere
           >
@@ -82,12 +82,10 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   const e = d.sel.entry;
   if (d.s.payload && d.sel.key === HOME)
     return <HomeView d={d} className={className} />;
-  const back = <Back d={d} session={e?.card?.session} />;
+  const back = <Back d={d} session={e?.item.sessionGone ? undefined : e?.item.session} />;
   let body;
   if (!d.s.payload) body = <Note className="p-5">Loading…</Note>;
-  else if (e?.card) body = <CardView key={e.key} d={d} s={e.card} top={back} />;
-  else if (e?.skip) body = <SkipView key={e.key} d={d} k={e.skip} top={back} />;
-  else if (e?.run) body = <RunView key={e.key} d={d} r={e.run} top={back} />;
+  else if (e) body = <CardView key={e.key} d={d} s={e.item} top={back} />;
   else
     body = (
       <>

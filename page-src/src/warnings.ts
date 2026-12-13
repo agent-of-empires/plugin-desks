@@ -67,8 +67,8 @@ export function warningsOf(d: Desk): Warning[] {
   if (disk?.low)
     out.push({
       key: `disk:${disk.floorGB}`,
-      text: `Disk low: ${disk.freeGB} GB free, no new reviews`,
-      detail: `No review starts while the disk has under ${disk.floorGB} GB free. Each review session's sandbox holds its build until it is purged; the orchestrator purges finished ones, and reviews start again once there is room.`,
+      text: `Disk low: ${disk.freeGB} GB free, no new sessions`,
+      detail: `No session starts while the disk has under ${disk.floorGB} GB free. Each session's sandbox holds its build until it is purged; the orchestrator purges finished ones, and sessions start again once there is room.`,
       severity: 3,
       alert: true,
     });

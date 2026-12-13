@@ -3,22 +3,23 @@
 import { errText, type Bridge } from "./bridge";
 import {
   arr,
+  BRING_BACK,
+  btnId,
   BUSY,
   decideParams,
   findEntry,
   fullOf,
-  groups,
   initialState,
   INSTRUCTIONS,
-  isCi,
-  POSTS,
   reducer,
+  seenOf,
   selOf,
+  UNDO,
   type Action,
   type DeskState,
+  type GroupName,
 } from "./model";
-import type { GroupName } from "./model";
-import type { Card, Context } from "./types";
+import type { CardAction, Context, Item } from "./types";
 
 export const POLL_MS = 3000;
 export const NOT_PUBLISHED =
@@ -31,24 +32,26 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
-  /** a card's button; rewrite: Send back's verdict to rewrite the draft as */
-  decide(key: string, action: string, rewrite?: string): Promise<void>;
+  /** a card's button, as the payload lists it */
+  decide(key: string, b: CardAction): Promise<void>;
+  /** Undo a queued decision, or Bring back a set aside item */
+  undo(key: string, action: typeof UNDO | typeof BRING_BACK): Promise<void>;
+  /** the New work box: true once the worker took it */
+  intake(text: string): Promise<boolean>;
   openSession(id: string): void;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** History: show this version's diff (null: none) */
   showVersion(id: number | null): void;
   restoreInstructions(id: number): Promise<void>;
-  /** Bring back an item the orchestrator skipped: it is asked to look at it. */
-  bringBack(key: string, extra: { repo?: string; kind: string; num: number }): Promise<void>;
-  /** Pause the desk (no orchestrator turns, no new review sessions) or resume it. */
+  /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
   setPaused(paused: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
-export const fullCard = (s: DeskState, key: string): Card | null => fullOf(s, key);
+export const fullItem = (s: DeskState, key: string): Item | null => fullOf(s, key);
 
 export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let state = initialState;
@@ -63,7 +66,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     if (!state.payload || isReadOnly(state)) return;
     const sel = selOf(state);
     const ins = state.page === "instructions";
-    const k = ins ? INSTRUCTIONS : sel.entry?.card ? sel.key : "";
+    const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
     if (!k || focusSent === k || (!ins && state.payload.focus?.key === k)) return;
     if (ins && state.payload.instructions) {
       focusSent = k;
@@ -118,7 +121,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
 
   // a click's effect arrives in a push the page has to read: after one, read quickly until the
-  // card settles (busy cleared and not being posted or with the reviewer), then back to the slow poll
+  // item settles (busy cleared and not queued or working), then back to the slow poll
   const FOLLOW = [150, 300, 500, 800, 1200];
   const following = new Set<string>();
   const follow = async (key: string, settled: () => boolean, maxMs = 60_000) => {
@@ -137,13 +140,24 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
   const cardSettled = (key: string) => () => {
     if (state.busy[key]) return false;
-    const c = arr(state.payload?.cards).find((x) => x.key === key);
+    const c = arr(state.payload?.items).find((x) => x.key === key);
     return !c || !BUSY.includes(c.state || "open");
   };
 
-  const byKey = (key: string) => {
-    const g = groups(state.payload);
-    return fullCard(state, key) || [...g.need, ...g.wait, ...g.done].find((c) => c.key === key) || null;
+  const summary = (key: string) => arr(state.payload?.items).find((c) => c.key === key) || null;
+
+  const send = async (key: string, params: Record<string, unknown>, pressed: string) => {
+    const c = summary(key);
+    dispatch({ type: "busy", key, busy: { state: c?.state, updatedAt: c?.updatedAt, at: Date.now(), action: pressed } });
+    try {
+      await bridge.call("action", { method: "decide", params });
+      dispatch({ type: "sent", key, action: String(params.action) });
+    } catch (e) {
+      dispatch({ type: "busy", key, busy: null });
+      dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+      return;
+    }
+    follow(key, cardSettled(key));
   };
 
   return {
@@ -176,51 +190,50 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         clearInterval(timer);
       };
     },
-    async decide(key, a, rewrite) {
-      const c = byKey(key);
-      if (!c || (state.busy[key] && !state.busy[key].loading) || isReadOnly(state)) return;
+    async decide(key, b) {
+      const sum = summary(key);
+      if (!sum || (state.busy[key] && !state.busy[key].loading) || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      // only a post needs the full card: nothing posts unseen
-      if (!fullOf(state, key) && !isCi(c) && POSTS.includes(a)) {
-        // the full card is on its way: nothing posts unseen, so the click is ignored and its
-        // button says the card is loading
-        dispatch({ type: "busy", key, busy: { state: c.state, updatedAt: c.updatedAt, at: Date.now(), action: a, loading: true } });
+      const it = fullOf(state, key);
+      // nothing acts unseen: a click before the full card is here is ignored, and its button
+      // says the card is loading
+      if (!it) {
+        dispatch({ type: "busy", key, busy: { state: sum.state, updatedAt: sum.updatedAt, at: Date.now(), action: btnId(b), loading: true } });
         void catchUp(key);
         return;
       }
-      const r = decideParams(c, a, state.notes[key] || "", state.picks, rewrite);
+      const r = decideParams(it, b, state.notes[key] || "", state.ticks, state.switches[key] || {});
       if ("msg" in r) {
         dispatch({ type: "msg", key, text: r.msg });
-        // an action that needs a note opens the note box (in the card header, under the buttons)
-        if (a === "send_back") {
+        // a note it needs: the note box opens (under the card's buttons)
+        if (r.note) {
           dispatch({ type: "toggle", key: `${key}:note`, open: true });
           setTimeout(() => document.querySelector<HTMLTextAreaElement>(`textarea[data-note="${CSS.escape(key)}"]`)?.focus(), 0);
         }
         return;
       }
-      dispatch({ type: "busy", key, busy: { state: c.state, updatedAt: c.updatedAt, at: Date.now(), action: rewrite ? `${a}:${rewrite}` : a } });
-      try {
-        await bridge.call("action", { method: "decide", params: r.params });
-        dispatch({ type: "sent", key, action: a });
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
-      }
-      follow(key, cardSettled(key));
+      await send(key, { ...r.params }, btnId(b));
     },
-    async bringBack(key, extra) {
-      if (state.busy[key] || isReadOnly(state)) return;
+    async undo(key, action) {
+      const it = fullOf(state, key) || summary(key);
+      if (!it || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now() } });
+      await send(key, { key, action, reason: "", seen: seenOf(it) }, action);
+    },
+    async intake(text) {
+      const key = "intake";
+      if (state.busy[key] || isReadOnly(state) || !text.trim()) return false;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: key } });
       try {
-        await bridge.call("action", { method: "decide", params: { key, action: "bring_back", reason: "", ...extra } });
+        await bridge.call("action", { method: "intake", params: { text } });
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
+        return false;
       }
-      follow(key, cardSettled(key));
+      follow(key, () => !state.busy[key], 15_000);
+      return true;
     },
     async retryOrch() {
       const key = "retry";

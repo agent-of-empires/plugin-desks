@@ -1,75 +1,22 @@
-// Pure desk logic: grouping, selection, tick defaults, decide params and the UI state reducer.
-import type { Card, CiItem, Context, Decision, MediaItem, Payload, RulesVersion, Skip, StaleBlock } from "./types";
+// What the page knows about the desk, from the payload alone: groups, rows, the selection, the
+// buttons a card offers and the params of a click. No desk's own words live here; they come in
+// payload.desk and on each card.
+import type { CardAction, Decision, Item, MediaItem, Payload, PayloadCtx, RulesVersion, Tone } from "./types";
 
 export const PAGE = "desk";
-
-export const LABEL: Record<string, string> = {
-  approve: "Approve",
-  approve_over: "Approve",
-  request_changes: "Request changes",
-  comment: "Comment",
-  post_decline: "Post the decline",
-  dismiss_stale: "Dismiss the stale review",
-  issue_reply: "Post reply",
-  issue_ready: "Post reply, mark ready for an agent",
-  issue_close: "Post reply, close as not planned",
-  merge: "Merge",
-  approve_queue: "Approve and queue",
-  merge_admin: "Admin merge",
-  stale_nudge: "Post nudge",
-  stale_close: "Post note and close the PR",
-  ci_approve: "Approve CI runs",
-  send_back: "Send back with note",
-  set_aside: "Set aside",
-  bring_back: "Bring back",
-  review_again: "Review again",
-  undo: "Undo",
-};
-
-/** "Rewrite as change request": Send back's other verdicts for a pull request review. */
-export const AS: Record<string, string> = {
-  approve: "approval",
-  request_changes: "change request",
-  comment: "comment",
-  decline: "decline",
-};
-
-/** The decisions: each queues the card as shown, at the head shown, for the orchestrator to carry
- *  out through the desk's guarded commands; nothing reaches GitHub from the click. */
-export const POSTS = [
-  "approve", "approve_over", "request_changes", "comment", "dismiss_stale", "post_decline", "merge", "ci_approve",
-  "issue_reply", "issue_ready", "issue_close", "stale_nudge", "stale_close", "approve_queue", "merge_admin",
-];
+export const INSTRUCTIONS = "instructions";
+/** The desk home: what the right pane shows when no card is open. */
+export const HOME = "home";
 
 export const arr = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : []);
 
-export const isCi = (c: Card) => c.kind === "ci";
-export const tag = (c: { kind?: string }) =>
-  c.kind === "issue" ? "Issue " : c.kind === "merge" ? "Merge " : c.kind === "stale" ? "Stale " : "";
-export const jumpLabel = (c: Card) => (isCi(c) ? "Fork CI" : `${tag(c)}#${c.num}`);
-
-/** The repository's name without its owner: `widgets` for `acme/widgets`. */
 export const repoName = (repo?: string) => String(repo || "").split("/").pop() || "";
-
-/** The watched repositories; the page names a card's repository only when there are several. */
 export const repos = (p: Payload | null) => arr(p?.ctx?.repos);
 export const multiRepo = (p: Payload | null) => repos(p).length > 1;
 
-/** The deep link page value that opens the Instructions view. */
-export const INSTRUCTIONS = "instructions";
-
-/** A card key's deep link value: the host allows only [A-Za-z0-9._~-], and owner and repository
- *  names never hold "~", so "/" and "#" become "~" (review_desk/keys.py link_of). */
-export const linkOf = (key: string) => key.replace("/", "~").replace("#", "~");
-
-/** The card key a deep link names. A link from before keys named the repository ("17", "m40")
- *  opens the one card with that number, when there is one. */
-export function keyOfLink(link: string, keys: string[] = []): string {
-  const p = link.split("~");
-  if (p.length === 3) return `${p[0]}/${p[1]}#${p[2]}`;
-  const m = keys.filter((k) => k.endsWith("#" + link));
-  return m.length === 1 ? m[0] : link;
-}
+/** Item keys (w12) are link-safe as they are: the deep link is the key. */
+export const linkOf = (key: string) => key;
+export const keyOfLink = (link: string) => link;
 
 /** The page entry in a plugins.uiState body: this plugin's `page` slot for the desk. */
 export function findEntry(v: unknown, pid: string | null, depth = 0): Payload | null {
@@ -92,7 +39,7 @@ export function findEntry(v: unknown, pid: string | null, depth = 0): Payload | 
   return null;
 }
 
-export const when = (iso?: string) => {
+export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
   return isNaN(d.getTime()) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
@@ -103,62 +50,7 @@ export const clock = (iso?: string | null) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
-export const names = (l: string[]) => (l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0] || "");
-
-export function did(d: Decision = {}) {
-  const l = arr(d.dismiss);
-  if (d.action === "ci_approve") return "Approve CI runs for " + names(arr(d.picks).map((n) => "#" + n));
-  if (d.action === "dismiss_stale") return "Dismiss the stale review" + (l.length > 1 ? "s" : "") + " from " + names(l);
-  if (d.action === "send_back") return d.rewrite ? `Rewrite as ${AS[d.rewrite] || d.rewrite}` : "Send back";
-  return (
-    (LABEL[d.action || ""] || d.action || "") +
-    (l.length ? ", and dismiss the stale review" + (l.length > 1 ? "s" : "") + " from " + names(l) : "")
-  );
-}
-
-export interface Groups {
-  need: Card[];
-  wait: Card[];
-  done: Card[];
-}
-
-export const BUSY = ["decided", "working", "with_reviewer"];
-
-/** Where the orchestrator put a card (review_desk/state.py section_of). */
-export const sectionOf = (c: Card) => (c.pinned ? "needs_you" : c.section || (c.headMoved ? "" : "needs_you"));
-
-export type GroupName = keyof Groups;
-
-/** Needs you: only cards whose next step is his click. In progress: what moves without him.
- *  Done and set aside: decided, parked, or with its review session closed. */
-export function groupOf(c: Card): GroupName {
-  const st = c.state || "open";
-  if (st === "done" || st === "set_aside") return "done";
-  if (st === "closed") return c.closed?.revive === "asked" ? "wait" : "done";
-  if (BUSY.includes(st)) return "wait";
-  const sec = sectionOf(c);
-  if (sec === "set_aside") return "done";
-  if (renewing(c) || sec === "waiting" || sec === "") return "wait";
-  return "need";
-}
-
-const newest = (c: Card) => String(c.doneAt || c.setAsideAt || c.closed?.at || c.updatedAt || "");
-/** In progress: his own follow-ups, then new reviews, then what waits on others. */
-const waitRank = (c: Card) => (BUSY.includes(c.state || "") ? 0 : renewing(c) || c.headMoved || c.state === "closed" ? 1 : 2);
-
-/** Cards by group. Needs you keeps the payload's order (the orchestrator's), with cards back from
- *  the reviewer first until opened. */
-export function groups(p: Payload | null): Groups {
-  const g: Groups = { need: [], wait: [], done: [] };
-  for (const c of arr(p?.cards)) g[groupOf(c)].push(c);
-  const fresh = (c: Card) => (c.back && !c.back.seen ? 0 : 1);
-  g.need = g.need.map((c, i) => [c, i] as const).sort((a, b) => fresh(a[0]) - fresh(b[0]) || a[1] - b[1]).map(([c]) => c);
-  g.wait = g.wait.map((c, i) => [c, i] as const).sort((a, b) => waitRank(a[0]) - waitRank(b[0]) || a[1] - b[1]).map(([c]) => c);
-  g.done.sort((a, b) => newest(b).localeCompare(newest(a)));
-  return g;
-}
-
-/** "3h", "2d": how long ago, for the orchestrator session's age. */
+/** "3h", "2d": how long ago. */
 export function age(iso: string | null | undefined, now = Date.now()) {
   const t = new Date(iso || "").getTime();
   if (isNaN(t)) return "";
@@ -166,71 +58,113 @@ export function age(iso: string | null | undefined, now = Date.now()) {
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
 
-/** The list's groups, in order. Done and set aside starts folded; a fold the maintainer sets is
- *  kept per desk (ctx.folds). */
+const n = (k: number, one: string, many = one + "s") => `${k} ${k === 1 ? one : many}`;
+
+// ---- the desk's words ------------------------------------------------------------------------
+
+export const deskTitle = (p: Payload | null) => p?.desk?.title || "Desk";
+export const stagesOf = (p: Payload | null) => arr(p?.desk?.stages);
+export const stageLabel = (p: Payload | null, id?: string) =>
+  (id && stagesOf(p).find((s) => s.id === id)?.label) || id || "";
+export const kindLabel = (p: Payload | null, kind?: string) => (kind && p?.desk?.kinds?.[kind]?.label) || kind || "";
+
+/** An action id as words, for a decision whose button the payload no longer lists. */
+export const humanize = (a?: string) => {
+  const t = String(a || "").replace(/_/g, " ").trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : "";
+};
+
+/** What a decision did, in the card's own button words when it still lists them. */
+export function did(d: Decision | undefined, actions: CardAction[] = []) {
+  if (!d?.action) return "";
+  const b = actions.find((x) => x.action === d.action && !x.choice) || actions.find((x) => x.action === d.action);
+  const label = d.label || (b && !b.choice ? b.label : humanize(d.action));
+  return d.choice ? `${label}: ${d.choice}` : label;
+}
+
+/** The item's title, or its key when it has none. */
+export const titleOf = (it: Item) => String(it.title || "").trim() || it.key;
+
+/** "widgets#17", "#17", or the key: how a row names its item. */
+export function refOf(it: Item) {
+  if (it.num === undefined || it.num === null || it.num === "") return it.key;
+  const r = repoName(it.repo);
+  return `${r}#${it.num}`;
+}
+
+// ---- groups --------------------------------------------------------------------------------
+
+export type GroupName = "need" | "wait" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
   { name: "wait", label: "In progress" },
-  { name: "done", label: "Done and set aside" },
+  { name: "done", label: "Done" },
 ];
+export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true };
 
-/** A review session at work with no card yet: a row in In progress. */
-export interface Run {
-  id: string;
-  num?: number;
-  repo?: string;
-  title: string;
-  author: string;
-  since?: string;
+export const NEED_STATES = ["open", "failed"];
+export const ENDED = ["done", "dropped"];
+export const BUSY = ["decided", "working"];
+export const SET_ASIDE = "set_aside";
+
+export function groupOf(it: Item): GroupName {
+  const st = it.state || "open";
+  if (NEED_STATES.includes(st)) return "need";
+  if (ENDED.includes(st)) return "done";
+  return "wait";
 }
 
-/** One row of the list: a card, a running review with no card yet (In progress), or an item the
- *  orchestrator skipped (Done and set aside). */
+/** One row: an item, its group, and in In progress its subgroup (a stage id, or set_aside). */
 export interface Entry {
   key: string;
   group: GroupName;
-  card?: Card;
-  skip?: Skip;
-  run?: Run;
+  sub?: string;
+  item: Item;
 }
 
-export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true };
-
-export const skipKey = (k: Skip) => `${k.repo ? k.repo + ":" : ""}${k.kind}:${k.num}`;
-
-/** Running review sessions whose item has no live card. */
-export function runsOf(p: Payload | null): Run[] {
-  const live = new Set(arr(p?.cards).filter((c) => c.state !== "done").map((c) => c.key));
-  return arr(p?.sessions)
-    .filter((x) => x.role === "review" && x.state === "running" && !x.retired && !x.awaitingRemoval && !(x.card && live.has(x.card)))
-    .map((x) => ({
-      id: x.id,
-      num: x.num,
-      repo: x.repo,
-      title: (x.item && !/^#\d+$/.test(x.item) ? x.item : "") || x.title || "Review",
-      author: x.author || "",
-      since: x.since,
-    }));
+/** In progress subgroups in the desk's stage order, then any stage it did not list, set aside last. */
+export function subgroups(p: Payload | null): { id: string; label: string }[] {
+  const wait = arr(p?.items).filter((it) => groupOf(it) === "wait");
+  const used = new Set(wait.map((it) => (it.state === SET_ASIDE ? SET_ASIDE : it.stage || "")));
+  const out = stagesOf(p).filter((s) => used.has(s.id));
+  const known = new Set(out.map((s) => s.id));
+  for (const id of used) if (id !== SET_ASIDE && !known.has(id)) out.push({ id, label: id || "Other" });
+  if (used.has(SET_ASIDE)) out.push({ id: SET_ASIDE, label: "Set aside" });
+  return out;
 }
 
-export const runKey = (r: Run) => `run:${r.id}`;
-
-/** Every row in list order; with `folded`, only the rows of open groups. */
+/** Every row in list order (the payload's, which is the orchestrator's); with `folded`, only
+ *  the rows of open groups. */
 export function entries(p: Payload | null, folded?: Partial<Record<GroupName, boolean>>): Entry[] {
-  const g = groups(p);
+  const items = arr(p?.items).filter((it) => it && it.key);
   const out: Entry[] = [];
   for (const { name } of GROUPS) {
     if (folded?.[name]) continue;
-    const cards = g[name].map((c): Entry => ({ key: c.key, group: name, card: c }));
-    if (name === "wait") {
-      const split = g.wait.findIndex((c) => waitRank(c) === 2);
-      const runs = runsOf(p).map((r): Entry => ({ key: runKey(r), group: name, run: r }));
-      cards.splice(split < 0 ? cards.length : split, 0, ...runs);
+    const mine = items.filter((it) => groupOf(it) === name);
+    if (name !== "wait") {
+      out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
+      continue;
     }
-    out.push(...cards);
-    if (name === "done") for (const k of arr(p?.skips)) out.push({ key: skipKey(k), group: name, skip: k });
+    for (const sg of subgroups(p)) {
+      for (const item of mine) {
+        const sub = item.state === SET_ASIDE ? SET_ASIDE : item.stage || "";
+        if (sub === sg.id) out.push({ key: item.key, group: name, sub, item });
+      }
+    }
   }
   return out;
+}
+
+export interface Groups {
+  need: Item[];
+  wait: Item[];
+  done: Item[];
+}
+
+export function groups(p: Payload | null): Groups {
+  const e = entries(p);
+  const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
+  return { need: of("need"), wait: of("wait"), done: of("done") };
 }
 
 export interface Sel {
@@ -239,13 +173,10 @@ export interface Sel {
   entry: Entry | null;
 }
 
-/** The desk home: what the right pane shows when no card is open. */
-export const HOME = "home";
-
-/** The shown row. A card picked from Needs you is the queue's: once it leaves Needs you (a
- *  decision moves it on), the card at the same position there is shown. A card picked from
- *  another group stays shown wherever it moves. With nothing picked, the first that needs you;
- *  with nothing that needs you, the home. */
+/** The shown row. An item picked from Needs you is the queue's: once it leaves Needs you (a
+ *  decision moves it on), the item at the same position there is shown. One picked from another
+ *  group stays shown wherever it moves. With nothing picked, the first that needs you; with
+ *  nothing that needs you, the home. */
 export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = true): Sel {
   const home = { key: HOME, idx: 0, entry: null };
   if (cur === HOME) return home;
@@ -260,156 +191,72 @@ export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = t
   return home;
 }
 
-export const staleOf = (c: Card): StaleBlock[] => arr(c.stale).filter((s) => s && s.login);
-export const ciItems = (c: Card): CiItem[] => arr(c.items).filter((i) => i && i.num);
+// ---- a card's buttons --------------------------------------------------------------------------
 
-/** Stale reviews ticked for dismissal; by default all of them when the recommendation dismisses. */
-export function picked(c: Card, picks: Record<string, string[]>) {
-  const all = staleOf(c).map((s) => String(s.login));
-  const p = picks[c.key] ?? (c.dismissOnly || c.rec === "approve" || c.rec === "dismiss_stale" ? all : []);
-  return all.filter((l) => p.includes(l));
+export type Intent = Tone;
+
+/** A button's id: its action, and its choice when it picks one. */
+export const btnId = (b: { action: string; choice?: string }) => (b.choice ? `${b.action}:${b.choice}` : b.action);
+
+/** The recommended button: the rec action (for a choice action, the button of the picked
+ *  choice), filled and first. null when the card recommends none it offers. */
+export function primaryOf(it: Item | null): CardAction | null {
+  if (!it || !NEED_STATES.includes(it.state || "open")) return null;
+  const acts = arr(it.card?.actions);
+  const rec = it.rec;
+  if (!rec) return null;
+  const same = acts.filter((a) => a.action === rec);
+  if (!same.length) return null;
+  const picked = arr(it.card?.choices).find((c) => c.pick);
+  return same.find((a) => a.choice && a.choice === picked?.id) || same[0];
 }
 
-/** Fork PRs ticked for a CI approval; by default every one that touches no risky path. */
-export function ciPicked(c: Card, picks: Record<string, string[]>) {
-  const all = ciItems(c).map((i) => String(i.num));
-  const p = picks["ci:" + c.key] ?? ciItems(c).filter((i) => !i.risk).map((i) => String(i.num));
-  return all.filter((n) => p.includes(n));
+/** The card's buttons, the recommended one first. */
+export function ordered(it: Item | null): CardAction[] {
+  const acts = arr(it?.card?.actions);
+  const p = primaryOf(it);
+  return p ? [p, ...acts.filter((a) => a !== p)] : acts;
 }
 
-/** Actions that never carry the note: parking and Undo send nothing. A decision carries it: the
- *  orchestrator changes the text to do what it says. */
-export const NO_REASON = ["set_aside", "bring_back", "undo"];
+/** Which version of the card the click came from: the worker refuses it if the card changed. */
+export const seenOf = (it: Item) => ({ updatedAt: it.updatedAt || "", head7: it.head7 || "" });
 
-const h7 = (x: { head7?: string }) => x.head7 || "";
-
-/** Which version of the card the click came from: the worker refuses the click if the card
- * changed since (a refresh replaced it, its head moved, its draft was redone), so what posts
- * is what was on the screen. */
-export function seenOf(c: Card) {
-  return {
-    updatedAt: c.updatedAt || "",
-    head7: h7(c),
-    ...(c.kind === "ci" ? { heads: Object.fromEntries(ciItems(c).map((i) => [String(i.num), h7(i)])) } : {}),
-  };
+/** The ticked rows: what the maintainer set, else the card's own `on`. */
+export function tickedOf(it: Item, ticks: Record<string, string[]>): string[] {
+  const all = arr(it.card?.ticks);
+  const set = ticks[it.key];
+  return all.filter((t) => (set ? set.includes(t.id) : !!t.on)).map((t) => t.id);
 }
 
-/** How long a card that slid into place after a decision (auto-advance) keeps its buttons
- * inert, so a second click meant for the card before never lands on it. */
-export const ARM_MS = 900;
+export const CUT_MSG = "The card was cut to fit the page; open the session to read it.";
 
-/** The review verdicts a pull request card posts; ticked stale reviews are dismissed with any. */
-export const REVIEWS = ["approve", "approve_over", "request_changes", "comment"];
-
-/** How a filled button is coloured, by what it does: "go" approves, merges or brings back (the
- *  theme's brand fill), "stop" asks for changes or closes (the error fill), "say" posts a comment
- *  or sends back (the accent fill). Each fill has its own text colour from the theme. */
-export type Intent = "go" | "stop" | "say";
-export interface Primary {
-  action: string;
-  tone: Intent;
-}
-
-const TONE: Record<string, Intent> = {
-  review_again: "go",
-  bring_back: "go",
-  approve: "go",
-  approve_over: "go",
-  approve_queue: "go",
-  dismiss_stale: "go",
-  merge: "go",
-  ci_approve: "go",
-  request_changes: "stop",
-  merge_admin: "stop",
-  issue_close: "stop",
-  stale_close: "stop",
-};
-const VERDICT: Record<string, string> = { APPROVE: "approve", REQUEST_CHANGES: "request_changes", COMMENT: "comment" };
-/** "Read #58's workflow change before ticking it": the orchestrator wants a read first. */
-const READ_FIRST = /\bread\b[^.]*\b(first|before)\b/i;
-
-/** The verdict a pull request card's draft was written as: the one it was rewritten as, else the
- *  review's. Only it is a decide button; the others are Send back's rewrites. */
-export const ownVerdict = (c: Card) => c.draftFor || VERDICT[c.verdict || ""] || "";
-
-/** The card's decide buttons, the recommended first: each posts what the card shows. */
-export function decideOf(c: Card): string[] {
-  const rec = c.rec || "";
-  const first = (l: string[]) => (l.includes(rec) ? [rec, ...l.filter((x) => x !== rec)] : l);
-  if (c.kind === "ci") return ["ci_approve"];
-  if (c.kind === "merge") {
-    // Admin merge only when the orchestrator offers it with its reason; never in place of Merge
-    const admin = arr(c.offer).includes("merge_admin") && !!c.admin?.why ? ["merge_admin"] : [];
-    return first([...(c.ready === false ? [] : ["merge"]), ...admin]);
-  }
-  if (c.kind === "stale") return first(["stale_nudge", "stale_close"]);
-  if (c.kind === "issue") return rec === "issue_skip" ? [] : first(["issue_reply", "issue_ready", "issue_close"]);
-  if (c.noDraft) return [];
-  if (c.dismissOnly) return ["dismiss_stale"];
-  const own = ownVerdict(c);
-  if (own === "decline") return ["post_decline"];
-  if (!own) return [];
-  if (own === "approve" && c.blocked) return ["approve_over"];
-  // Approve and queue only when the orchestrator offers it; plain Approve stays first
-  return own === "approve" && arr(c.offer).includes("approve_queue") ? ["approve", "approve_queue"] : [own];
-}
-
-/** Send back's "Rewrite as" verdicts: a pull request review's other verdicts, the review's
- *  recommendation first. */
-export function rewritesOf(c: Card): string[] {
-  if (c.kind !== "pr" || c.dismissOnly || c.noDraft) return [];
-  const all = Object.keys(AS).filter((v) => v !== ownVerdict(c));
-  return c.rec && all.includes(c.rec) ? [c.rec, ...all.filter((v) => v !== c.rec)] : all;
-}
-
-/** A card whose next step is a review session's: Send back and Review again. */
-export const reviewed = (c: Card) => ["pr", "issue", "stale"].includes(String(c.kind));
-
-/** Only Bring back acts on it: set aside, waiting on others, or closed with its session. */
-export function parked(c: Card) {
-  const st = c.state || "open";
-  if (st === "set_aside" || st === "closed") return true;
-  if (st !== "open" && st !== "failed") return false;
-  const sec = sectionOf(c);
-  return sec === "set_aside" || (sec === "waiting" && !unusable(c));
-}
-
-/** The card's primary (filled) button, or null when nothing is recommended to press. With a note
- *  typed, Send back: a decide button still works, and takes the note along as the orchestrator's
- *  instruction for the text. One rule for the desktop row, the phone bar's lead button and the
- *  Ctrl/Cmd+Enter shortcut. */
-export function primaryOf(c: Card, note = ""): Primary | null {
-  const st = c.state || "open";
-  const p = (action: string): Primary => ({ action, tone: TONE[action] || "say" });
-  if (parked(c)) return c.closed?.revive === "asked" ? null : p("bring_back");
-  if (st !== "open" && st !== "failed") return null;
-  if (reviewed(c) && unusable(c)) return newReviewDue(c) ? p("review_again") : null;
-  if (note.trim() && reviewed(c)) return p("send_back");
-  if (c.kind === "ci" && READ_FIRST.test(`${c.note || ""} ${c.recNote || ""}`)) return null;
-  const a = decideOf(c)[0];
-  return a ? p(a) : c.rec === "issue_skip" ? p("set_aside") : null;
-}
-
-/** The `decide` params for a click, or the message to show instead. */
+/** The `decide` params for a button, or the message to show instead. */
 export function decideParams(
-  c: Card,
-  a: string,
+  it: Item,
+  b: CardAction,
   note: string,
-  picks: Record<string, string[]>,
-  rewrite?: string,
-): { params: Record<string, unknown> } | { msg: string } {
+  ticks: Record<string, string[]>,
+  switches: Record<string, boolean>,
+): { params: Record<string, unknown> } | { msg: string; note?: true } {
   note = note.trim();
-  if (a === "send_back" && !note && !rewrite) return { msg: "Write your note to the reviewer first." };
-  const dl = REVIEWS.includes(a) || a === "dismiss_stale" ? picked(c, picks) : [];
-  if (a === "dismiss_stale" && !dl.length) return { msg: "Tick a review to dismiss first." };
-  const cp = a === "ci_approve" ? ciPicked(c, picks) : [];
-  if (a === "ci_approve" && !cp.length) return { msg: "Tick a pull request first." };
-  const params: Record<string, unknown> = { key: c.key, action: a, reason: NO_REASON.includes(a) ? "" : note, seen: seenOf(c) };
-  if (rewrite) params.rewrite = rewrite;
-  if (dl.length) params.dismiss = dl;
-  if (cp.length) params.picks = cp;
+  if (it.cut || it.card?.cut) return { msg: CUT_MSG };
+  if (b.note === "required" && !note) return { msg: "Write your note first.", note: true };
+  if (b.switch && !switches[b.action]) return { msg: "Turn the switch on first." };
+  const params: Record<string, unknown> = {
+    key: it.key,
+    action: b.action,
+    reason: b.note === "none" ? "" : note,
+    seen: seenOf(it),
+  };
+  if (b.choice) params.choice = b.choice;
+  if (arr(it.card?.ticks).length) params.ticks = tickedOf(it, ticks);
+  if (b.switch) params.switches = { [b.action]: true };
   return { params };
 }
+
+/** Undo and Bring back: no note, no card fields. */
+export const UNDO = "undo";
+export const BRING_BACK = "bring_back";
 
 // ---- UI state ----------------------------------------------------------------------------
 
@@ -417,37 +264,37 @@ export interface Busy {
   state?: string;
   updatedAt?: string;
   at: number;
-  /** the action that was pressed: its button spins while the others wait */
+  /** the button pressed (btnId): it spins while the others wait */
   action?: string;
-  /** pressed before the full card was here: ignored (nothing posts unseen); the button says the
-   *  card is loading until it is here (store.clearLoaded) */
+  /** pressed before the full card was here: ignored; its button says the card is loading */
   loading?: boolean;
 }
 
 export interface DeskState {
   payload: Payload | null;
-  ctx: Context;
+  ctx: import("./types").Context;
   err: string;
   connected: boolean;
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
   notes: Record<string, string>;
-  picks: Record<string, string[]>;
-  /** folds opened on a card: `<card key>:<fold>`; every fold starts closed */
+  /** ticked rows per item */
+  ticks: Record<string, string[]>;
+  /** switches turned on per item, by action */
+  switches: Record<string, Record<string, boolean>>;
+  /** folds opened on a card: `<key>:<fold>` */
   open: Record<string, boolean>;
   cur: string;
   idx: number;
-  /** the shown card was picked from Needs you (see resolveSel) */
   fromNeed: boolean;
   folded: Partial<Record<GroupName, boolean>>;
   /** below 720px the list and the card are two views */
   view: "list" | "card";
-  /** the desk, or the Instructions view in its place */
   page: "desk" | "instructions";
-  /** Full cards from earlier pushes, oldest first (fullOf uses them only while current). */
-  cache: Card[];
-  /** A card the selection moved to on its own (a decision moved the last one on), and when. */
+  /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
+  cache: Item[];
+  /** an item the selection moved to on its own, and when */
   armed?: { key: string; at: number };
 }
 
@@ -460,7 +307,8 @@ export const initialState: DeskState = {
   busy: {},
   msgs: {},
   notes: {},
-  picks: {},
+  ticks: {},
+  switches: {},
   open: {},
   cur: "",
   idx: 0,
@@ -471,24 +319,26 @@ export const initialState: DeskState = {
   cache: [],
 };
 
-/** How many full cards the page keeps from earlier pushes. */
+/** How long an item that slid into place after a decision keeps its buttons inert. */
+export const ARM_MS = 900;
 export const CACHE_MAX = 8;
 
-/** The full card for key: the focused one, one the worker sent along, or one from an earlier
- * push, but only while the card has not changed since (its updatedAt matches the summary), so
- * the page never shows, and never lets you post, a draft older than the worker's. */
-export function fullOf(s: DeskState, key: string): Card | null {
+const summaryOf = (p: Payload | null, key: string) => arr(p?.items).find((c) => c.key === key);
+
+/** The full item for key: the focused one, one the worker sent along, or one from an earlier
+ *  push while it has not changed since (its updatedAt and state match the summary). */
+export function fullOf(s: DeskState, key: string): Item | null {
   const p = s.payload;
   if (!p) return null;
   if (p.focus?.key === key) return p.focus;
-  const sum = arr(p.cards).find((c) => c.key === key);
-  const fresh = (c?: Card | null) => (c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state ? c : null);
+  const sum = summaryOf(p, key);
+  const fresh = (c?: Item | null) => (c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state ? c : null);
   return fresh(p.details?.[key]) || fresh(s.cache.find((c) => c.key === key));
 }
 
-function remember(cache: Card[], p: Payload): Card[] {
-  const got = [...Object.values(p.details || {}), ...(p.focus && !p.focus.bodyCut ? [p.focus] : [])].filter(
-    (c) => c && c.key && !c.bodyCut,
+function remember(cache: Item[], p: Payload): Item[] {
+  const got = [...Object.values(p.details || {}), ...(p.focus ? [p.focus] : [])].filter(
+    (c) => c && c.key && !c.cut && !c.card?.cut,
   );
   if (!got.length) return cache;
   const keys = new Set(got.map((c) => c.key));
@@ -497,7 +347,7 @@ function remember(cache: Card[], p: Payload): Card[] {
 
 export type Action =
   | { type: "connected" }
-  | { type: "context"; ctx: Partial<Context> }
+  | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
@@ -507,16 +357,17 @@ export type Action =
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: "desk" | "instructions" }
   | { type: "note"; key: string; text: string }
-  | { type: "pick"; key: string; value: string[] }
+  | { type: "tick"; key: string; value: string[] }
+  | { type: "switch"; key: string; action: string; on: boolean }
   | { type: "toggle"; key: string; open: boolean }
   | { type: "msg"; key: string; text: string | null }
   | { type: "busy"; key: string; busy: Busy | null }
   | { type: "sent"; key: string; action: string };
 
 const without = <T>(o: Record<string, T>, ...keys: string[]) => {
-  const n = { ...o };
-  for (const k of keys) delete n[k];
-  return n;
+  const x = { ...o };
+  for (const k of keys) delete x[k];
+  return x;
 };
 
 /** Show one row: its group opens, and the queue position follows a Needs you pick. */
@@ -537,8 +388,7 @@ function pick(s: DeskState, key: string): DeskState {
 function jump(s: DeskState, link: string | null | undefined): DeskState {
   if (!link) return s;
   if (link === INSTRUCTIONS) return { ...s, page: "instructions" };
-  const key = keyOfLink(String(link), entries(s.payload).map((e) => e.key));
-  return { ...pick(s, key), view: "card", page: "desk" };
+  return { ...pick(s, keyOfLink(String(link))), view: "card", page: "desk" };
 }
 
 export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
@@ -548,8 +398,8 @@ export function reducer(s: DeskState, a: Action): DeskState {
     case "connected":
       return { ...s, connected: true };
     case "context": {
-      const n = { ...s, ctx: { ...s.ctx, ...a.ctx } };
-      return "link" in a.ctx ? jump(n, a.ctx.link) : n;
+      const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
+      return "link" in a.ctx ? jump(x, a.ctx.link) : x;
     }
     case "link":
       return jump(s, a.link);
@@ -559,8 +409,7 @@ export function reducer(s: DeskState, a: Action): DeskState {
       if (!a.payload) return { ...s, err: a.err };
       const p = a.payload;
       const rev = p.ctx?.rev || 0;
-      // the saved folds: on the first payload, and when they change on the worker (a click's own
-      // change is on screen already)
+      // the saved folds: on the first payload, and when they change on the worker
       const saved = JSON.stringify(p.ctx?.folds || {});
       if (!s.payload || saved !== JSON.stringify(s.payload.ctx?.folds || {}))
         s = { ...s, folded: { ...DEFAULT_FOLDS, ...(p.ctx?.folds as Partial<Record<GroupName, boolean>>) } };
@@ -571,31 +420,25 @@ export function reducer(s: DeskState, a: Action): DeskState {
         // a message the worker wrote since the last revision (a refusal) answers the click too
         const said = (k: string) => (p.ctx?.msgAt?.[k] ?? 0) !== (s.payload?.ctx?.msgAt?.[k] ?? 0);
         for (const [k, b] of Object.entries(busy)) {
+          const old = a.now - b.at > 15000;
           if (k === "retry") {
-            if (said(k) || a.now - b.at > 15000 || p.orch?.status !== "blocked") delete busy[k];
-            continue;
-          }
-          if (k === "pause") {
-            if (said(k) || a.now - b.at > 15000 || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
-            continue;
-          }
-          const c = arr(p.cards).find((x) => x.key === k);
-          if (!c || c.state !== b.state || c.updatedAt !== b.updatedAt || said(k) || a.now - b.at > 15000) {
-            delete busy[k];
+            if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
+          } else if (k === "pause") {
+            if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
+          } else if (k === "intake") {
+            if (said(k) || old) delete busy[k];
+          } else {
+            const c = summaryOf(p, k);
+            if (!c || c.state !== b.state || c.updatedAt !== b.updatedAt || said(k) || old) delete busy[k];
           }
         }
       }
-      let n: DeskState = { ...s, payload: p, err: a.err, busy, lastRev, cache: remember(s.cache, p) };
-      // a deep link that arrived before its card: show it once it is here
-      if (n.cur && !s.payload) {
-        const keys = entries(p).map((e) => e.key);
-        const k = keyOfLink(n.cur, keys);
-        if (keys.includes(k)) n = pick(n, k);
-      }
-      // keep the shown card's key in step, as the selection moves when a card leaves
-      const sel = selOf(n);
-      if (s.payload && s.cur && sel.key && sel.key !== s.cur) n = { ...n, armed: { key: sel.key, at: a.now } };
-      return { ...n, cur: sel.key, idx: sel.idx, fromNeed: sel.entry ? sel.entry.group === "need" || n.fromNeed : n.fromNeed };
+      let x: DeskState = { ...s, payload: p, err: a.err, busy, lastRev, cache: remember(s.cache, p) };
+      // a deep link that arrived before its item: show it once it is here
+      if (x.cur && !s.payload && entries(p).some((e) => e.key === x.cur)) x = pick(x, x.cur);
+      const sel = selOf(x);
+      if (s.payload && s.cur && sel.key && sel.key !== s.cur) x = { ...x, armed: { key: sel.key, at: a.now } };
+      return { ...x, cur: sel.key, idx: sel.idx, fromNeed: sel.entry ? sel.entry.group === "need" || x.fromNeed : x.fromNeed };
     }
     case "go": {
       const list = entries(s.payload, s.folded);
@@ -614,8 +457,10 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return s.page === a.page ? s : { ...s, page: a.page };
     case "note":
       return { ...s, notes: { ...s.notes, [a.key]: a.text } };
-    case "pick":
-      return { ...s, picks: { ...s.picks, [a.key]: a.value } };
+    case "tick":
+      return { ...s, ticks: { ...s.ticks, [a.key]: a.value } };
+    case "switch":
+      return { ...s, switches: { ...s.switches, [a.key]: { ...(s.switches[a.key] || {}), [a.action]: a.on } } };
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":
@@ -623,85 +468,54 @@ export function reducer(s: DeskState, a: Action): DeskState {
     case "busy":
       return { ...s, busy: a.busy ? { ...s.busy, [a.key]: a.busy } : without(s.busy, a.key) };
     case "sent":
-      return a.action === "set_aside" || a.action === "bring_back"
+      // a decision takes the note, ticks and switches with it; Undo and Bring back keep them
+      return a.action === UNDO || a.action === BRING_BACK
         ? s
-        : { ...s, notes: without(s.notes, a.key), picks: without(s.picks, a.key, "ci:" + a.key) };
+        : { ...s, notes: without(s.notes, a.key), ticks: without(s.ticks, a.key), switches: without(s.switches, a.key) };
   }
 }
 
-/** "Reading GitHub · 2 repos · 245 requests": a read in progress, for the status details. */
+// ---- words about the desk ----------------------------------------------------------------
+
 export function readingLine(r: { repos: number; done: number; requests: number; since: string }) {
-  const repos = `${r.repos} repo${r.repos === 1 ? "" : "s"}${r.done && r.done < r.repos ? ` (${r.done} read)` : ""}`;
-  return `Reading GitHub · ${repos} · ${r.requests} request${r.requests === 1 ? "" : "s"}, started ${age(r.since)} ago`;
+  const rs = `${n(r.repos, "repo")}${r.done && r.done < r.repos ? ` (${r.done} read)` : ""}`;
+  return `Reading GitHub · ${rs} · ${n(r.requests, "request")}, started ${age(r.since)} ago`;
 }
 
-/** A card body's characters shown before its "more" fold (the orchestrator's limit). */
+/** A card body's characters shown before its "more" fold. */
 export const BODY_SHOWN = 600;
 
-/** [shown, rest]: text cut at the last line break before n (at n when a line runs past it);
- *  rest is "" when it all fits. */
-export function cutAtLine(text: string, n: number): [string, string] {
-  if (text.length <= n) return [text, ""];
-  const head = text.slice(0, n);
+/** [shown, rest]: text cut at the last line break before n; rest is "" when it all fits. */
+export function cutAtLine(text: string, max: number): [string, string] {
+  if (text.length <= max) return [text, ""];
+  const head = text.slice(0, max);
   const at = head.lastIndexOf("\n");
-  const cut = at > 0 ? at : n;
+  const cut = at > 0 ? at : max;
   return [text.slice(0, cut).trimEnd(), text.slice(cut).trimStart()];
 }
 
-/** A card's title, or the kind of item when it has none (a card made before its facts were
- *  read was titled "#N"; the header shows the number already). */
-export function titleOf(c: Card) {
-  const t = String(c.title || "").trim();
-  if (t && !/^#\d+$/.test(t)) return t;
-  return c.kind === "issue" ? "Issue" : c.kind === "ci" ? "Fork CI" : "Pull request";
-}
-
-export type Level = "P1" | "P2" | "P3" | "";
-/** "P1: text" findings as the review session wrote them, split into level and text. */
-/** A new review is the way on, and none is running yet. */
-export const newReviewDue = (c: Card) => c.again?.state !== "running";
-
-const REVIEWED = ["pr", "issue", "stale"];
-/** Its draft can't be posted: new commits (or a new comment), or none came back. */
-export const unusable = (c: Card) =>
-  REVIEWED.includes(String(c.kind)) && (!!c.headMoved || ((c.state || "open") === "failed" && !!c.noDraft));
-/** A card with no usable draft whose new review is on its way: nothing for the maintainer to do. */
-export const renewing = (c: Card) =>
-  unusable(c) && ["open", "failed"].includes(c.state || "open") && (!newReviewDue(c) || c.again?.state === "asked");
-
-/** What the desk is doing about a draft that can't be used, in one sentence. */
-/** A card's state, and for a result, a refusal or the orchestrator's note the words verbatim:
- *  nothing code writes about the item. null for an open card with nothing to say beyond it. */
 export interface CardStatus {
   tone: "err" | "warn" | "info";
   title: string;
   text?: string;
 }
 
-export function cardStatus(c: Card): CardStatus | null {
-  const st = c.state || "open";
-  const result = c.result || undefined;
-  if (st === "closed") return { tone: "info", title: c.closed?.revive === "asked" ? "Bringing back" : "Session closed" };
-  if (st === "decided") return { tone: "info", title: "Queued" };
-  if (st === "working") return { tone: "info", title: "Working" };
-  if (st === "with_reviewer") return { tone: "info", title: "With the reviewer" };
+/** An item's state, and its result or refusal verbatim. null for an open card with none. */
+export function cardStatus(it: Item, actions: CardAction[] = []): CardStatus | null {
+  const st = it.state || "open";
+  const result = it.result || undefined;
+  const d = did(it.decision, actions);
+  if (st === "decided") return { tone: "info", title: d ? `Queued: ${d}` : "Queued", text: it.decision?.note };
+  if (st === "working") return { tone: "info", title: d ? `Working: ${d}` : "Working", text: result };
+  if (st === "failed") return { tone: "err", title: d ? `Failed: ${d}` : "Failed", text: result };
   if (st === "done") return { tone: "info", title: "Done", text: result };
-  if (st === "set_aside") return { tone: "info", title: "Set aside" };
-  if (c.headMoved && c.kind !== "merge" && c.kind !== "ci")
-    return {
-      tone: "warn",
-      title: c.kind === "issue" ? "New comment since the draft" : "New commits since the draft",
-      text: c.kind === "issue" ? result : c.movedTo ? `${c.head7 || "?"} → ${c.movedTo}` : undefined,
-    };
-  if (st === "failed") return { tone: "err", title: c.noDraft ? "No usable draft" : "Failed", text: result };
-  const sec = sectionOf(c);
-  if (sec === "set_aside") return { tone: "info", title: "Set aside", text: c.note || undefined };
-  if (sec === "waiting") return { tone: "info", title: WAIT_LABEL[waitReason(c)], text: c.note || undefined };
-  if (c.back) return { tone: "info", title: `Back from the reviewer: ${c.back.kind}` };
+  if (st === "dropped") return { tone: "info", title: "Dropped", text: result };
+  if (st === "set_aside") return { tone: "info", title: "Set aside", text: result };
+  if (st === "active") return { tone: "info", title: "No card now", text: result };
+  if (result) return { tone: "info", title: "Last result", text: result };
   return null;
 }
 
-/** The top bar's one-glance state: what the desk is doing now. */
 export interface DeskStatus {
   tone: "ok" | "warn" | "err" | "busy" | "none";
   label: string;
@@ -722,7 +536,7 @@ export function deskStatus(p: Payload | null): DeskStatus {
     return {
       tone: "busy",
       label: "Reading GitHub",
-      sub: r.repos > 1 ? `${Math.min(r.done + 1, r.repos)} of ${r.repos} repos` : `${r.requests} request${r.requests === 1 ? "" : "s"}`,
+      sub: r.repos > 1 ? `${Math.min(r.done + 1, r.repos)} of ${r.repos} repos` : n(r.requests, "request"),
     };
   const q = p.status?.github;
   if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `next read ${clock(q.resetAt)}` };
@@ -732,7 +546,7 @@ export function deskStatus(p: Payload | null): DeskStatus {
   return { tone: "ok", label: "Idle", sub: last ? `since ${clock(last)}` : "" };
 }
 
-/** "Changed 2h ago by the orchestrator: Only widgets, as asked." */
+/** "Changed Dec 10, 2:05 PM by the orchestrator: Only widgets." */
 export function lastChange(v: RulesVersion | undefined, custom: boolean | undefined) {
   if (!v) return custom ? "Changed before the desk kept a history." : "No instructions yet.";
   const who = v.by === "orchestrator" ? "the orchestrator" : "you";
@@ -740,71 +554,39 @@ export function lastChange(v: RulesVersion | undefined, custom: boolean | undefi
   return `Changed ${when(v.at)} by ${who}${why ? `: ${why.replace(/\.$/, "")}` : ""}.`;
 }
 
-export type WaitReason = "again" | "commits" | "author" | "ci" | "review" | "other";
-export const WAIT_LABEL: Record<WaitReason, string> = {
-  again: "Waiting for a new review",
-  commits: "New commits since the draft",
-  author: "Waiting on the author",
-  ci: "Waiting on CI",
-  review: "Waiting on other reviewers",
-  other: "Waiting",
-};
-
-/** Why a waiting card waits, from its facts: the first that applies. */
-export function waitReason(c: Card): WaitReason {
-  if (renewing(c)) return "again";
-  if (c.headMoved) return "commits";
-  if (c.waitOn === "author") return "author";
-  if (c.checks?.state === "pending" || c.checks?.state === "failing") return "ci";
-  if (c.waitOn === "review") return "review";
-  return "other";
-}
-
 export interface HomeData {
-  need: Card[];
-  /** review sessions at work with no card yet */
-  running: Run[];
-  /** cards being posted or with the reviewer */
-  busy: Card[];
-  waiting: { reason: WaitReason; label: string; cards: Card[] }[];
-  decided: Card[];
-  /** "Nothing needs you." or "2 cards need you." */
+  need: Item[];
+  /** decided or working: the orchestrator's now */
+  busy: Item[];
+  /** no card now, by stage */
+  stages: { id: string; label: string; items: Item[] }[];
+  aside: Item[];
+  done: Item[];
   title: string;
-  /** "3 reviews running, 4 waiting on authors." */
   line: string;
 }
 
-const n = (k: number, one: string, many = one + "s") => `${k} ${k === 1 ? one : many}`;
-
 export function homeOf(p: Payload | null): HomeData {
   const g = groups(p);
-  const running = runsOf(p);
-  const busy = g.wait.filter((c) => BUSY.includes(c.state || ""));
-  const by = new Map<WaitReason, Card[]>();
-  for (const c of g.wait.filter((c) => !BUSY.includes(c.state || "") && c.state !== "closed")) {
-    const r = waitReason(c);
-    by.set(r, [...(by.get(r) || []), c]);
-  }
-  const order: WaitReason[] = ["again", "commits", "author", "ci", "review", "other"];
-  const waiting = order.filter((r) => by.has(r)).map((r) => ({ reason: r, label: WAIT_LABEL[r], cards: by.get(r)! }));
-  const count = (r: WaitReason) => by.get(r)?.length || 0;
+  const busy = g.wait.filter((it) => BUSY.includes(it.state || ""));
+  const aside = g.wait.filter((it) => it.state === SET_ASIDE);
+  const rest = g.wait.filter((it) => !busy.includes(it) && !aside.includes(it));
+  const stages = subgroups(p)
+    .filter((sg) => sg.id !== SET_ASIDE)
+    .map((sg) => ({ ...sg, items: rest.filter((it) => (it.stage || "") === sg.id) }))
+    .filter((sg) => sg.items.length);
   const parts = [
-    running.length ? `${n(running.length, "review")} running` : "",
-    busy.length ? `${busy.length} being posted or with the reviewer` : "",
-    count("again") ? `${count("again")} waiting for a new review` : "",
-    count("author") ? `${count("author")} waiting on ${count("author") === 1 ? "its author" : "authors"}` : "",
-    count("ci") ? `${count("ci")} waiting on CI` : "",
-    count("review") ? `${count("review")} waiting on other reviewers` : "",
-    count("commits") ? `${count("commits")} with new commits` : "",
-    count("other") ? `${count("other")} waiting` : "",
+    busy.length ? `${busy.length} with the orchestrator` : "",
+    rest.length ? `${rest.length} in progress` : "",
+    aside.length ? `${aside.length} set aside` : "",
   ].filter(Boolean);
-  const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "No reviews running and no cards waiting.";
+  const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "Nothing in progress.";
   return {
     need: g.need,
-    running,
     busy,
-    waiting,
-    decided: g.done.filter((c) => c.state === "done").slice(0, 5),
+    stages,
+    aside,
+    done: g.done.slice(0, 5),
     title: g.need.length ? `${n(g.need.length, "card")} need${g.need.length === 1 ? "s" : ""} you.` : "Nothing needs you.",
     line,
   };
@@ -819,30 +601,24 @@ export function readLine(p: Payload | null) {
   return st?.nextPass ? `${last}; the next read is at ${clock(st.nextPass)}.` : `${last}.`;
 }
 
-/** The focused card's media: only while the payload's media names that card. */
+/** The worker's message for a key (a refusal), or the page's own. */
+export const msgOf = (s: { msgs: Record<string, string>; payload: Payload | null }, key: string) =>
+  s.msgs[key] || (s.payload?.ctx as PayloadCtx | undefined)?.msgs?.[key] || "";
+
+// ---- media ---------------------------------------------------------------------------------
+
+/** The focused item's media: only while the payload's media names that item. */
 export const mediaOf = (p: Payload | null, key: string): MediaItem[] =>
-  p?.media?.key === key ? arr(p.media.items).filter((m) => m && m.link) : [];
+  p?.media?.key === key ? arr(p.media.items).filter((m) => m && m.kind) : [];
 
 /** Shown only as data: images: the frame's CSP blocks every other source. */
 export const shownImage = (m: MediaItem) => m.kind === "image" && /^data:image\//.test(m.src || "");
 export const posterOf = (m: MediaItem) => (m.kind === "video" && /^data:image\//.test(m.poster || "") ? m.poster! : "");
 
-const WHERE: Record<string, string> = {
-  description: "the description",
-  comment: "a comment",
-  review: "a review",
-  "review comment": "a review comment",
-};
-/** Who posted it and where: "@alice in a comment". */
-export function mediaBy(m: MediaItem) {
-  const where = m.where ? WHERE[m.where] || m.where : "";
-  return [m.by ? `@${m.by}` : "", where ? `in ${where}` : ""].filter(Boolean).join(" ");
-}
-
-/** A media item's name: its alt text, else the link's file name, else its kind. */
+/** A media item's name: its file name, else the link's, else its kind. */
 export function mediaName(m: MediaItem) {
-  if (m.alt?.trim()) return m.alt.trim();
-  const raw = String(m.link).split(/[?#]/)[0].split("/").pop() || "";
+  if (m.name?.trim()) return m.name.trim();
+  const raw = String(m.link || "").split(/[?#]/)[0].split("/").pop() || "";
   let last = raw;
   try {
     last = decodeURIComponent(raw);

@@ -124,13 +124,18 @@ function headed(rest: ReactElement[]) {
 const GAP = 8;
 const MORE_W = 84;
 
+const isAside = (x: ReactElement) => (x.props as Record<string, unknown>)["data-kind"] === "aside";
+
 /** A card's buttons in its header (720 px and up): one row, the recommended button first, and
- *  what does not fit under More, a menu. A hidden copy of the row measures the buttons, so the
- *  split follows their real widths and the panel's. */
+ *  what does not fit under More, a menu; set aside buttons (data-kind aside) are always there.
+ *  A hidden copy of the row measures the buttons, so the split follows their real widths. */
 export function RowActions({ children, end }: { children: ReactNode; end?: ReactNode }) {
-  const all = Children.toArray(children).filter(isValidElement);
-  const at = all.findIndex((x) => !!(x.props as Record<string, unknown>)["data-primary"]);
-  const order = at > 0 ? [all[at], ...all.filter((_, i) => i !== at)] : all;
+  const kids = Children.toArray(children).filter(isValidElement);
+  const at = kids.findIndex((x) => !!(x.props as Record<string, unknown>)["data-primary"]);
+  const all = at > 0 ? [kids[at], ...kids.filter((_, i) => i !== at)] : kids;
+  // a lone button stays in the row, whatever it does
+  const always = all.length > 1 ? all.filter(isAside) : [];
+  const order = all.filter((x) => !always.includes(x));
   const box = useRef<HTMLDivElement>(null);
   const meas = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -138,7 +143,7 @@ export function RowActions({ children, end }: { children: ReactNode; end?: React
   const menu = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(order.length);
   const [open, setOpen] = useState(false);
-  const sig = order.map((x) => String(x.key)).join("|");
+  const sig = all.map((x) => String(x.key)).join("|");
   const hasEnd = !!end;
 
   useLayoutEffect(() => {
@@ -147,7 +152,7 @@ export function RowActions({ children, end }: { children: ReactNode; end?: React
     if (!el || !m) return;
     const calc = () => {
       const w = [...m.children].map((c) => (c as HTMLElement).offsetWidth);
-      const avail = el.clientWidth - (endRef.current ? endRef.current.offsetWidth + GAP : 0);
+      const avail = el.clientWidth - (endRef.current ? endRef.current.offsetWidth + GAP : 0) - (always.length ? MORE_W + GAP : 0);
       const total = w.reduce((a, x, i) => a + x + (i ? GAP : 0), 0);
       // nothing measured (not laid out yet, or no layout at all): show every button
       if (total <= avail || el.clientWidth <= 0) return setFit(w.length);
@@ -155,7 +160,7 @@ export function RowActions({ children, end }: { children: ReactNode; end?: React
       let n = 0;
       for (let i = 0; i < w.length; i++) {
         const next = used + w[i] + (i ? GAP : 0);
-        if (next + GAP + MORE_W > avail) break;
+        if (next + (always.length ? 0 : GAP + MORE_W) > avail) break;
         used = next;
         n++;
       }
@@ -166,6 +171,7 @@ export function RowActions({ children, end }: { children: ReactNode; end?: React
     const ro = new ResizeObserver(calc);
     ro.observe(el);
     return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, hasEnd]);
 
   useEffect(() => {
@@ -190,7 +196,7 @@ export function RowActions({ children, end }: { children: ReactNode; end?: React
   }, [open]);
 
   const shown = order.slice(0, fit);
-  const rest = order.slice(fit);
+  const rest = [...order.slice(fit), ...always];
   return (
     <div ref={box} className="relative min-w-0">
       <div data-row className="flex flex-nowrap items-center gap-2">

@@ -1,237 +1,200 @@
-// The five card kinds, as the page lays them out: a scene per kind, theme and width, with a
-// screenshot each (SHOT_LABEL names the set, "before" or "after" a change).
-import { readFileSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
-import { FULL, K, L, payloadFor } from "../harness/fixtures";
-import type { Card } from "../src/types";
+// The card view on a desktop, against harness/host.html's stand-in for the worker's page
+// handlers: buttons and notes, choices, switches, media, refusals, cut cards, Undo, Bring back.
+import { expect, test } from "@playwright/test";
+import { deskPayload, FULL } from "../harness/fixtures";
+import { actions, card, loaded, open, opened } from "./harness";
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const THEMES = JSON.parse(readFileSync(here("../harness/aoe-themes.json"), "utf8"));
-const HOST = readFileSync(here("../harness/host.html"), "utf8");
-const SHOTS = here("../../screenshots");
-mkdirSync(SHOTS, { recursive: true });
-const LABEL = process.env.SHOT_LABEL || "after";
-// the host's headers for a page: sandboxed, inline script and style only
-const PAGE_CSP =
-  "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:";
-
-const KINDS = [
-  { kind: "review", key: "17", title: "Add --dry-run to aoe plugin update" },
-  { kind: "merge", key: "m40", title: "Bump ratatui to 0.30" },
-  { kind: "issue", key: "i52", title: "Sessions vanish from the sidebar after a sleep/wake on macOS" },
-  { kind: "fork-ci", key: "ci", title: "Fork CI" },
-  { kind: "stale", key: "s33", title: "Configurable idle decay per profile" },
-] as const;
-
-async function open(
-  page: Page,
-  key: string,
-  theme: "dark" | "light",
-  width: number,
-  full: Record<string, Card> = FULL,
-  payload = payloadFor("desk"),
-) {
-  await page.route("http://desk.test/host.html", (r) => r.fulfill({ contentType: "text/html", body: HOST }));
-  await page.route("http://desk.test/desk.html", (r) =>
-    r.fulfill({
-      contentType: "text/html",
-      headers: { "content-security-policy": PAGE_CSP, "cache-control": "no-store" },
-      body: readFileSync(here("../../page/desk.html"), "utf8"),
-    }),
-  );
-  await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-  const harness = {
-    payload,
-    full,
-    instructions: { text: "", default: "", custom: false, max: 32768 },
-    theme: THEMES[theme],
-    ctx: { pluginId: "dev.njbrake.review-desk", link: L(key), readOnly: false },
-  };
-  await page.addInitScript((h) => {
-    (window as unknown as { __HARNESS: unknown }).__HARNESS = h;
-  }, harness);
-  await page.goto("/host.html");
-  const frame = page.frameLocator("#page");
-  await expect(frame.getByRole("heading", { name: "Review desk" })).toBeVisible();
-  return frame;
-}
-
-for (const { kind, key, title } of KINDS)
-  for (const theme of ["dark", "light"] as const)
-    for (const width of [1440, 375])
-      test(`card ${kind} ${theme} ${width}: screenshot`, async ({ page }) => {
-        const f = await open(page, key, theme, width);
-        const card = f.getByRole("main", { name: "Card" });
-        await expect(card).toContainText(title);
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: `${SHOTS}/card-${kind}-${LABEL}-${theme}-${width}.png` });
-      });
-
-test("code shows only the link, title and head; the orchestrator writes the body; the draft open", async ({ page }) => {
-  const f = await open(page, "17", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  const head = card.locator("article header");
-  await expect(head.getByRole("heading", { level: 3 })).toHaveText(/^#17\s*Add --dry-run to aoe plugin update$/);
-  await expect(head.locator("[data-head]")).toHaveText("c3d4e5f");
-  // no code-written facts: no author line, no CI chip, no findings
-  await expect(head).not.toContainText("grace");
-  await expect(head.getByLabel(/^CI /)).toHaveCount(0);
-  await expect(card.getByRole("region", { name: "Findings" })).toHaveCount(0);
-  await expect(card.locator("[data-help-line]")).toHaveCount(0);
-  // the body: the orchestrator's markdown, rendered
-  const body = card.locator('[data-brief="orchestrator"]');
-  await expect(body.locator("strong").first()).toHaveText("What:");
-  await expect(body).toContainText("two small nits, neither blocks");
-  const draft = card.getByText("Drafted review");
-  await expect(draft.locator("xpath=ancestor::details")).toHaveAttribute("open", "");
-  // the buttons come after the header, before the body
-  const y = async (l: ReturnType<typeof card.locator>) => (await l.boundingBox())!.y;
-  const row = card.locator("[data-actions]");
-  expect(await y(row)).toBeGreaterThan(await y(head));
-  expect(await y(body)).toBeGreaterThan(await y(row));
+test("the card shows only the payload's words: link, title, stage, kind, head, body", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3" });
+  const main = await loaded(frame);
+  await expect(main.getByRole("heading", { level: 3 })).toContainText("Sidebar keeps its scroll on refresh");
+  await expect(main.getByRole("link", { name: "widgets#44" })).toHaveAttribute("href", FULL.w3.url!);
+  await expect(main.locator("[data-stage]")).toHaveText("Demo");
+  await expect(main.locator("[data-kind-label]")).toContainText("Demo");
+  await expect(main.locator("[data-head]")).toContainText("c3d4e5f");
+  await expect(main.locator("[data-body]")).toContainText("lands on the same row");
 });
 
-test("a merge card the orchestrator has not written says No note yet, never generated facts", async ({ page }) => {
-  const f = await open(page, "m40", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.locator('[data-brief="none"]')).toHaveText("No note yet");
-  await expect(card).not.toContainText("Approved at head");
-  await expect(card.getByLabel(/^CI /)).toHaveCount(0);
+test("a long body folds past 600 characters under more", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1" });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-body]")).not.toContainText("Why this order");
+  await main.getByRole("button", { name: "more", exact: true }).click();
+  await expect(main.locator("[data-body]")).toContainText("Why this order");
 });
 
-test("a merge card with a body shows the orchestrator's words and no CI chip", async ({ page }) => {
-  const f = await open(page, "m46", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.locator('[data-brief="orchestrator"]')).toContainText("the macOS tests are still running");
-  await expect(card.getByLabel(/^CI /)).toHaveCount(0);
+test("Approve plan queues it with the ticks; the queue moves on; Undo brings it back", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1" });
+  const main = await loaded(frame);
+  const row = main.locator("[data-row]");
+  await expect(row.getByRole("button").first()).toHaveText("Approve plan");
+  await main.getByRole("checkbox", { name: /docs page/ }).check();
+  await main.getByRole("button", { name: "Approve plan" }).click();
+  await expect.poll(() => actions(page, "decide")).toEqual([
+    { key: "w1", action: "approve_plan", reason: "", seen: { updatedAt: FULL.w1.updatedAt, head7: "" }, ticks: ["t1", "t2"] },
+  ]);
+  // w1 left Needs you: the next one there shows
+  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
+  const w1 = frame.locator('nav [data-key="w1"]');
+  await expect(w1.locator("[data-chip]")).toHaveText("Queued");
+  await w1.click();
+  await expect(main.getByText("Queued: Approve plan.")).toBeVisible();
+  await main.getByRole("button", { name: "Undo" }).click();
+  await expect(main.getByRole("button", { name: "Approve plan" })).toBeVisible();
+  expect((await actions(page, "decide")).at(-1)).toMatchObject({ key: "w1", action: "undo" });
 });
 
-test("a body past 600 characters is cut at a line, with the rest under more", async ({ page }) => {
-  const lines = Array.from({ length: 12 }, (_, i) => `- **Line ${i + 1}:** ${"word ".repeat(12).trim()}`);
-  const full = { ...FULL, [K("17")]: { ...FULL[K("17")], brief: lines.join("\n") } };
-  const f = await open(page, "17", "dark", 1440, full);
-  const body = f.getByRole("main", { name: "Card" }).locator("[data-brief]");
-  await expect(body).toContainText("Line 7:");
-  await expect(body).not.toContainText("Line 12:");
-  await body.getByRole("button", { name: "more" }).click();
-  await expect(body).toContainText("Line 12:");
-  await expect(body.getByRole("button", { name: "less" })).toHaveAttribute("aria-expanded", "true");
+test("a button that requires a note asks for it first, then sends it", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1" });
+  const main = await loaded(frame);
+  await main.getByRole("button", { name: "Send back with note" }).click();
+  await expect(main.getByText("Write your note first.")).toBeVisible();
+  const box = main.getByRole("textbox", { name: "Note on widgets#52" });
+  await expect(box).toBeFocused();
+  await box.fill("Move the signature check into step 1.");
+  await main.getByRole("button", { name: "Send back with note" }).click();
+  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({
+    key: "w1",
+    action: "send_back",
+    reason: "Move the signature check into step 1.",
+  });
 });
 
-test("fork CI: the header counts the runs, the body is the orchestrator's, the ticks stay", async ({ page }) => {
-  const f = await open(page, "ci", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.getByRole("heading", { level: 3 })).toHaveText(/^Fork CI\s*3$/);
-  await expect(card.locator('[data-brief="orchestrator"]')).toContainText("Approve #57 and #61");
-  const list = card.getByRole("list", { name: "Pull requests" });
-  await expect(list.getByRole("checkbox")).toHaveCount(3);
-  for (const gone of ["workflows", "first-time", "approved"]) await expect(list).not.toContainText(gone);
-  await expect(card).not.toContainText("Only runs at the head");
+test("Ctrl+Enter presses the recommended button", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3" });
+  const main = await loaded(frame);
+  await main.locator("[data-body]").click();
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ key: "w3", action: "demo_ok", seen: { head7: "c3d4e5f" } });
 });
 
-test("375: the header, then the body; the buttons in the bottom bar", async ({ page }) => {
-  const f = await open(page, "17", "light", 375);
-  const card = f.getByRole("main", { name: "Card" });
-  const h = (await card.getByRole("heading", { level: 3 }).boundingBox())!;
-  const b = (await card.locator("[data-brief]").boundingBox())!;
-  const bar = (await card.locator("[data-actions]").boundingBox())!;
-  expect(b.y).toBeGreaterThan(h.y + h.height - 1);
-  expect(bar.y + bar.height, "the bottom bar").toBeGreaterThan(844 - 90);
+test("choices sit side by side, the pick marked; a choice button sends its choice", async ({ page }) => {
+  const { frame } = await open(page, { link: "w2" });
+  const main = await loaded(frame);
+  const opts = main.getByRole("region", { name: "Options" });
+  const [a, b] = [opts.locator('[data-choice="json"]'), opts.locator('[data-choice="toml"]')];
+  const [ba, bb] = [(await a.boundingBox())!, (await b.boundingBox())!];
+  expect(Math.abs(ba.y - bb.y), "one row").toBeLessThan(2);
+  expect(bb.x).toBeGreaterThan(ba.x);
+  await expect(a.getByText("Recommended")).toBeVisible();
+  await expect(main.getByRole("button", { name: "Pick Keep JSON" })).toHaveAttribute("data-primary", "true");
+  await main.getByRole("button", { name: "Pick Move to TOML" }).click();
+  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ action: "pick", choice: "toml" });
+  // picked from Needs you, the queue moved on; open it again from In progress
+  await expect(frame.locator('nav [data-key="w2"] [data-chip]')).toHaveText("Queued");
+  await frame.locator('nav [data-key="w2"]').click();
+  await expect(main.getByText("Queued: Pick: Move to TOML.")).toBeVisible();
 });
 
-const decides = (page: Page) =>
-  page.evaluate(() =>
-    (window as unknown as { __actions: { method?: string; params?: { action?: string } }[] }).__actions
-      .filter((a) => a.method === "decide")
-      .map((a) => a.params?.action),
-  );
-
-test("new commits since the draft: both heads and nothing else, the old draft can't post, Review again or Set aside", async ({ page }) => {
-  const f = await open(page, "35", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.getByText("Loading the full card…")).toHaveCount(0);
-  const st = card.locator("[data-status-panel]");
-  await expect(st).toContainText("New commits since the draft");
-  await expect(st.locator("[data-status-text]")).toHaveText("35a35a3 → 35f35f3");
-  await expect(card.getByText("Old draft (can't be posted)")).toBeVisible();
-  const bar = card.locator("[data-actions]");
-  await expect(bar.getByRole("button", { name: /^Approve|^Request changes|^Comment|^Send back/ })).toHaveCount(0);
-  await expect(bar.locator('[data-primary="true"]')).toHaveAccessibleName("Review again");
-  await bar.getByRole("button", { name: "Set aside" }).click();
-  await expect.poll(() => decides(page)).toEqual(["set_aside"]);
+test("a switch button stays off until its switch is on", async ({ page }) => {
+  const { frame } = await open(page, { link: "w5" });
+  const main = await loaded(frame);
+  const admin = main.getByRole("button", { name: "Admin merge" });
+  await expect(admin).toBeDisabled();
+  await main.getByRole("switch", { name: /Merge past branch protection: required review from CODEOWNERS/ }).check();
+  await expect(admin).toBeEnabled();
+  await admin.click();
+  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ action: "merge_admin", switches: { merge_admin: true } });
 });
 
-test("a card with no title or author: the number once, a plain fallback, a running new review", async ({ page }) => {
-  const f = await open(page, "37", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.getByText("Loading the full card…")).toHaveCount(0);
-  const h = card.locator("article header").getByRole("heading", { level: 3 });
-  await expect(h).toHaveText(/^#37\s*Pull request$/);
-  await expect(card.locator("[data-status-panel]")).toContainText("New commits since the draft");
-  await expect(card.locator("[data-actions]").getByRole("button", { name: "Review again" })).toHaveCount(0);
-  await expect(card.locator("[data-actions]").getByRole("button", { name: "Open new review session" })).toBeVisible();
-  const row = f.locator(`nav [data-key="${K("37")}"]`);
-  await expect(row).toBeVisible();
-  await expect(row).toContainText("Pull request");
-  await expect(row).not.toContainText("#37 #37");
+test("set aside buttons sit under More", async ({ page }) => {
+  const { frame } = await open(page, { link: "w5" });
+  const main = await loaded(frame);
+  const row = main.locator("[data-row]");
+  await expect(row.getByRole("button", { name: "Drop" })).toHaveCount(0);
+  await row.getByRole("button", { name: "More" }).click();
+  const menu = main.getByRole("menu", { name: "More actions" });
+  await expect(menu.getByRole("menuitem", { name: "Drop", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Drop and close the PR" })).toBeVisible();
 });
 
-for (const { name, key } of [{ name: "with-session", key: "17" }, { name: "no-session", key: "m40" }] as const)
-  for (const theme of ["dark", "light"] as const)
-    test(`375 card ${name} ${theme}: screenshot`, async ({ page }) => {
-      const f = await open(page, key, theme, 375);
-      await expect(f.getByRole("main", { name: "Card" }).getByRole("heading", { level: 3 })).toBeVisible();
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: `${SHOTS}/phone-session-${name}-${LABEL}-${theme}-375.png` });
-    });
-
-const opened = (page: Page) =>
-  page.evaluate(() =>
-    (window as unknown as { __actions: { openSession?: string }[] }).__actions.filter((a) => a.openSession).map((a) => a.openSession),
-  );
-
-test("375: the card's review session is a Session button in the top bar, beside Cards and the arrows", async ({ page }) => {
-  const f = await open(page, "17", "dark", 375);
-  const card = f.getByRole("main", { name: "Card" });
-  const btn = card.getByRole("button", { name: "Open review session" });
-  await expect(btn).toHaveCount(1); // the meta line's copy is hidden on a phone
-  await expect(btn).toHaveText("Session");
-  const box = (await btn.boundingBox())!;
-  const back = (await card.getByRole("button", { name: "Back to the cards" }).boundingBox())!;
-  expect(Math.round(box.y)).toBe(Math.round(back.y)); // the same bar
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(box.width).toBeGreaterThanOrEqual(44);
-  await expect(card.locator("article header").getByRole("button", { name: "Open review session" })).toBeHidden();
-  await btn.click();
-  await expect.poll(() => opened(page)).toEqual(["sess-17"]);
-  // the next card has no session: no button
-  await card.getByRole("button", { name: "Next card" }).click();
-  await expect(card.getByRole("heading", { level: 3 })).toContainText("Sessions vanish");
-  await card.getByRole("button", { name: "Next card" }).click();
-  await card.getByRole("button", { name: "Next card" }).click();
-  await expect(card.getByRole("heading", { level: 3 })).toContainText("Bump ratatui");
-  await expect(card.getByRole("button", { name: "Open review session" })).toHaveCount(0);
+test("media: images inline, a video as its poster with caption, link and why; no video element", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3" });
+  const main = await loaded(frame);
+  const m = main.getByRole("region", { name: "Images and videos" });
+  await expect(m.getByRole("img", { name: "The sidebar after the third refresh" })).toHaveAttribute("src", /^data:image\/png/);
+  await expect(m.getByRole("img", { name: "A frame of Three refreshes" })).toBeVisible();
+  await expect(m.getByText("the page cannot play video; open the recording")).toBeVisible();
+  await expect(m.getByRole("button", { name: /Copy https:\/\/github.com\/user-attachments/ })).toBeVisible();
+  await expect(m.getByText("trace.json")).toBeVisible();
+  await expect(frame.locator("video")).toHaveCount(0);
+  await m.getByRole("button", { name: /view full size/ }).click();
+  await expect(frame.getByRole("dialog", { name: "The sidebar after the third refresh" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(frame.getByRole("dialog")).toHaveCount(0);
 });
 
-test("375: a card whose session is gone has no Session button", async ({ page }) => {
-  // the worker drops a gone session from the card: from its summary and its full card alike
-  const gone = <T extends { key: string; session?: string }>(c: T): T => (c.key === K("17") ? { ...c, session: undefined } : c);
-  const p = payloadFor("desk");
-  const f = await open(page, "17", "dark", 375, { ...FULL, [K("17")]: gone(FULL[K("17")]) }, { ...p, cards: p.cards!.map(gone) });
-  const card = f.getByRole("main", { name: "Card" });
-  await expect(card.getByRole("heading", { level: 3 })).toContainText("dry-run");
-  await expect(card.getByRole("button", { name: "Back to the cards" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Open review session" })).toHaveCount(0);
+test("a failed card shows the refusal verbatim, its shown texts and its history", async ({ page }) => {
+  const { frame } = await open(page, { link: "w4" });
+  const main = await loaded(frame);
+  await expect(main.getByRole("alert")).toContainText(FULL.w4.result!);
+  await expect(main.locator('[data-shown="title"] [data-plain]')).toHaveText("Capture tmux scrollback in 4 KiB chunks");
+  await expect(main.locator('[data-shown="body"] strong')).toHaveText("4 KiB chunks");
+  await main.getByText("History").click();
+  await expect(main.locator("[data-history]")).toContainText("Demo ok");
 });
 
-test("1440: the link stays in the meta line, once; the phone bar is hidden", async ({ page }) => {
-  const f = await open(page, "17", "dark", 1440);
-  const card = f.getByRole("main", { name: "Card" });
-  const btn = card.getByRole("button", { name: "Open review session" });
-  await expect(btn).toHaveCount(1);
-  await expect(card.locator("article header").getByRole("button", { name: "Open review session" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Back to the cards" })).toBeHidden();
-  await btn.click();
-  await expect.poll(() => opened(page)).toEqual(["sess-17"]);
+test("the history lists closed cards with notes and results", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3" });
+  const main = await loaded(frame);
+  await main.getByText("History").click();
+  const h = main.locator("[data-history]");
+  await expect(h).toContainText("Send back");
+  await expect(h).toContainText("Your note: The header overlaps on a narrow window.");
+  await expect(h).toContainText("Fixed in two commits.");
+  await expect(h).toContainText("Plan");
+});
+
+test("a card that changed since it was read: the worker's refusal shows", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3" });
+  const main = await loaded(frame);
+  // the worker's copy moved on, the page's has not yet
+  await page.evaluate(() => {
+    const h = (window as unknown as { __HARNESS: { full: Record<string, { updatedAt: string }> } }).__HARNESS;
+    h.full.w3.updatedAt = "2026-12-10T14:30:00Z";
+  });
+  await main.getByRole("button", { name: "Looks right" }).click();
+  await expect(main.getByText("The card changed since you read it; read it again before you click.")).toBeVisible();
+});
+
+test("a card cut to fit refuses clicks and says to open the session", async ({ page }) => {
+  const full = structuredClone(FULL);
+  full.w1.card!.cut = true;
+  const { frame } = await open(page, { link: "w1", data: { payload: deskPayload(), full } });
+  const main = card(frame);
+  await expect(main.getByText(/cut to fit the page; open the session to read it/).first()).toBeVisible();
+  await expect(main.getByRole("button", { name: "Approve plan" })).toBeDisabled();
+});
+
+test("a set aside item offers Bring back", async ({ page }) => {
+  const { frame } = await open(page, { link: "w10" });
+  const main = await loaded(frame);
+  await main.getByRole("button", { name: "Bring back" }).click();
+  await expect(main.getByRole("button", { name: "Start" })).toBeVisible();
+  expect((await actions(page, "decide")).at(-1)).toMatchObject({ key: "w10", action: "bring_back" });
+});
+
+test("Open session opens the item's session", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1" });
+  const main = await loaded(frame);
+  await main.locator("header").getByRole("button", { name: "Open session" }).click();
+  await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
+});
+
+test("read-only: no focus, buttons off", async ({ page }) => {
+  // a read-only page sends no focus: the item is in full only when the worker had it focused
+  const { frame } = await open(page, { link: "w1", readOnly: true, data: { payload: deskPayload("w1"), full: structuredClone(FULL) } });
+  await expect(card(frame).getByRole("button", { name: "Approve plan" })).toBeDisabled();
+  expect(await actions(page, "focus")).toEqual([]);
+});
+
+test("until the full card is here: the skeleton and no buttons, then the card's buttons", async ({ page }) => {
+  const { frame } = await open(page, { link: "w3", extra: { focusDelay: 1200 } });
+  const main = card(frame);
+  await expect(main.getByRole("status", { name: "Loading the full card" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Looks right" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Looks right" })).toBeVisible();
+  await expect(main.getByRole("status", { name: "Loading the full card" })).toHaveCount(0);
+  await main.getByRole("button", { name: "Looks right" }).click();
+  await expect.poll(async () => (await actions(page, "decide")).length).toBe(1);
 });

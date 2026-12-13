@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { FileText, Info, LoaderCircle, Pause, Play } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { age, arr, deskStatus, readingLine, when } from "../model";
+import { age, deskStatus, deskTitle, readingLine, when } from "../model";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
 import { Button, Msg, Popover } from "./ui";
@@ -49,14 +49,14 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
     .filter(Boolean)
     .join(". ");
   const { g } = d;
-  const parked = g.done.length + arr(p?.skips).length;
+  const parked = g.done.length;
   const stopped = o?.status === "blocked";
   // a phone has room for icons only: each keeps its name for touch and screen readers
   const phoneBtn = "max-sm:w-11 max-sm:px-0";
   const need = g.need.length;
   return (
     <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:flex-nowrap max-sm:gap-x-1.5">
-      <h1 className="sr-only">Review desk</h1>
+      <h1 className="sr-only">{p ? deskTitle(p) : "Desk"}</h1>
       {!p && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
       {p && (
         <button
@@ -89,7 +89,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
           type="button"
           disabled={!need}
           onClick={() => d.dispatch({ type: "select", key: g.need[0].key, view: true })}
-          title={`${need} need you, ${g.wait.length} in progress, ${parked} done or set aside`}
+          title={`${need} need you, ${g.wait.length} in progress, ${parked} done`}
           aria-label={need ? `${need} need you: open the first` : "Nothing needs you"}
           className={clsx(
             "inline-flex h-7 flex-none items-center gap-1.5 rounded-lg px-2 text-xs max-sm:hidden tap:h-11",
@@ -118,8 +118,8 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
             onClick={() => d.setPaused(!paused)}
             title={
               paused
-                ? `Paused at ${when(paused)}: the orchestrator gets no turns and no review session starts. Resume catches up.`
-                : "Pause: no orchestrator turns and no new review sessions; your clicks on cards still work"
+                ? `Paused at ${when(paused)}: the orchestrator gets no turns and no session starts. Resume catches up.`
+                : "Pause: no orchestrator turns and no new sessions; your clicks on cards still work"
             }
             aria-label={paused ? "Resume" : "Pause"}
           >
@@ -160,7 +160,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
               </Button>
             </div>
           )}
-          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new reviews. Your clicks on cards still work.</p>}
+          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your clicks on cards still work.</p>}
           <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
           {footer}
         </Popover>

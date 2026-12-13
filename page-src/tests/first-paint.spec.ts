@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { FULL, L, payloadFor } from "../harness/fixtures";
+import { FULL, payloadFor, PLUGIN } from "../harness/fixtures";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const THEMES = JSON.parse(readFileSync(here("../harness/aoe-themes.json"), "utf8"));
@@ -50,7 +50,7 @@ for (const os of ["dark", "light"] as const)
       await page.route("http://desk.test/desk.html", (r) =>
         r.fulfill({ contentType: "text/html", headers: { "content-security-policy": PAGE_CSP }, body: head }),
       );
-      const h = { payload: payloadFor("desk"), full: FULL, theme: THEMES[theme], ctx: { pluginId: "dev.njbrake.review-desk", link: L("17"), readOnly: false } };
+      const h = { payload: payloadFor("desk"), full: FULL, theme: THEMES[theme], ctx: { pluginId: PLUGIN, link: "w1", readOnly: false } };
       await page.addInitScript((x) => ((window as unknown as { __HARNESS: unknown }).__HARNESS = x), h);
       await page.goto("/host.html");
       await expect.poll(() => page.frames().some((f) => f.url().includes("desk.html"))).toBe(true);

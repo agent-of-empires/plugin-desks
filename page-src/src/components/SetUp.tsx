@@ -19,9 +19,8 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
         Set up your desk
       </h3>
       <p className="m-0 text-[13px] text-text-secondary">
-        The orchestrator asks a few questions: which repositories, which
-        requests, what to draft. Nothing is watched or reviewed until you agree
-        to the instructions it writes.
+        The orchestrator asks a few questions in its session and writes the
+        desk's instructions with you. Nothing starts until you agree to them.
       </p>
       {orch ? (
         <OpenSession

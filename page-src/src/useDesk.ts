@@ -1,8 +1,8 @@
 // React's view of the desk store.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { entries, groups, selOf } from "./model";
-import { fullCard, isReadOnly, type DeskStore } from "./store";
-import type { Card } from "./types";
+import { fullItem, isReadOnly, type DeskStore } from "./store";
+import type { Item } from "./types";
 
 export function useDesk(store: DeskStore) {
   const s = useSyncExternalStore(store.subscribe, store.get);
@@ -19,10 +19,11 @@ export function useDesk(store: DeskStore) {
     sel: selOf(s),
     ro: isReadOnly(s),
     dispatch: store.dispatch,
-    full: (key: string): Card | null => fullCard(s, key),
+    full: (key: string): Item | null => fullItem(s, key),
     decide: store.decide,
+    undo: store.undo,
+    intake: store.intake,
     openSession: store.openSession,
-    bringBack: store.bringBack,
     setPaused: store.setPaused,
     retryOrch: store.retryOrch,
     setFold: store.setFold,
