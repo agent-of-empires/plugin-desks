@@ -171,6 +171,7 @@ class WorkerContract(unittest.TestCase):
         env = {**os.environ, "DESK_DATA_DIR": str(data), "DESK_GH": str(ROOT / "tests" / "fake_gh.py"),
                "FAKE_GH_ROUTES": str(routes_file), "FAKE_GH_LOG": str(self.gh_log), "DESK_TICK": "0",
                "AOE_BIN": str(self.aoe), "FAKE_AOE_LOG": str(self.aoe_log), "DESK_AOE_DIR": str(self.aoe_dir),
+               "DESK_LEGACY_DIR": str(root / f"legacy-{self.id().rsplit('.', 1)[-1]}"),
                "DESK_NUDGE_GAP": "0", "DESK_BATCH": "0", "DESK_DISK_FLOOR_GB": "0",
                "AOE_PLUGIN_ID": "dev.njbrake.desks", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
         proc = subprocess.Popen([str(self.plugin / self.command[0]), *self.command[1:]], cwd=self.plugin, env=env,
@@ -324,6 +325,18 @@ class WorkerContract(unittest.TestCase):
         store = json.loads((data / "build" / "desk.json").read_text())
         self.assertEqual((store["items"]["w1"]["branch"], store["orch"]["session"]), (BRANCH, "orch-1"))
         self.assertEqual(oct((data / "build" / "desk.json").stat().st_mode & 0o777), "0o600")
+
+    def test_an_old_plugin_s_paused_desk_comes_across_paused(self):
+        # the host's own plugin data is never read in a test: DESK_LEGACY_DIR stands in for it
+        legacy = Path(self.tmp.name) / "legacy-paused"
+        (legacy / "dev.njbrake.build-desk").mkdir(parents=True)
+        (legacy / "dev.njbrake.build-desk" / "desk.json").write_text(json.dumps({"paused": ago(hours=2)}))
+        proc, host, data = self.start(DESK_LEGACY_DIR=str(legacy))
+        self.assertTrue(host.command("build.state", {}, "h-paused")["paused"])
+        self.assertTrue((data / "build" / "desk.json").is_file())
+        proc.stdin.close()
+        self.assertEqual(proc.wait(timeout=20), 0)
+        self.assertFalse(any(m.get("method") == "sessions.message.send" for m in host.lines))
 
     def test_exits_on_eof_at_once(self):
         proc, host, _ = self.start()

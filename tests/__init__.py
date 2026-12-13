@@ -5,6 +5,9 @@ import tempfile
 # artifact folders go to a scratch folder (the worker subprocesses inherit both)
 os.environ["AOE_BIN"] = "/usr/bin/false"
 os.environ["DESK_AOE_DIR"] = tempfile.mkdtemp(prefix="desk-aoe-")
+# nor the host's real plugin data: a desk imports its old plugin's folder from there on its first
+# start, so a machine with those plugins installed would import the maintainer's own desks
+os.environ["DESK_LEGACY_DIR"] = tempfile.mkdtemp(prefix="desk-legacy-")
 # test machines have small disks: no disk floor, except in the tests of the floor itself
 os.environ["DESK_DISK_FLOOR_GB"] = "0"
 
