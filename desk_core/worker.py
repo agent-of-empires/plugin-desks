@@ -29,7 +29,7 @@ from .facts import iso, ts
 from .gh import Gh, GhError, RateLimited, short_reason
 from .orchestrator import QUOTA_NOTE, Orchestrator, clip, session_title
 from .rpc import NAME, HostError, Transport, log
-from .slots import build_slots
+from .slots import PAGE_ID, build_slots
 from .state import build
 from .store import Store, data_dir
 
@@ -668,7 +668,7 @@ class Worker:
         payload = build(self.desk, {**data, "status": status}, focus, ctx=ctx, extra=extra,
                         recent=data.get("recent") or (), media=m and {"key": focus, "items": m["items"]},
                         buttons=lambda it: flow.buttons(self.desk, it))
-        self.send_state("page", "page", payload)
+        self.send_state("page", PAGE_ID, payload)
         self.push_slots()
 
     def push_slots(self):

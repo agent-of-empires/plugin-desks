@@ -108,6 +108,22 @@ class Manifest(unittest.TestCase):
         self.assertNotIn("..", page["entry"])
         self.assertTrue((ROOT / page["entry"]).is_file())
 
+    def test_worker_publishes_to_the_declared_slots(self):
+        """Every ui.state.set the worker sends names a [[ui]] entry (aoe refuses any other)."""
+        from desk_core.slots import PAGE_ID
+        from tests.base import Case
+        declared = {(u["slot"], u["id"]) for u in M["ui"]}
+        self.assertIn(("page", PAGE_ID), declared)
+        c = Case()
+        c.setUp()
+        try:
+            c.w.push()
+            sent = {(p["slot"], p["id"]) for m, p in c.calls if m == "ui.state.set"}
+            self.assertTrue(sent)
+            self.assertLessEqual(sent, declared)
+        finally:
+            c.tearDown()
+
     def test_page_is_self_contained_and_uses_the_bridge(self):
         html = (ROOT / M["ui"][0]["entry"]).read_text()
         self.assertNotRegex(html, r"<(script|img|link|iframe|video)[^>]+(src|href)=")
