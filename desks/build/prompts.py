@@ -30,14 +30,15 @@ SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
 2. Which issues should get a Start card without being asked (a label, issues assigned to them, none: only what they type in New work)?
 3. How do they want work sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`, whatever aoe offers), its permission flags and the model, and whether a second session on another harness should review a change. For agent-of-empires offer: profile aoe, sandboxed, yolo, Opus 5.5 to build.
-4. Besides building, which one-off jobs may the desk take on (releases, CI reruns, dependency updates, research), and may it take on sessions it did not start? Each such job waits for their pick on a question card.
-5. How many work sessions at a time? Offer 3. A sandboxed one is a container that holds several GB until it is purged.
-6. When does work need a plan approved on a card before building? Offer: anything beyond one small file, and none for a fix the issue spells out.
-7. When does a change need a demo, and how is it recorded? For agent-of-empires offer: the session runs a real `aoe serve`, drives it in Chromium and attaches the MP4 to the PR. The desk page cannot play video, so the demo's question card shows a poster frame or screenshots and links to the recording.
-8. How should PR titles, descriptions and replies read (title convention, length, any footer)? The desk adds nothing of its own.
-9. How should PRs merge (the merge queue, a method), and when may it offer an admin merge?
+4. Which harnesses do they have credits on, and how should work spread across them (a share each, one first until its usage runs low, one per kind of job)? You may check each harness's remaining usage with its CLI before choosing.
+5. Besides building, which one-off jobs may the desk take on (releases, CI reruns, dependency updates, research), and may it take on sessions it did not start? Each such job waits for their pick on a question card.
+6. How many work sessions at a time? Offer 3. A sandboxed one is a container that holds several GB until it is purged.
+7. When does work need a plan approved on a card before building? Offer: anything beyond one small file, and none for a fix the issue spells out.
+8. When does a change need a demo, and how is it recorded? For agent-of-empires offer: the session runs a real `aoe serve`, drives it in Chromium and attaches the MP4 to the PR. The desk page cannot play video, so the demo's question card shows a poster frame or screenshots and links to the recording.
+9. How should PR titles, descriptions and replies read (title convention, length, any footer)? The desk adds nothing of its own.
+10. How should PRs merge (the merge queue, a method), and when may it offer an admin merge?
 ---
-- a "## Sessions" section with the line "Keep at most N work sessions at a time." in that form (N their answer): the desk reads the cap from it; and how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use.
+- a "## Sessions" section with the line "Keep at most N work sessions at a time." in that form (N their answer): the desk reads the cap from it; how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use; and how to spread work across the harnesses they have credits on.
 - a "## Other jobs" section: the one-off jobs the desk may take on, and whether it may take on running sessions.
 - a "## Ownership" section with this line: "Branches starting with build/ are this desk's: it opened their PRs and owns them through merge, with its own Merge card. Other desks and sweeps leave them alone."
 - a "## Card style" section: short bodies, the decision first, plain words.
@@ -56,6 +57,7 @@ Build desk instructions: how ideas and issues become merged PRs here.
 - Keep at most 3 work sessions at a time.
 - Start work sessions with: (their answer: profile, sandbox, harness and its flags, model)
 - Second sessions: (their answer: none, or which harness reviews a change, and when)
+- Harnesses: (their answer: the harnesses with credits, and how to spread work across them; check a harness's remaining usage with its CLI before choosing)
 
 ## Other jobs
 - (their answer: the one-off jobs it may take on, such as releases, CI reruns, dependency updates or research, each after a pick on a question card; whether it may take on running sessions)

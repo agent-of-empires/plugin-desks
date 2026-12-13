@@ -99,7 +99,7 @@ def state(w, p):
         **({"skips": data["skips"]} if w.desk.skip_kinds else {}),
         **({"factCards": data["factCards"]} if fact_kinds(w.desk) else {}),
         "items": items, **({"hidden": hidden} if hidden else {}),
-        "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
+        "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
         "purge": w.to_purge(), "disk": w.disk(), "pending": len(o["events"]) + len(o["notes"]),
         "github": {"lastPass": st.get("lastPass"), "reading": bool(st.get("reading")), "quota": st.get("github"),

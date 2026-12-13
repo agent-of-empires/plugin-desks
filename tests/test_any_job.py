@@ -1,6 +1,7 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a question card that relays
-a pick and its note to the session it names, the cap counting taken-on sessions, and stores from before all this loading as they were."""
+a pick and its note to the session it names, the cap counting taken-on sessions, the sessions by
+tool, and stores from before all this loading as they were."""
 import io
 import json
 
@@ -109,6 +110,17 @@ class Adopt(Case):
         self.assertFalse(out["ok"])
         self.assertIn("session limit, 3 sessions count toward the cap of 3", out["error"])
 
+    def test_state_lists_the_sessions_by_tool(self):
+        self.started(tool="claude")
+        self.adopt(key="w1")
+        self.adopt(sid="A2", title="other job")
+        self.w.session_status("A1", "Running")
+        self.w.session_status("A2", "Idle")
+        by = self.run_("state")["byTool"]
+        self.assertEqual({t: (v["running"], v["total"]) for t, v in by.items()}, {"claude": (0, 1), "mytool": (1, 2)})
+        a1 = next(x for x in by["mytool"]["sessions"] if x["id"] == "A1")
+        self.assertEqual((a1["key"], a1["profile"], a1["status"]), ("w1", "other", "Running"))
+        self.assertTrue(a1["since"])
 
 
 class Question(Case):

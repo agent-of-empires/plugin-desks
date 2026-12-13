@@ -1000,6 +1000,21 @@ class Worker:
                 x[f] = True
         return out
 
+    def by_tool(self):
+        """The tracked sessions by harness (aoe's tool), for the orchestrator to spread work across
+        them as the instructions say: per tool how many are running now and how many it tracks,
+        and per session its profile, start time and last aoe status. Nothing here limits a tool."""
+        out = {}
+        for sid, s in self.store.data["sessions"].items():
+            t = out.setdefault(s.get("tool") or "unrecorded", {"running": 0, "total": 0, "sessions": []})
+            status = s.get("lastStatus") or ""
+            t["total"] += 1
+            t["running"] += status == "Running"
+            t["sessions"].append({k: v for k, v in {
+                "id": sid, "key": s.get("key") or s.get("card"), "profile": self.profile_of(sid) or "default",
+                "since": s.get("created"), "status": status or None}.items() if v})
+        return out
+
     def counted_sessions(self):
         """Sessions toward the cap: every one the desk started until it is purged, trashed ones
         too; archived and snoozed ones and the orchestrator do not count."""

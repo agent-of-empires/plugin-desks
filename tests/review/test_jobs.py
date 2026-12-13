@@ -83,6 +83,8 @@ class Jobs(unittest.TestCase):
         self.assertEqual((key, out["role"], sorted(out["results"])), ("j1", "job", ["question", "result"]))
         self.assertTrue(out["send"].startswith("aoe -p other send A1 "), out["send"])
         self.assertEqual(self.w.counted_sessions(), 2)  # the orchestrator and the taken-on session
+        by = self.run_("state")["byTool"]
+        self.assertEqual((by["mytool"]["total"], by["mytool"]["sessions"][0]["profile"]), (1, "other"))
         (row,) = [x for x in self.w.desk_sessions() if x["id"] == "A1"]
         self.assertEqual((row["key"], row["role"], row["profile"]), ("j1", "job", "other"))
         # its result files, as on any desk

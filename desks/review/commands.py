@@ -133,7 +133,7 @@ def state(w, p):
         "orchestrator": {"session": o["session"], "status": o["status"]},
         "order": o["order"], "skips": data["skips"],
         "cards": cards, **({"hidden": hidden} if hidden else {}), **({"items": jobs} if jobs else {}),
-        "sessions": sessions, "sessionsCounted": w.counted_sessions(),
+        "sessions": sessions, "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
         "purge": w.to_purge(), "disk": w.disk(),
         "pending": len(o["events"]) + len(o["notes"]),
