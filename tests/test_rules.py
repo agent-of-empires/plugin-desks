@@ -1,24 +1,23 @@
-"""The orchestrator keeps the desk instructions: desk.instructions.put saves them at once; the
+"""The orchestrator keeps the desk instructions: build.instructions.put saves them at once; the
 maintainer's restores reach the orchestrator's events with their diff and the text; the history
 keeps the last 50 versions."""
 import unittest
 
-from review_desk import commands, rules
-from review_desk.config import INSTRUCTIONS_MAX
-from tests import test_worker as tw
+from desk_core import commands, rules
+from desk_core.config import INSTRUCTIONS_MAX
+from tests.base import Case
 
 RULES = "## What to watch\n- acme/widgets only."
 
 
 class Rules(unittest.TestCase):
     def setUp(self):
-        tw.Glue.setUp(self)
-        self.addCleanup(self.tmp.cleanup)
+        Case.setUp(self)
         self.w.store.data["watch"] = ["acme/widgets"]
         self.w.store.data["orch"]["session"] = "orch-1"
 
     def put(self, params):
-        return commands.run(self.w, "desk.instructions.put", params)
+        return commands.run(self.w, "build.instructions.put", params)
 
     def history(self):
         return self.w.store.data.get("rulesHistory") or []
@@ -32,14 +31,14 @@ class Rules(unittest.TestCase):
         self.assertIn("+- acme/widgets only.", v["diff"])
         # no rules_changed event back to the orchestrator: it wrote them
         self.assertFalse([e for e in self.w.store.data["orch"]["events"] if e["type"] == "rules_changed"])
-        with open(commands.run(self.w, "desk.brief", {})["file"]) as f:
+        with open(commands.run(self.w, "build.brief", {})["file"]) as f:
             self.assertIn(RULES, f.read())
         self.assertIn("the same text", self.put({"text": RULES, "why": "again"})["note"])
 
     def test_bad_or_oversized_instructions_are_not_saved_and_it_hears_why(self):
         self.assertIn("over the 32 KB limit", self.put({"text": "x" * (INSTRUCTIONS_MAX + 1), "why": "big"})["error"])
         self.assertIn('expected {"text"', self.put({"why": "no text"})["error"])
-        self.assertEqual(self.w.store.data["instructions"], "Test desk rules.")
+        self.assertTrue(self.w.store.data["instructions"].startswith("Test desk rules."))
 
     def test_restore_is_a_version_and_reaches_its_events_with_the_reason_and_text(self):
         self.put({"text": RULES, "why": "Only widgets"})
@@ -52,7 +51,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.w.store.data["instructions"], RULES)
         v = self.history()[-1]
         self.assertEqual((v["by"], v["kind"], v["why"]), ("you", "restore", "Restored version 1: Back to widgets only"))
-        out = commands.run(self.w, "desk.events", {})
+        out = commands.run(self.w, "build.events", {})
         ev = [e for e in out["events"] if e["type"] == "rules_changed"][-1]
         self.assertEqual((ev["kind"], ev["why"]), ("restore", "Restored version 1: Back to widgets only"))
         self.assertIn("-- And gadgets.", ev["diff"])
@@ -73,9 +72,9 @@ class Rules(unittest.TestCase):
         self.assertIn("+- rule 54", ins["version"]["diff"])
 
     def test_the_brief_says_the_orchestrator_keeps_the_rules(self):
-        from review_desk.orchestrator import RULES as BRIEF
+        from desk_core.orchestrator import RULES as BRIEF
         for needle in ("you keep them", "change only what was asked", "merge or drop stale rules", "under 32 KB",
-                       "rules_changed", "Change with the orchestrator", "desk.instructions.put"):
+                       "rules_changed", "Change with the orchestrator", "{P}.instructions.put"):
             self.assertIn(needle, BRIEF)
 
 

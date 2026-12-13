@@ -7,26 +7,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from review_desk.config import Config
-from review_desk.rpc import HostError
-from review_desk.store import VERSION, Store
-from review_desk.worker import Worker
+from build_desk import DESK
+from desk_core.config import Config
+from desk_core.rpc import HostError
+from desk_core.store import VERSION, Store
+from desk_core.worker import Worker
 from tests.helpers import REPO, FakeGh
 
 
 class UnreadableStore(unittest.TestCase):
     def test_a_store_that_does_not_parse_is_set_aside_and_the_worker_starts(self):
-        for text in ('{"cards": {"x"', "null", "[]", '"s"', '{"cards": null, "workers": [], "orch": 3, "status": null}',
+        for text in ('{"items": {"x"', "null", "[]", '"s"', '{"items": null, "sessions": [], "orch": 3, "status": null}',
                      '{"version": "3", "orch": {"events": null, "old": {}}}'):
             with tempfile.TemporaryDirectory() as d:
                 path = os.path.join(d, "desk.json")
                 with open(path, "w") as f:
                     f.write(text)
                 s = Store(path)
-                self.assertEqual((s.data["cards"], s.data["workers"]), ({}, {}), text)
+                self.assertEqual((s.data["items"], s.data["sessions"]), ({}, {}), text)
                 self.assertEqual((s.data["orch"]["events"], s.data["orch"]["old"]), ([], []), text)
                 self.assertIsInstance(s.data["version"], int)
-                Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=s)  # does not raise
+                Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=s)  # does not raise
                 kept = [n for n in os.listdir(d) if n.startswith("desk.json.unreadable-")]
                 parses = True
                 try:
@@ -54,7 +55,7 @@ class HostErrors(unittest.TestCase):
 
 class CardVersions(unittest.TestCase):
     def test_two_changes_in_one_second_are_two_versions(self):
-        from review_desk.worker import stamp
+        from desk_core.worker import stamp
         got = [stamp() for _ in range(50)]
         self.assertEqual(len(set(got)), 50)
         self.assertEqual(got, sorted(got))
@@ -68,7 +69,7 @@ class NothingToWatch(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.gh = FakeGh()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"repo": "acme/widgets", "maintainer": "alice"})
         self.projects, self.calls = [], []
 
@@ -122,7 +123,7 @@ class Blocked(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"repo": "acme/widgets", "maintainer": "alice"})
         self.calls, self.spawned = [], []
 
@@ -166,7 +167,7 @@ class Settings(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"repo": "acme/widgets", "maintainer": "alice"})
         self.values, self.calls, self.refuse_get, self.spawned = {}, [], False, []
 
@@ -193,7 +194,7 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Desk brain", "-g", "Review desk", "--terminal-view",
+        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Desk brain", "-g", "Build desk", "--terminal-view",
                                     "--tool", "claude", "--extra-args", "--permission-mode plan --model opus", "-l"])
 
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):
@@ -230,31 +231,20 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.assertEqual(self.w.settings["orchestrator_model"], "big-2")
 
-    def test_the_legacy_import_reads_only_the_old_keys(self):
-        self.values = {"orchestrator_model": "big-2", "desk_instructions": "be brief"}
-        self.w.store.data["instructions"] = None
-        self.w.import_legacy()
-        keys = [p["key"] for m, p in self.calls if m == "config.get"]
-        self.assertEqual(set(keys) & {"orchestrator_agent", "orchestrator_model", "orchestrator_mode",
-                                      "orchestrator_dir", "orchestrator_sandbox"}, set())
-        self.assertEqual(self.w.store.data["instructions"], "be brief")
-        self.w.read_settings()
-        self.assertEqual(self.w.settings["orchestrator_model"], "big-2")
-
-
 
 class AoeDir(unittest.TestCase):
     """aoe 1.28's data folder, which holds each session's artifact folder."""
 
     def test_linux_uses_xdg_and_macos_falls_back_to_the_legacy_folder(self):
-        from review_desk.config import aoe_app_dir
+        from desk_core.config import aoe_app_dir
         with tempfile.TemporaryDirectory() as home:
             self.assertEqual(aoe_app_dir({}, home, macos=False), Path(home) / ".config" / "agent-of-empires")
             self.assertEqual(aoe_app_dir({"XDG_CONFIG_HOME": "/x"}, home, macos=False), Path("/x/agent-of-empires"))
             self.assertEqual(aoe_app_dir({}, home, macos=True), Path(home) / ".agent-of-empires")
             (Path(home) / ".config" / "agent-of-empires").mkdir(parents=True)
             self.assertEqual(aoe_app_dir({}, home, macos=True), Path(home) / ".config" / "agent-of-empires")
-            self.assertEqual(aoe_app_dir({"REVIEW_DESK_AOE_DIR": "/t"}, home, macos=True), Path("/t"))
+            self.assertEqual(aoe_app_dir({"DESK_AOE_DIR": "/t"}, home, macos=True), Path("/t"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,8 @@
-"""GitHub access through the gh CLI: REST, plus one GraphQL read (`graphql`) that fills a
-first read of PRs the desk has no facts for, and `gh pr merge`.
+"""GitHub access through the gh CLI: REST, GraphQL reads (`graphql`), `gh pr merge` and
+`gh pr ready`.
 
-Reads go through `get`; every write goes through `write` or `merge`, which only the
-decisions module calls, and only on a `decide` from the page.
+Reads go through `get`; every write goes through `write`, `merge` or `ready`, which only a
+desk's effect commands call, carrying out a decision from the page.
 
 Reads are conditional: each answer's ETag is kept and sent back as If-None-Match, and a
 304 Not Modified (which GitHub does not count against the rate limit) returns the kept
@@ -67,7 +67,7 @@ def short_reason(msg):
 
 class Gh:
     def __init__(self, binary=None, runner=None, executor=None, clock=time.time):
-        self.binary = binary or os.environ.get("REVIEW_DESK_GH", "gh")
+        self.binary = binary or os.environ.get("DESK_GH", "gh")
         self.runner = runner or self._run
         self.executor = executor or self._exec
         self.clock = clock
@@ -272,3 +272,7 @@ class Gh:
         bypasses branch protection (only desk.merge.admin passes it)."""
         return self.runner(["pr", "merge", str(number), "-R", repo, "--match-head-commit", head,
                             *([f"--{how}"] if how else []), *(["--admin"] if admin else [])]).strip()
+
+    def ready(self, repo, number):
+        """Mark a draft PR ready for review (REST has no endpoint for it)."""
+        return self.runner(["pr", "ready", str(number), "-R", repo]).strip()

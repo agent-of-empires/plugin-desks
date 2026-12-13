@@ -1,89 +1,288 @@
-"""What protects a decision, checked by the guarded commands (commands.py desk.post.*, desk.merge,
-desk.merge.admin, desk.runs.approve) before GitHub is written to:
+"""Decisions: a click records one on the item's card; the orchestrator takes it and carries it out
+with the desk's effect commands, one per effect, each passing the core's checks here and then the
+desk's own guard. Nothing reaches GitHub from a click.
 
-- the effect is one the decision asked for, in its order (plan_of): an approve never merges, a
-  merge needs a merge decision, an admin merge its own click;
-- with no note, the text posted is the text the card showed (shown_text);
-- only the runs the maintainer ticked (picked_runs);
-- an admin merge carries the reason and the rule it bypasses that the card showed (admin_reason).
+The core's checks: the action is one the card's kind declares and offers now; the click saw the
+card as it is; a required note, switch or choice is there; an effect runs only for a decision that
+asks for it, after the ones before it, once. With no note the text posted is the text the card
+showed (shown_text)."""
+import json
 
-The head, a close, and anything new on GitHub since the card (a change request, a comment) are
-re-checked against GitHub by decisions.py. Posting style (length, words, sign-off) is the
-person's, in the desk instructions; the orchestrator checks a text against it, code never does.
-"""
-from .decisions import EVENTS
+from .desk import Done, Pending, Refused, Retry
+from .facts import iso
 
-
-class Refused(Exception):
-    """The decision does not allow this; nothing was written."""
+ENDED = ("done", "dropped")
+BUSY = ("decided", "working")
 
 
-# A decision's effects, in the order they run: each is one guarded command. The decision allows
-# these and nothing else.
-EFFECT_COMMAND = {"dismiss": "desk.post.dismiss", "review": "desk.post.review", "comment": "desk.post.comment",
-                  "close": "desk.post.close", "merge": "desk.merge", "admin": "desk.merge.admin",
-                  "runs": "desk.runs.approve"}
-COMMENT_ACTIONS = ("post_decline", "issue_reply", "issue_ready", "issue_close", "stale_nudge", "stale_close")
+class CommandError(Exception):
+    def __init__(self, msg, **extra):
+        super().__init__(msg)
+        self.extra = extra
 
 
-def plan_of(d):
-    """[(effect, who)] the decision asks for."""
-    a = d.get("action")
-    dismiss = [("dismiss", x) for x in d.get("dismiss") or []]
-    if a == "approve_queue":  # the approval first, then the merge checks and the queue
-        return dismiss + [("review", None), ("merge", None)]
-    if a == "merge_admin":  # only this click: a merge decision never becomes one
-        return [("admin", None)]
-    if a in EVENTS:
-        return dismiss + [("review", None)]
-    if a == "dismiss_stale":
-        return dismiss
-    if a in COMMENT_ACTIONS:
-        return [("comment", None)] + ([("close", None)] if a in ("issue_close", "stale_close") else [])
-    if a == "merge":
-        return [("merge", None)]
-    if a == "ci_approve":
-        return [("runs", None)]
-    return []
+def buttons(desk, item):
+    """The card's buttons now, for the page and for checking a click: the kind's offered ones, a
+    choice button once per card choice."""
+    c = item.get("card") or {}
+    k = desk.kind(c.get("kind"))
+    if not k:
+        return []
+    out = []
+    for b in k.buttons:
+        if not b.offered(item):
+            continue
+        if b.choice:
+            for ch in c.get("choices") or []:
+                out.append({**b.page(item), "choice": ch["id"], "label": f"{b.label} {ch['label']}".strip()})
+        else:
+            out.append(b.page(item))
+    return out
 
 
-def canon(inline):
-    try:
-        return [(str(x["path"]), int(x["line"]), str(x["text"]).strip()) for x in inline or []]
-    except (KeyError, TypeError, ValueError):
-        raise Refused('inline: a list of {"path", "line", "text"}') from None
+def button(desk, item, action):
+    k = desk.kind((item.get("card") or {}).get("kind"))
+    return next((b for b in (k.buttons if k else []) if b.action == action and b.offered(item)), None)
 
 
-def shown_text(d, field, sent, shown):
-    """The text to post: the card's, unchanged, without a note; the orchestrator's adjustment
-    with one."""
+def seen_current(item, seen):
+    """The click names the card version it came from; a change since makes it stale."""
+    if not isinstance(seen, dict):
+        return False
+    head = ((item.get("card") or {}).get("head") or "")[:7]
+    return str(seen.get("updatedAt") or "") == str(item.get("updatedAt") or "") and str(seen.get("head7") or "") == head
+
+
+def why_not(desk, item, params):
+    """Why a click does not record a decision, in the maintainer's words, or None."""
+    st = item.get("state")
+    action = str(params.get("action") or "")
+    if st in BUSY:
+        return ("Nothing done: it is queued for the orchestrator; Undo it first to change it." if st == "decided"
+                else "Nothing done: the orchestrator is carrying out your decision now.")
+    if st in ENDED:
+        return "Nothing done: this work has ended."
+    if st == "set_aside":
+        return "Nothing done: it is set aside. Bring it back first."
+    if st not in ("open", "failed") or not item.get("card"):
+        return "Nothing done: there is no card to decide on now."
+    b = button(desk, item, action)
+    if not b:
+        return f"Nothing done: this card offers no {action or 'such'} button now; reload the page."
+    if not seen_current(item, params.get("seen")):
+        return "The card changed since you read it; read it again before you click."
+    note = str(params.get("reason") or "").strip()
+    if b.note == "required" and not note:
+        return "Write your note first."
+    if b.choice and str(params.get("choice") or "") not in {c["id"] for c in item["card"].get("choices") or []}:
+        return "Nothing done: pick one of the card's options."
+    ticks = params.get("ticks")
+    if ticks is not None and (not isinstance(ticks, list)
+                              or not set(map(str, ticks)) <= {t["id"] for t in item["card"].get("ticks") or []}):
+        return "Nothing done: the ticked rows are not the card's; reload the page."
+    if b.switch and not (params.get("switches") or {}).get(action):
+        return "Nothing done: turn the switch on first."
+    if (item.get("card") or {}).get("cut"):
+        return "Nothing done: the card was cut to fit the page; open the session to read it."
+    return None
+
+
+def snapshot(card):
+    """What the card showed, which the decision is bound to (media are the page's, not the guard's)."""
+    return {k: v for k, v in card.items() if k not in ("media",)}
+
+
+def record(w, item, params):
+    """The click as a decision on the card: decided, Queued, the orchestrator told at once."""
+    action = str(params.get("action"))
+    note = str(params.get("reason") or "").strip()
+    c = item["card"]
+    b = button(w.desk, item, action)
+    d = {"action": action, "at": iso(w.now()), "version": item.get("updatedAt"), "head": c.get("head"),
+         "asOf": c.get("asOf"), "was": item.get("state"), "card": snapshot(c), "effects": []}
+    if b.choice:
+        ch = next(x for x in c.get("choices") or [] if x["id"] == str(params.get("choice")))
+        d["choice"] = {"id": ch["id"], "label": ch["label"], "text": ch.get("text") or ""}
+    if note:
+        d["note"] = note[:2000]
+    if isinstance(params.get("ticks"), list):
+        d["ticks"] = [str(x) for x in params["ticks"] if x][:50]
+    if b.switch:
+        d["switch"] = True
+    item.update({"state": "decided", "decision": d, "result": None, "updatedAt": w.stamp()})
+    w.orch.event({"type": "decided", "key": item["key"], "action": action,
+                  **({"choice": d["choice"]["id"]} if d.get("choice") else {}), **({"note": note[:600]} if note else {})})
+
+
+def undo(w, item):
+    if item.get("state") != "decided":
+        return "Too late to undo: the orchestrator is carrying it out." if item.get("state") == "working" else "Nothing to undo."
+    was = (item.get("decision") or {}).get("was") or "open"
+    item.update({"state": was if was in ("open", "failed") else "open", "decision": None, "updatedAt": w.stamp()})
+    w.orch.event({"type": "undone", "key": item["key"]}, wake=False)
+    return None
+
+
+def plan_of(desk, d):
+    return list(desk.plans.get(d.get("action")) or [])
+
+
+def steps(desk, item, d):
+    done = {e["effect"] for e in d.get("effects") or [] if e.get("ok")}
+    out = []
+    for eid in plan_of(desk, d):
+        x = {"command": desk.effect(eid).command, "params": {"key": item["key"]}}
+        if eid in done:
+            x["done"] = True
+        out.append(x)
+    return out
+
+
+def take(w, p):
+    """decided -> working: answers with what the maintainer decided, the card as it showed and the
+    commands to run."""
+    item = w.item(p)
+    key, st = item["key"], item.get("state")
+    if st == "working" and p.get("resume") is True:
+        pass
+    elif st == "working":
+        raise CommandError(f"{key} is being carried out already (taken {(item.get('decision') or {}).get('takenAt')}); "
+                           'send "resume": true if no one else is carrying it out')
+    elif st != "decided":
+        raise CommandError(f"{key} has no decision waiting (it is {st}): the maintainer may have undone it")
+    d = item["decision"]
+    if st == "decided":
+        d["takenAt"] = iso(w.now())
+        item.update({"state": "working", "updatedAt": w.stamp()})
+    out = {"ok": True, "key": key, "kind": d["card"].get("kind"), "action": d["action"], "head": d.get("head"),
+           "steps": steps(w.desk, item, d), "note": d.get("note") or None, "shown": d["card"].get("shown") or {},
+           "effects": d.get("effects") or []}
+    for k in ("choice", "ticks", "switch"):
+        if d.get(k):
+            out[k] = d[k]
+    out["what"] = ("the maintainer's note is their instruction: re-check, apply it, show the result with dry, then run it"
+                   if d.get("note") else "no note: carry out what the card showed, unchanged; dry-run each step first")
+    return out
+
+
+def fail(w, p):
+    """The orchestrator could not carry it out: the card fails with why."""
+    item = w.item(p)
+    if item.get("state") not in BUSY:
+        raise CommandError(f"{item['key']} has no decision being carried out (it is {item.get('state')})")
+    why = " ".join(str(p.get("why") or "").split())[:600]
+    if not why:
+        raise CommandError("why: say in a line or two why it could not be done")
+    if item["key"] in w.deciding:
+        raise CommandError(f"{item['key']}: a command on it is running now")
+    failed(w, item, item["decision"], why)
+    return {"ok": True, "key": item["key"], "state": "failed"}
+
+
+def failed(w, item, d, why):
+    done = [e["line"] for e in d.get("effects") or [] if e.get("ok")]
+    item.update({"state": "failed", "result": why + (f" Done before that: {'; '.join(done)}." if done else ""),
+                 "updatedAt": w.stamp()})
+
+
+def shown_text(d, field, sent):
+    """The text to post: the card's, unchanged, without a note; the orchestrator's adjustment with one."""
+    shown = ((d.get("card") or {}).get("shown") or {}).get(field)
     if sent is None:
-        return shown
-    if not d.get("note"):
-        same = canon(sent) == canon(shown) if field == "inline" else str(sent).strip() == str(shown or "").strip()
-        if not same:
-            raise Refused(f"{field}: with no note from the maintainer the {field} posted is the one the card "
-                          "showed; leave it out or send it unchanged; nothing posted")
-    return sent
+        return shown, False
+    same = json.dumps(sent, sort_keys=True) == json.dumps(shown, sort_keys=True) if not isinstance(sent, str) \
+        else str(sent).strip() == str(shown or "").strip()
+    if not d.get("note") and not same:
+        raise CommandError(f"{field}: with no note from the maintainer the {field} posted is the one the card showed; "
+                           "leave it out or send it unchanged; nothing posted")
+    return sent, not same
 
 
-def picked_runs(d, asked):
-    """The PRs whose runs to approve: every one the maintainer ticked, and no other."""
-    picked = [str(x) for x in d.get("picks") or []]
-    asked = [str(x) for x in asked] if isinstance(asked, list) else picked
-    extra = [x for x in asked if x not in picked]
-    if extra:
-        raise Refused(f"the maintainer did not tick {', '.join('#' + x for x in extra)} (ticked: "
-                      f"{', '.join('#' + x for x in picked)}); nothing approved")
-    if sorted(asked) != sorted(picked):
-        raise Refused(f"approve every PR the maintainer ticked in one call: {', '.join('#' + x for x in picked)}")
-    return picked
+def deciding(w, p, effect):
+    item = w.item(p)
+    key, d = item["key"], item.get("decision") or {}
+    if item.get("state") == "decided":
+        raise CommandError(f"{key}: take the decision first with {w.desk.prefix}.decision.take")
+    if item.get("state") != "working":
+        raise CommandError(f"{key} has no decision being carried out (it is {item.get('state')})")
+    if key in w.deciding:
+        raise CommandError(f"{key}: another command on it is running now")
+    plan = plan_of(w.desk, d)
+    if effect.id not in plan:
+        names = ", ".join(w.desk.effect(e).command for e in plan) or "nothing"
+        raise CommandError(f"the maintainer decided {d.get('action')}; it asks for no {effect.command} (it asks for "
+                           f"{names}); nothing done")
+    done = {e["effect"]: e for e in d.get("effects") or [] if e.get("ok")}
+    if effect.id in done:
+        raise CommandError(f"done already: {done[effect.id].get('line')}")
+    for e in plan[:plan.index(effect.id)]:
+        if e not in done:
+            raise CommandError(f"run {w.desk.effect(e).command} first, as the decision orders")
+    return item, d
 
 
-def admin_reason(d):
-    """(why, bypasses) the card showed for an admin merge, both said, or Refused."""
-    adm = (d.get("shown") or {}).get("admin") or {}
-    why, bypasses = str(adm.get("why") or "").strip(), str(adm.get("bypasses") or "").strip()
-    if not why or not bypasses:
-        raise Refused("the card gave no reason for an admin merge, or no rule it bypasses; nothing merged")
-    return why, bypasses
+def effect_command(effect):
+    """The command for one effect: the core's checks, then the desk's guard and write."""
+    def run(w, p):
+        item, d = deciding(w, p, effect)
+        dry = p.get("dry") is True
+        w.deciding.add(item["key"])
+        try:
+            out = effect.run(w, item, d, p, dry)
+        except Refused as e:
+            failed(w, item, d, str(e))
+            return {"ok": False, "key": item["key"], "state": "failed", "error": str(e),
+                    "note": "the card failed with this reason; nothing more to do for this decision"}
+        except Retry as e:
+            raise CommandError(f"{e}. Try again, or fail the decision with {w.desk.prefix}.decision.fail") from None
+        finally:
+            w.deciding.discard(item["key"])
+        if isinstance(out, str):
+            out = Done(out)
+        if dry:
+            return {"ok": True, "dry": True, "key": item["key"], "would": out.line,
+                    **({"text": out.text} if out.text is not None else {}), **out.answer}
+        if isinstance(out, Pending):
+            item["updatedAt"] = w.stamp()
+            return {"ok": True, "key": item["key"], "line": out.line, "pending": True, **out.answer}
+        return {**complete(w, item, d, effect.id, out), **out.answer}
+    return run
+
+
+def complete(w, item, d, eid, out):
+    """An effect ran: recorded on the decision, and the decision finished once all of its plan has."""
+    e = {"effect": eid, "ok": True, "line": out.line, "at": iso(w.now())}
+    if out.text is not None:
+        e["text"] = out.text
+    if out.changed:
+        e["changed"] = True
+    d["effects"] = (d.get("effects") or []) + [e]
+    item["updatedAt"] = w.stamp()
+    left = [s for s in steps(w.desk, item, d) if not s.get("done")]
+    res = {"ok": True, "key": item["key"], "line": out.line, "next": [s["command"] for s in left]}
+    if not left:
+        finish(w, item, d)
+        res["state"] = item["state"]
+    return res
+
+
+def finish(w, item, d):
+    """Every effect ran: the card closes into the item's history with what was done, and the desk
+    says where the item goes."""
+    effects = d.get("effects") or []
+    result = ". ".join(e["line"].rstrip(".") for e in effects) + "." if effects else "Done."
+    for e in effects:
+        if e.get("changed") and e.get("text") is not None:
+            result += f"\n\nPosted text ({e['effect']}, adjusted to your note):\n\n{e['text']}"
+    close_card(w, item, d, result)
+    item.update({"state": "active", "result": result, "updatedAt": w.stamp()})
+    w.desk.finished(w, item, d)
+
+
+def close_card(w, item, d, result):
+    c = item.get("card") or {}
+    item.setdefault("history", []).append({
+        "kind": c.get("kind"), "n": c.get("n"), "action": (d or {}).get("action"),
+        **({"choice": d["choice"]["label"]} if (d or {}).get("choice") else {}),
+        "note": (d or {}).get("note") or "", "result": result or "", "at": iso(w.now())})
+    item.update({"card": None, "decision": None})

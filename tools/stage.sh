@@ -10,4 +10,5 @@ mkdir -p "$HERE/dist/page" "$HERE/dist/scripts"
 cp "$HERE/aoe-plugin.toml" "$HERE/README.md" "$HERE/LICENSE" "$HERE/dist/"
 cp "$HERE/page/desk.html" "$HERE/dist/page/"
 cp "$HERE/scripts/write_worker_launcher.py" "$HERE/dist/scripts/"
-rsync -a --exclude __pycache__ "$HERE/review_desk" "$HERE/dist/"
+# the desk and the core it is declared on: each desk's dist/ carries its own copy of desk_core
+rsync -a --exclude __pycache__ "$HERE/build_desk" "$HERE/desk_core" "$HERE/dist/"

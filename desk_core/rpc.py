@@ -8,11 +8,12 @@ import os
 import sys
 import threading
 
-CALL_TIMEOUT = float(os.environ.get("REVIEW_DESK_CALL_TIMEOUT", "60"))
+CALL_TIMEOUT = float(os.environ.get("DESK_CALL_TIMEOUT", "60"))
+NAME = ["desk"]  # the log prefix: the desk's name, set at start
 
 
 def log(*a):
-    print("review-desk:", *a, file=sys.stderr, flush=True)
+    print(NAME[0] + ":", *a, file=sys.stderr, flush=True)
 
 
 class HostError(Exception):

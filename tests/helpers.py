@@ -3,8 +3,8 @@ import re
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-from review_desk.gh import GhError
-from review_desk.config import Config
+from desk_core.gh import GhError
+from desk_core.config import Config
 
 REPO = "acme/widgets"
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
@@ -30,7 +30,11 @@ class FakeGh:
     def __init__(self, routes=None):
         self.routes = {norm(k): v for k, v in (routes or {}).items()}
         self.reads, self.writes, self.merges = [], [], []
-        self.write_errors = {}  # path -> the GhError message a write there fails with
+        self.write_errors = {}  # path -> the GhError a write there fails with (a message or a GhError)
+        self.answers = {}  # path -> what a write there answers
+        self.gql = None  # graphql(query, variables) -> data
+        self.readied = []
+        self.rate = {}
         self.etags = OrderedDict()  # kept answers, as Gh keeps them (FakeGh sends no conditional reads)
         self.stats = {"requests": 0, "not_modified": 0, "graphql": 0, "graphql_points": 0}
         self.progress = None
@@ -63,9 +67,18 @@ class FakeGh:
 
     def write(self, method, path, body=None):
         if path in self.write_errors:
-            raise GhError(self.write_errors[path])
+            e = self.write_errors[path]
+            raise e if isinstance(e, GhError) else GhError(e)
         self.writes.append((method, path, body))
-        return {"id": 99}
+        return self.answers.get(path, {"id": 99})
+
+    def graphql(self, query, variables=None):
+        self.stats["graphql"] += 1
+        return self.gql(query, variables) if self.gql else {}
+
+    def ready(self, repo, number):
+        self.readied.append((repo, number))
+        return ""
 
     def merge(self, repo, number, head, how=None, admin=False):
         self.merges.append((repo, str(number), head, *([how] if how else []), *(["admin"] if admin else [])))
@@ -107,68 +120,9 @@ def issue(n, author="stranger", created=None, comments=0, labels=(), assignees=(
 
 
 def cfg(**kw):
-    return Config({"repo": REPO, "maintainer": "alice", **kw})
+    return Config({"maintainer": "alice", **kw})
 
 
 def empty_data():
-    from review_desk.store import empty
+    from desk_core.store import empty
     return empty()
-
-
-def footer(kind="review"):
-    """A sign-off line some setups add to posted text: test data only; the desk requires none."""
-    return f"_Drafted with an agent ({kind})._"
-
-
-class GqlGh(FakeGh):
-    """FakeGh with Gh.graphql: a batch of pullRequest(number: N) aliases answered from the same
-    REST routes (reviews, issue comments, files, commits, CI at the listed head), so one fixture
-    serves both paths. Each query is one point, as GitHub charges a batch this small."""
-
-    def __init__(self, routes=None):
-        super().__init__(routes)
-        self.queries = []
-
-    def graphql(self, query, variables=None):
-        self.queries.append(query)
-        self.stats["graphql"] += 1
-        self.stats["graphql_points"] += 1
-        owner, name = variables["owner"], variables["name"]
-        base = f"repos/{owner}/{name}"
-        heads = {}
-        for k, v in self.routes.items():
-            if k.startswith(f"{base}/pulls?") and isinstance(v, list):
-                heads.update({p["number"]: p for p in v})
-        user = lambda u: {"__typename": "Bot" if (u or {}).get("type") == "Bot" else "User",
-                          "login": ((u or {}).get("login") or "").removesuffix("[bot]")}
-        route = lambda p: self.routes.get(norm(p))
-        out = {}
-        for alias, n in re.findall(r"(p\d+): pullRequest\(number: (\d+)\)", query):
-            n = int(n)
-            p = heads.get(n)
-            if not p:
-                out[alias] = None
-                continue
-            head = p["head"]["sha"]
-            runs = (route(f"{base}/commits/{head}/check-runs") or {}).get("check_runs", [])
-            sts = (route(f"{base}/commits/{head}/status") or {}).get("statuses", [])
-            detail = route(f"{base}/pulls/{n}") or {}
-            out[alias] = {
-                "state": "OPEN", "headRefOid": head,
-                "mergeable": {True: "MERGEABLE", False: "CONFLICTING"}.get(detail.get("mergeable"), "UNKNOWN"),
-                "mergeStateStatus": (detail.get("mergeable_state") or "unknown").upper(),
-                "reviews": {"nodes": [{"databaseId": r.get("id"), "state": r.get("state"), "submittedAt": r.get("submitted_at"),
-                                       "commit": {"oid": r.get("commit_id")}, "author": user(r.get("user"))}
-                                      for r in route(f"{base}/pulls/{n}/reviews") or []]},
-                "comments": {"nodes": [{"createdAt": c.get("created_at"), "authorAssociation": c.get("author_association"),
-                                        "author": user(c.get("user"))} for c in route(f"{base}/issues/{n}/comments") or []]},
-                "files": {"nodes": [{"path": f.get("filename")} for f in route(f"{base}/pulls/{n}/files") or []]},
-                "commits": {"nodes": [{"commit": {"oid": c.get("sha"), "committedDate": ((c.get("commit") or {}).get("committer") or {}).get("date")}}
-                                      for c in route(f"{base}/pulls/{n}/commits") or []]},
-                "head": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
-                    *({"__typename": "CheckRun", "name": c.get("name"), "status": (c.get("status") or "").upper(),
-                       "conclusion": (c.get("conclusion") or "").upper() or None} for c in runs),
-                    *({"__typename": "StatusContext", "context": x.get("context"), "state": (x.get("state") or "").upper()}
-                      for x in sts)]}} if runs or sts else None}}]},
-            }
-        return {"rateLimit": {"cost": 1}, "repository": out}

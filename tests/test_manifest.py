@@ -28,7 +28,7 @@ def documented_capabilities():
 class Manifest(unittest.TestCase):
     def test_top_level_and_identity(self):
         self.assertLessEqual(set(M), TOP)
-        self.assertEqual(M["id"], "dev.njbrake.review-desk")
+        self.assertEqual(M["id"], "dev.njbrake.build-desk")
         self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
         self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
@@ -72,13 +72,15 @@ class Manifest(unittest.TestCase):
             self.assertTrue(step["command"][0] == "python3" or "/" in step["command"][0])
 
     def test_provider_calls_and_no_suggestions(self):
-        # review sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
+        # work sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
         self.assertNotIn("suggestions", M)
         for c in M["provider_calls"]:
-            self.assertRegex(c["name"], r"^desk\.[a-z_.]+$")
+            self.assertRegex(c["name"], r"^build\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
-        from review_desk.commands import COMMANDS
-        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, COMMANDS)
+        from build_desk import DESK
+        from desk_core.commands import handlers
+        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, DESK.commands())
+        self.assertEqual(set(handlers(DESK)), set(DESK.commands()))  # every command has a handler
 
 
     def test_ui_slots_and_their_api_versions(self):
@@ -100,7 +102,7 @@ class Manifest(unittest.TestCase):
     def test_page(self):
         page = M["ui"][0]
         self.assertLessEqual(set(page), UI_KEYS)
-        self.assertEqual((page["slot"], page["id"], page["title"], page["deep_link"]), ("page", "desk", "Review desk", True))
+        self.assertEqual((page["slot"], page["id"], page["title"], page["deep_link"]), ("page", "desk", "Build desk", True))
         self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
         self.assertTrue(page["entry"].endswith(".html"))
         self.assertNotIn("..", page["entry"])
@@ -122,7 +124,7 @@ class Manifest(unittest.TestCase):
     def test_settings_are_the_orchestrator_session_ones(self):
         # the maintainer is gh's login and the desk instructions are edited on the page; the only
         # settings shape the orchestrator's own session, and the worker reads every one of them
-        from review_desk.config import ORCH_SETTINGS, ORCH_TITLE
+        from desk_core.config import ORCH_SETTINGS, ORCH_TITLE
         decl = {s["key"]: s for s in M["settings"]}
         self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, ORCH_TITLE]))
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
@@ -140,18 +142,15 @@ class Manifest(unittest.TestCase):
             "orchestrator_mode": ("acp.modes", ["orchestrator_agent"], True)})
         self.assertEqual(decl["orchestrator_dir"]["type"], "string")
         self.assertNotIn("orchestrator_sandbox", decl)
-        self.assertIn("must not be a repository the desk reviews", decl["orchestrator_dir"]["description"])
+        self.assertIn("must not be a repository the desk builds in", decl["orchestrator_dir"]["description"])
 
     @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
     def test_crate_parser_accepts_it(self):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
                            capture_output=True, text=True, timeout=900)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OK dev.njbrake.review-desk", r.stdout)
+        self.assertIn("OK dev.njbrake.build-desk", r.stdout)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Versions(unittest.TestCase):
@@ -159,7 +158,11 @@ class Versions(unittest.TestCase):
 
     def test_version_fields_agree(self):
         import json
-        import review_desk
+        import build_desk
         page = json.loads((ROOT / "page-src" / "package.json").read_text())["version"]
         rp = json.loads((ROOT / ".release-please-manifest.json").read_text())["."]
-        self.assertEqual({M["version"], review_desk.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
+        self.assertEqual({M["version"], build_desk.__version__, page, rp}, {"0.1.0"} if M["version"] == "0.1.0" else {M["version"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,4 @@
-"""Build step: write .aoe-build/bin/review-desk-worker, the worker launcher.
+"""Build step: write .aoe-build/bin/build-desk-worker, the worker launcher.
 
 aoe runs `[runtime] command` as argv resolved inside the plugin directory, so the daemon's
 PATH never decides whether the worker starts. This script runs as the `[[runtime.build]]`
@@ -29,16 +29,16 @@ def launcher(python: str) -> str:
         'ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1\n'
         'PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"\n'
         "export PYTHONPATH\n"
-        f'exec {sh_quote(python)} -s -m review_desk "$@"\n'
+        f'exec {sh_quote(python)} -s -m build_desk "$@"\n'
     )
 
 
 def main() -> int:
     root = Path.cwd()
-    if not (root / "review_desk" / "worker.py").is_file():
-        print(f"refusing: no review_desk package under {root}", file=sys.stderr)
+    if not (root / "build_desk" / "__main__.py").is_file() or not (root / "desk_core" / "worker.py").is_file():
+        print(f"refusing: no build_desk and desk_core packages under {root}", file=sys.stderr)
         return 1
-    out = root / ".aoe-build" / "bin" / "review-desk-worker"
+    out = root / ".aoe-build" / "bin" / "build-desk-worker"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(launcher(sys.executable))
     out.chmod(0o755)

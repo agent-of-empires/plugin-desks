@@ -5,10 +5,11 @@ import threading
 import time
 import unittest
 
-from review_desk.config import Config
-from review_desk.gh import Gh
-from review_desk.store import Store
-from review_desk.worker import Worker
+from build_desk import DESK
+from desk_core.config import Config
+from desk_core.gh import Gh
+from desk_core.store import Store
+from desk_core.worker import Worker
 from tests.helpers import REPO
 from tests.test_budget import NOW, P, Host
 
@@ -33,15 +34,16 @@ class Concurrent(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.host = SlowHost(2.0)
         self.gh = Gh(executor=self.host, clock=lambda: NOW)
-        w = self.w = Worker(io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
-        w.cfg = Config({"repo": "", "maintainer": "alice"})
+        w = self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
+        w.cfg = Config({"maintainer": "alice"})
         self.sent = []
         w.call = lambda m, p=None, **kw: self.sent.append((m, p)) or {}
         w.orch = w.make_orch()
         w.store.data["watch"] = [REPO]
-        self.key = f"{REPO}#17"
-        w.store.cards[self.key] = {"key": self.key, "repo": REPO, "kind": "pr", "num": 17, "title": "t",
-                                   "state": "open", "head": "a" * 40, "updatedAt": "2026-12-10T10:00:00.000Z"}
+        self.key = "w1"
+        w.store.items[self.key] = {"key": self.key, "repo": REPO, "title": "t", "stage": "start", "state": "open",
+                                   "card": {"kind": "start", "n": 1, "body": "Start it?"},
+                                   "updatedAt": "2026-12-10T10:00:00.000Z"}
 
     def reading(self, fn):
         """Run fn on a 'main loop' thread holding the worker's lock, the way job() does."""
@@ -94,11 +96,11 @@ class Concurrent(unittest.TestCase):
         w = self.w
         w.deciding.add(self.key)
         calls = len(self.host.calls)
-        w.decide({"key": self.key, "action": "approve", "origin": "dashboard", "reason": "",
-                  "seen": {"updatedAt": "2026-12-10T10:00:00.000Z", "head7": "aaaaaaa"}})
+        w.decide({"key": self.key, "action": "start", "origin": "dashboard", "reason": "",
+                  "seen": {"updatedAt": "2026-12-10T10:00:00.000Z", "head7": ""}})
         self.assertEqual(len(self.host.calls), calls)
-        self.assertEqual(w.msgs[self.key][0], "The last click on this card is still on its way.")
-        self.assertEqual(w.store.cards[self.key]["state"], "open")
+        self.assertEqual(w.msgs[self.key][0], "A command on this item is running now; try again in a moment.")
+        self.assertEqual(w.store.items[self.key]["state"], "open")
 
     def test_pushes_send_the_newest_payload_only(self):
         w = self.w

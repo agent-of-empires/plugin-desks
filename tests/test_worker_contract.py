@@ -1,7 +1,8 @@
 """Worker contract: build the plugin with the manifest's own build steps, launch the
 manifest's runtime command, play the host over stdio and the orchestrator through its commands,
-and assert the requests the worker makes: the orchestrator's create and messages, a review session
-it started, the card it wrote, a click. gh and the aoe CLI are faked; gh refuses every write."""
+and assert the requests the worker makes: the orchestrator's create and messages, new work from
+the page, a Start click, a work session it started, a plan relayed into it, an Open PR click.
+gh and the aoe CLI are faked; gh refuses every write."""
 import json
 import os
 import queue
@@ -18,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "acme/widgets"
 HEAD = "c0ffee" + "0" * 34
-K17 = f"{REPO}#17"
+BRANCH = "build/w1-add-a-thing"
 
 # field set of the aoe-plugin-api request struct, which denies unknown fields
 
@@ -28,20 +29,13 @@ def ago(**kw):
 
 
 def routes():
-    pr = {"number": 17, "title": "Add a thing", "user": {"login": "grace", "type": "User"}, "draft": False,
-          "created_at": ago(days=2), "updated_at": ago(days=1), "html_url": f"https://github.com/{REPO}/pull/17",
-          "head": {"sha": HEAD, "ref": "thing", "repo": {"full_name": REPO}}, "base": {"ref": "main"},
-          "requested_reviewers": [], "requested_teams": [], "author_association": "CONTRIBUTOR"}
-    return {"user": {"login": "alice"}, f"repos/{REPO}": {"permissions": {"maintain": True, "push": True}},
-            f"repos/{REPO}/pulls?state=open": [pr], f"repos/{REPO}/issues?state=open": [],
-            f"repos/{REPO}/pulls/17": {**pr, "state": "open", "mergeable_state": "blocked"}}
-
-
-DRAFT = {"kind": "pr_review", "pr": 17, "head": HEAD, "verdict": "APPROVE", "what": "Adds a thing.",
-         "impact": "None visible.", "fit": "fits", "fitNote": "Small.", "findings": [], "rec": "approve",
-         "recNote": "Clean.", "inline": [],
-         "body": "Approve.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @alice. "
-                 "The reasoning and decisions are @alice's; the prose is Claude Opus 5.5's._", "stale": []}
+    return {"user": {"login": "alice"}, f"repos/{REPO}": {"permissions": {"maintain": True, "push": True},
+                                                          "default_branch": "main"},
+            f"repos/{REPO}/pulls?state=open": [],
+            f"repos/{REPO}/issues/17": {"number": 17, "title": "Add a thing", "state": "open", "user": {"login": "grace"},
+                                        "html_url": f"https://github.com/{REPO}/issues/17"},
+            f"repos/{REPO}/branches/{BRANCH}": {"commit": {"sha": HEAD}},
+            f"repos/{REPO}/pulls?head=acme:{BRANCH}&state=open": []}
 
 
 FAKE_AOE = """#!{py}
@@ -131,7 +125,7 @@ class FakeHost:
 
 def build_plugin(dst):
     """Copy the plugin source and run the manifest's build steps in it."""
-    for name in ("aoe-plugin.toml", "review_desk", "scripts", "page"):
+    for name in ("aoe-plugin.toml", "build_desk", "desk_core", "scripts", "page"):
         src = ROOT / name
         (shutil.copytree if src.is_dir() else shutil.copy)(src, dst / name)
     manifest = tomllib.loads((dst / "aoe-plugin.toml").read_text())
@@ -174,10 +168,11 @@ class WorkerContract(unittest.TestCase):
             git("init", "-q")
             git("remote", "add", "origin", "git@github.com:grace/widgets.git")
             git("remote", "add", "upstream", f"https://github.com/{REPO}.git")
-        env = {**os.environ, "REVIEW_DESK_DATA_DIR": str(data), "REVIEW_DESK_GH": str(ROOT / "tests" / "fake_gh.py"),
-               "FAKE_GH_ROUTES": str(routes_file), "FAKE_GH_LOG": str(self.gh_log), "REVIEW_DESK_TICK": "0",
-               "AOE_BIN": str(self.aoe), "FAKE_AOE_LOG": str(self.aoe_log), "REVIEW_DESK_AOE_DIR": str(self.aoe_dir), "REVIEW_DESK_NUDGE_GAP": "0", "REVIEW_DESK_BATCH": "0",
-               "AOE_PLUGIN_ID": "dev.njbrake.review-desk", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
+        env = {**os.environ, "DESK_DATA_DIR": str(data), "DESK_GH": str(ROOT / "tests" / "fake_gh.py"),
+               "FAKE_GH_ROUTES": str(routes_file), "FAKE_GH_LOG": str(self.gh_log), "DESK_TICK": "0",
+               "AOE_BIN": str(self.aoe), "FAKE_AOE_LOG": str(self.aoe_log), "DESK_AOE_DIR": str(self.aoe_dir),
+               "DESK_NUDGE_GAP": "0", "DESK_BATCH": "0", "DESK_DISK_FLOOR_GB": "0",
+               "AOE_PLUGIN_ID": "dev.njbrake.build-desk", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
         proc = subprocess.Popen([str(self.plugin / self.command[0]), *self.command[1:]], cwd=self.plugin, env=env,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close(), proc.stderr.close(),
@@ -192,141 +187,125 @@ class WorkerContract(unittest.TestCase):
         data = Path(self.tmp.name) / "data-slow"
         data.mkdir(exist_ok=True)
         (data / "desk.json").write_text(json.dumps({"watch": [REPO]}))  # so the first read lists PRs
-        proc, host, _ = self.start(FAKE_GH_SLOW_PULLS="8", REVIEW_DESK_DATA_DIR=str(data))
+        proc, host, _ = self.start(FAKE_GH_SLOW_PULLS="8", DESK_DATA_DIR=str(data))
         t0 = datetime.now()
-        out = host.command("desk.state", {}, "h-1")
+        out = host.command("build.state", {}, "h-1")
         self.assertTrue(out["ok"])
-        self.assertLess((datetime.now() - t0).total_seconds(), 5, "desk.state waited for the first read")
+        self.assertLess((datetime.now() - t0).total_seconds(), 5, "build.state waited for the first read")
 
     def said(self, host, pred):
         return host.wait_for("sessions.message.send", lambda p: p["session_id"] == "orch-1" and pred(p["message"]))
+
+    def page(self, host, pred):
+        return host.wait_for("ui.state.set", lambda p: pred(p["payload"]))["params"]["payload"]
+
+    def click(self, host, it, action, **kw):
+        host.send({"jsonrpc": "2.0", "method": "decide",
+                   "params": {"key": "w1", "action": action, "reason": "", "origin": "dashboard",
+                              "seen": {"updatedAt": it["updatedAt"], "head7": it.get("head7", "")}, **kw}})
 
     def test_full_cycle(self):
         proc, host, data = self.start()
 
         # a fresh desk: the orchestrator, a terminal session made with the aoe CLI in the desk's
         # folder, is told to set the desk up with the maintainer
-        self.said(host, lambda m: "not set up yet" in m and "desk.brief" in m)
+        self.said(host, lambda m: "not set up yet" in m and "build.brief" in m)
         (argv,) = [json.loads(x) for x in self.aoe_log.read_text().splitlines()]
         home = data / "orchestrator"
-        self.assertEqual(argv, ["add", str(home), "-t", "Orchestrator", "-g", "Review desk", "--terminal-view",
+        self.assertEqual(argv, ["add", str(home), "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])
-        self.assertTrue(home.is_dir())
-        brief = Path(host.command("desk.brief", {}, "h-brief")["file"]).read_text()
+        brief = Path(host.command("build.brief", {}, "h-brief")["file"]).read_text()
         self.assertIn("ask these plain questions one at a time", brief)
-        # nothing watched yet: the projects with their repo (the fork's upstream) and permission
-        st = host.command("desk.state", {}, "h-state")
+        self.assertIn("Keep at most N work sessions at a time.", brief)
+        st = host.command("build.state", {}, "h-state")
         self.assertEqual([(p["repo"], p["permission"]) for p in st["projects"]], [(REPO, "maintain")])
-        self.assertEqual((st["watch"], st["cards"], st["setup"]), ([], [], "needed: no desk instructions yet"))
-        state = host.wait_for("ui.state.set", lambda p: p["payload"]["orch"]["status"] == "thinking")["params"]
-        self.assertEqual(state["payload"]["orch"]["gen"], 1)
-        self.assertTrue(state["payload"]["ctx"]["setup"])
-        # no review and no GitHub read until it saves the instructions
-        self.assertFalse(host.command("desk.review.start", {"repo": REPO, "kind": "pr", "num": 17}, "h-early")["ok"])
-        self.assertFalse(host.command("desk.github.read", {}, "h-early-read")["ok"])
-        self.assertTrue(host.command("desk.view.set", {"watch": [REPO]}, "h-watch-early")["ok"])
-        self.assertNotIn(f"repos/{REPO}/pulls", self.gh_log.read_text())
-        self.assertNotIn("search/", self.gh_log.read_text())
+        self.assertEqual((st["watch"], st["items"], st["setup"]), ([], [], "needed: no desk instructions yet"))
+        self.assertFalse(host.command("build.card.put", {"kind": "start", "repo": REPO, "body": "x"}, "h-early")["ok"])
+        self.assertFalse(host.command("build.github.read", {}, "h-early-read")["ok"])
 
         # the maintainer agreed: it saves them, and the full brief follows once its turn ends
-        rules = "## Sessions\n- Keep at most 5 desk sessions at a time, yourself included."
-        self.assertTrue(host.command("desk.instructions.put", {"text": rules, "why": "Set up with the maintainer"}, "h-rules")["ok"])
+        rules = "## Sessions\n- Keep at most 3 work sessions at a time."
+        self.assertTrue(host.command("build.instructions.put", {"text": rules, "why": "Set up"}, "h-rules")["ok"])
         self.idle(host, "orch-1")
-        self.said(host, lambda m: m.startswith("You are the review desk orchestrator. Run") and "not set up" not in m)
-        brief = Path(host.command("desk.brief", {}, "h-brief-2")["file"]).read_text()
-        self.assertIn("How the desk works", brief)
-        self.assertIn("Keep at most 5 desk sessions at a time, yourself included", brief)
+        self.said(host, lambda m: m.startswith("You are the build desk orchestrator. Run"))
+        self.assertTrue(host.command("build.view.set", {"watch": [REPO]}, "h-watch")["ok"])
+        self.page(host, lambda p: p["ctx"]["repos"] == [REPO] and p["desk"]["intake"]["label"] == "New work")
 
-        # it watches the repo; the read that follows asks it to look for work
-        self.assertTrue(host.command("desk.view.set", {"watch": [REPO]}, "h-watch")["ok"])
-        host.wait_for("ui.state.set", lambda p: p["payload"]["ctx"]["repos"] == [REPO])
-        self.assertTrue(host.command("desk.github.read", {}, "h-read")["queued"])
+        # the read that follows asks it to look for work; new work from the page wakes it at once
         self.idle(host, "orch-1")
-        self.said(host, lambda m: m.startswith("Desk refresh ") and "desk.state" in m)
+        self.said(host, lambda m: m.startswith("Desk refresh ") and "build.state" in m)
+        self.idle(host, "orch-1")
+        host.send({"jsonrpc": "2.0", "method": "intake", "params": {"text": "#17", "origin": "dashboard"}})
+        self.said(host, lambda m: m.startswith("Desk: ") and "event" in m)
+        (ev,) = [e for e in host.command("build.events", {}, "h-ev")["events"] if e["type"] == "intake"]
+        self.assertEqual((ev["key"], ev["text"]), ("w1", "#17"))
+        put = host.command("build.card.put", {"key": "w1", "kind": "start", "repo": REPO, "issue": 17,
+                                              "body": "Grace's issue: add a thing.", "slug": "add-a-thing"}, "h-put")
+        self.assertTrue(put["ok"], put)
+        host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
+        p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "start")
+        self.assertEqual([a["action"] for a in p["focus"]["card"]["actions"]], ["start", "not_now", "drop"])
+        host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
+                  and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
+                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.build-desk/desk?link=w1")
 
-        # it starts a review of #17 (aoe add, aoe send in its shell) and attaches the session
-        plan = host.command("desk.review.start", {"repo": REPO, "kind": "pr", "num": 17, "focus": "product fit"}, "h-start")
-        self.assertEqual((plan["state"], plan["title"], plan["project"]), ("plan", "#17 Add a thing", host.project))
-        self.assertIn("--terminal-view", plan["run"][0])
-        self.assertIn("focus on: product fit", Path(plan["brief"]).read_text())
+        # Start: a socket click is refused; a dashboard click records it and posts nothing
+        host.send({"jsonrpc": "2.0", "method": "decide", "params": {"key": "w1", "action": "start", "origin": "socket"}})
+        self.page(host, lambda p: "dashboard" in p["ctx"]["msgs"].get("w1", ""))
+        self.idle(host, "orch-1")
+        self.click(host, p["focus"], "start", reason="Keep it small.")
+        self.page(host, lambda p: p["items"][0]["state"] == "decided")
+        host.seen(lambda m: m.get("method") == "sessions.message.send" and m["params"]["session_id"] == "orch-1"
+                  and "1 decision" in m["params"]["message"])
+        took = host.command("build.decision.take", {"key": "w1"}, "h-take")
+        self.assertEqual(([s["command"] for s in took["steps"]], took["note"]), (["build.work.start"], "Keep it small."))
+        plan = host.command("build.work.start", {"key": "w1"}, "h-start")
+        self.assertIn(f"-w {BRANCH} -b --base-branch main", plan["plan"]["run"][0])
         host.created.append("sess-1")
-        att = host.command("desk.session.attach", {**plan["attach"], "session": "sess-1"}, "h-att")
-        self.assertEqual((att["ok"], att["state"]), (True, "running"))
-        self.assertEqual(Path(att["results"]["json"]).parent / "brief.md", self.aoe_dir / "artifacts" / "sess-1" / "brief.md")
-        self.assertTrue((self.aoe_dir / "artifacts" / "sess-1" / "brief.md").is_file())
-        self.assertFalse((Path(host.project) / ".review-desk").exists())
-        refused = host.command("desk.review.start", {"repo": REPO, "kind": "pr", "num": 99}, "h-99")
-        self.assertFalse(refused["ok"])
+        att = host.command("build.session.attach", {**plan["plan"]["attach"], "session": "sess-1"}, "h-att")
+        self.assertTrue(att["ok"], att)
+        folder = self.aoe_dir / "artifacts" / "sess-1"
+        self.assertIn("Keep it small.", (folder / "brief.md").read_text())
+        p = self.page(host, lambda p: p["items"][0]["stage"] == "build" and p["items"][0]["state"] == "active")
+        self.assertEqual({s["role"] for s in p["sessions"]}, {"work", "orchestrator"})
 
-        # the review session goes Idle: the orchestrator hears it, reads the result file and writes the card
+        # the session writes its plan; the Idle that follows brings the file event
+        (folder / "plan.json").write_text(json.dumps({"summary": "Two files.", "plan": "..."}))
         self.idle(host, "orch-1")
         self.idle(host, "sess-1")
         self.said(host, lambda m: m.startswith("Desk: ") and "event" in m)
-        evs = host.command("desk.events", {}, "h-ev")["events"]
-        self.assertIn({"session": "sess-1", "status": "Idle"},
-                      [{k: e.get(k) for k in ("session", "status")} for e in evs if e["type"] == "review_status"])
-        put = host.command("desk.card.put", {"key": K17, "draft": DRAFT, "section": "needs_you",
-                                             "note": "clean outside PR"}, "h-put")
-        self.assertEqual((put["ok"], put["session"], put["head"]), (True, "sess-1", HEAD))
-        self.assertTrue(host.command("desk.view.set", {"order": [K17]}, "h-order")["ok"])
-        state = host.wait_for("ui.state.set", lambda p: any(c.get("note") for c in p["payload"]["cards"]))["params"]
-        self.assertEqual((state["slot"], state["id"]), ("page", "desk"))
-        self.assertLessEqual(len(json.dumps(state["payload"]).encode()), 64 * 1024)
-        card = state["payload"]["cards"][0]
-        self.assertEqual((card["key"], card["state"], card["section"]), (K17, "open", "needs_you"))
-        self.assertEqual({s["role"] for s in state["payload"]["sessions"]}, {"review", "orchestrator"})
-        pane = host.wait_for("ui.state.set", lambda p: p["payload"]["blocks"][0]["label"] == "1 needs you",
-                             slot="home-pane")["params"]
-        head, row, pause = pane["payload"]["blocks"]
-        self.assertEqual((pause["method"], pause["params"]), ("desk.pause", {"paused": True}))
-        self.assertEqual((head["value"], head["tone"], head["href"]),
-                         ("Open desk", "warn", "/plugins/dev.njbrake.review-desk/desk"))
-        self.assertEqual(row["href"], "/plugins/dev.njbrake.review-desk/desk?link=acme~widgets~17")
-        # no call for the slot the manifest dropped (the host refuses it, -32001)
-        self.assertEqual([m for m in host.lines if m.get("params", {}).get("slot") == "header-start"], [])
+        evs = host.command("build.events", {}, "h-ev2")["events"]
+        self.assertIn(("session_file", "plan"), [(e["type"], e.get("file")) for e in evs])
+        self.assertTrue(host.command("build.card.put", {"key": "w1", "kind": "plan", "body": "Two files."}, "h-plan")["ok"])
+        p = self.page(host, lambda p: (p["items"][0].get("card") or {}).get("kind") == "plan")
+        host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
+        p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "plan")
+        self.click(host, p["focus"], "approve_plan")
+        self.page(host, lambda p: p["items"][0]["state"] == "decided")
+        host.command("build.decision.take", {"key": "w1"}, "h-take2")
+        out = host.command("build.session.answer", {"key": "w1"}, "h-answer")
+        self.assertTrue(out["ok"], out)
+        host.seen(lambda m: m.get("method") == "sessions.message.send" and m["params"]["session_id"] == "sess-1"
+                  and "answers/1-approve_plan.md" in m["params"]["message"])
 
-        # focus: the page asks for one card in full
-        host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": K17, "origin": "dashboard"}})
-        p = host.wait_for("ui.state.set", lambda p: (p["payload"].get("focus") or {}).get("key") == K17)["params"]
-        self.assertTrue(p["payload"]["focus"]["body"].startswith("Approve."))
-
-        # click: a non-dashboard origin is refused; a dashboard click records the decision and
-        # posts nothing; the orchestrator takes it and posts through the guarded command (the
-        # fake gh refuses the write, so the command says so and the orchestrator fails it)
-        host.send({"jsonrpc": "2.0", "method": "decide",
-                   "params": {"key": K17, "action": "approve", "reason": "", "origin": "socket"}})
-        p = host.wait_for("ui.state.set", lambda p: K17 in p["payload"]["ctx"]["msgs"])["params"]
-        self.assertIn("dashboard", p["payload"]["ctx"]["msgs"][K17])
-        # a click from a card version the page no longer shows is refused before any write
-        f = p["payload"]["focus"]
-        host.send({"jsonrpc": "2.0", "method": "decide",
-                   "params": {"key": K17, "action": "approve", "reason": "", "origin": "dashboard",
-                              "seen": {"updatedAt": "2000-01-01T00:00:00Z", "head7": f["head7"]}}})
-        p = host.wait_for("ui.state.set", lambda p: "changed since you read it" in p["payload"]["ctx"]["msgs"].get(K17, ""))["params"]
-        self.assertEqual(p["payload"]["cards"][0]["state"], "open")
-        host.send({"jsonrpc": "2.0", "method": "decide",
-                   "params": {"key": K17, "action": "approve", "reason": "", "origin": "dashboard",
-                              "seen": {"updatedAt": f["updatedAt"], "head7": f["head7"]}}})
-        # the page shows the card queued; the orchestrator is told as soon as it is idle
-        host.wait_for("ui.state.set", lambda p: p["payload"]["cards"][0]["state"] == "decided")
-        self.idle(host, "orch-1")
-        self.said(host, lambda m: "1 decision" in m)
-        out = host.command("desk.events", {}, "h-ev1")
-        self.assertEqual([d["key"] for d in out["decisions"]], [K17])
-        took = host.command("desk.decision.take", {"key": K17}, "h-take")
-        self.assertEqual([s["command"] for s in took["steps"]], ["desk.post.review"])
-        out = host.command("desk.post.review", {"key": K17}, "h-post")
+        # the PR card: the fake gh refuses the write, so the command says so and nothing changes
+        (folder / "pr.json").write_text(json.dumps({"title": "feat: a thing", "body": "Adds it.", "head": HEAD}))
+        put = host.command("build.card.put", {"key": "w1", "kind": "pr", "body": "Ready.",
+                                              "shown": {"title": "feat: a thing", "body": "Adds it."}}, "h-pr")
+        self.assertTrue(put["ok"], put)
+        p = self.page(host, lambda p: (p["items"][0].get("card") or {}).get("kind") == "pr")
+        host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
+        p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "pr")
+        self.assertEqual(p["focus"]["head7"], HEAD[:7])
+        self.assertEqual([s["text"] for s in p["focus"]["card"]["shown"]], ["feat: a thing", "Adds it."])
+        self.click(host, p["focus"], "open_pr")
+        self.page(host, lambda p: p["items"][0]["state"] == "decided")
+        host.command("build.decision.take", {"key": "w1"}, "h-take3")
+        out = host.command("build.post.pr", {"key": "w1"}, "h-post")
         self.assertFalse(out["ok"])
-        self.assertIn("GitHub refused it", out["error"])
-        out = host.command("desk.decision.fail", {"key": K17, "why": "GitHub refused the review."}, "h-fail")
-        p = host.wait_for("ui.state.set", lambda p: p["payload"]["cards"][0]["state"] == "failed")["params"]
-        self.assertIn("GitHub refused the review", p["payload"]["cards"][0]["result"])
-        self.idle(host, "orch-1")
-        host.send({"jsonrpc": "2.0", "method": "decide",
-                   "params": {"key": K17, "action": "send_back", "reason": "Tests?", "origin": "dashboard"}})
-        self.said(host, lambda m: "1 event" in m)
-        out = host.command("desk.events", {}, "h-ev2")
-        self.assertIn("followup", [e["type"] for e in out["events"]])
+        out = host.command("build.decision.fail", {"key": "w1", "why": "GitHub refused the PR."}, "h-fail")
+        p = self.page(host, lambda p: p["items"][0]["state"] == "failed")
+        self.assertIn("GitHub refused the PR", p["items"][0]["result"])
 
         # host requests the worker does not serve get method-not-found with the same id
         host.send({"jsonrpc": "2.0", "id": "h-1", "method": "provider.nothing", "params": {}})
@@ -335,17 +314,14 @@ class WorkerContract(unittest.TestCase):
 
         proc.stdin.close()
         self.assertEqual(proc.wait(timeout=20), 0)
-
         for m in host.lines:
             self.assertEqual(m.get("jsonrpc"), "2.0")
             self.assertTrue(m.get("method") or str(m.get("id")).startswith("h-"), m)
-        self.assertNotIn("sessions.create", [m.get("method") for m in host.lines])
         gh_calls = [json.loads(x) for x in self.gh_log.read_text().splitlines()]
         writes = [c for c in gh_calls if ("-X" in c or "--input" in c or c[:2] == ["pr", "merge"]) and "graphql" not in c]
-        self.assertEqual(writes, [["api", "-X", "POST", f"repos/{REPO}/pulls/17/reviews", "--input", "-"]])
+        self.assertEqual(writes, [["api", "-X", "POST", f"repos/{REPO}/pulls", "--input", "-"]])
         store = json.loads((data / "desk.json").read_text())
-        self.assertEqual(store["cards"][K17]["head"], HEAD)
-        self.assertEqual(store["orch"]["session"], "orch-1")
+        self.assertEqual((store["items"]["w1"]["branch"], store["orch"]["session"]), (BRANCH, "orch-1"))
         self.assertEqual(oct((data / "desk.json").stat().st_mode & 0o777), "0o600")
 
     def test_exits_on_eof_at_once(self):

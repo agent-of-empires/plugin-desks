@@ -1,16 +1,16 @@
-"""GitHub budget: a second unchanged read skips per-item detail, reads are conditional (ETag,
-304 kept body), the quota floor and rate-limit refusals stop reads until the reset."""
+"""GitHub budget: reads are conditional (ETag, 304 kept body), the quota floor and rate-limit
+refusals stop reads until the reset, and the kept answers survive a restart."""
 import io
 import json
 import tempfile
 import unittest
 
-from review_desk.config import Config
-from review_desk.facts import Facts
-from review_desk.gh import Gh, GhError, RateLimited, parse_http
-from review_desk.store import Store
-from review_desk.worker import QUOTA_FLOOR, Worker
-from tests.helpers import REPO, FakeGh, GqlGh, cfg, comment, issue, norm, pr, review, sha, t
+from build_desk import DESK
+from desk_core.config import Config
+from desk_core.gh import Gh, GhError, RateLimited, parse_http
+from desk_core.store import Store
+from desk_core.worker import QUOTA_FLOOR, Worker
+from tests.helpers import REPO, FakeGh, pr
 
 P = f"repos/{REPO}"
 NOW = 1_800_000_000
@@ -111,93 +111,54 @@ class Conditional(unittest.TestCase):
         self.assertEqual(len(self.host.calls), 2)
 
 
-class SkipUnchanged(unittest.TestCase):
-    def gh(self, over=None):
-        over = over or {}
-        gh = FakeGh()
-        prs = [pr(1, head="a"), pr(2, head="b", fork=False, assoc="MEMBER"), pr(3, head="c")]
-        for p_ in prs:
-            p_.update(over.get(p_["number"], {}))
-        gh[f"{P}/pulls?state=open"] = prs
-        gh[f"{P}/issues?state=open"] = [issue(9, comments=2)]
-        gh[f"{P}/commits/{sha('a')}/check-runs"] = {"check_runs": [{"name": "CI", "status": "completed", "conclusion": "success"}]}
-        gh[f"{P}/commits/{sha('b')}/check-runs"] = {"check_runs": [{"name": "CI", "status": "in_progress"}]}
-        gh[f"{P}/commits/{sha('c')}/check-runs"] = {"check_runs": [{"name": "CI", "status": "completed", "conclusion": "failure"}]}
-        return gh
-
-    def test_a_second_unchanged_read_lists_and_rereads_only_unsettled_ci(self):
-        # green CI is kept for its head; pending (#2) and failing (#3, where a re-run of a failed
-        # job shows without a push) are read again, a 304 each when nothing changed
-        cache, gh = {}, self.gh()
-        Facts(gh, cfg(), cache=cache).run()
-        cold = len(gh.reads)
-        gh.reads.clear()
-        Facts(gh, cfg(), cache=cache).run()
-        self.assertEqual(sorted(map(norm, gh.reads)), sorted(map(norm, [
-            f"{P}/pulls?state=open&sort=updated&direction=desc", f"{P}/issues?state=open&sort=updated&direction=desc",
-            f"{P}/commits/{sha('b')}/check-runs", f"{P}/commits/{sha('b')}/status",
-            f"{P}/commits/{sha('c')}/check-runs", f"{P}/commits/{sha('c')}/status",
-            f"{P}/actions/runs?head_sha={sha('c')}"])))
-        self.assertGreater(cold, 10)
-
-    def test_a_changed_pr_or_issue_is_read_again(self):
-        cache = {}
-        Facts(self.gh(), cfg(), cache=cache).run()
-        gh = self.gh({1: {"updated_at": t(hours=1)}, 3: {"head": {"sha": sha("d"), "repo": {"full_name": "outsider/widgets"}}}})
-        gh[f"{P}/issues?state=open"] = [issue(9, comments=3, updated=t(hours=0))]
-        Facts(gh, cfg(), cache=cache).run()
-        detail = {norm(r) for r in gh.reads if "/reviews" in r or "/comments" in r or "/check-runs" in r or "/files" in r}
-        self.assertEqual(detail, {f"{P}/pulls/1/reviews", f"{P}/pulls/3/reviews",
-                                  f"{P}/commits/{sha('d')}/check-runs", f"{P}/commits/{sha('b')}/check-runs"})
-
-    def test_a_head_with_no_checks_yet_is_read_again_for_an_hour(self):
-        from datetime import timedelta
-        from tests.helpers import NOW as T
-        cache, gh = {}, FakeGh()
-        gh[f"{P}/pulls?state=open"] = [pr(1, head="e")]
-        Facts(gh, cfg(), cache=cache, now=T).run()
-        for minutes, reads in ((30, True), (61, False)):
-            gh.reads.clear()
-            Facts(gh, cfg(), cache=cache, now=T + timedelta(minutes=minutes)).run()
-            self.assertEqual(any("/check-runs" in r for r in gh.reads), reads, minutes)
-
-
 class WorkerQuota(unittest.TestCase):
-    """A rate limit stops the pass: repos not read keep their cards, one quiet line, no turn."""
+    """A rate limit stops the pass: repos not read keep their items, one quiet line, no turn."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.gh = FakeGh()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
-        self.w.cfg = Config({"repo": "", "maintainer": "alice"})
-        self.calls = []
-        self.w.call = lambda m, p=None, **kw: self.calls.append(m) or {}
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
+        self.w.cfg = Config({"maintainer": "alice"})
+        self.sent = []
+        self.w.call = lambda m, p=None, **kw: self.sent.append(m) or (
+            {"sessions": [{"id": "O1", "status": "Idle"}]} if m == "sessions.list" else {})
         self.w.orch = self.w.make_orch()
         self.w.store.data["watch"] = ["acme/widgets", "grace/gizmo"]
-        self.w.store.cards["grace/gizmo#4"] = {"key": "grace/gizmo#4", "repo": "grace/gizmo", "kind": "pr",
-                                               "num": "4", "state": "open", "head": sha("a")}
-        real = self.gh.get
+        self.w.store.items["w4"] = {"key": "w4", "repo": "grace/gizmo", "pr": 4, "branch": "build/w4-x",
+                                    "stage": "review", "state": "active", "note": "GitHub rate limit hit; waiting"}
+        self.real = self.gh.get
 
-        def get(path, etag=True):
+        def get(path, etag=True, accept=None):
             if path.startswith("repos/acme/widgets/"):
                 raise RateLimited("GitHub quota used up", NOW, "primary", "Primary rate limit (core), HTTP 403, request id AB:CD")
-            return real(path)
+            return self.real(path)
         self.gh.get = get
 
-    def test_rate_limit_stops_the_pass_and_keeps_the_cards(self):
-        self.w.refresh(force=True)
+    def test_rate_limit_stops_the_pass_and_keeps_the_items(self):
+        with _quiet():
+            self.w.refresh(force=True)
         st = self.w.store.data["status"]
         self.assertEqual(st["github"]["state"], "used_up")
         self.assertEqual(st["github"]["resetAt"], "2027-01-15T08:00:00Z")
         self.assertIn("request id AB:CD", st["github"]["detail"])
         self.assertEqual(st["readErrors"], [])
         self.assertFalse(any("grace/gizmo" in r for r in self.gh.reads))  # the pass stopped
-        self.assertIn("grace/gizmo#4", self.w.store.cards)
-        self.assertNotIn("sessions.create", self.calls)  # no orchestrator turn without facts
-        self.assertNotIn("suggestions.error", self.calls)
+        self.assertEqual(self.w.store.items["w4"]["state"], "active")
         self.assertEqual(self.w.quota_reset, NOW)
         self.assertEqual(self.w.gh.floor, 0)
+        self.assertNotIn("sessions.message.send", self.sent)  # no refresh message in a quota pause
+        self.assertIn("quota", self.w.store.data["orch"]["notes"][-1])
+
+    def test_quota_notes_go_when_reads_resume(self):
+        with _quiet():
+            self.w.refresh(force=True)
+        self.assertIn("rate limit", self.w.store.items["w4"]["note"])
+        self.gh.get = self.real
+        self.gh["repos/grace/gizmo/pulls?state=open"] = [pr(4)]
+        with _quiet():
+            self.w.refresh(force=True)
+        self.assertEqual(self.w.store.items["w4"]["note"], "")
 
 
 class _quiet:
@@ -212,11 +173,11 @@ class _quiet:
 
 
 class Persisted(unittest.TestCase):
-    """ETags, facts and permissions survive a worker restart, pruned to open items and bounded."""
+    """ETags and permissions survive a worker restart; the file is bounded."""
 
     def worker(self, gh):
-        w = Worker(io.StringIO(), io.StringIO(), gh=gh, store=Store(self.tmp.name + "/d.json"))
-        w.cfg = Config({"repo": "", "maintainer": "alice"})
+        w = Worker(DESK, io.StringIO(), io.StringIO(), gh=gh, store=Store(self.tmp.name + "/d.json"))
+        w.cfg = Config({"maintainer": "alice"})
         w.call = lambda m, p=None, **kw: {"projects": [{"name": "widgets", "path": "/p"}]} if m == "projects.list" else {}
         w.git_remote = lambda path, name: "git@github.com:acme/widgets.git" if name == "origin" else ""
         w.orch = w.make_orch()
@@ -231,24 +192,20 @@ class Persisted(unittest.TestCase):
         host = Host()
         host.bodies[f"{P}/pulls"] = json.dumps([pr(1, head="a")])
         gh = Gh(executor=host, clock=lambda: NOW)
-        gh.etags["repos/acme/widgets/pulls/99/reviews"] = ('"old"', [])  # a closed PR's answer: pruned
         w = self.worker(gh)
         w.refresh(force=True)
         cold = len(host.calls)
-        self.assertNotIn("repos/acme/widgets/pulls/99/reviews", gh.etags)
         gh2 = Gh(executor=host, clock=lambda: NOW)
         w2 = self.worker(gh2)
         w2.load_cache()
-        self.assertIn(f"pr:{REPO}#1", w2.cache)
         self.assertIn(REPO, w2.perms)
         host.calls.clear()
         w2.refresh(force=True)
         self.assertEqual(gh2.stats["requests"], gh2.stats["not_modified"])  # all 304s: nothing changed
         self.assertLess(len(host.calls), cold)
-        self.assertFalse(any(p.endswith("/files") for p in map(lambda a: a[-1].split("?")[0], host.calls)))
 
     def test_the_file_is_bounded(self):
-        import review_desk.worker as W
+        import desk_core.worker as W
         gh = Gh(executor=Host(), clock=lambda: NOW)
         for i in range(40):
             gh.etags[f"repos/acme/widgets/x{i}"] = ('"e"', "y" * 1000)
@@ -274,7 +231,7 @@ class AccessCheck(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.gh = FakeGh()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
         self.w.call = lambda m, p=None, **kw: {"projects": [{"name": "widgets", "path": "/p"}]} if m == "projects.list" else {}
         self.w.git_remote = lambda path, name: "git@github.com:acme/widgets.git" if name == "origin" else ""
 
@@ -300,54 +257,6 @@ class AccessCheck(unittest.TestCase):
         with _quiet():
             (p,) = self.w.list_projects()
         self.assertEqual((p["permission"], self.w.no_projects), ("admin", None))
-
-
-class QuotaNotes(unittest.TestCase):
-    """No refresh message in a quota pause; its quota notes go once reads resume."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.gh = FakeGh()
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
-        self.w.cfg = Config({"repo": "", "maintainer": "alice"})
-        self.sent = []
-        self.w.call = lambda m, p=None, **kw: self.sent.append(m) or (
-            {"sessions": [{"id": "O1", "status": "Idle"}]} if m == "sessions.list" else {})
-        self.w.orch = self.w.make_orch()
-        self.w.store.data["watch"] = [REPO]
-        o = self.w.store.data["orch"]
-        o.update({"session": "O1", "gen": 1, "genStarted": "2026-12-11T09:00:00Z", "status": "idle", "settings": {}})
-        o["view"]["cards"] = {f"{REPO}#17": {"section": "watching", "note": "API reads rate-limited; restart once PR is visible"},
-                              f"{REPO}#18": {"section": "watching", "note": "waits on the author's push"}}
-
-    def test_no_refresh_message_in_a_quota_pause(self):
-        self.w.projects_read = True
-        self.w.orch.host_status = "Idle"
-        self.w.store.data["orch"]["briefed"] = True
-        real = self.gh.get
-        self.gh.get = lambda path, etag=True: (_ for _ in ()).throw(RateLimited("GitHub quota used up", NOW, "primary"))
-        with _quiet():
-            self.w.refresh(force=True)
-        self.assertNotIn("sessions.message.send", self.sent)
-        self.assertIn("quota", self.w.store.data["orch"]["notes"][-1])
-        self.gh.get = real
-        with _quiet():
-            self.w.refresh(force=True)
-        self.assertIn("sessions.message.send", self.sent)
-
-    def test_quota_notes_stay_while_limited_and_go_when_reads_resume(self):
-        real = self.gh.get
-        self.gh.get = lambda path, etag=True: (_ for _ in ()).throw(RateLimited("GitHub quota used up", NOW, "primary"))
-        with _quiet():
-            self.w.refresh(force=True)
-        cards = self.w.store.data["orch"]["view"]["cards"]
-        self.assertIn("rate-limited", cards[f"{REPO}#17"]["note"])
-        self.gh.get = real
-        with _quiet():
-            self.w.refresh(force=True)
-        self.assertEqual(cards[f"{REPO}#17"]["note"], "")
-        self.assertEqual(cards[f"{REPO}#18"]["note"], "waits on the author's push")
 
 
 class SecondaryWithCoreLeft(unittest.TestCase):
@@ -377,236 +286,6 @@ class SecondaryWithCoreLeft(unittest.TestCase):
         host.refuse = None
         gh.get("repos/acme/widgets")
         self.assertEqual(gh.secondary_hits, 0)
-
-
-def big_repo(gh, prs=150, issues=350, recent_prs=30, recent_issues=50):
-    """About 500 open items, as on a large project: most untouched for months."""
-    pl = [pr(n, head=format(n, "x")[-1], fork=n % 2 == 0, updated=t(days=2 if n <= recent_prs else 90))
-          for n in range(1, prs + 1)]
-    for p_ in pl:
-        p_["head"]["sha"] = f"{p_['number']:040x}"
-    gh[f"{P}/pulls?state=open"] = pl
-    gh[f"{P}/issues?state=open"] = [issue(1000 + n, comments=n % 3, updated=t(days=1 if n <= recent_issues else 120))
-                                    for n in range(1, issues + 1)]
-    return gh
-
-
-class FirstRead(unittest.TestCase):
-    def test_a_first_read_of_500_open_items(self):
-        gh = big_repo(FakeGh())
-        out = Facts(gh, cfg()).run()
-        n = len(gh.reads)
-        print(f"\nfirst read of 500 open items: {n} requests (FakeGh, one per page as gh would send)")
-        self.assertEqual(len(out["open_prs"]) + len(out["open_issues"]), 500)
-        # 30 PRs updated this month, 20 of them in the budget; no issue is read past the listing
-        self.assertEqual(len(out["prs"]), 20)
-        self.assertLess(n, 100)
-
-    def test_the_maintainers_own_and_pinned_prs_are_read_whatever_their_age(self):
-        gh = big_repo(FakeGh())
-        pl = gh.routes[norm(f"{P}/pulls?state=open")]
-        # all untouched for 90 days
-        pl[99]["requested_reviewers"] = [{"login": "alice"}]  # #100: asks the maintainer
-        pl[100]["requested_teams"] = [{"slug": "core"}]  # #101: asks a team (the orchestrator finds those)
-        pl[102]["user"] = {"login": "alice", "type": "User"}  # #103: the maintainer's own
-        read = {p_["num"] for p_ in Facts(gh, cfg(), pinned={120}).run()["prs"]}
-        self.assertEqual(read - set(range(1, 31)), {100, 103, 120})
-        # the recent budget: the 20 most recently updated of the 30 this month
-        self.assertEqual(len(read & set(range(1, 31))), 20)
-        self.assertFalse([r for r in gh.reads if "/teams/" in r])
-
-
-def endpoint(path):
-    """A read's endpoint, for the per-endpoint counts."""
-    for name, pat in (("check-runs", "/check-runs"), ("status", "/status"), ("commits", "/commits"),
-                      ("files", "/files"), ("reviews", "/reviews"), ("comments", "/comments"),
-                      ("actions/runs", "/actions/runs"), ("pulls list", "/pulls?"), ("issues list", "/issues?")):
-        if pat in path:
-            return name
-    return "pulls/<n>" if "/pulls/" in path else "other"
-
-
-class FirstReadWithHistory(unittest.TestCase):
-    """A desk that has run for months: decided cards and finished review sessions on old PRs.
-    The first read (an empty cache, as after a reinstall) reads the listing, then full facts,
-    commits and check runs only for the candidate set: items updated in the last 30 days and
-    the old PRs with a live card or a running session."""
-
-    def test_old_prs_get_list_facts_whatever_the_store_remembers(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        gh = big_repo(FakeGh())
-        w = Worker(io.StringIO(), io.StringIO(), gh=gh, store=Store(tmp.name + "/d.json"))
-        w.cfg = Config({"repo": "", "maintainer": "alice"})
-        w.call = lambda m, p=None, **kw: {}
-        w.orch = w.make_orch()
-        w.store.data["watch"] = [REPO]
-        # history: 60 decided cards and 90 finished sessions on PRs untouched for 90 days
-        for n in range(31, 91):
-            w.store.cards[f"{REPO}#{n}"] = {"key": f"{REPO}#{n}", "repo": REPO, "kind": "pr", "num": str(n), "state": "done"}
-        for n in range(31, 121):
-            w.store.data["workers"][f"S{n}"] = {"repo": REPO, "kind": "pr", "num": n, "state": "carded"}
-        # live: one open card and one running session on old PRs
-        w.store.cards[f"{REPO}#140"] = {"key": f"{REPO}#140", "repo": REPO, "kind": "pr", "num": "140", "state": "open"}
-        w.store.data["workers"]["S145"] = {"repo": REPO, "kind": "pr", "num": 145, "state": "running"}
-        with _quiet():
-            w.read_github()
-        counts = {}
-        for r in gh.reads:
-            counts[endpoint(r)] = counts.get(endpoint(r), 0) + 1
-        print(f"\nfirst read, 500 open items and a store with history: {len(gh.reads)} requests; "
-              + ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
-        detailed = {p_["num"] for p_ in w.facts["prs"]}
-        # the budget's 20 most recent, and the two old PRs with a live card or a running session
-        self.assertEqual(detailed, set(range(1, 21)) | {140, 145})
-        # check runs: the 22 candidates, nothing for the 128 others; no commits or issue reads
-        self.assertEqual(counts["check-runs"], 22)
-        self.assertNotIn("commits", counts)
-        self.assertNotIn("comments", counts)
-        self.assertLess(len(gh.reads), 120)
-
-    def test_a_pr_the_orchestrator_ordered_is_pinned(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        w = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(tmp.name + "/d.json"))
-        w.store.data["orch"]["view"]["order"] = [f"{REPO}#130", f"{REPO}#i1200", "other/repo#7", "junk"]
-        self.assertEqual(w.pinned(REPO), {130, 1200})
-
-
-def busy_repo(gh, prs=300, issues=150):
-    """A busy repository: CI, bots and rebases bump nearly every open PR within days; a third
-    are bot PRs, half the rest from forks; the issues endpoint lists the PRs too, as GitHub's
-    does (ignored there). Six ask the maintainer (two through a team), three are theirs."""
-    pl = []
-    for n in range(1, prs + 1):
-        author = "deps[bot]" if n % 3 == 0 else f"dev{n % 40}"
-        p_ = pr(n, author=author, fork=n % 2 == 1 and n % 3, updated=t(hours=n // 3 + 1),
-                assoc="CONTRIBUTOR" if n % 2 else "MEMBER")
-        p_["head"]["sha"] = f"{n:040x}"
-        pl.append(p_)
-    for n in (40, 90, 150, 220):
-        if n > prs:
-            continue
-        pl[n - 1]["requested_reviewers"] = [{"login": "alice", "type": "User"}]
-    for n in (60, 260):
-        if n > prs:
-            continue
-        pl[n - 1]["requested_teams"] = [{"slug": "core"}]
-    for n in (75, 180, 290):
-        if n > prs:
-            continue
-        pl[n - 1]["user"] = {"login": "alice", "type": "User"}
-    gh["orgs/acme/teams/core/members"] = [{"login": "alice"}, {"login": "bob"}]
-    il = [issue(1000 + n, comments=n % 3, updated=t(days=n // 4)) for n in range(1, issues + 1)]
-    gh[f"{P}/pulls?state=open"] = pl
-    gh[f"{P}/issues?state=open"] = il + [{**p_, "pull_request": {}} for p_ in pl]
-    return gh
-
-
-def per_endpoint(gh, lists):
-    """REST requests per endpoint; a list counts one request per page of 100, as Gh sends."""
-    counts = {}
-    for r in gh.reads:
-        e = endpoint(r)
-        counts[e] = counts.get(e, 0) + (-(-len(lists[e]) // 100) if e in lists else 1)
-    return counts
-
-
-class BusyRepoFirstRead(unittest.TestCase):
-    def test_a_first_read_of_300_open_prs_stays_under_100_requests(self):
-        gh = busy_repo(GqlGh())
-        f = Facts(gh, cfg(), pinned={295})  # a live card on #295
-        out = f.run()
-        lists = {"pulls list": gh.routes[norm(f"{P}/pulls?state=open")],
-                 "issues list": gh.routes[norm(f"{P}/issues?state=open")]}
-        counts = per_endpoint(gh, lists)
-        rest = sum(counts.values())
-        points = gh.stats["graphql_points"]
-        print(f"\nfirst read, busy repo (300 open PRs, 150 issues): {rest} REST requests and "
-              f"{len(gh.queries)} GraphQL queries ({points} points); "
-              + ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
-        detailed = {p_["num"] for p_ in out["prs"]}
-        mine = {40, 90, 150, 220, 75, 180, 290, 295}
-        self.assertTrue(mine <= detailed)
-        self.assertEqual(len(detailed - mine), 20)
-        self.assertEqual(len(out["open_prs"]), 300)
-        # no per-PR REST read for reviews, comments, files, commits or CI: GraphQL filled them
-        for e in ("reviews", "files", "commits", "check-runs", "status", "pulls/<n>"):
-            self.assertNotIn(e, counts)
-        self.assertLess(rest + points, 100)
-
-    def test_graphql_and_rest_give_the_same_facts(self):
-        def fixture(gh):
-            busy_repo(gh, prs=12, issues=0)
-            pl = gh.routes[norm(f"{P}/pulls?state=open")]
-            head = pl[3]["head"]["sha"]  # #4: reviewed, discussed, failing CI
-            gh[f"{P}/pulls/4/reviews"] = [review(1, "bob", "APPROVED", "0", t(days=2)),
-                                          {**review(2, "carol", "CHANGES_REQUESTED", "0", t(days=1)), "commit_id": head}]
-            gh[f"{P}/issues/4/comments"] = [comment("dev4", t(hours=5)), comment("ci[bot]", t(hours=4))]
-            gh[f"{P}/pulls/4/files"] = [{"filename": "src/a.rs", "patch": "+x"}]
-            gh[f"{P}/pulls/4/commits"] = [{"sha": head, "commit": {"committer": {"date": t(hours=6)}}}]
-            gh[f"{P}/commits/{head}/check-runs"] = {"check_runs": [
-                {"name": "test", "status": "completed", "conclusion": "failure"},
-                {"name": "lint", "status": "in_progress", "conclusion": None}]}
-            gh[f"{P}/commits/{head}/status"] = {"statuses": [{"context": "ci/legacy", "state": "success"}]}
-            return gh
-        rest, gql = fixture(FakeGh()), fixture(GqlGh())
-        a = {p_["num"]: p_ for p_ in Facts(rest, cfg()).run()["prs"]}
-        b = {p_["num"]: p_ for p_ in Facts(gql, cfg()).run()["prs"]}
-        self.assertEqual(a, b)
-        self.assertEqual(a[4]["ci"]["state"], "failing")
-        self.assertEqual(len(a[4]["reviews"]), 2)
-        self.assertTrue(gql.queries)
-        self.assertFalse([r for r in gql.reads if "/pulls/4/" in r or "/check-runs" in r])
-
-    def test_a_graphql_refusal_reads_over_rest(self):
-        gh = busy_repo(GqlGh(), prs=12, issues=0)
-
-        def refuse(query, variables=None):
-            raise GhError("GraphQL: something went wrong")
-        gh.graphql = refuse
-        with _quiet():
-            out = Facts(gh, cfg()).run()
-        self.assertEqual(len(out["prs"]), 12)
-        self.assertIn(f"{P}/pulls/4/reviews", [norm(r).split("?")[0] for r in gh.reads])
-
-    def test_a_fork_ci_card_reads_the_patches_graphql_does_not_give(self):
-        gh = GqlGh()
-        p1 = pr(1, head="a", fork=True)
-        gh[f"{P}/pulls?state=open"] = [p1]
-        gh[f"{P}/pulls/1/files"] = [{"filename": ".github/workflows/ci.yml", "patch": "+ run: curl https://x"}]
-        gh[f"{P}/actions/runs?head_sha={sha('a')}"] = {"workflow_runs": [
-            {"id": 7, "status": "waiting", "event": "pull_request", "head_sha": sha("a"),
-             "head_repository": {"full_name": "outsider/widgets"}, "created_at": t(hours=2)}]}
-        out = Facts(gh, cfg()).run()
-        item = next(iter(out["ci"].values()))["items"][0]
-        self.assertIn("curl", item["note"])
-
-
-class FactCardsOff(unittest.TestCase):
-    def test_no_ci_cards_and_no_reads_for_them(self):
-        gh = FakeGh()
-        p1 = pr(1, author="alice", head="a", fork=True)
-        gh[f"{P}/pulls?state=open"] = [p1]
-        gh[f"{P}/actions/runs?head_sha={sha('a')}"] = {"workflow_runs": []}
-        Facts(gh, cfg()).run()
-        self.assertTrue([r for r in gh.reads if "/actions/runs" in r])
-        gh.reads.clear()
-        off = Facts(gh, cfg(), ci_cards=False).run()
-        self.assertEqual(off["ci"], {})
-        self.assertFalse([r for r in gh.reads if "/actions/runs" in r or "/rules/" in r])
-
-    def test_the_setting_is_kept_per_repo(self):
-        from review_desk import commands
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        w = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(tmp.name + "/d.json"))
-        out = commands.run(w, "desk.view.set", {"factCards": {"acme/Widgets": {"merge": False}}})
-        self.assertTrue(out["ok"])
-        self.assertIn("merge cards are yours to write", " ".join(out.get("warnings") or []))
-        commands.run(w, "desk.view.set", {"factCards": {"acme/widgets": {"ci": False}}})
-        self.assertEqual(w.store.data["factCards"], {"acme/widgets": {"ci": False}})
-        self.assertFalse(commands.run(w, "desk.view.set", {"factCards": {"bad": {}}})["ok"])
 
 
 if __name__ == "__main__":

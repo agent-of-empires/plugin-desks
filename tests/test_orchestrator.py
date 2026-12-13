@@ -1,6 +1,6 @@
 """The orchestrator as a terminal session: the desk creates it with the aoe CLI, types one-line
 messages into it, keeps the events it reads with desk.events, and replaces it when it fails,
-goes, or its settings change. A store from the structured orchestrator migrates."""
+goes, or its settings change."""
 import io
 import json
 import tempfile
@@ -8,12 +8,13 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from review_desk import commands
-from review_desk import orchestrator as O
-from review_desk.config import Config
-from review_desk.rpc import HostError
-from review_desk.store import Store
-from review_desk.worker import Worker
+from build_desk import DESK
+from desk_core import commands
+from desk_core import orchestrator as O
+from desk_core.config import Config
+from desk_core.rpc import HostError
+from desk_core.store import Store
+from desk_core.worker import Worker
 from tests.helpers import REPO, FakeGh
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
@@ -34,7 +35,7 @@ class Desk(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.w = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
+        self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"repo": REPO, "maintainer": "alice", "profile": "work", "desk_instructions": "Test desk rules."})
         self.w.cfg["aoe"] = "/bin/aoe"
         self.w.last_refresh = time.time()
@@ -75,47 +76,44 @@ class SetUp(Desk):
         self.w.orch.refresh()
         (first,) = self.sent()
         self.assertIn("the desk is not set up yet", first)
-        text = O.brief_text(self.w.cfg, "")
+        text = O.brief_text(self.w.cfg, DESK, "")
         self.assertIn("ask these plain questions one at a time", text)
         self.assertIn("Once they agree, and only then", text)
         self.assertNotIn("How the desk works", text)
-        for name in ("desk.review.start", "desk.github.read"):
-            self.assertIn("not set up yet", commands.run(self.w, name, {"repo": REPO, "kind": "pr", "num": 17})["error"])
+        for name in ("build.card.put", "build.github.read"):
+            self.assertIn("not set up yet", commands.run(self.w, name, {"repo": REPO, "kind": "start", "body": "x"})["error"])
         # the instructions saved: the full brief goes out once its turn ends
         self.status("Idle")
         self.calls.clear()
-        commands.run(self.w, "desk.instructions.put", {"text": "## What to watch\n- acme/widgets", "why": "Set up"})
+        commands.run(self.w, "build.instructions.put", {"text": "## What to watch\n- acme/widgets", "why": "Set up"})
         self.w.orch.nudge()
         (brief,) = self.sent()
-        self.assertEqual(brief, "You are the review desk orchestrator. Run aoe -p work plugin call "
-                                "dev.njbrake.review-desk desk.brief --params '{}' and follow it.")
+        self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
+                                "dev.njbrake.build-desk build.brief --params '{}' and follow it.")
 
     def test_a_desk_with_instructions_gets_the_full_brief(self):
         self.w.orch.refresh()
         (first,) = self.sent()
         self.assertNotIn("not set up", first)
-        text = O.brief_text(self.w.cfg, "")
+        text = O.brief_text(self.w.cfg, DESK, "")
         self.assertIn("How the desk works", text)
         self.assertIn("Test desk rules.", text)
         self.assertNotIn("ask these plain questions", text)
 
-    def test_the_brief_holds_style_and_media_as_guidance_not_code(self):
-        text = O.brief_text(self.w.cfg, "")
-        self.assertIn("check every text against the desk instructions' posting style", text)
-        self.assertIn('"style" is the posting style the review\'s texts follow', text)
-        self.assertIn('desk.card.put {"key", "media": [<url> or {"url", "caption"}]}, at most 4', text)
-        self.assertIn("Every word a card says about its item is yours", text)
-        self.assertIn("Code writes no facts, summaries or advice there", text)
-        self.assertIn('until you do, a card shows "No note yet"', text)
-        self.assertIn("write what it bypasses and why in the body too", text)
-        for gone in ("footer", "_Note:", "honestly", "150 words", "one line of facts", "a CI chip"):
+    def test_the_brief_leaves_card_text_and_style_to_the_orchestrator(self):
+        text = O.brief_text(self.w.cfg, DESK, "")
+        self.assertIn("Every word a card says is yours", text)
+        self.assertIn("Code writes no facts, summaries or advice on a card", text)
+        self.assertIn("With no note, carry out what the card showed, unchanged", text)
+        self.assertIn("the note is his instruction", text)
+        for gone in ("footer", "_Note:", "hon" + "estly", "exa" + "ctly", "{P}", "{p}", "{{"):
             self.assertNotIn(gone, text, gone)
 
     def test_both_briefs_send_missing_features_to_the_plugins_issues_and_post_nothing(self):
-        url = "https://github.com/agent-of-empires/plugin-review-desk/issues"
-        full = O.brief_text(self.w.cfg, "")
+        url = "https://github.com/agent-of-empires/plugin-build-desk/issues"
+        full = O.brief_text(self.w.cfg, DESK, "")
         self.w.cfg["desk_instructions"] = ""
-        setup = O.brief_text(self.w.cfg, "")
+        setup = O.brief_text(self.w.cfg, DESK, "")
         self.assertNotIn("How the desk works", setup)
         for text in (full, setup):
             self.assertIn(url, text)
@@ -127,13 +125,13 @@ class Create(Desk):
     def test_the_default_create_is_a_terminal_claude_in_the_desks_folder(self):
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Orchestrator", "-g",
-                                "Review desk", "--terminal-view", "--tool", "claude", "--extra-args",
+        self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
+                                "Build desk", "--terminal-view", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
-        self.assertEqual(brief, "You are the review desk orchestrator. Run aoe -p work plugin call "
-                                "dev.njbrake.review-desk desk.brief --params '{}' and follow it.")
+        self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
+                                "dev.njbrake.build-desk build.brief --params '{}' and follow it.")
         self.assertTrue(self.o["briefed"])
 
     def test_another_agent_gets_no_claude_flags(self):
@@ -166,13 +164,13 @@ class Create(Desk):
         self.assertIsNone(self.w.orch.public()["failure"])
 
     def test_a_title_an_earlier_session_holds_is_numbered_without_a_failure(self):
-        answers = [(1, "", "Error: a session titled 'Orchestrator' already exists here\nTip: use a different title or remove "
+        answers = [(1, "", "Error: a session titled 'Build orchestrator' already exists here\nTip: use a different title or remove "
                              "the existing session first\n"), (0, "ID: O2", "")]
         self.w.orch.spawn = lambda argv, done: (self.spawned.append(argv), done(*answers.pop(0)))
         self.o["gen"] = 4
         self.w.orch.refresh()
-        self.assertEqual([a[a.index("-t") + 1] for a in self.spawned], ["Orchestrator", "Orchestrator 5"])
-        self.assertEqual((self.o["session"], self.o["title"], self.o["fails"]), ("O2", "Orchestrator 5", 0))
+        self.assertEqual([a[a.index("-t") + 1] for a in self.spawned], ["Build orchestrator", "Build orchestrator 5"])
+        self.assertEqual((self.o["session"], self.o["title"], self.o["fails"]), ("O2", "Build orchestrator 5", 0))
 
     def test_the_reason_is_aoes_error_line(self):
         self.create = (1, "", "Error: folder /nope does not exist\nTip: pick another folder\n")
@@ -247,12 +245,12 @@ class Status(Desk):
     def test_a_command_it_runs_says_it_is_alive(self):
         self.w.orch.refresh()
         self.o["status"] = "starting"
-        self.w.provider_call("provider.desk.state", {})
+        self.w.provider_call("provider.build.state", {})
         self.assertEqual(self.o["status"], "thinking")
         self.assertEqual(self.w.orch.public()["at"], self.o["seen"])
 
 
-EV = "Run aoe -p work plugin call dev.njbrake.review-desk desk.events --params '{}'."
+EV = "Run aoe -p work plugin call dev.njbrake.build-desk build.events --params '{}'."
 
 
 class Messages(Desk):
@@ -306,7 +304,7 @@ class Messages(Desk):
         self.assertEqual(self.sent(), [])
         self.w.save()
         # a new worker on the same store: the events, and the window, are where they were
-        w2 = Worker(io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
+        w2 = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/d.json"))
         w2.cfg, w2.call, w2.spawn, w2.projects_read = self.w.cfg, self.w.call, self.w.spawn, True
         w2.last_refresh = time.time()
         w2.orch = w2.make_orch()
@@ -347,7 +345,7 @@ class Messages(Desk):
         (msg,) = self.sent()
         at = self.clock().astimezone().strftime("%H:%M")
         self.assertTrue(msg.startswith(f"Desk refresh {at}: look for new work"), msg)
-        self.assertIn("desk.state", msg)
+        self.assertIn("build.state", msg)
         self.assertIn(f"Desk: 1 event. {EV}", msg)
         self.assertFalse(self.o["pendingRefresh"])
 
@@ -383,7 +381,7 @@ class Messages(Desk):
         self.assertFalse(self.o["briefed"])
         self.refuse = {}
         self.status("Idle")
-        self.assertIn("desk.brief", self.sent()[-1])
+        self.assertIn("build.brief", self.sent()[-1])
         self.assertTrue(self.o["briefed"])
 
     def test_pause_sends_nothing(self):
@@ -399,13 +397,13 @@ class Commands(Desk):
     def test_the_brief_is_a_file_with_the_rules_instructions_and_memory(self):
         self.o["memory"] = "Alice wants short notes."
         self.w.cfg["desk_instructions"] = "## What to watch\n- PRs requesting alice."
-        out = commands.run(self.w, "desk.brief", {})
+        out = commands.run(self.w, "build.brief", {})
         self.assertTrue(out["ok"])
         with open(out["file"]) as f:
             text = f.read()
         for needle in ("GitHub user alice", "pass `-p work` to every aoe command", "PRs requesting alice",
-                       "Alice wants short notes.", "Finding work", "gh search prs", "desk.view.set",
-                       "aoe -p work plugin call dev.njbrake.review-desk desk.events --params '{}'"):
+                       "Alice wants short notes.", "How the Build desk works", "build.work.start", "build.view.set",
+                       "aoe -p work plugin call dev.njbrake.build-desk build.events --params '{}'"):
             self.assertIn(needle, text)
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))
@@ -415,71 +413,35 @@ class Commands(Desk):
         self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"}, wake=False)
         self.w.orch.event({"type": "decided", "key": f"{REPO}#5", "action": "merge"}, wake=False)
         self.w.orch.note("GitHub read failed: acme/widgets: 502")
-        out = commands.run(self.w, "desk.events", {})
+        out = commands.run(self.w, "build.events", {})
         self.assertEqual([e["type"] for e in out["events"]], ["set_aside"])
         self.assertEqual([e["type"] for e in out["decisions"]], ["decided"])
         self.assertEqual(out["notes"], ["GitHub read failed: acme/widgets: 502"])
-        again = commands.run(self.w, "desk.events", {})
+        again = commands.run(self.w, "build.events", {})
         self.assertEqual((again["events"], again["decisions"], again["notes"]), ([], [], []))
         self.assertNotIn("instructions", again)
 
-    def test_view_set_order_skips_and_memory(self):
-        self.w.store.cards[f"{REPO}#4"] = {"key": f"{REPO}#4", "kind": "pr", "num": 4, "state": "open"}
-        out = commands.run(self.w, "desk.view.set", {
-            "order": [f"{REPO}#4", f"{REPO}#9", f"{REPO}#4"],
-            "skips": [{"repo": REPO, "kind": "pr", "num": 7, "reason": "Rule 2: a bot PR nobody asked me about at all today"},
-                      {"repo": "nope", "kind": "pr", "num": 1}],
-            "memory": "x" * (O.MEMORY_LIMIT + 10)})
+    def test_view_set_order_and_memory(self):
+        self.w.store.items["w4"] = {"key": "w4", "stage": "build", "state": "active"}
+        out = commands.run(self.w, "build.view.set", {"order": ["w4", "w9", "w4"], "memory": "x" * (O.MEMORY_LIMIT + 10)})
         self.assertTrue(out["ok"])
-        v = self.o["view"]
-        self.assertEqual(v["order"], [f"{REPO}#4"])
-        self.assertEqual(v["skips"], [{"repo": REPO, "kind": "pr", "num": 7,
-                                       "reason": "A bot PR nobody asked me about at all today"}])
+        self.assertEqual(self.o["order"], ["w4"])
         self.assertEqual(len(self.o["memory"]), O.MEMORY_LIMIT)
-        self.assertEqual(len(out["warnings"]), 3)
-        self.assertFalse(commands.run(self.w, "desk.view.set", {})["ok"])
-        self.assertFalse(commands.run(self.w, "desk.view.set", {"order": "x"})["ok"])
+        self.assertEqual(len(out["warnings"]), 2)
+        self.assertFalse(commands.run(self.w, "build.view.set", {})["ok"])
+        self.assertFalse(commands.run(self.w, "build.view.set", {"order": "x"})["ok"])
 
     def test_state_says_what_it_needs_to_decide(self):
         self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO, "permission": "admin"}]
         self.w.store.data["watch"] = [REPO]
         self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"}, wake=False)
-        st = commands.run(self.w, "desk.state", {})
+        st = commands.run(self.w, "build.state", {})
         self.assertEqual((st["projects"][0]["repo"], st["watch"], st["pending"]), (REPO, [REPO], 1))
-        for k in ("factCards", "order", "skips", "sessionsCounted", "cards", "sessions"):
+        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge"):
             self.assertIn(k, st)
 
 
-LEGACY = {
-    "version": 3, "watch": [REPO], "instructions": "## What to watch\n- my rule", "rulesHistory": [{"id": 1, "text": "x"}],
-    "orch": {"session": "OLD1", "gen": 11, "genStarted": "2026-12-10T00:00:00Z", "busy": True, "turns": 40,
-             "lastText": "a big snapshot", "lastTurnId": "t9", "pendingRefresh": True, "candidates": [[REPO, "pr", 1]],
-             "attempt": None, "scratch": True, "settings": {}, "title": "Orchestrator", "memory": "keep this",
-             "events": [{"type": "review_status", "session": "S1", "status": "Idle", "at": "2026-12-11T10:00:00Z"}],
-             "notes": ["a note"], "old": ["OLD0"], "oldWhy": {"OLD0": "earlier"}, "resent": False, "retried": False,
-             "view": {"summary": "s", "order": [f"{REPO}#1"], "cards": {f"{REPO}#1": {"section": "needs_you", "body": "b"}},
-                      "skips": [], "remove": [], "at": None}},
-}
-
-
-class Migration(unittest.TestCase):
-    def test_a_structured_orchestrator_store_loads_and_hands_over(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        path = tmp.name + "/d.json"
-        with open(path, "w") as f:
-            json.dump(LEGACY, f)
-        o = Store(path).data["orch"]
-        self.assertEqual(set(o), set(O.empty_state()))
-        self.assertTrue(o["terminal"])
-        self.assertIsNone(o["session"])
-        self.assertEqual(o["old"], ["OLD0", "OLD1"])
-        self.assertEqual((o["memory"], o["gen"], o["events"][0]["session"]), ("keep this", 11, "S1"))
-        self.assertEqual(o["view"]["cards"][f"{REPO}#1"]["body"], "b")
-        self.assertIn("OLD1", o["notes"][-1])
-        d = Store(path).data
-        self.assertEqual((d["instructions"], d["rulesHistory"]), (LEGACY["instructions"], LEGACY["rulesHistory"]))
-
+class StoreState(unittest.TestCase):
     def test_a_terminal_store_loads_unchanged(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
