@@ -28,9 +28,16 @@ def needs_you(items, order):
     return [it for it in ordered(items, order) if it.get("state") in ("open", "failed")]
 
 
+def link_value(key):
+    """An item key as a deep link value: "/" and "#" (as in a key "owner/repo#17") become "~",
+    which the host's link rule allows; the page finds the item whose key reads the same."""
+    return str(key or "").replace("/", "~").replace("#", "~")
+
+
 def link(desk, key):
     """The page opened on one item, or the plain page for a key the host would refuse."""
-    return f"{page_href(desk)}?link={key}" if LINK_OK.match(str(key or "")) else page_href(desk)
+    v = link_value(key)
+    return f"{page_href(desk)}?link={v}" if LINK_OK.match(v) else page_href(desk)
 
 
 def one_line(s, n):
@@ -68,7 +75,8 @@ def row(desk, it, multi=False, named=False):
         kind = f"{desk.title.removesuffix(' desk')} · {kind}" if kind else desk.title
     num = it.get("num")
     t = " ".join(str(it.get("title") or "").split())
-    return {"prefix": f"{where}#{num}" if num else it["key"], "label": at_word(CC_PREFIX.sub("", t) or t or kind, TITLE_MAX),
+    ref = f"{where} {it['ref']}".strip() if it.get("ref") else f"{where}#{num}" if num else it["key"]
+    return {"prefix": ref, "label": at_word(CC_PREFIX.sub("", t) or t or kind, TITLE_MAX),
             "value": kind, "value_tone": QUIET, "href": link(desk, it["key"]), "tooltip": one_line(tip, 300)}
 
 

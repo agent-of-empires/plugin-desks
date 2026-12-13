@@ -39,6 +39,8 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "listFolds": {},
+        "skips": [],      # items the orchestrator chose not to look at (view.set "skip"), with its reason
+        "factCards": {},  # owner/repo -> {kind: bool}: the desk's fact cards there, on or off
     }
 
 

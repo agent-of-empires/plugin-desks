@@ -10,6 +10,12 @@ os.environ["DESK_AOE_DIR"] = tempfile.mkdtemp(prefix="desk-aoe-")
 os.environ["DESK_LEGACY_DIR"] = tempfile.mkdtemp(prefix="desk-legacy-")
 # test machines have small disks: no disk floor, except in the tests of the floor itself
 os.environ["DESK_DISK_FLOOR_GB"] = "0"
+# a whole-repo discovery imports desk_core (a package) before this file: the floor it read then
+# goes too
+from desk_core import config as _config, orchestrator as _orchestrator, worker as _worker  # noqa: E402
+
+for _m in (_config, _orchestrator, _worker):
+    _m.DISK_FLOOR_GB = 0.0
 
 
 # a fresh desk in a test is set up unless the test clears its instructions

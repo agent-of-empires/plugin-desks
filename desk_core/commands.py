@@ -15,7 +15,7 @@ from .config import REPO_RE
 from .desk import Refused, Retry
 from .facts import iso
 from .flow import CommandError, ENDED, BUSY
-from .orchestrator import BODY_MAX, MEMORY_LIMIT, clip, cut_at_line, instructions_entry, note_of, plain
+from .orchestrator import BODY_MAX, MEMORY_LIMIT, clip, cut_at_line, instructions_entry, note_of, plain, words
 
 HIDDEN = ENDED  # state lists them only when asked: a long-lived desk has many
 CHOICE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
@@ -79,7 +79,7 @@ def state(w, p):
     items, hidden = [], {}
     for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
         st = it.get("state")
-        if (st not in want) if want is not None else (st in HIDDEN):
+        if (st not in want) if want is not None else (st in HIDDEN or st in w.desk.hidden):
             hidden[st] = hidden.get(st, 0) + 1
             continue
         items.append(item_line(w, it))
@@ -89,6 +89,8 @@ def state(w, p):
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), "projects": w.projects, "watch": w.watched(),
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
+        **({"skips": data["skips"]} if w.desk.skip_kinds else {}),
+        **({"factCards": data["factCards"]} if fact_kinds(w.desk) else {}),
         "items": items, **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
         **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
@@ -98,10 +100,62 @@ def state(w, p):
     }
 
 
-def view_set(w, p):
-    """What the desk watches, the Needs you order, and the orchestrator's memory."""
-    data, o = w.store.data, w.store.data["orch"]
+SKIPS_MAX = 100
+
+
+def num_of(v, what="num"):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise CommandError(f"{what} {v!r} is not a number") from None
+    if n <= 0:
+        raise CommandError(f"{what} must be positive")
+    return n
+
+
+def skip_of(desk, x, name, reason=True):
+    """One skipped item: {repo, kind (one of the desk's skip kinds), num, reason}."""
+    kinds = desk.skip_kinds
+    if not isinstance(x, dict) or not REPO_RE.match(str(x.get("repo") or "")) or x.get("kind") not in kinds:
+        raise CommandError(f"{name}: {str(x)[:80]} needs repo, kind ({' or '.join(kinds)}) and num")
+    try:
+        n = num_of(x.get("num"))
+    except CommandError as e:
+        raise CommandError(f"{name}: {e}") from None
+    out = {"repo": x["repo"], "kind": x["kind"], "num": n}
+    if reason:
+        out["reason"] = words(plain(clip(str(x.get("reason") or "").strip(), 300)), 10)
+    return out
+
+
+def same_item(a, b):
+    return (str(a.get("repo")).lower(), a.get("kind"), str(a.get("num"))) == \
+        (str(b.get("repo")).lower(), b.get("kind"), str(b.get("num")))
+
+
+def skip_key(s):
+    """A skipped item's key on the page: its desk has no item for it."""
+    return f"skip:{s['repo']}:{s['kind']}:{s['num']}"
+
+
+def fact_kinds(desk):
+    return [k.id for k in desk.kinds if k.fact]
+
+
+def view_known(desk):
     known = {"watch", "order", "memory"}
+    if desk.skip_kinds:
+        known |= {"skip", "unskip", "skips"}
+    if fact_kinds(desk):
+        known.add("factCards")
+    return known
+
+
+def view_set(w, p):
+    """What the desk watches, the Needs you order, the orchestrator's memory, and with a desk that
+    has them its skipped items and fact cards."""
+    data, o = w.store.data, w.store.data["orch"]
+    known = view_known(w.desk)
     if not known & set(p):
         raise CommandError(f"send one of {', '.join(sorted(known))}")
     warnings = []
@@ -113,8 +167,48 @@ def view_set(w, p):
             if r.strip().lower() not in {x.lower() for x in watch}:
                 watch.append(r.strip())
         if watch != w.watched():
+            w.watch_changed(w.watched(), watch)
             data["watch"] = watch
             w.queue_read()
+    if "factCards" in known and "factCards" in p:
+        fc, kinds = p["factCards"], fact_kinds(w.desk)
+        if not isinstance(fc, dict) or not all(REPO_RE.match(str(r)) and isinstance(v, dict) for r, v in fc.items()):
+            raise CommandError('factCards: {"owner/repo": {' + ", ".join(f'"{k}": bool' for k in kinds) + "}}")
+        extra = sorted({k for v in fc.values() for k in v} - set(kinds))
+        if extra:
+            # a kind of card the orchestrator writes itself, not one the desk makes from facts
+            own = [k for k in extra if w.desk.kind(k)]
+            warnings.append("".join(f"{k} cards are yours to write ({w.desk.prefix}.card.put kind {k}, following the "
+                                    "desk instructions); " for k in own) + f"factCards takes only {', '.join(kinds)}")
+        old = {r: {k: v for k, v in x.items() if k in kinds} for r, x in (data.get("factCards") or {}).items()}
+        new = {**old, **{r.lower(): {**old.get(r.lower(), {}), **{k: v[k] for k in kinds if isinstance(v.get(k), bool)}}
+                         for r, v in fc.items()}}
+        if new != old:
+            data["factCards"] = new
+            w.queue_read()  # cards it turned off go with the next read
+    if "skips" in known and "skips" in p:
+        if not isinstance(p["skips"], list):
+            raise CommandError('skips: a list of {"repo", "kind", "num", "reason"}')
+        skips = []
+        for x in p["skips"][:SKIPS_MAX]:
+            try:
+                skips.append(skip_of(w.desk, x, "skips"))
+            except CommandError as e:
+                warnings.append(str(e))
+        data["skips"] = skips
+    if "unskip" in known and "unskip" in p:
+        s = skip_of(w.desk, p["unskip"], "unskip", reason=False)
+        left = [x for x in data["skips"] if not same_item(x, s)]
+        if len(left) == len(data["skips"]):
+            warnings.append(f"unskip: {s['repo']}#{s['num']} was not skipped")
+        data["skips"] = left
+    if "skip" in known and "skip" in p:
+        s = skip_of(w.desk, p["skip"], "skip")
+        skips = [x for x in data["skips"] if not same_item(x, s)] + [s]
+        if len(skips) > SKIPS_MAX:
+            gone = skips[0]
+            warnings.append(f"skip: at most {SKIPS_MAX}; the oldest, {gone['repo']}#{gone['num']}, is no longer skipped")
+        data["skips"] = skips[-SKIPS_MAX:]
     if "order" in p:
         if not isinstance(p["order"], list):
             raise CommandError("order: a list of item keys")
@@ -231,6 +325,8 @@ def put_card(w, p):
     shown = {}
     for s in kind.shown:
         v = (p.get("shown") or {}).get(s.field) if isinstance(p.get("shown"), dict) else None
+        if s.optional and not v:
+            continue  # the desk's own check fills it (a merge card's admin reason)
         shown[s.field] = text_of(v, 200 if s.format == "plain" else 16000, f"shown.{s.field}")
         if s.format == "plain":
             shown[s.field] = " ".join(shown[s.field].split())
@@ -395,8 +491,11 @@ CORE = {
 
 
 def handlers(desk):
-    """Every command of the desk: name -> handler(worker, params)."""
+    """Every command of the desk: name -> handler(worker, params). A desk's override of a core
+    command takes its place."""
     out = {f"{desk.prefix}.{n}": h for n, (h, _) in CORE.items()}
+    for n, h in desk.overrides.items():
+        out[f"{desk.prefix}.{n}"] = h[0] if isinstance(h, tuple) else h
     for e in desk.effects:
         out[e.command] = flow.effect_command(e)
     for n, (h, _) in desk.extra.items():

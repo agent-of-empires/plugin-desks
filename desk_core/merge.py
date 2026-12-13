@@ -3,7 +3,7 @@ kind writes from those facts, and the two guarded merges, the plain one (into th
 when the base has one, else with the first method the repository allows) and the admin merge
 behind its switch, naming what it bypasses. A desk adds `kind()`, `effects()` and `ready_command()`
 to its declaration and says how an item names its PR (`pr_of`)."""
-from .desk import Button, Done, Effect, Kind, Refused, Retry
+from .desk import Button, Done, Effect, Kind, Refused, Retry, Shown
 from .facts import latest_reviews, login, ts
 from .gh import GhError, short_reason
 
@@ -195,16 +195,21 @@ def merge_admin(gh, repo, num, head, as_of, why, bypasses, dry=False):
 HARD = ("it is a draft", "changes requested", "a merge conflict", "it is not open")
 
 
-def kind(stage=None, extra=()):
+def kind(stage=None, extra=(), when=None, states=("open", "failed")):
     """The merge card: Merge (or Add to the merge queue) while GitHub would merge it, and the
-    admin merge only when the orchestrator offers it with its reason, behind its switch."""
+    admin merge only when the orchestrator offers it with its reason, behind its switch; the
+    reason and the rule it bypasses show verbatim. `when(item)`: a desk's own condition on both."""
+    ok = when or (lambda it: True)
     return Kind("merge", "Merge", [
-        Button("merge", "Merge", "go", when=lambda it: (it.get("card") or {}).get("ready") is not False,
-               label_of=lambda it: "Add to the merge queue" if (it.get("card") or {}).get("queue") else "Merge"),
+        Button("merge", "Merge", "go", when=lambda it: (it.get("card") or {}).get("ready") is not False and ok(it),
+               label_of=lambda it: "Add to the merge queue" if (it.get("card") or {}).get("queue") else "Merge",
+               states=states),
         Button("merge_admin", "Admin merge", "stop",
-               when=lambda it: bool(((it.get("card") or {}).get("admin") or {}).get("why")),
-               switch=lambda it: "Merge past branch protection: " + ((it.get("card") or {}).get("admin") or {}).get("bypasses", "")),
-        *extra], stage=stage)
+               when=lambda it: bool(((it.get("card") or {}).get("admin") or {}).get("why")) and ok(it),
+               switch=lambda it: "Merge past branch protection: " + ((it.get("card") or {}).get("admin") or {}).get("bypasses", ""),
+               states=states),
+        *extra], shown=[Shown("adminWhy", "Why an admin merge", "plain", optional=True),
+                        Shown("adminBypasses", "What it bypasses", "plain", optional=True)], stage=stage)
 
 
 def admin_of(p):
@@ -239,6 +244,8 @@ def card(ctx, repo, num, card_, params):
         raise Refused(f"{repo}#{num}: an admin merge does not go past {'; '.join(hard)}; no merge card")
     card_.update({"head": f["head"], "ready": f["ready"], "queue": f["queue"], "missing": f["missing"],
                   **({"admin": adm} if adm else {})})
+    if adm:
+        card_["shown"] = {**(card_.get("shown") or {}), "adminWhy": adm["why"], "adminBypasses": adm["bypasses"]}
     if not f["ready"]:
         card_["rec"] = "merge_admin"
     return card_

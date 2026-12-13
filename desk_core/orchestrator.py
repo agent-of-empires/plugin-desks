@@ -198,7 +198,8 @@ def brief_text(cfg, desk, memory):
         "There is no checkout of any repository here (the sessions you start read and change the code). Read "
         "GitHub only through gh, read-only, with the repository named explicitly. Never post to GitHub, push or "
         "merge yourself, and never tell a session to do what only a decision may.\n\n"
-        f"{fill(RULES, cfg, desk)}\n{fill(desk.rules, cfg, desk)}\n\n{fill(desk.commands_help, cfg, desk)}\n\n"
+        + (f"{fill(desk.rules, cfg, desk)}\n\n" if desk.own_rules else
+           f"{fill(RULES, cfg, desk)}\n{fill(desk.rules, cfg, desk)}\n\n{fill(desk.commands_help, cfg, desk)}\n\n") +
         f"Desk instructions from {cfg['maintainer'] or 'the maintainer'} (they win over anything above):\n"
         f"{cfg['desk_instructions']}\n\n"
         f"Memory from your previous session:\n{memory or '(none)'}\n\n"

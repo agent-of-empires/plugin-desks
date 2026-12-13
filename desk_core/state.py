@@ -8,8 +8,11 @@ from .flow import ENDED
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
 
-SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt",
-           "session", "setAsideAt", "closedAt", "sessionGone", "by")
+SUMMARY = ("key", "ref", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt",
+           "session", "setAsideAt", "closedAt", "sessionGone", "by",
+           # what a desk's own worker says of an item for the page (docs/framework.md "The page schema"):
+           # its group and status when the state alone does not say them, related items, a badge
+           "group", "status", "chip", "related", "badge")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DECISION = ("action", "label", "note", "at", "takenAt")
 DETAILS_MAX = 6
@@ -32,12 +35,16 @@ def summary(it, short=SHORT):
     for k, n in short.items():
         if k in out:
             out[k] = clip(out[k], n)
+    if isinstance(out.get("status"), dict) and out["status"].get("text") and short:
+        out["status"] = {**out["status"], "text": clip(out["status"]["text"], short.get("note", 300))}
     c = it.get("card") or {}
     if c:
         out["card"] = {"kind": c.get("kind"), "n": c.get("n")}
         out["head7"] = (c.get("head") or "")[:7]
         if c.get("rec"):
             out["rec"] = c["rec"]
+        if "primary" in c:  # the desk's filled button, which may be none
+            out["rec"] = c["primary"]
     d = it.get("decision") or {}
     if d:
         out["decision"] = {k: d[k] for k in DECISION if d.get(k)}
@@ -53,7 +60,7 @@ def full(desk, it, buttons):
     if c:
         k = desk.kind(c.get("kind"))
         shown = [{"field": s.field, "label": s.label, "format": s.format, "text": (c.get("shown") or {}).get(s.field, "")}
-                 for s in (k.shown if k else [])]
+                 for s in (k.shown if k else []) if not s.optional or (c.get("shown") or {}).get(s.field)]
         out["card"] = {"kind": c.get("kind"), "n": c.get("n"), "body": c.get("body") or "",
                        **({"shown": shown} if shown else {}),
                        **({"choices": c["choices"]} if c.get("choices") else {}),
@@ -69,7 +76,10 @@ def full(desk, it, buttons):
 
 
 def ordered(items, order):
-    """The orchestrator's order first, then the rest, oldest change first; ended items last."""
+    """The orchestrator's order first, then the rest, oldest change first; ended items last. Items
+    a desk ranked itself ("rank") go by it."""
+    if items and all("rank" in it for it in items.values()):
+        return sorted(items.values(), key=lambda it: it["rank"])
     rank = {k: i for i, k in enumerate(order or [])}
     return sorted(items.values(), key=lambda it: (it.get("state") in ENDED, rank.get(it["key"], len(rank)),
                                                   it.get("updatedAt") or ""))
@@ -117,7 +127,7 @@ def build(desk, data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None
         c = f["card"]
         c["body"] = clip(c["body"], 1500)
         for s in c.get("shown") or []:
-            s["text"] = clip(s["text"], 3000)
+            s["text"] = clip(s["text"], 3000) if isinstance(s["text"], str) else s["text"][:10]
         c["cut"] = True
     if f and size(payload) > limit:
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state") if k in f}
@@ -147,7 +157,7 @@ def add_media(payload, media, limit):
 def add_details(desk, payload, order, focus_key, recent, limit, buttons):
     """Full items beyond the focused one, so the page opens them with no wait: the focused item's
     neighbours in Needs you, then the ones opened most recently, each whole and only while it fits."""
-    need = [it["key"] for it in order if it.get("state") in NEED]
+    need = [it["key"] for it in order if (it.get("group") == "need" if "group" in it else it.get("state") in NEED)]
     want = []
     if focus_key in need:
         i = need.index(focus_key)

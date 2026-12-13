@@ -43,15 +43,32 @@ class Button:
     switch: object = ""  # a switch (text, or switch(item) -> text) turned on before the button acts
     choice: bool = False  # one button per card choice
     aside: bool = False  # parks the item at the click: no decision to carry out
+    ticks: str = ""  # "": the click carries no ticks; "carry": the ticked rows; "required": at least one
+    offer: bool = False  # offered only while the card's "offer" (the orchestrator's) lists the action
+    variants: Optional[Callable] = None  # variants(item) -> [(id, label)]: one more button each, no note needed
+    states: tuple = ("open", "failed")  # the item states it is offered in
+    on_note: bool = False  # the filled button while a note is typed (Send back), over the recommended one
+    # its label as the ticks stand: {"some": "Approve and dismiss {names}'s review", "none": "Tick a
+    # review first", "hide": True to leave it out with none ticked}; {names}, {n} and {s} are filled
+    ticked: Optional[dict] = None
 
     def offered(self, item):
+        if (item.get("state") or "open") not in self.states:
+            return False
+        if self.offer and self.action not in ((item.get("card") or {}).get("offer") or []):
+            return False
         return self.when is None or bool(self.when(item))
 
     def page(self, item):
         out = {"action": self.action, "label": self.label_of(item) if self.label_of else self.label,
                "tone": self.tone, "note": self.note, "group": self.group}
-        if self.aside:
-            out["aside"] = True
+        for flag in ("aside", "on_note"):
+            if getattr(self, flag):
+                out[flag] = True
+        if self.ticks:
+            out["ticks"] = self.ticks
+        if self.ticked:
+            out["ticked"] = self.ticked
         if self.switch:
             out["switch"] = self.switch(item) if callable(self.switch) else self.switch
         return out
@@ -59,10 +76,12 @@ class Button:
 
 @dataclass
 class Shown:
-    """A text a decision posts, shown verbatim on the card: plain or markdown."""
+    """A text a decision posts, shown verbatim on the card: plain, markdown, or inline review
+    comments (a list of {path, line, text})."""
     field: str
     label: str
     format: str = "markdown"
+    optional: bool = False  # a card may leave it out (an empty list of inline comments)
 
 
 @dataclass
@@ -75,6 +94,7 @@ class Kind:
     choices: bool = False  # the card carries 2 to 4 choices, one button each
     media: bool = False  # the card shows the session's media pick
     ticks: bool = False  # the card carries a checklist; the decision records the ticked ids
+    fact: bool = False  # the desk's facts write these cards; factCards turns them off per repository
 
 
 @dataclass
@@ -83,6 +103,8 @@ class Effect:
     command: str
     run: Callable  # run(ctx, item, decision, params, dry) -> str | Done | Pending
     timeout_ms: int = 60000
+    each: str = ""  # once per ticked row, named by this param (a dismissal per "login")
+    soft: bool = False  # a refusal records it as not done and the decision goes on (a moved head still fails it)
 
 
 @dataclass
@@ -137,6 +159,22 @@ class Desk:
     attached: Optional[Callable] = None  # attached(ctx, item, session id): after a session attach
     extra: dict = field(default_factory=dict)  # name -> (handler(ctx, params), timeout_ms)
     facts_of: Optional[Callable] = None  # facts_of(ctx, item) -> what build.state says of an item
+    # a core command's handler the desk replaces ({"card.put": handler(ctx, params)}): its
+    # params stay the desk's own, its checks are the desk's plus the core helpers it calls
+    overrides: dict = field(default_factory=dict)
+    own_rules: bool = False  # the desk's rules replace the core's in the orchestrator's brief
+    hidden: tuple = ()  # states <prefix>.state only counts, beside the ended ones
+    skip_kinds: tuple = ()  # item kinds the orchestrator may skip (view.set "skip"), listed under Done
+    # hooks, each optional:
+    finish: Optional[Callable] = None  # finish(ctx, item, decision, result) -> True: the desk closed it its way
+    why_not: Optional[Callable] = None  # why_not(ctx, item, params) -> the desk's refusal of a click, or None
+    record: Optional[Callable] = None  # record(ctx, item, decision, params): more on a decision at the click
+    taken: Optional[Callable] = None  # taken(ctx, item, decision) -> more fields for decision.take's answer
+    failed: Optional[Callable] = None  # failed(ctx, item, decision, why, exc): after a refusal failed it
+    convert: Optional[Callable] = None  # convert(old store, old plugin id) -> this desk's store, at an import
+    # the desk's own Worker subclass, for what it does that a declaration does not say (its reads,
+    # its page projection, its session records); None: the core Worker
+    worker: Optional[type] = None
 
     def kind(self, kid):
         return next((k for k in self.kinds if k.id == kid), None)
@@ -151,6 +189,7 @@ class Desk:
         """Every command the manifest declares: the core's, the effects, the extras."""
         from .commands import CORE
         out = {f"{self.prefix}.{n}": t for n, (_, t) in CORE.items()}
+        out.update({f"{self.prefix}.{n}": h[1] for n, h in self.overrides.items() if isinstance(h, tuple)})
         out.update({e.command: e.timeout_ms for e in self.effects})
         out.update({n: t for n, (_, t) in self.extra.items()})
         return out
@@ -160,4 +199,5 @@ class Desk:
         return {"id": self.id, "title": self.title, "prefix": self.prefix,
                 "stages": [{"id": s, "label": label} for s, label in self.stages],
                 "kinds": {k.id: {"label": k.label} for k in self.kinds},
+                **({"skips": True} if self.skip_kinds else {}),
                 "intake": {"label": self.intake.label, "placeholder": self.intake.placeholder} if self.intake else None}

@@ -190,7 +190,7 @@ class Worker:
     def complete(self, item, effect, line):
         """A pending effect done (a session start, at its attach)."""
         d = item.get("decision") or {}
-        if item.get("state") != "working" or effect not in flow.plan_of(self.desk, d):
+        if item.get("state") != "working" or (effect, None) not in flow.plan_of(self.desk, d):
             return None
         from .desk import Done
         return flow.complete(self, item, d, effect, Done(line))
@@ -603,7 +603,9 @@ class Worker:
         ctx = {"rev": self.rev, "repos": self.watched(), "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
-        extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
+        extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema(),
+                 # the items the orchestrator chose not to look at, listed under Done with Bring back
+                 **({"skips": data["skips"]} if self.desk.skip_kinds else {})}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
@@ -618,14 +620,31 @@ class Worker:
             status["nextPass"] = iso(datetime.fromtimestamp(max(nxt, self.quota_reset or 0), timezone.utc))
         focus = data.get("focus")
         m = self.media.get(focus)
-        payload = build(self.desk, {**data, "status": status}, focus, ctx=ctx, extra=extra,
+        payload = build(self.desk, {**data, "items": self.page_items(), "status": status}, focus, ctx=ctx, extra=extra,
                         recent=data.get("recent") or (), media=m and {"key": focus, "items": m["items"]},
-                        buttons=lambda it: flow.buttons(self.desk, it))
+                        buttons=self.page_buttons)
         self.send_state("page", self.desk.id, payload)
         self.host.push_overview()
 
+    def page_items(self):
+        """The items as the page gets them: the desk's own, unless a desk's worker projects them."""
+        return self.store.items
+
+    def page_buttons(self, it):
+        """The buttons an item's card offers now, as the page shows them."""
+        return flow.buttons(self.desk, it)
+
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
+
+    def needs_you(self):
+        """The items that need the maintainer, in the orchestrator's order (the home pane and the
+        Desks page count and list them)."""
+        from .slots import needs_you
+        return needs_you(self.store.items, self.store.data["orch"]["order"])
+
+    def watch_changed(self, old, new):
+        """The orchestrator changed the watch list (view.set "watch"); a desk may follow it."""
 
     def focus(self, params):
         key = params.get("key")
@@ -665,7 +684,13 @@ class Worker:
             self.msg(key, not_signed_in(params, "Decisions run"))
             return self.push()
         it = self.store.items.get(key)
-        if not it:
+        skip = next((x for x in self.store.data["skips"] if commands.skip_key(x) == key), None) \
+            if action == "bring_back" and not it else None
+        if skip:
+            self.event({"type": "bring_back", "repo": skip["repo"], "kind": skip["kind"], "num": skip["num"],
+                        "note": "an item you skipped: the maintainer wants it looked at"})
+            self.msg(key, "Asked the orchestrator to look at it.")
+        elif not it:
             self.msg(key, "That item is gone.")
         elif key in self.deciding:
             self.msg(key, "A command on this item is running now; try again in a moment.")
@@ -680,7 +705,7 @@ class Worker:
                 it.update({"state": "open" if it.get("card") else "active", "updatedAt": stamp()})
                 self.event({"type": "bring_back", "key": key})
         else:
-            why = flow.why_not(self.desk, it, params)
+            why = (self.desk.why_not and self.desk.why_not(self, it, params)) or flow.why_not(self.desk, it, params)
             b = flow.button(self.desk, it, action)
             if why:
                 self.msg(key, why)

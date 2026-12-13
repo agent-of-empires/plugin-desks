@@ -137,7 +137,7 @@ class Host:
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
-                w = Worker(self.registry[did], host=self)
+                w = (self.registry[did].worker or Worker)(self.registry[did], host=self)
                 self.workers[did] = w
                 with as_desk(did):
                     w.start()
@@ -169,6 +169,7 @@ class Host:
     def import_legacy(self):
         """A desk's data from the plugin it used to be (its Desk.imports), once, before it first
         starts here. The old folder stays as it was."""
+        turned_on = False  # this pass turned desks on (the maintainer had not chosen any yet)
         for did, desk in self.registry.items():
             if did in self.choice["imported"] or (self.root / did / "desk.json").exists():
                 continue
@@ -180,6 +181,8 @@ class Host:
                 try:
                     shutil.copytree(src, dst, dirs_exist_ok=True)
                     store = json.loads((dst / "desk.json").read_text())
+                    if desk.convert:  # an old store of another shape: the desk's own conversion
+                        store = desk.convert(store, old)
                     # its orchestrator was briefed with the old plugin's commands: brief it again
                     if isinstance(store.get("orch"), dict):
                         store["orch"]["briefed"] = False
@@ -188,8 +191,10 @@ class Host:
                     log(f"{did}: importing {src} failed: {e}")
                     break
                 self.choice["imported"][did] = {"from": str(src), "at": iso(now())}
-                if (store.get("instructions") or "").strip() and self.choice["enabled"] is None:
-                    self.choice["enabled"] = [did]  # it was set up there: it stays on here
+                if (store.get("instructions") or "").strip() and (self.choice["enabled"] is None or turned_on):
+                    # it was set up there: it stays on here
+                    self.choice["enabled"] = [*(self.choice["enabled"] or []), did]
+                    turned_on = True
                 log(f"{did}: imported {src}")
                 self.save_choice()
                 break
@@ -385,7 +390,7 @@ class Host:
             row = {"id": did, "title": desk.title, "icon": desk.icon, "about": desk.about, "on": bool(w),
                    "setup": False, "need": 0, "paused": None, "orch": None}
             if w:
-                need = slots.needs_you(w.store.items, w.store.data["orch"]["order"])
+                need = w.needs_you()
                 row.update({"setup": w.setting_up(), "need": len(need), "paused": w.paused(),
                             "orch": w.orch.st.get("status")})
                 for it in need:
@@ -414,7 +419,7 @@ class Host:
             self.send_state("page", slots.INDEX_ID, index)
         else:
             self.rev -= 1
-        sections = [{"desk": w.desk, "need": slots.needs_you(w.store.items, w.store.data["orch"]["order"]),
+        sections = [{"desk": w.desk, "need": w.needs_you(),
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects,
                      "setup": w.setting_up()} for w in self.workers.values()]
         for slot, sid, payload in slots.build_slots(sections):
