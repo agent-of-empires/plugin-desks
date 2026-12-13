@@ -68,6 +68,24 @@ export const stageLabel = (p: Payload | null, id?: string) =>
   (id && stagesOf(p).find((s) => s.id === id)?.label) || id || "";
 export const kindLabel = (p: Payload | null, kind?: string) => (kind && p?.desk?.kinds?.[kind]?.label) || kind || "";
 
+/** Which card of its kind this is on the item: a plan sent back and written again is round 2. */
+export const roundOf = (history: { kind?: string }[] | undefined, kind?: string, upto?: number) =>
+  arr(history).slice(0, upto).filter((h) => h.kind === kind).length + 1;
+
+/** A card kind's label with its round from the second on ("Plan 2"). */
+export const kindRound = (p: Payload | null, kind: string | undefined, round: number) =>
+  `${kindLabel(p, kind)}${round > 1 ? ` ${round}` : ""}`;
+
+/** The header's stage words: the stage once, then the card's kind only when it says something
+ *  else ("Build · Decision"); the round goes on whichever names the card. */
+export function stageWords(p: Payload | null, item: Item): { stage: string; kind: string } {
+  const stage = stageLabel(p, item.stage);
+  const k = item.card?.kind;
+  if (!k) return { stage, kind: "" };
+  const kind = kindRound(p, k, roundOf(item.history, k));
+  return kindLabel(p, k) === stage || !stage ? { stage: kind, kind: "" } : { stage, kind };
+}
+
 /** An action id as words, for a decision whose button the payload no longer lists. */
 export const humanize = (a?: string) => {
   const t = String(a || "").replace(/_/g, " ").trim();

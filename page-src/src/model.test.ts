@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, payloadFor, summary } from "../harness/fixtures";
 import {
+  stageWords,
   cardStatus,
   cutAtLine,
   decideParams,
@@ -79,6 +80,26 @@ describe("names", () => {
     expect(did({ action: "approve_plan" })).toBe("Approve plan");
     // the label the worker kept at the click wins over the card's buttons now
     expect(did({ action: "merge", label: "Merge" }, FULL.w5.card!.actions)).toBe("Merge");
+  });
+});
+
+describe("stageWords", () => {
+  const p = deskPayload();
+  const item = (stage: string, kind?: string, history: { kind: string }[] = []) =>
+    ({ key: "x", stage, state: "open", card: kind ? { kind, n: history.length + 1 } : null, history }) as unknown as Item;
+  it("names the stage once when the card is the stage's own", () => {
+    expect(stageWords(p, item("start", "start"))).toEqual({ stage: "Start", kind: "" });
+    expect(stageWords(p, item("plan", "plan", [{ kind: "start" }]))).toEqual({ stage: "Plan", kind: "" });
+  });
+  it("adds the kind when it differs from the stage", () => {
+    expect(stageWords(p, item("build", "decision", [{ kind: "start" }, { kind: "plan" }]))).toEqual({ stage: "Build", kind: "Decision" });
+  });
+  it("numbers a second card of the same kind, not the item's card count", () => {
+    expect(stageWords(p, item("plan", "plan", [{ kind: "start" }, { kind: "plan" }]))).toEqual({ stage: "Plan 2", kind: "" });
+    expect(stageWords(p, item("build", "decision", [{ kind: "decision" }, { kind: "decision" }]))).toEqual({ stage: "Build", kind: "Decision 3" });
+  });
+  it("names only the stage with no card", () => {
+    expect(stageWords(p, item("idea"))).toEqual({ stage: "Idea", kind: "" });
   });
 });
 

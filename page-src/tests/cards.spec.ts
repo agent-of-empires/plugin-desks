@@ -9,10 +9,31 @@ test("the card shows only the payload's words: link, title, stage, kind, head, b
   const main = await loaded(frame);
   await expect(main.getByRole("heading", { level: 3 })).toContainText("Sidebar keeps its scroll on refresh");
   await expect(main.getByRole("link", { name: "widgets#44" })).toHaveAttribute("href", FULL.w3.url!);
-  await expect(main.locator("[data-stage]")).toHaveText("Demo");
-  await expect(main.locator("[data-kind-label]")).toContainText("Demo");
+  // the stage once; the demo was sent back once, so this is its second round
+  await expect(main.locator("[data-stage]")).toHaveText("Demo 2");
+  await expect(main.locator("[data-kind-label]")).toHaveCount(0);
   await expect(main.locator("[data-head]")).toContainText("c3d4e5f");
   await expect(main.locator("[data-body]")).toContainText("lands on the same row");
+});
+
+test("the header adds the card kind only when it is not the stage's own", async ({ page }) => {
+  const { frame } = await open(page, { link: "w2" });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-stage]")).toHaveText("Build");
+  await expect(main.locator("[data-kind-label]")).toHaveText("· Decision");
+  const plan = card(await (await open(page, { link: "w1" })).frame);
+  await expect(plan.locator("[data-stage]")).toHaveText("Plan");
+  await expect(plan.locator("[data-kind-label]")).toHaveCount(0);
+});
+
+test("history numbers a kind's rounds in order, newest first", async ({ page }) => {
+  const full = structuredClone(FULL);
+  full.w3.history!.push({ kind: "demo", n: 3, action: "send_back", note: "Still jumps once.", at: "2026-12-10T13:00:00Z" });
+  const { frame } = await open(page, { link: "w3", data: { payload: deskPayload(), full } });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-stage]")).toHaveText("Demo 3");
+  await main.locator("[data-history] summary").click();
+  await expect(main.locator("[data-history] li > p > span:first-child")).toHaveText(["Demo 2", "Demo", "Plan"]);
 });
 
 test("a long body folds past 600 characters under more", async ({ page }) => {

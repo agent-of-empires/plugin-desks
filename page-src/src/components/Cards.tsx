@@ -15,7 +15,7 @@ import {
   cutAtLine,
   did,
   humanize,
-  kindLabel,
+  kindRound,
   mediaName,
   mediaOf,
   msgOf,
@@ -25,7 +25,8 @@ import {
   primaryOf,
   refOf,
   shownImage,
-  stageLabel,
+  roundOf,
+  stageWords,
   tickedOf,
   titleOf,
   UNDO,
@@ -47,8 +48,7 @@ const isCut = (c: Item) => !!(c.cut || c.card?.cut);
 function Head({ d, s, c, row }: { d: Desk; s: Item; c: Item; row: ReactNode }) {
   const p = d.s.payload;
   const ref = refOf(s);
-  const stage = stageLabel(p, c.stage || s.stage);
-  const kind = c.card?.kind ? kindLabel(p, c.card.kind) : "";
+  const { stage, kind } = stageWords(p, { ...c, stage: c.stage || s.stage });
   return (
     <>
       <header>
@@ -68,7 +68,7 @@ function Head({ d, s, c, row }: { d: Desk; s: Item; c: Item; row: ReactNode }) {
               {stage}
             </span>
           )}
-          {kind && <span data-kind-label>· {kind}{c.card?.n && c.card.n > 1 ? ` ${c.card.n}` : ""}</span>}
+          {kind && <span data-kind-label>· {kind}</span>}
           {s.author && <span data-author>· {s.author}</span>}
           {s.head7 && (
             <span data-head title="The head this card's decision is bound to">
@@ -369,8 +369,7 @@ function History({ d, c }: { d: Desk; c: Item }) {
             <li key={i} className="border-t border-surface-700 pt-2 text-[13px] first:border-t-0 first:pt-0">
               <p className="m-0 flex flex-wrap items-baseline gap-x-1.5 text-text-secondary">
                 <span className="font-medium text-text-primary">
-                  {kindLabel(d.s.payload, h.kind)}
-                  {h.n && h.n > 1 ? ` ${h.n}` : ""}
+                  {kindRound(d.s.payload, h.kind, roundOf(c.history, h.kind, l.length - 1 - i))}
                 </span>
                 {h.action && <span>· {h.label || humanize(h.action)}{choiceLabel(h) ? `: ${choiceLabel(h)}` : ""}</span>}
                 {h.at && <span className="text-xs text-text-muted">{when(h.at)}</span>}
