@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, indexPayload, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { createDeskStore } from "./store";
@@ -18,7 +18,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
-      if (method === "plugins.uiState") return uiBody(indexPayload({ build: payload }, { on: ["build"] }), { build: payload }) as T;
+      if (method === "plugins.uiState") return uiBody({ build: payload }) as T;
       if (method === "action" && p?.method === "focus") {
         const key = (p.params as { key: string }).key;
         payload.focus = FULL[key] ? structuredClone(FULL[key]) : null;
@@ -315,24 +315,17 @@ describe("App", () => {
   });
 });
 
-/** A dashboard with two desks; desks.set turns desks on or off unless the setting decides. */
-function twoDesks(o: { on?: string[]; from?: "setting" | "page" | null; pageId?: string; readOnly?: boolean } = {}) {
+/** A dashboard with two desks, each its own page entry; the settings say which are on. */
+function twoDesks(o: { on?: string[]; pageId: string; link?: string }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
-  let on = o.on ?? ["build", "review"];
-  let from = o.from === undefined ? (on.length ? "page" : null) : o.from;
-  let rev = 1;
+  const on = o.on ?? ["build", "review"];
   const bridge: Bridge = {
     ready: Promise.resolve(),
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
-      if (method === "plugins.uiState") return uiBody(indexPayload(bodies, { on, from, rev }), bodies) as T;
-      if (method === "action" && p?.method === "desks.set") {
-        on = (p.params as { enabled: string[] }).enabled;
-        from = "page";
-        rev += 1;
-      }
+      if (method === "plugins.uiState") return uiBody(bodies, on) as T;
       if (method === "action" && p?.method === "focus") {
         const q = p.params as { key: string; desk: string };
         if (q.desk === "review") bodies.review.focus = structuredClone(REVIEW_FULL[q.key]) ?? null;
@@ -340,7 +333,7 @@ function twoDesks(o: { on?: string[]; from?: "setting" | "page" | null; pageId?:
       return null as T;
     },
     subscribe(l) {
-      l("context", { readOnly: !!o.readOnly, cityhall: false, pluginId: PLUGIN, pageId: o.pageId ?? "desk", link: null });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: o.pageId, link: o.link ?? null });
       return () => {};
     },
   };
@@ -351,41 +344,23 @@ function twoDesks(o: { on?: string[]; from?: "setting" | "page" | null; pageId?:
 const actionsOf = (calls: Call[], m: string) =>
   calls.filter((c) => c.method === "action" && c.params?.method === m).map((c) => c.params!.params as Record<string, unknown>);
 
-describe("Desks", () => {
-  it("the Desks Home lists what needs you across desks; a row opens its card in its desk", async () => {
-    const t = twoDesks();
-    const home = within(await screen.findByRole("main", { name: "Desks home" }));
-    expect(await home.findByRole("heading", { name: "11 cards need you.", level: 2 })).toBeTruthy();
-    const sw = within(screen.getByRole("navigation", { name: "Desks" }));
-    expect(sw.getByRole("button", { name: "Home: 11 need you" }).getAttribute("aria-current")).toBe("page");
-    expect(actionsOf(t.calls, "focus")).toEqual([]);
-    await t.user.click(home.getByRole("button", { name: /^Review desk: widgets#19/ }));
+describe("one page per desk", () => {
+  it("the Review desk's page opens on that desk, with no switcher; its actions name it", async () => {
+    const t = twoDesks({ pageId: "review", link: "acme~widgets~m19" });
+    expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(await main().findByText(REVIEW_FULL[RM].title!)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Desks" })).toBeNull();
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: RM, desk: "review" });
-    // the switcher back to the build desk: its own list
-    await t.user.click(sw.getByRole("button", { name: /^Build desk/ }));
-    expect(await screen.findByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
-    expect(await main().findByText(FULL.w4.title!)).toBeTruthy();
+    expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
 
-  it("no desk on: the chooser; Turn on sends desks.set and lands on Home", async () => {
-    const t = twoDesks({ on: [] });
-    const ch = within(await screen.findByRole("main", { name: "Choose desks" }));
-    expect(ch.getByRole("heading", { name: "Which desks do you want?" })).toBeTruthy();
-    const go = ch.getByRole("button", { name: "Turn on" }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    await t.user.click(ch.getByRole("checkbox", { name: /Review desk/ }));
-    await t.user.click(go);
-    expect(actionsOf(t.calls, "desks.set")).toEqual([{ enabled: ["review"] }]);
-    expect(await screen.findByRole("main", { name: "Desks home" }, { timeout: 3000 })).toBeTruthy();
-  });
-
-  it("from the setting, or read-only: the chooser only shows", async () => {
-    twoDesks({ on: [], from: "setting" });
-    const ch = within(await screen.findByRole("main", { name: "Choose desks" }));
-    expect(ch.getByText(/^Set in the plugin's Desks setting/)).toBeTruthy();
-    expect(ch.getByRole("checkbox", { name: /Build desk/ }).matches(":disabled")).toBe(true);
-    expect(ch.queryByRole("button", { name: "Turn on" })).toBeNull();
+  it("a desk that is off: one line naming the setting, no cards, no toolbar", async () => {
+    const t = twoDesks({ pageId: "review", on: ["build"] });
+    const off = within(await screen.findByRole("main", { name: "Desk off" }));
+    expect(off.getByText("The Review desk is off. Turn it on in the plugin's settings (Review desk on).")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Cards" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Instructions/ })).toBeNull();
+    expect(actionsOf(t.calls, "focus")).toEqual([]);
   });
 });

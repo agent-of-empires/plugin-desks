@@ -5,16 +5,16 @@ import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { CardView } from "./components/Cards";
-import { Chooser, DeskOff, DesksHome } from "./components/Desks";
+import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
 import { ListPane } from "./components/List";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
 import { Button, Msg, Note } from "./components/ui";
-import { HOME, modeOf } from "./model";
+import { HOME } from "./model";
 import type { DeskStore } from "./store";
-import { sharedWarnings, warningsOf } from "./warnings";
+import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { useDesk, type Desk } from "./useDesk";
 import { usePhone } from "./usePhone";
@@ -161,12 +161,10 @@ export default function App({ store }: { store: DeskStore }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [store]);
 
-  // which view: the chooser (no desk on yet, or Choose desks), the Desks Home, a desk that is
-  // off, or the desk shown
-  const ix = s.index;
-  const mode = modeOf(s);
-  // what needs the maintainer, in the banner under the top bar (components/Warnings.tsx)
-  const warnings = mode === "desk" ? warningsOf(d) : sharedWarnings(ix, s.err);
+  // a desk that is off shows one line; what needs the maintainer is the banner under the top
+  // bar (components/Warnings.tsx)
+  const off = !!s.off;
+  const warnings = off ? [] : warningsOf(d);
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && s.view === "card" && d.sel.key === HOME;
@@ -181,15 +179,9 @@ export default function App({ store }: { store: DeskStore }) {
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
       <TopBar d={d} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      {mode !== "desk" ? (
+      {off ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
-          {mode === "choose" ? (
-            <Chooser d={d} className={PHONE_SHEET} />
-          ) : mode === "home" ? (
-            <DesksHome d={d} className={PHONE_SHEET} />
-          ) : (
-            <DeskOff d={d} className={PHONE_SHEET} />
-          )}
+          <DeskOff d={d} className={PHONE_SHEET} />
         </div>
       ) : ins ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">

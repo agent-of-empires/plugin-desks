@@ -2,7 +2,7 @@
 // item, and the full item for whichever one the page focuses. Shared by the Playwright harness
 // and Vitest.
 import REVIEW_JSON from "./review-desk.json" with { type: "json" };
-import type { CardAction, DeskIndex, DeskRow, DeskSchema, HomeItem, Item, Media, Orch, Payload } from "../src/types";
+import type { CardAction, DeskSchema, Item, Media, Orch, Payload } from "../src/types";
 
 export const PLUGIN = "dev.njbrake.desks";
 export const R = "acme/widgets";
@@ -320,70 +320,18 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
   return p;
 }
 
-export const ABOUT: Record<string, string> = {
-  build: "An idea or an issue to a merged pull request.",
-  review: "Pull requests and issues from others, reviewed and answered with you.",
-};
-
-const NEED = ["open", "failed"];
-
-/** The Desks index (the "desk" page entry) for these desk payloads: every desk, on or off. */
-export function indexPayload(
-  bodies: Record<string, Payload>,
-  opts: { on?: string[]; from?: "setting" | "page" | null; unknown?: string[]; setup?: string[]; rev?: number; status?: DeskIndex["status"] } = {},
-): DeskIndex {
-  const ids = ["build", "review"];
-  const on = opts.on ?? ids;
-  const desks: DeskRow[] = ids.map((id) => {
-    const p = bodies[id];
-    const setup = (opts.setup || []).includes(id) || !!p?.ctx?.setup;
-    return {
-      id,
-      title: id === "build" ? "Build desk" : "Review desk",
-      icon: id === "build" ? "hammer" : "inbox",
-      about: ABOUT[id],
-      on: on.includes(id),
-      setup: on.includes(id) && setup,
-      need: (p?.items || []).filter((x) => NEED.includes(x.state || "")).length,
-      paused: p?.ctx?.paused ?? null,
-      orch: on.includes(id) ? ((p?.orch?.status as DeskRow["orch"]) ?? null) : null,
-    };
-  });
-  const items: HomeItem[] = [];
-  for (const k of desks) {
-    if (!k.on || k.setup) continue;
-    const p = bodies[k.id];
-    for (const it of p?.items || [])
-      if (NEED.includes(it.state || ""))
-        items.push({
-          ...it,
-          desk: k.id,
-          stageLabel: p.desk?.stages?.find((x) => x.id === it.stage)?.label || it.stage,
-          kindLabel: it.card?.kind ? p.desk?.kinds?.[it.card.kind]?.label || it.card.kind : "",
-        });
-  }
-  return {
-    v: 1,
-    rev: opts.rev ?? 1,
-    desks,
-    choice: { from: opts.from === undefined ? (on.length ? "page" : null) : opts.from, enabled: on, unknown: opts.unknown || [] },
-    home: { items: items.slice(0, 60), more: Math.max(0, items.length - 60) },
-    status: { disk: { freeGB: 300, floorGB: 40, low: false }, github: null },
-    msgs: {},
-    msgAt: {},
-  };
-}
-
-/** A plugins.uiState body: the index and each desk that is on, beside another plugin's entry. */
-export function uiBody(index: DeskIndex | null, bodies: Record<string, Payload>) {
-  const on = new Set((index?.desks || []).filter((d) => d.on).map((d) => d.id));
+/** A plugins.uiState body: each desk's page entry (a desk that is off says so), beside another
+ *  plugin's entry of the same id. */
+export function uiBody(bodies: Record<string, Payload>, on: string[] = Object.keys(bodies)) {
   return {
     entries: [
-      { plugin_id: "other.plugin", slot: "page", id: "desk", payload: { bogus: true } },
-      ...(index ? [{ plugin_id: PLUGIN, slot: "page", id: "desk", payload: index }] : []),
-      ...Object.entries(bodies)
-        .filter(([id]) => on.has(id))
-        .map(([id, payload]) => ({ plugin_id: PLUGIN, slot: "page", id, payload })),
+      { plugin_id: "other.plugin", slot: "page", id: "build", payload: { bogus: true } },
+      ...Object.entries(bodies).map(([id, payload]) => ({
+        plugin_id: PLUGIN,
+        slot: "page",
+        id,
+        payload: on.includes(id) ? payload : { v: 1, off: true, title: payload.desk?.title, setting: `${payload.desk?.title} on` },
+      })),
     ],
   };
 }

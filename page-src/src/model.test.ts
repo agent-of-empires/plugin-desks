@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, indexPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
-  chooserOf,
-  deskBodies,
-  deskLine,
-  findIndex,
-  homeRows,
-  modeOf,
-  needAll,
+  offOf,
   selOf,
-  splitLink,
   stageWords,
   cardStatus,
   cutAtLine,
@@ -118,121 +111,55 @@ describe("findEntry", () => {
   it("finds this plugin's page entries by id among others", () => {
     const b = deskPayload();
     const r = reviewPayload();
-    const ix = indexPayload({ build: b, review: r });
-    const body = uiBody(ix, { build: b, review: r });
+    const body = uiBody({ build: b, review: r });
     expect(findEntry(body, PLUGIN, "build")).toBe(b);
     expect(findEntry(body, PLUGIN, "review")).toBe(r);
-    // "desk" is the Desks index, not the other plugin's entry of the same id
-    expect(findEntry(body, PLUGIN)).toBe(ix);
-    expect(findIndex(body, PLUGIN)).toBe(ix);
-    expect(Object.keys(deskBodies(body, PLUGIN))).toEqual(["build", "review"]);
-    expect(findEntry(body, "other.plugin", "build")).toBeNull();
+    // the other plugin's entry of the same id is not this desk's
+    expect(findEntry(body, "other.plugin", "build")).toEqual({ bogus: true });
     expect(findEntry({ entries: [] }, PLUGIN, "build")).toBeNull();
-    expect(findIndex({ entries: [] }, PLUGIN)).toBeNull();
   });
-  it("a desk that is off has no entry", () => {
-    const b = deskPayload();
-    const r = reviewPayload();
-    const body = uiBody(indexPayload({ build: b, review: r }, { on: ["build"] }), { build: b, review: r });
-    expect(Object.keys(deskBodies(body, PLUGIN))).toEqual(["build"]);
+  it("a desk that is off has an entry that says so", () => {
+    const body = uiBody({ build: deskPayload(), review: reviewPayload() }, ["build"]);
+    expect(offOf(findEntry(body, PLUGIN, "build"))).toBeNull();
+    expect(offOf(findEntry(body, PLUGIN, "review"))).toEqual({ v: 1, off: true, title: "Review desk", setting: "Review desk on" });
   });
 });
 
-describe("desks", () => {
-  const bodies = () => ({ build: deskPayload(), review: reviewPayload() });
-  const at = (s: DeskState, ix = indexPayload(bodies()), b: Record<string, Payload> = bodies()) =>
-    reducer(s, { type: "uistate", index: ix, bodies: b, err: "", now: 0 });
+describe("one desk per page", () => {
+  const entry = (s: DeskState, body: unknown) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0 });
 
-  it("the combined Home: each desk's rows with their desk, its count, and none from a desk that is off", () => {
-    const ix = indexPayload(bodies());
-    expect(needAll(ix)).toBe(11);
-    const rows = homeRows(ix);
-    const R = "acme/widgets";
-    const REVIEW = [RP, `${R}#18`, RM, `${R}#ci`, `${R}#i23`, `${R}#s24`];
-    expect(rows.map((r) => `${r.desk.id}:${r.item.key}`)).toEqual([
-      "build:w4", "build:w1", "build:w2", "build:w3", "build:w5", ...REVIEW.map((k) => `review:${k}`),
-    ]);
-    expect(rows[5].item.kindLabel).toBe("Review");
-    const one = indexPayload(bodies(), { on: ["review"] });
-    expect(homeRows(one).map((r) => r.item.key)).toEqual(REVIEW);
-    expect(needAll(one)).toBe(6);
-    // a desk not set up is counted as set up, not by its cards
-    const setup = indexPayload(bodies(), { setup: ["review"] });
-    expect(needAll(setup)).toBe(5);
-    expect(homeRows(setup).every((r) => r.desk.id === "build")).toBe(true);
-    expect(deskLine(setup.desks[1])).toBe("Set up");
-    expect(deskLine(setup.desks[0])).toBe("5 need you");
-  });
-
-  it("the chooser: first time, later, from the setting, read-only", () => {
-    const none = indexPayload(bodies(), { on: [] });
-    expect(chooserOf(none, false)).toMatchObject({ ticked: [], first: true, locked: false, fromSetting: false });
-    expect(modeOf({ index: none, desk: "", choosing: false })).toBe("choose");
-    const both = indexPayload(bodies());
-    expect(chooserOf(both, false)).toMatchObject({ ticked: ["build", "review"], first: false, locked: false });
-    expect(chooserOf(both, true).locked).toBe(true);
-    const set = indexPayload(bodies(), { on: ["build"], from: "setting", unknown: ["triage"] });
-    expect(chooserOf(set, false)).toMatchObject({ ticked: ["build"], fromSetting: true, locked: true, unknown: ["triage"] });
-    expect(modeOf({ index: both, desk: "", choosing: false })).toBe("home");
-    expect(modeOf({ index: both, desk: "", choosing: true })).toBe("choose");
-    expect(modeOf({ index: set, desk: "review", choosing: false })).toBe("off");
-    expect(modeOf({ index: null, desk: "build", choosing: false })).toBe("desk");
-  });
-
-  it("opened as a desk's page entry: that desk; as the Desks page: its Home", () => {
+  it("opened as a desk's page entry: that desk, from its own entry", () => {
     let s = reducer(initialState, { type: "context", ctx: { pageId: "review" } });
-    s = at(s);
     expect(s.desk).toBe("review");
+    s = entry(s, reviewPayload());
     expect(s.payload?.desk?.title).toBe("Review desk");
     expect(selOf(s).key).toBe(RP);
-    let h = reducer(initialState, { type: "context", ctx: { pageId: "desk" } });
-    h = at(h);
-    expect(h.desk).toBe("");
-    expect(h.payload).toBeNull();
+    expect(s.off).toBeNull();
   });
 
-  it("switching desks keeps each desk's place, and a Home row opens its card in its desk", () => {
-    let s = at(reducer(initialState, { type: "context", ctx: { pageId: "build" } }));
-    s = reducer(s, { type: "select", key: "w2" });
-    s = reducer(s, { type: "note", key: "w2", text: "half typed" });
-    s = reducer(s, { type: "desk", desk: "review", now: 0 });
-    expect(s.desk).toBe("review");
-    expect(selOf(s).key).toBe(RP);
-    expect(s.notes.w2).toBeUndefined();
-    const keys = (s.payload?.items || []).map((x) => x.key);
-    expect(keys).toContain(RM);
-    expect(keys).not.toContain("w2");
-    s = reducer(s, { type: "desk", desk: "build", now: 0 });
-    expect(s.cur).toBe("w2");
-    expect(s.notes.w2).toBe("half typed");
-    s = reducer(s, { type: "desk", desk: "", now: 0 });
-    expect(s.payload).toBeNull();
-    s = reducer(s, { type: "desk", desk: "review", key: RM, now: 0 });
-    expect(s.cur).toBe(RM);
+  it("a deep link names an item of the page's desk", () => {
+    let s = reducer(initialState, { type: "context", ctx: { pageId: "review", link: "acme~widgets~m19" } });
+    s = entry(s, reviewPayload());
+    expect(selOf(s).key).toBe(RM);
     expect(s.view).toBe("card");
   });
 
-  it("a deep link on the Desks page names its desk; a desk's own link is its key", () => {
-    expect(splitLink("build.w12", ["build", "review"])).toEqual({ desk: "build", key: "w12" });
-    expect(splitLink("triage.w1", ["build", "review"])).toBeNull();
-    expect(splitLink("w12")).toBeNull();
-    let s = reducer(initialState, { type: "context", ctx: { pageId: "desk", link: "review.acme~widgets~m19" } });
-    s = at(s);
-    expect(s.desk).toBe("review");
-    expect(selOf(s).key).toBe(RM);
+  it("a desk turned off shows no payload, and its cards come back when it is on again", () => {
+    let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    s = reducer(s, { type: "select", key: "w2" });
+    s = entry(s, { v: 1, off: true, title: "Build desk", setting: "Build desk on" });
+    expect(s.payload).toBeNull();
+    expect(s.off?.setting).toBe("Build desk on");
+    s = entry(s, deskPayload());
+    expect(s.off).toBeNull();
+    expect(selOf(s).key).toBe("w2");
   });
 
-  it("the index drops a desk: back to Home; a desk turned off shows no payload", () => {
-    let s = at(reducer(initialState, { type: "context", ctx: { pageId: "review" } }));
+  it("no entry yet: an error, and the payload stays", () => {
+    let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    s = entry(s, undefined);
+    expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
-    const off = indexPayload(bodies(), { on: ["build"] });
-    s = at(s, off, { build: deskPayload() });
-    expect(s.desk).toBe("review");
-    expect(s.payload).toBeNull();
-    expect(modeOf(s)).toBe("off");
-    const gone = { ...off, desks: off.desks.filter((d) => d.id !== "review") };
-    s = at(s, gone, { build: deskPayload() });
-    expect(s.desk).toBe("");
   });
 });
 

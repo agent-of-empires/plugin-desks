@@ -309,55 +309,19 @@ export interface Context {
   readOnly: boolean;
   cityhall: boolean;
   pluginId: string | null;
-  /** the page entry the dashboard opened: "desk" (Desks) or a desk's id */
+  /** the page entry the dashboard opened: the desk's id */
   pageId?: string | null;
   link: string | null;
 }
 
-// ---- the Desks index: the "desk" page entry, beside one entry per desk ----------------------
-
-/** One of the plugin's desks, on or off. */
-export interface DeskRow {
-  id: string;
-  title: string;
-  icon?: string;
-  about?: string;
-  on: boolean;
-  /** on but not set up with its orchestrator yet */
-  setup?: boolean;
-  /** its Needs you count */
-  need?: number;
-  paused?: string | null;
-  orch?: "starting" | "idle" | "thinking" | "waiting" | "blocked" | null;
-}
-
-/** Which desks are on, and who said so. */
-export interface DeskChoice {
-  /** "setting": the plugin's Desks setting (the page cannot change it); "page": chosen on the
-   *  page; null: nothing chosen yet */
-  from: "setting" | "page" | null;
-  enabled: string[];
-  /** names in the setting that match no desk */
-  unknown?: string[];
-}
-
-/** An item that needs you, in the combined Home: its desk's summary plus the desk's words. */
-export interface HomeItem extends Item {
-  desk: string;
-  stageLabel?: string;
-  kindLabel?: string;
-}
-
-export interface DeskIndex {
+/** A desk's page entry while the desk is off: no payload, only the setting that turns it on. */
+export interface DeskOffBody {
   v?: number;
-  rev?: number;
-  desks: DeskRow[];
-  choice?: DeskChoice;
-  home?: { items: HomeItem[]; more?: number };
-  /** the host limits the desks share */
-  status?: { disk?: Status["disk"]; github?: GithubQuota | null };
-  msgs?: Record<string, string>;
-  msgAt?: Record<string, number>;
+  off: true;
+  /** the desk's title, "Build desk" */
+  title?: string;
+  /** the label of the plugin setting that turns it on, "Build desk on" */
+  setting?: string;
 }
 
 export interface Theme {

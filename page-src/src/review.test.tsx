@@ -5,7 +5,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import REVIEW_PAYLOADS from "../harness/review-desk.json" with { type: "json" };
-import { indexPayload, PLUGIN, uiBody } from "../harness/fixtures";
+import { PLUGIN, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { entries, groupOf, linkOf, names, sameKey, tickedButton } from "./model";
@@ -26,7 +26,7 @@ function fakeBridge(p: Payload, ctx: Record<string, unknown> = {}) {
     async call<T>(method: string, params?: object): Promise<T> {
       const q = params as Record<string, unknown> | undefined;
       calls.push({ method, params: q });
-      if (method === "plugins.uiState") return uiBody(indexPayload({ review: p }, { on: ["review"] }), { review: p }) as T;
+      if (method === "plugins.uiState") return uiBody({ review: p }) as T;
       if (method === "action" && q?.method === "focus") {
         const key = (q.params as { key: string }).key;
         p.focus = ALL[key]?.focus ? structuredClone(ALL[key].focus!) : null;

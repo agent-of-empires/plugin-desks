@@ -7,7 +7,7 @@ import { actions, card, loaded, open, opened, pageFrame } from "./harness";
 
 const R = "acme/widgets";
 const PHONE = { width: 390, height: 844 };
-const review = { pageId: "review", desks: { on: ["review"] } };
+const review = { pageId: "review", on: ["review"] };
 const decided = async (page: import("@playwright/test").Page) => (await actions(page, "decide", "review")).at(-1);
 
 test("a review card: the draft, its inline comments, the stack and Approve with the stale review ticked", async ({ page }) => {

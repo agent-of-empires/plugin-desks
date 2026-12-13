@@ -192,7 +192,7 @@ function Items({ d }: { d: Desk }) {
           )}
         >
           <House size={14} aria-hidden className="flex-none text-text-secondary" />
-          <span className="text-[13px] font-medium">Overview</span>
+          <span className="text-[13px] font-medium">Home</span>
           <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
             {p.ctx?.setup ? "Set up" : h.need.length ? h.title : "All clear"}
           </span>

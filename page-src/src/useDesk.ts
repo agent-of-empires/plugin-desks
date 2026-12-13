@@ -29,8 +29,6 @@ export function useDesk(store: DeskStore) {
     setFold: store.setFold,
     showVersion: store.showVersion,
     restoreInstructions: store.restoreInstructions,
-    switchDesk: store.switchDesk,
-    setDesks: store.setDesks,
   };
 }
 

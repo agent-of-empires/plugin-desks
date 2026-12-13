@@ -7,12 +7,11 @@ import {
   btnId,
   BUSY,
   decideParams,
-  deskBodies,
   entries,
-  findIndex,
   fullOf,
   initialState,
   INSTRUCTIONS,
+  pageEntries,
   reducer,
   seenOf,
   selOf,
@@ -50,10 +49,6 @@ export interface DeskStore {
   setPaused(paused: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
-  /** show a desk ("" for the Desks Home), opening one of its items when key is given */
-  switchDesk(desk: string, key?: string): void;
-  /** the chooser's Turn on: the desks that are on from now */
-  setDesks(enabled: string[]): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -100,15 +95,13 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
-  // a page action of the desk shown: the worker routes it by `desk`
+  // a page action of this desk: the worker routes it by `desk`
   const act = (method: string, params: Record<string, unknown>) =>
     bridge.call("action", { method, params: { ...params, desk: state.desk } });
 
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
-    // another desk: its focus is its own
-    if (next.desk !== state.desk) focusSent = "";
     state = next;
     for (const fn of subs) fn();
     syncFocus();
@@ -125,8 +118,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
-      const index = findIndex(body, state.ctx.pluginId);
-      dispatch({ type: "uistate", index, bodies: deskBodies(body, state.ctx.pluginId), err: index ? "" : NOT_PUBLISHED, now: Date.now() });
+      const all = pageEntries(body, state.ctx.pluginId);
+      // an older aoe names no page entry: the first desk's
+      if (!state.desk && Object.keys(all).length) dispatch({ type: "context", ctx: { pageId: Object.keys(all)[0] } });
+      const entry = state.desk ? all[state.desk] : undefined;
+      dispatch({ type: "entry", body: entry, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
@@ -305,38 +301,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "fold", group, folded });
       if (isReadOnly(state)) return;
       act("folds.set", { folded: { [group]: folded } }).catch(() => {});
-    },
-    switchDesk(desk, key) {
-      dispatch({ type: "desk", desk, key, now: Date.now() });
-    },
-    async setDesks(enabled) {
-      const key = "desks";
-      if (state.busy[key] || isReadOnly(state) || state.index?.choice?.from === "setting") return;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now(), action: key } });
-      try {
-        await bridge.call("action", { method: "desks.set", params: { enabled } });
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
-      }
-      // the worker's answer is the next index: the desks on, or its message
-      const at = state.index?.msgAt?.[key] ?? 0;
-      const want = [...enabled].sort().join(",");
-      const settled = () => {
-        const ix = state.index;
-        const on = (ix?.desks || []).filter((d) => d.on).map((d) => d.id).sort().join(",");
-        return on === want || (ix?.msgAt?.[key] ?? 0) !== at;
-      };
-      const t0 = Date.now();
-      for (const wait of [150, 300, 500, 800, 1200, 1500, 2000, 2000, 3000, 3000]) {
-        await new Promise((r) => setTimeout(r, wait));
-        await poll();
-        if (settled() || Date.now() - t0 > 15_000) break;
-      }
-      dispatch({ type: "busy", key, busy: null });
-      if (settled()) dispatch({ type: "choosing", open: false });
     },
     openSession(id) {
       // the failure shows beside the button that was clicked (OpenSession), for a while

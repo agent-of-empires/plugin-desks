@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
-import { ABOUT, FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
+import { FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
 import type { Item, Payload } from "../src/types";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -32,17 +32,17 @@ export type Opts = {
   height?: number;
   readOnly?: boolean;
   data?: { payload: Payload; full: Record<string, Item> };
-  /** more harness fields: focusDelay, decideDelay, details, rules, goneSessions, sharedStatus, homeMax */
+  /** more harness fields: focusDelay, decideDelay, details, rules, goneSessions */
   extra?: Record<string, unknown>;
-  /** the page entry the dashboard opened: "desk" (Desks) or a desk id; default "build" */
+  /** the page entry the dashboard opened, a desk id; default "build" */
   pageId?: string;
-  /** which desks are on and who said so; default both, chosen on the page */
-  desks?: { on?: string[]; from?: "setting" | "page" | null; unknown?: string[]; setup?: string[] };
+  /** which desks are on (the plugin's settings); default both */
+  on?: string[];
 };
 
 export const DESK_META = [
-  { id: "build", title: "Build desk", icon: "hammer", about: ABOUT.build },
-  { id: "review", title: "Review desk", icon: "inbox", about: ABOUT.review },
+  { id: "build", title: "Build desk", icon: "hammer" },
+  { id: "review", title: "Review desk", icon: "inbox" },
 ];
 
 export async function open(page: Page, o: Opts = {}) {
@@ -68,13 +68,7 @@ export async function open(page: Page, o: Opts = {}) {
     theme: THEMES[o.theme || "dark"],
     ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly, pageId: o.pageId ?? "build" },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
-    desks: {
-      meta: DESK_META,
-      on: o.desks?.on ?? ["build", "review"],
-      from: o.desks?.from === undefined ? ((o.desks?.on ?? ["build", "review"]).length ? "page" : null) : o.desks.from,
-      unknown: o.desks?.unknown ?? [],
-      setup: o.desks?.setup ?? [],
-    },
+    desks: { meta: DESK_META, on: o.on ?? ["build", "review"] },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {
@@ -82,11 +76,7 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  const on = harness.desks.on;
-  // a deep link on the Desks page ("review.p18") opens its desk
-  const linked = harness.ctx.pageId === "desk" && /^\w+\./.test(harness.ctx.link || "") ? harness.ctx.link!.split(".")[0] : null;
-  const pid = linked || harness.ctx.pageId;
-  const h1 = !on.length || pid === "desk" || !on.includes(pid) ? "Desks" : DESK_META.find((x) => x.id === pid)!.title;
+  const h1 = DESK_META.find((x) => x.id === harness.ctx.pageId)!.title;
   await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }

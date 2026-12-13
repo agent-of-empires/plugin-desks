@@ -17,49 +17,13 @@
 <script>
 // window.__HARNESS = { payload, full, media?, theme, ctx, review?, desks } is set by the
 // Playwright test before load. payload and full are the Build desk's; review is a second desk's
-// { payload, full }; desks = { meta: [{ id, title, icon, about }], on, from, unknown, setup }.
+// { payload, full }; desks = { meta: [{ id, title, icon }], on }. A desk that is off publishes
+// { off: true, title, setting } instead of its payload, as the worker does.
 const H = window.__HARNESS;
-H.desks = H.desks || { meta: [], on: ["build"], from: "page", unknown: [], setup: [] };
-H.indexRev = 1;
-H.indexMsgs = {};
-H.indexMsgAt = {};
+H.desks = H.desks || { meta: [], on: ["build"] };
 // the desk an action is for (params.desk): its payload and full items
 let D = H;
 const deskOf = (id) => (id === "review" ? H.review : H);
-const NEED = ["open", "failed"];
-function makeIndex() {
-  const desks = H.desks.meta.map((m) => {
-    const b = deskOf(m.id);
-    const p = b && b.payload;
-    const on = H.desks.on.includes(m.id);
-    return {
-      ...m,
-      on,
-      setup: on && (!!(p && p.ctx && p.ctx.setup) || (H.desks.setup || []).includes(m.id)),
-      need: ((p && p.items) || []).filter((x) => NEED.includes(x.state)).length,
-      paused: (p && p.ctx && p.ctx.paused) || null,
-      orch: on && p && p.orch ? p.orch.status : null,
-    };
-  });
-  const items = [];
-  for (const k of desks) {
-    if (!k.on || k.setup) continue;
-    const p = deskOf(k.id).payload;
-    for (const it of p.items || [])
-      if (NEED.includes(it.state)) {
-        const st = (p.desk.stages || []).find((x) => x.id === it.stage);
-        const kind = it.card && it.card.kind;
-        items.push({ ...it, desk: k.id, stageLabel: st ? st.label : it.stage, kindLabel: kind ? (p.desk.kinds[kind] || {}).label || kind : "" });
-      }
-  }
-  return {
-    v: 1, rev: H.indexRev, desks,
-    choice: { from: H.desks.from, enabled: H.desks.on, unknown: H.desks.unknown || [] },
-    home: { items: items.slice(0, H.homeMax || 60), more: Math.max(0, items.length - (H.homeMax || 60)) },
-    status: H.sharedStatus || { disk: { freeGB: 300, floorGB: 40, low: false }, github: null },
-    msgs: H.indexMsgs, msgAt: H.indexMsgAt,
-  };
-}
 const NONCE = "n" + Math.random().toString(36).slice(2);
 window.__calls = [];
 window.__actions = [];
@@ -173,29 +137,20 @@ function onRequest({ data: m }) {
   const p = D.payload;
   switch (m.method) {
     case "plugins.uiState": {
-      // other plugins' entries ride in the same body; each desk that is on has its own entry
-      const entries = [{ plugin_id: "other.plugin", slot: "page", id: "desk", payload: { bogus: true } }];
-      if (!H.noIndex) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: "desk", payload: makeIndex() });
-      for (const id of H.desks.on) {
-        const b = deskOf(id);
-        if (b && b.payload) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id, payload: b.payload });
+      // other plugins' entries ride in the same body; each desk has its own entry
+      const entries = [{ plugin_id: "other.plugin", slot: "page", id: "build", payload: { bogus: true } }];
+      for (const m of H.desks.meta) {
+        const b = deskOf(m.id);
+        const payload = H.desks.on.includes(m.id)
+          ? b && b.payload
+          : { v: 1, off: true, title: m.title, setting: `${m.title} on` };
+        if (payload) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: m.id, payload });
       }
       return reply(m.id, { entries });
     }
     case "action": {
       if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
       window.__actions.push(m.params);
-      if (m.params.method === "desks.set") {
-        const want = m.params.params.enabled || [];
-        if (H.desks.from === "setting") H.indexMsgs = { ...H.indexMsgs, desks: "Nothing changed: the plugin's Desks setting decides which desks are on." };
-        else {
-          H.desks = { ...H.desks, on: H.desks.meta.map((x) => x.id).filter((id) => want.includes(id)), from: "page" };
-          H.indexMsgs = { ...H.indexMsgs, desks: want.length ? "Saved. Each desk you turned on starts its orchestrator." : "Every desk is off." };
-        }
-        H.indexMsgAt = { ...H.indexMsgAt, desks: Date.now() / 1000 };
-        H.indexRev += 1;
-        return reply(m.id, { baselineRevision: 1 });
-      }
       if (m.params.method === "focus" && p) {
         const k = m.params.params.key;
         // the worker publishes the item in full (and its neighbours) on its next push;
