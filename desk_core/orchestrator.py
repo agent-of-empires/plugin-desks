@@ -169,6 +169,7 @@ Greet them in one short line, then ask these plain questions one at a time, wait
 
 Then propose the instructions as one markdown document: an intro line, then short ## sections with bullets, holding what they said and nothing they did not ask for, plus:
 {holds}
+
 Show it and ask whether to save it, and change it until they agree.
 
 Once they agree, and only then: run {P}.instructions.put {{"text": the document, "why": "Set up with the maintainer"}} and {P}.view.set {{"watch": ["owner/repo", ...]}}. The desk then reads GitHub and sends you the full brief with these instructions; follow it from there.
