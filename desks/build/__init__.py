@@ -180,6 +180,8 @@ def finished(w, it, d):
 
 DESK = Desk(
     id="build", title="Build desk", prefix="build", icon="hammer", orch_title="Build orchestrator",
+    about="An idea or an issue to a merged pull request, through sandboxed work sessions.",
+    imports=("dev.njbrake.build-desk",),
     group="Build desk", issues_url=ISSUES, stages=STAGES, kinds=KINDS, effects=EFFECTS, plans=PLANS,
     roles=[Role("work", [File("plan"), File("question", urgent=True), File("demo"), File("pr"), File("reply"),
                          File("done")])],

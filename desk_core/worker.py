@@ -1,4 +1,5 @@
-"""The plugin worker: JSON-RPC 2.0 over newline-delimited stdio, for any desk.
+"""One desk that is on, inside the plugin's worker process (host.py owns the stdio JSON-RPC 2.0
+transport, the queues and the lock, shared by every desk).
 
 A terminal aoe session (the orchestrator) finds the work, writes the cards and starts the sessions
 from its shell with the commands in commands.py; this process is the relay plus guardrails. It
@@ -6,13 +7,12 @@ creates that session, types short messages into it, keeps the events it reads, r
 facts the desk declares, watches the result files of the sessions it tracks, pushes the page
 state, and writes to GitHub only through a desk's effect commands, carrying out a click.
 
-A reader thread owns stdin (rpc.Transport). One job thread runs everything else in order, so the
-store has a single writer; page clicks and commands take the same lock.
+The host's reader thread owns stdin (rpc.Transport). Its one job thread runs everything else in
+order, so each store has a single writer; page clicks and commands take the same lock.
 """
 import contextlib
 import json
 import os
-import queue
 import re
 import shlex
 import subprocess
@@ -22,21 +22,19 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import commands, flow, media, rules
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_TITLE, PLUGIN_ID, QUOTA_FLOOR, Config,
+from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
 from .desk import Refused
 from .facts import iso, ts
-from .gh import Gh, GhError, RateLimited, short_reason
-from .orchestrator import QUOTA_NOTE, Orchestrator, clip, session_title
-from .rpc import NAME, HostError, Transport, log
-from .slots import PAGE_ID, build_slots
+from .gh import GhError, RateLimited, short_reason
+from .orchestrator import QUOTA_NOTE, Orchestrator, clip
+from .rpc import HostError, log
 from .state import build
-from .store import Store, data_dir
+from .store import Store
 
 DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
-TICK = float(os.environ.get("DESK_TICK", "30"))
 NO_PROJECTS = "No registered projects in this aoe profile"
 NO_READABLE = "No registered project in this aoe profile has a GitHub repository your gh login can read"
 PERMISSIONS = ("admin", "maintain", "push", "triage", "pull")  # strongest first; push is "write"
@@ -116,25 +114,39 @@ class StateLock:
             self.owner, self.depth = me, depth
 
 
+def _shared(name):
+    """A Worker attribute that is its Host's: one transport, queue, lock and GitHub client for
+    every desk in the process."""
+    return property(lambda self: getattr(self.host, name), lambda self, v: setattr(self.host, name, v))
+
+
 class Worker:
-    def __init__(self, desk, inp=sys.stdin, out=sys.stdout, gh=None, store=None):
-        NAME[0] = desk.id
+    """One desk that is on: its store, its orchestrator, its cards and sessions. The plumbing
+    and the host limits are its Host's (host.py), shared with the other desks."""
+
+    t = _shared("t")
+    jobs = _shared("jobs")
+    actions = _shared("actions")
+    lock = _shared("lock")
+    threaded = _shared("threaded")
+    main_thread = _shared("main_thread")
+    started = _shared("started")
+    outbox = _shared("outbox")
+    gh = _shared("gh")
+
+    def __init__(self, desk, inp=sys.stdin, out=sys.stdout, gh=None, store=None, host=None):
         self.desk = desk
+        if host is None:  # a desk on its own (tests): a host holding only it
+            from .host import Host
+            host = Host({desk.id: desk}, inp, out, gh=gh,
+                        root=store.path.parent if store else None)
+            host.fixed = True
+            host.workers[desk.id] = self
+        self.host = host
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
-        self.jobs = queue.Queue()
-        self.actions = queue.Queue()
-        self.lock = StateLock()
-        self.threaded = False
-        self.main_thread = None
-        self.started = threading.Event()
         self.deciding = set()  # item keys an effect command is running on
-        self.outbox = {}
-        self.out_ready = threading.Condition()
-        self.t = Transport(inp, out, self.route, self.provider_call)
-        self.gh = gh or Gh()
-        self.gh.waiting = self.lock.released
-        self.store = store or Store(data_dir(PLUGIN_ID) / desk.id / "desk.json")
+        self.store = store or Store(host.root / desk.id / "desk.json")
         self.media = {}  # the focused card's media for the page, in memory only
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
@@ -147,7 +159,6 @@ class Worker:
         self.last_sync = 0.0
         self.msgs = {}
         self.rev = 0
-        self.slot_sent = {}
         self.facts = {}  # repo -> the desk's facts of its last read
         self.read_repos = set()
         self.aoe_dir = aoe_app_dir()
@@ -248,7 +259,8 @@ class Worker:
         disk = self.disk()
         if disk and disk["low"]:
             raise Refused(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
-                          "purge finished sessions first.")
+                          f"{self.host.disk_sessions()} sessions across the desks hold disk until purged: "
+                          "purge finished ones first.")
         cap, counted = self.session_cap(), self.counted_sessions()
         if cap is None:
             raise Refused('Not started: the desk instructions name no session cap (a line such as "Keep at most 3 '
@@ -284,14 +296,14 @@ class Worker:
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = lambda: orch_settings(self.settings)
-        o.title = lambda: session_title(self.settings.get(ORCH_TITLE), self.desk.orch_title)
+        o.title = lambda: self.desk.orch_title
         o.home = str(self.store.path.parent / "orchestrator")
         o.wake = self.wake
         return o
 
     def wake(self):
         if self.threaded and threading.get_ident() != self.main_thread:
-            self.jobs.put(("__nudge__", {}))
+            self.jobs.put(("__nudge__", {"desk": self.desk.id}))
         else:
             self.orch.nudge()
 
@@ -304,7 +316,7 @@ class Worker:
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = (-1, "", str(e))
             if self.threaded:
-                self.jobs.put(("__spawned__", {"done": done, "res": res}))
+                self.jobs.put(("__spawned__", {"done": done, "res": res, "desk": self.desk.id}))
             else:
                 done(*res)
         if self.threaded:
@@ -316,14 +328,13 @@ class Worker:
         return self.store.data.get("paused")
 
     def call(self, method, params=None, **kw):
-        with self.lock.released():
-            return self.t.call(method, params, **kw)
+        return self.host.call(method, params, **kw)
 
     def save(self):
         self.store.save()
 
-    def route(self, method, params):
-        (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
+    def send_state(self, slot, sid, payload):
+        self.host.send_state(slot, sid, payload)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
@@ -331,7 +342,7 @@ class Worker:
     def queue_read(self):
         self.last_refresh = 0.0
         if self.threaded:
-            self.jobs.put(("__refresh__", {}))
+            self.jobs.put(("__refresh__", {"desk": self.desk.id}))
 
     def provider_call(self, method, params):
         name = method[len("provider."):]
@@ -349,64 +360,12 @@ class Worker:
             log(f"{name} took {time.monotonic() - t0:.1f}s")
         return out
 
-    def run(self):
-        self.threaded, self.main_thread = True, threading.get_ident()
-        self.jobs.put(("__start__", {}))
-        self.jobs.put(("__refresh__", {}))
-        threading.Thread(target=self.sender, daemon=True).start()
-        threading.Thread(target=self.serve_actions, daemon=True).start()
-        threading.Thread(target=self.t.reader, daemon=True).start()
-        if TICK > 0:
-            threading.Thread(target=self.ticker, daemon=True).start()
-        while True:
-            method, params = self.jobs.get()
-            if method == "__eof__":
-                return 0
-            self.job(method, params)
-            if method == "__start__":
-                self.started.set()
-
     def job(self, method, params):
         with self.lock:
             try:
                 self.handle(method, params)
             except Exception as e:  # a failed job never takes the worker down
                 log(f"{method} failed: {type(e).__name__}: {e}")
-
-    def serve_actions(self):
-        self.started.wait()
-        while True:
-            method, params = self.actions.get()
-            self.job(method, params)
-
-    def sender(self):
-        while True:
-            with self.out_ready:
-                while not self.outbox:
-                    self.out_ready.wait()
-                (slot, sid), payload = next(iter(self.outbox.items()))
-                del self.outbox[(slot, sid)]
-            self.set_state(slot, sid, payload)
-
-    def send_state(self, slot, sid, payload):
-        if not self.threaded:
-            self.set_state(slot, sid, payload)
-            return
-        with self.out_ready:
-            self.outbox[(slot, sid)] = payload
-            self.out_ready.notify()
-
-    def set_state(self, slot, sid, payload):
-        try:
-            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": payload})
-            if slot != "page":
-                self.slot_sent[(slot, sid)] = payload
-        except HostError as e:
-            log(f"ui.state.set {slot}: {e}")
-
-    def ticker(self):
-        while not self.t.closed.wait(TICK):
-            self.jobs.put(("__tick__", {}))
 
     def handle(self, method, params):
         if method == "__start__":
@@ -474,7 +433,7 @@ class Worker:
         return not self.instructions().strip()
 
     def read_settings(self, keys=None):
-        for key in keys or (*ORCH_SETTINGS, ORCH_TITLE):
+        for key in keys or ORCH_SETTINGS:
             try:
                 self.settings[key] = (self.call("config.get", {"key": key}) or {}).get("value")
             except HostError as e:
@@ -482,16 +441,10 @@ class Worker:
 
     def settings_changed(self, params):
         """A change to what the orchestrator runs with replaces its session when it is next Idle;
-        a title change waits for the next session."""
-        ours = (*ORCH_SETTINGS, ORCH_TITLE)
-        keys = [k for k in params.get("changed_keys") or list(ours) if k in ours]
+        each desk's orchestrator is titled by its desk."""
+        keys = [k for k in params.get("changed_keys") or list(ORCH_SETTINGS) if k in ORCH_SETTINGS]
         if not keys or params.get("project_path"):
             return
-        if ORCH_TITLE in keys:
-            self.read_settings([ORCH_TITLE])
-            keys = [k for k in keys if k != ORCH_TITLE]
-            if not keys:
-                return
         before = orch_settings(self.settings)
         self.read_settings(keys)
         if orch_settings(self.settings) == before:
@@ -628,7 +581,7 @@ class Worker:
         self.push()
         if not want:
             if self.threaded:
-                self.jobs.put(("__refresh__", {}))
+                self.jobs.put(("__refresh__", {"desk": self.desk.id}))
             else:
                 self.refresh(force=True)
 
@@ -668,17 +621,8 @@ class Worker:
         payload = build(self.desk, {**data, "status": status}, focus, ctx=ctx, extra=extra,
                         recent=data.get("recent") or (), media=m and {"key": focus, "items": m["items"]},
                         buttons=lambda it: flow.buttons(self.desk, it))
-        self.send_state("page", PAGE_ID, payload)
-        self.push_slots()
-
-    def push_slots(self):
-        data = self.store.data
-        for slot, sid, payload in build_slots(self.desk, data["items"], data["orch"]["order"], self.orch.public(),
-                                              paused=self.paused(), no_projects=self.no_projects,
-                                              setup=self.setting_up()):
-            if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
-                continue
-            self.send_state(slot, sid, payload)
+        self.send_state("page", self.desk.id, payload)
+        self.host.push_overview()
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
@@ -1000,15 +944,7 @@ class Worker:
                 for sid, t in self.store.data["trashed"].items()]
 
     def disk_free_gb(self):
-        p = self.aoe_dir
-        while not p.exists() and p != p.parent:
-            p = p.parent
-        try:
-            st = os.statvfs(p)
-        except OSError as e:
-            log(f"statvfs {p}: {e}")
-            return None
-        return st.f_bavail * st.f_frsize / 1e9
+        return self.host.disk_free_gb()  # one disk for every desk
 
     def disk(self):
         free = self.disk_free_gb()
@@ -1116,11 +1052,3 @@ class Worker:
         self.save()
         self.push()
 
-
-def main(desk):
-    sys.stdout.reconfigure(line_buffering=True)
-    try:
-        code = Worker(desk).run()
-    except KeyboardInterrupt:
-        code = 0
-    sys.exit(code)

@@ -1,0 +1,258 @@
+"""One plugin, several desks: which desks are on (the setting, else the page's choice), a desk
+that is off (no orchestrator, its commands refuse), two desks side by side, the Desks page's
+combined Home, the import of the Build desk's old data folder and the shared disk floor."""
+import io
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from desk_core import worker as W
+from desk_core.desk import Refused
+from desk_core.host import Host
+from desks.build import DESK
+from tests.helpers import REPO, FakeGh
+
+# a second desk for the tests: the Build desk's kinds under another id and prefix, no effects
+NOTES = replace(DESK, id="notes", title="Notes desk", prefix="notes", icon="note", orch_title="Notes orchestrator",
+                group="Notes desk", effects=[], plans={}, extra={}, imports=(), about="A desk for the tests.")
+
+
+class Desks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "data"
+        self.legacy = Path(self.tmp.name) / "legacy"
+        self.gh = FakeGh({"user": {"login": "alice"}, f"repos/{REPO}": {"permissions": {"admin": True}}})
+        self.host = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh,
+                         root=self.root, legacy=self.legacy)
+        self.setting = None
+        self.calls = []
+        self.listed = []
+
+        def call(m, p=None, **kw):
+            self.calls.append((m, p))
+            if m == "config.get":
+                return {"value": self.setting if p["key"] == "desks" else None}
+            if m == "sessions.list":
+                return {"sessions": self.listed}
+            if m == "projects.list":
+                return {"projects": []}
+            return {}
+        self.host.call = call
+        self.host.disk_free_gb = lambda: 500.0
+
+    def on(self):
+        return sorted(self.host.workers)
+
+    def index(self):
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desk")][-1]
+
+    def home_pane(self):
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
+
+    def choose(self, *ids, origin="dashboard"):
+        self.host.handle("desks.set", {"enabled": list(ids), "origin": origin})
+        return self.host.msgs.get("desks", ("",))[0]
+
+    def creates(self):
+        return [p for m, p in self.calls if m == "ui.state.set"]
+
+    def put_card(self, did, title):
+        w = self.host.workers[did]
+        w.store.data["watch"] = [REPO]
+        key = f"w{w.next_id()}"
+        w.store.items[key] = {"key": key, "title": title, "stage": "start", "state": "open", "repo": REPO,
+                              "card": {"kind": "start", "n": 1, "body": "Start it?"}, "updatedAt": "2026-12-10T10:00:00.000Z"}
+        w.store.data["orch"]["order"].append(key)
+        w.push()
+        return key
+
+
+class OnAndOff(Desks):
+    def test_a_fresh_plugin_has_no_desk_on_and_asks(self):
+        self.host.start()
+        self.assertEqual(self.on(), [])
+        ix = self.index()
+        self.assertEqual(ix["choice"], {"from": None, "enabled": [], "unknown": []})
+        self.assertEqual([(d["id"], d["on"]) for d in ix["desks"]], [("build", False), ("notes", False)])
+        self.assertEqual(ix["desks"][0]["about"], DESK.about)
+        self.assertEqual(self.home_pane()["blocks"][0]["label"], "Choose your desks")
+        self.assertFalse(any(m == "sessions.message.send" for m, _ in self.calls))
+        out = self.host.provider_call("provider.build.state", {})
+        self.assertFalse(out["ok"])
+        self.assertIn("The Build desk is off: nothing done", out["error"])
+        with self.assertRaises(LookupError):
+            self.host.provider_call("provider.build.nope", {})
+
+    def test_the_page_turns_desks_on_and_off(self):
+        self.host.start()
+        self.assertIn("signed-in dashboard click", self.choose("build", origin="socket"))
+        self.assertEqual(self.on(), [])
+        self.assertEqual(self.choose("build"), "On: Build desk.")
+        self.assertEqual(self.on(), ["build"])
+        self.assertTrue(self.host.provider_call("provider.build.state", {})["ok"])
+        self.assertEqual(json.loads((self.root / "desks.json").read_text())["enabled"], ["build"])
+        self.assertEqual(self.choose("Notes desk", "build"), "On: Build desk, Notes desk.")
+        self.assertEqual(self.on(), ["build", "notes"])
+        self.assertEqual(self.choose("notes"), "On: Notes desk.")
+        self.assertEqual(self.on(), ["notes"])
+        self.assertFalse(self.host.provider_call("provider.build.state", {})["ok"])
+        self.assertTrue(self.host.provider_call("provider.notes.state", {})["ok"])
+        self.assertEqual(self.choose("billing"), "Nothing changed: name desks this plugin has.")
+        self.assertEqual(self.on(), ["notes"])
+        # the choice is kept: a restart turns on what was chosen
+        again = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root,
+                     legacy=self.legacy)
+        again.call, again.disk_free_gb = self.host.call, self.host.disk_free_gb
+        again.start()
+        self.assertEqual(sorted(again.workers), ["notes"])
+
+    def test_a_desk_turned_off_keeps_its_data_and_gets_no_message(self):
+        self.host.start()
+        self.choose("build")
+        w = self.host.workers["build"]
+        w.save_rules("Keep at most 2 work sessions at a time.", "orchestrator", "setup", "set up")
+        w.save()
+        self.choose()
+        self.assertEqual(self.on(), [])
+        self.assertEqual([p for m, p in self.calls if m == "ui.state.set" and p["id"] == "build"][-1]["payload"],
+                         {"v": 1, "off": True})
+        self.calls.clear()
+        self.host.handle("__tick__", {})
+        self.host.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
+        self.assertFalse(any(m in ("sessions.message.send", "sessions.list") for m, _ in self.calls))
+        self.choose("build")
+        self.assertIn("at most 2 work sessions", self.host.workers["build"].instructions())
+
+    def test_the_setting_wins_and_the_page_cannot_change_it(self):
+        self.setting = ["Build desk", "billing"]
+        self.host.start()
+        self.assertEqual(self.on(), ["build"])
+        self.assertEqual(self.index()["choice"], {"from": "setting", "enabled": ["build"], "unknown": ["billing"]})
+        self.assertEqual(self.choose("notes"), "The plugin's Desks setting lists the desks that are on: change it there.")
+        self.assertEqual(self.on(), ["build"])
+        self.setting = ["build", "notes"]
+        self.host.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["desks"]})
+        self.assertEqual(self.on(), ["build", "notes"])
+        self.setting = []  # blank again: the page's choice, here none
+        self.host.handle("plugin.settings.changed", {"revision": 3, "changed_keys": ["desks"]})
+        self.assertEqual(self.on(), [])
+        self.assertIsNone(self.index()["choice"]["from"])
+
+
+class SideBySide(Desks):
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.choose("build", "notes")
+        self.b, self.n = self.host.workers["build"], self.host.workers["notes"]
+
+    def test_each_desk_has_its_own_orchestrator_store_and_instructions(self):
+        self.assertEqual(self.b.store.path, self.root / "build" / "desk.json")
+        self.assertEqual(self.n.store.path, self.root / "notes" / "desk.json")
+        self.assertIsNot(self.b.orch, self.n.orch)
+        argv_b, argv_n = self.b.orch.argv(), self.n.orch.argv()
+        self.assertEqual(argv_b[argv_b.index("-t") + 1: argv_b.index("-t") + 4], ["Build orchestrator", "-g", "Build desk"])
+        self.assertEqual(argv_n[argv_n.index("-t") + 1: argv_n.index("-t") + 4], ["Notes orchestrator", "-g", "Notes desk"])
+        self.assertEqual(argv_b[argv_b.index("add") + 1], str(self.root / "build" / "orchestrator"))
+        self.assertIn("plugin call dev.njbrake.desks notes.brief", self.n.orch.cmd("brief"))
+        self.b.save_rules("Build rules.\n- Keep at most 2 work sessions at a time.", "orchestrator", "edit", "")
+        self.n.save_rules("Notes rules.\n- Keep at most 5 work sessions at a time.", "orchestrator", "edit", "")
+        self.assertEqual((self.b.session_cap(), self.n.session_cap()), (2, 5))
+        self.assertEqual(len(self.b.store.data["rulesHistory"]), len(self.n.store.data["rulesHistory"]))
+        self.b.event({"type": "intake", "key": "w1", "text": "x"})
+        self.assertEqual([e["type"] for e in self.b.orch.take()["events"]], ["intake"])
+        self.assertEqual(self.n.orch.take()["events"], [])
+
+    def test_commands_and_page_actions_reach_their_own_desk(self):
+        kb = self.put_card("build", "A build item")
+        self.put_card("notes", "A note item")
+        self.assertEqual(list(self.host.provider_call("provider.build.state", {})["items"][0].values())[0], kb)
+        self.host.handle("focus", {"desk": "notes", "key": "w1", "origin": "dashboard"})
+        self.assertEqual((self.b.store.data.get("focus"), self.n.store.data["focus"]), (None, "w1"))
+        pages = {p["id"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"}
+        self.assertEqual(pages, {"desk", "build", "notes"})  # each desk's payload under its own id
+        self.host.handle("focus", {"key": "w1", "origin": "dashboard"})  # two desks on: which one?
+        self.assertEqual(self.host.msgs["desks"][0], "That desk is not one of these.")
+
+    def test_the_combined_home_lists_what_needs_you_across_desks(self):
+        self.put_card("build", "A build item")
+        self.put_card("notes", "A note item")
+        ix = self.index()
+        self.assertEqual([(d["id"], d["need"]) for d in ix["desks"]], [("build", 1), ("notes", 1)])
+        self.assertEqual([(r["desk"], r["key"], r["title"], r["stageLabel"], r["kindLabel"]) for r in ix["home"]["items"]],
+                         [("build", "w1", "A build item", "Start", "Start"), ("notes", "w1", "A note item", "Start", "Start")])
+        pane = self.home_pane()
+        self.assertEqual((pane["title"], pane["blocks"][0]["label"], pane["blocks"][0]["href"]),
+                         ("Desks", "2 need you", "/plugins/dev.njbrake.desks/desk"))
+        rows = [b for b in pane["blocks"] if b.get("prefix")]
+        self.assertEqual([(r["value"], r["href"]) for r in rows],
+                         [("Build · Start", "/plugins/dev.njbrake.desks/build?link=w1"),
+                          ("Notes · Start", "/plugins/dev.njbrake.desks/notes?link=w1")])
+        pause = pane["blocks"][-1]
+        self.assertEqual((pause["label"], pause["params"]), ("Pause all", {"paused": True, "desk": "*"}))
+        self.host.handle("desk.pause", {**pause["params"], "origin": "dashboard"})
+        self.assertTrue(self.b.paused() and self.n.paused())
+        self.assertEqual(self.home_pane()["blocks"][-1]["label"], "Resume all")
+
+
+class Import(Desks):
+    def old(self, store):
+        d = self.legacy / "dev.njbrake.build-desk"
+        (d / "orchestrator").mkdir(parents=True)
+        (d / "desk.json").write_text(json.dumps(store))
+        (d / "github-cache.json").write_text('{"v": 1}')
+        return d
+
+    def test_the_build_desks_old_folder_comes_over_once(self):
+        old = self.old({"v": 1, "instructions": "", "items": {}, "nextId": 4,
+                        "orch": {"session": "O9", "briefed": True, "old": [], "order": []}})
+        self.host.start()
+        store = json.loads((self.root / "build" / "desk.json").read_text())
+        self.assertEqual((store["nextId"], store["orch"]["session"], store["orch"]["briefed"]), (4, "O9", False))
+        self.assertTrue((self.root / "build" / "github-cache.json").is_file())
+        self.assertTrue((old / "desk.json").is_file())  # the old folder stays
+        choice = json.loads((self.root / "desks.json").read_text())
+        self.assertEqual(choice["imported"]["build"]["from"], str(old))
+        self.assertEqual(self.on(), [])  # it was not set up there: the chooser asks
+        (old / "desk.json").write_text(json.dumps({"v": 1, "nextId": 99}))
+        self.choose("build")
+        self.assertEqual(self.host.workers["build"].store.data["nextId"], 4)  # once only
+
+    def test_a_desk_set_up_there_stays_on(self):
+        self.old({"v": 1, "instructions": "Mine.\n- Keep at most 3 work sessions at a time.", "items": {}})
+        self.host.start()
+        self.assertEqual(self.on(), ["build"])
+        self.assertIn("Mine.", self.host.workers["build"].instructions())
+
+
+class SharedLimits(Desks):
+    def test_the_disk_floor_counts_every_desks_sessions(self):
+        self.host.start()
+        self.choose("build", "notes")
+        b, n = self.host.workers["build"], self.host.workers["notes"]
+        b.store.data["sessions"]["S1"] = {"session": "S1", "key": "w1", "role": "work", "files": {}}
+        n.store.data["trashed"]["S2"] = {"at": "2026-12-10T10:00:00Z", "key": "w1"}
+        n.save()
+        self.choose("build")  # notes off: its sessions still hold disk
+        self.assertEqual(self.host.disk_sessions(), 2)
+        floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
+        self.addCleanup(setattr, W, "DISK_FLOOR_GB", floor)
+        self.host.disk_free_gb = lambda: 12.0
+        with self.assertRaises(Refused) as e:
+            b.session_guard()
+        self.assertIn("disk low, 12 GB free (the floor is 40 GB); 2 sessions across the desks hold disk", str(e.exception))
+        b.push()
+        self.assertEqual(self.index()["status"]["disk"], {"freeGB": 12, "floorGB": 40, "low": True, "sessions": 2})
+
+    def test_one_github_client_for_every_desk(self):
+        self.host.start()
+        self.choose("build", "notes")
+        self.assertIs(self.host.workers["build"].gh, self.host.workers["notes"].gh)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,5 @@
-from desk_core.worker import main
+from desk_core.host import main
 
-from .build import DESK
+from . import registry
 
-main(DESK)
+main(registry())

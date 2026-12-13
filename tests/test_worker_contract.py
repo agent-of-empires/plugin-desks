@@ -74,8 +74,8 @@ class FakeHost:
             self.requests.put(msg)
 
     def answer(self, method, p):
-        if method == "config.get":  # nothing saved: every orchestrator setting is blank
-            return {"value": None, "scope": None, "revision": 1}
+        if method == "config.get":  # the Build desk is on; every orchestrator setting is blank
+            return {"value": ["build"] if p.get("key") == "desks" else None, "scope": None, "revision": 1}
         if method == "sessions.list":
             return {"sessions": [{"id": sid, "title": "x", "status": "Running"} for sid in self.created]}
         if method == "projects.list":
@@ -198,7 +198,7 @@ class WorkerContract(unittest.TestCase):
         return host.wait_for("sessions.message.send", lambda p: p["session_id"] == "orch-1" and pred(p["message"]))
 
     def page(self, host, pred):
-        return host.wait_for("ui.state.set", lambda p: pred(p["payload"]))["params"]["payload"]
+        return host.wait_for("ui.state.set", lambda p: p["id"] == "build" and pred(p["payload"]))["params"]["payload"]
 
     def click(self, host, it, action, **kw):
         host.send({"jsonrpc": "2.0", "method": "decide",
@@ -248,7 +248,7 @@ class WorkerContract(unittest.TestCase):
         self.assertEqual([a["action"] for a in p["focus"]["card"]["actions"]], ["start", "not_now", "drop"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
-                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/desk?link=w1")
+                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
 
         # Start: a socket click is refused; a dashboard click records it and posts nothing
         host.send({"jsonrpc": "2.0", "method": "decide", "params": {"key": "w1", "action": "start", "origin": "socket"}})

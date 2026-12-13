@@ -74,46 +74,56 @@ class Manifest(unittest.TestCase):
     def test_provider_calls_and_no_suggestions(self):
         # work sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
         self.assertNotIn("suggestions", M)
-        for c in M["provider_calls"]:
-            self.assertRegex(c["name"], r"^build\.[a-z_.]+$")
-            self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
-        from desks.build import DESK
+        from desks import registry
         from desk_core.commands import handlers
-        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, DESK.commands())
-        self.assertEqual(set(handlers(DESK)), set(DESK.commands()))  # every command has a handler
+        prefixes = "|".join(d.prefix for d in registry().values())
+        for c in M["provider_calls"]:
+            self.assertRegex(c["name"], rf"^({prefixes})\.[a-z_.]+$")
+            self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
+        every = {}
+        for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
+            every.update(desk.commands())
+            self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler
+        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, every)
 
 
     def test_ui_slots_and_their_api_versions(self):
         # slot -> the api_version that introduced it (plugin-api.md, UI slots table)
         minimum = {"page": 16, "home-pane": 13}
         # no header-start chip: in the header the desk shows once, as aoe's page button
-        self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]], [("page", "desk"), ("home-pane", "desk")])
+        # the Desks page, then a page per desk (its own 64 KiB of page state), then the home pane
+        from desks import registry
+        self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]],
+                         [("page", "desk"), *[("page", d) for d in registry()], ("home-pane", "desk")])
         for u in M["ui"]:
             self.assertLessEqual(set(u), UI_KEYS)
             self.assertLessEqual(minimum[u["slot"]], M["api_version"])
-        for u in M["ui"][1:]:
-            self.assertEqual(set(u), {"slot", "id"})
+        self.assertEqual(set(M["ui"][-1]), {"slot", "id"})
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_slot_minimum_versions_match_the_docs(self):
         text = DOC.read_text()
         self.assertRegex(text, r"\| `home-pane` \| global \|[^\n]*api_version >= 13")
 
-    def test_page(self):
-        page = M["ui"][0]
-        self.assertLessEqual(set(page), UI_KEYS)
-        self.assertEqual((page["slot"], page["id"], page["title"], page["deep_link"]), ("page", "desk", "Build desk", True))
-        self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
-        self.assertTrue(page["entry"].endswith(".html"))
-        self.assertNotIn("..", page["entry"])
-        self.assertTrue((ROOT / page["entry"]).is_file())
+    def test_pages(self):
+        from desks import registry
+        pages = [u for u in M["ui"] if u["slot"] == "page"]
+        self.assertEqual([(p["id"], p["title"]) for p in pages],
+                         [("desk", "Desks"), *[(d.id, d.title) for d in registry().values()]])
+        self.assertEqual({p["entry"] for p in pages}, {"page/desk.html"})  # one page, opened on a desk or on all
+        for page in pages:
+            self.assertLessEqual(set(page), UI_KEYS)
+            self.assertTrue(page["deep_link"])
+            self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
+        self.assertNotIn("..", pages[0]["entry"])
+        self.assertTrue((ROOT / pages[0]["entry"]).is_file())
 
     def test_worker_publishes_to_the_declared_slots(self):
         """Every ui.state.set the worker sends names a [[ui]] entry (aoe refuses any other)."""
-        from desk_core.slots import PAGE_ID
+        from desk_core.slots import INDEX_ID
         from tests.base import Case
         declared = {(u["slot"], u["id"]) for u in M["ui"]}
-        self.assertIn(("page", PAGE_ID), declared)
+        self.assertIn(("page", INDEX_ID), declared)
         c = Case()
         c.setUp()
         try:
@@ -140,15 +150,17 @@ class Manifest(unittest.TestCase):
     def test_settings_are_the_orchestrator_session_ones(self):
         # the maintainer is gh's login and the desk instructions are edited on the page; the only
         # settings shape the orchestrator's own session, and the worker reads every one of them
-        from desk_core.config import ORCH_SETTINGS, ORCH_TITLE
+        from desk_core.config import ORCH_SETTINGS
+        from desk_core.host import DESKS_SETTING
         decl = {s["key"]: s for s in M["settings"]}
-        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, ORCH_TITLE]))
+        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, DESKS_SETTING]))
+        self.assertEqual((decl["desks"]["type"], decl["desks"]["label"]), ("string_list", "Desks"))
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
                 "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
                 "max_items", "per_project"}
         for s in M["settings"]:
             self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
-            self.assertTrue(s["label"].startswith("Orchestrator session: "))
+            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] == "desks")
             self.assertNotIn("default", {k for k in s if s.get("type") != "bool"} - {"key"})
         sources = {k: (s.get("option_source"), s.get("depends_on"), s.get("advanced", False))
                    for k, s in decl.items() if s["type"] == "dynamic_select"}
@@ -158,7 +170,7 @@ class Manifest(unittest.TestCase):
             "orchestrator_mode": ("acp.modes", ["orchestrator_agent"], True)})
         self.assertEqual(decl["orchestrator_dir"]["type"], "string")
         self.assertNotIn("orchestrator_sandbox", decl)
-        self.assertIn("must not be a repository the desk builds in", decl["orchestrator_dir"]["description"])
+        self.assertIn("must not be a repository a desk builds in", decl["orchestrator_dir"]["description"])
 
     @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
     def test_crate_parser_accepts_it(self):

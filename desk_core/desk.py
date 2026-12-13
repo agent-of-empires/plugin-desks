@@ -131,6 +131,8 @@ class Desk:
     rules: str  # the desk's rules for its orchestrator ({p}: the aoe -p flag, {cmd}: the call prefix)
     commands_help: str
     setup: str  # the onboarding interview's questions and what the instructions hold
+    about: str = ""  # one line for the Desks page's chooser
+    imports: tuple = ()  # plugin ids whose data folder this desk takes over on its first start here
     intake: Optional[Intake] = None
     attached: Optional[Callable] = None  # attached(ctx, item, session id): after a session attach
     extra: dict = field(default_factory=dict)  # name -> (handler(ctx, params), timeout_ms)
@@ -155,7 +157,7 @@ class Desk:
 
     def schema(self):
         """The page's view of the desk (docs/framework.md "The page schema")."""
-        return {"title": self.title, "prefix": self.prefix,
+        return {"id": self.id, "title": self.title, "prefix": self.prefix,
                 "stages": [{"id": s, "label": label} for s, label in self.stages],
                 "kinds": {k.id: {"label": k.label} for k in self.kinds},
                 "intake": {"label": self.intake.label, "placeholder": self.intake.placeholder} if self.intake else None}

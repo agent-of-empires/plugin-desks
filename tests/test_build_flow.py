@@ -252,7 +252,7 @@ class Relay(Case):
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(out["warnings"]), 1)
         self.w.focus({"key": "w1"})
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
         img, vid = page["media"]["items"]
         self.assertTrue(img["src"].startswith("data:image/png;base64,"))
         self.assertEqual(img["caption"], "The toggle")
@@ -482,7 +482,7 @@ class Page(Case):
     def test_the_page_gets_the_desk_schema_and_the_cards_buttons(self):
         self.start_card()
         self.w.focus({"key": "w1"})
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
         self.assertEqual(page["desk"]["intake"]["label"], "New work")
         self.assertEqual([s["id"] for s in page["desk"]["stages"]][:3], ["idea", "start", "plan"])
         (row,) = page["items"]
@@ -493,7 +493,7 @@ class Page(Case):
         self.assertEqual([bool(a.get("aside")) for a in f["card"]["actions"]], [False, True, False])
         home = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
         self.assertEqual(home["blocks"][0]["label"], "1 needs you")
-        self.assertEqual(home["blocks"][1]["href"], "/plugins/dev.njbrake.desks/desk?link=w1")
+        self.assertEqual(home["blocks"][1]["href"], "/plugins/dev.njbrake.desks/build?link=w1")
 
     def test_the_payload_stays_under_the_cap(self):
         from desk_core.state import LIMIT, size
@@ -501,7 +501,7 @@ class Page(Case):
             self.w.store.items[f"w{i}"] = {"key": f"w{i}", "title": "x" * 200, "stage": "build", "state": "active",
                                            "result": "y" * 400, "updatedAt": f"2026-12-{i % 28 + 1:02d}"}
         self.w.focus({"key": "w3"})
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
         self.assertLessEqual(size(page), LIMIT)
         self.assertGreater(page["omitted"], 0)
         self.assertEqual(page["focus"]["key"], "w3")

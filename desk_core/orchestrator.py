@@ -44,13 +44,6 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def session_title(raw, default=TITLE):
-    """The orchestrator_title setting as a session title: one line, at most TITLE_MAX
-    characters; blank is the desk's own title for it."""
-    t = " ".join(str(raw or "").split())[:TITLE_MAX].strip()
-    return t or default
-
-
 def clip(s, n):
     s = "" if s is None else str(s)
     return s if len(s) <= n else s[: n - 1] + "…"

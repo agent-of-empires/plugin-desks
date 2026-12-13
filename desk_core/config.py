@@ -1,5 +1,5 @@
-"""What a desk runs with. The only settings are the orchestrator session's (ORCH_SETTINGS and
-ORCH_TITLE); everything else about how the maintainer works is in the desk instructions, which
+"""What a desk runs with. The only settings are which desks are on (host.py) and the orchestrator
+sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions, which
 the orchestrator writes with them."""
 import os
 import re
@@ -21,8 +21,6 @@ SANDBOX = os.environ.get("DESK_E2E_NO_SANDBOX") != "1"
 # field of the normalized dict a running session is compared with.
 ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "orchestrator_mode": "mode",
                  "orchestrator_dir": "dir"}
-# read with the others, but a change to it replaces no session (the next session takes it)
-ORCH_TITLE = "orchestrator_title"
 
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.

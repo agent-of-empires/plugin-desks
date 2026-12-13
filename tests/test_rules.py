@@ -64,7 +64,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(h), rules.HISTORY_MAX)
         self.assertEqual((h[0]["id"], h[-1]["id"]), (6, 55))
         self.w.focus({"key": "instructions", "version": 55})
-        pushed = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        pushed = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
         ins = pushed["instructions"]
         self.assertEqual([v["id"] for v in ins["history"]][:2], [55, 54])
         self.assertNotIn("text", ins["history"][0])

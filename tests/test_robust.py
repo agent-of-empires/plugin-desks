@@ -99,7 +99,7 @@ class NothingToWatch(unittest.TestCase):
         o = self.w.orch.public()
         self.assertEqual((o["status"], o["reason"]), ("no_projects", "No registered projects in this aoe profile"))
         self.w.push()
-        (page,) = [p for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"]
+        (page,) = [p for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")]
         self.assertEqual(page["payload"]["ctx"]["noProjects"], "No registered projects in this aoe profile")
 
     def test_projects_whose_repo_gh_cannot_read(self):
@@ -190,11 +190,11 @@ class Settings(unittest.TestCase):
     def test_read_at_start_and_used_on_the_create(self):
         self.values = {"orchestrator_agent": "claude", "orchestrator_model": "opus", "orchestrator_mode": "plan",
                        "orchestrator_dir": "/home/me/harness", "orchestrator_sandbox": True,  # removed: ignored
-                       "orchestrator_title": "Desk brain"}
+                       "orchestrator_title": "Desk brain"}  # removed: each desk titles its own
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Desk brain", "-g", "Build desk", "--terminal-view",
+        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
                                     "--tool", "claude", "--extra-args", "--permission-mode plan --model opus", "-l"])
 
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):

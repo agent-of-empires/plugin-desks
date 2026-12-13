@@ -87,7 +87,7 @@ class Concurrent(unittest.TestCase):
         w.orch.st.update({"session": "orch-1", "briefed": True})
         w.orch.host_status = "Idle"
         w.orch.event({"type": "head_moved", "key": self.key})
-        self.assertEqual(w.jobs.get_nowait(), ("__nudge__", {}))
+        self.assertEqual(w.jobs.get_nowait(), ("__nudge__", {"desk": "build"}))
         self.assertNotIn("sessions.message.send", [m for m, _ in self.sent])
         w.handle("__nudge__", {})
         self.assertIn("sessions.message.send", [m for m, _ in self.sent])

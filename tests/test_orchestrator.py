@@ -138,10 +138,8 @@ class Create(Desk):
         self.w.settings = {"orchestrator_agent": "codex", "orchestrator_model": "gpt-5"}
         self.assertEqual(self.w.orch.argv()[-4:], ["codex", "--extra-args", "--model gpt-5", "-l"])
 
-    def test_the_title_setting(self):
-        self.assertEqual(O.session_title(""), "Orchestrator")
-        self.assertEqual(O.session_title("  Desk\n brain "), "Desk brain")
-        self.assertEqual(len(O.session_title("x" * 200)), O.TITLE_MAX)
+    def test_the_orchestrator_is_titled_by_its_desk(self):
+        self.assertEqual(self.w.orch.title(), "Build orchestrator")
 
     def test_a_failed_create_shows_why_and_a_second_blocks_until_retry(self):
         self.create = (1, "", "Error: unknown tool 'claud'\n")
