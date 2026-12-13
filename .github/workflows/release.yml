@@ -2,12 +2,12 @@ name: Release
 
 # Merging the release-please PR (release-please.yml) creates the `vX.Y.Z` tag and
 # a GitHub Release whose notes are that version's CHANGELOG.md section, having
-# already bumped review_desk/__init__.py, aoe-plugin.toml and page-src/package.json.
+# already bumped build_desk/__init__.py, aoe-plugin.toml and page-src/package.json.
 # This workflow re-runs the checks, refuses a tag that disagrees with any version
 # field, and attaches a source archive and its sha256 to that release.
 #
-# `aoe plugin install gh:agent-of-empires/plugin-review-desk` installs the git
-# tree of the release tag as it is (a community plugin, id dev.njbrake.review-desk,
+# `aoe plugin install gh:agent-of-empires/plugin-build-desk` installs the git
+# tree of the release tag as it is (a community plugin, id dev.njbrake.build-desk,
 # not pinned in the featured index), so that tree has to be complete: the built
 # page/desk.html is committed, nothing in it is a symlink, and the version fields
 # agree with the tag.
@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG_VERSION="${RELEASE_TAG#v}"
-          INIT_VERSION="$(python3 -c 'import pathlib,re; print(re.search(r"__version__ = \"([^\"]+)\"", pathlib.Path("review_desk/__init__.py").read_text()).group(1))')"
+          INIT_VERSION="$(python3 -c 'import pathlib,re; print(re.search(r"__version__ = \"([^\"]+)\"", pathlib.Path("build_desk/__init__.py").read_text()).group(1))')"
           MANIFEST_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("aoe-plugin.toml","rb"))["version"])')"
           echo "tag:             $TAG_VERSION"
           echo "__init__.py:     $INIT_VERSION"
@@ -131,7 +131,7 @@ jobs:
       - name: Build source archive
         run: |
           set -euo pipefail
-          NAME="plugin-review-desk-${RELEASE_TAG}"
+          NAME="plugin-build-desk-${RELEASE_TAG}"
           git archive --format=tar.gz --prefix="${NAME}/" -o "${NAME}.tar.gz" HEAD
           sha256sum "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256"
           cat "${NAME}.tar.gz.sha256"
@@ -160,7 +160,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NAME="plugin-review-desk-${RELEASE_TAG}"
+          NAME="plugin-build-desk-${RELEASE_TAG}"
           # release-please already created this release; only a hand-cut tag from
           # the dispatch fallback still needs one.
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then

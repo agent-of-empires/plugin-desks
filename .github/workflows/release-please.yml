@@ -2,7 +2,7 @@ name: Release Please
 
 # Mirrors the core repo's release-plz flow, as the sibling plugins do. Every push
 # to main refreshes one `chore(release): X.Y.Z` PR that bumps `__version__` in
-# review_desk/__init__.py and the versions in aoe-plugin.toml and
+# build_desk/__init__.py and the versions in aoe-plugin.toml and
 # page-src/package.json, and writes CHANGELOG.md from the commit subjects. Merging that PR creates the
 # `vX.Y.Z` tag and a GitHub Release whose notes are that changelog section, and
 # the publish job below calls release.yml to attach the source archive to it.
@@ -68,7 +68,7 @@ jobs:
           SUBJECT="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" \
             --jq '.commit.message' | head -n1)"
           # Squash merges keep the PR title and append the PR number, so the
-          # subject is `chore(release): X.Y.Z (#N)`. Match the version exactly,
+          # subject is `chore(release): X.Y.Z (#N)`. Match the whole version,
           # or followed by a space, so `0.1.10` never passes as `0.1.1`.
           case "$SUBJECT" in
             "chore(release): ${VERSION}" | "chore(release): ${VERSION} "*) exit 0 ;;

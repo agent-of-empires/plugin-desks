@@ -2,7 +2,8 @@
 
 ## 0.1.0
 
-- First release: a review desk page, an orchestrator session that decides which of your
-  repositories to watch, what the desk shows and which review sessions to start, posting
-  of reviews, comments, merges and fork CI approvals on the maintainer's click, desk
-  instructions edited on the page, and a section on the dashboard overview. No settings.
+- First release: a Build desk page and a Build orchestrator session that take an idea or an
+  issue to a merged pull request through sandboxed work sessions, with Start, Plan, Decision,
+  Demo, Open PR, Reply and Merge cards; nothing starts and nothing reaches GitHub without a
+  click, except a work session's push to its own branch. Built on desk_core, the desk
+  framework the review desk shares.
