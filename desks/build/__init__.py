@@ -1,7 +1,8 @@
 """The Build desk: an idea or an issue to a merged pull request, declared
 on desk_core (docs/framework.md "The Build desk on the core")."""
-from desk_core import merge
+from desk_core import merge, question
 from desk_core.desk import Button, Desk, Effect, Facts, File, Intake, Kind, Refused, Retry, Role, Shown
+from desk_core.config import REPO_RE
 from desk_core.flow import CommandError
 from desk_core.gh import GhError, short_reason
 
@@ -9,6 +10,8 @@ from . import effects, facts, prompts
 
 ISSUES = "https://github.com/agent-of-empires/plugin-desks/issues"
 
+# suggested stage labels, in the page's order; the orchestrator may set any other ("releasing",
+# "waiting on CI"), and nothing checks the order. The ids are the labels older stores hold.
 STAGES = [("idea", "Idea"), ("start", "Start"), ("plan", "Plan"), ("build", "Build"), ("demo", "Demo"),
           ("pr", "Open PR"), ("review", "Review"), ("merge", "Merge"), ("done", "Done"), ("dropped", "Dropped")]
 
@@ -21,27 +24,23 @@ DROP = [Button("drop", "Drop", "stop", group="aside"),
         Button("drop_close", "Drop and close the PR", "stop", group="aside", when=has_pr)]
 
 KINDS = [
+    # Start earns its place: its click runs work.start, which holds the session cap, the disk floor
+    # and the quota floor, and checks the issue is open and the repository has a project here
     Kind("start", "Start", [Button("start", "Start", "go"), Button("not_now", "Not now", group="aside", aside=True),
-                            *DROP], stage="start"),
-    Kind("plan", "Plan", [Button("approve_plan", "Approve plan", "go"),
-                          Button("send_back", "Send back with note", note="required", group="send"), *DROP], stage="plan"),
-    Kind("decision", "Decision", [Button("pick", "Pick", "go", choice=True),
-                                  Button("other", "Other with note", note="required", group="send"), *DROP],
-         choices=True),
-    Kind("demo", "Demo", [Button("demo_ok", "Looks right", "go"),
-                          Button("send_back", "Send back with note", note="required", group="send"), *DROP],
-         stage="demo", media=True),
+                            *DROP]),
+    # a plan to approve, a choice, a demo to look at, or a one-off job to go ahead with
+    question.kind(DROP),
     Kind("pr", "Open PR", [Button("open_pr", "Open PR", "go", when=lambda it: not has_pr(it)),
                            Button("open_draft", "Open as draft", when=lambda it: not has_pr(it)),
                            Button("pr_ready", "Mark ready for review", "go",
                                   when=lambda it: has_pr(it) and bool(it.get("prDraft"))),
                            Button("edit_pr", "Edit with note", note="required", group="send"), *DROP],
-         shown=[Shown("title", "Title", "plain"), Shown("body", "Description")], stage="pr"),
+         shown=[Shown("title", "Title", "plain"), Shown("body", "Description")]),
     Kind("reply", "Reply", [Button("post_reply", "Post reply", "go"),
                             Button("change_reply", "Change it", note="required", group="send"),
                             Button("leave_reply", "Leave it", group="aside"), *DROP],
-         shown=[Shown("reply", "Reply")], stage="review"),
-    merge.kind(stage="merge"),
+         shown=[Shown("reply", "Reply")]),
+    merge.kind(),
 ]
 
 
@@ -51,7 +50,7 @@ def pr_of(it):
 
 EFFECTS = [
     Effect("work_start", "build.work.start", effects.work_start),
-    Effect("answer", "build.session.answer", effects.answer, 30000),
+    question.effect("build", effects.answer),
     Effect("post_pr", "build.post.pr", effects.post_pr),
     Effect("post_reply", "build.post.reply", effects.post_reply),
     Effect("pr_ready", "build.pr.ready", effects.pr_ready),
@@ -61,8 +60,8 @@ EFFECTS = [
 
 PLANS = {
     "start": ["work_start"],
-    **{a: ["answer"] for a in ("approve_plan", "send_back", "pick", "other", "demo_ok", "edit_pr", "change_reply",
-                               "leave_reply")},
+    "pick": question.plan,
+    **{a: ["answer"] for a in ("edit_pr", "change_reply", "leave_reply")},
     "open_pr": ["post_pr", "answer"], "open_draft": ["post_pr", "answer"],
     "post_reply": ["post_reply", "answer"],
     "pr_ready": ["pr_ready"],
@@ -70,18 +69,17 @@ PLANS = {
     "drop": ["drop"], "drop_close": ["drop"],
 }
 
-# where an item goes once its decision is carried out
-NEXT = {"start": "build", "approve_plan": "build", "open_pr": "review", "open_draft": "review", "pr_ready": "review",
-        "merge": "merge", "merge_admin": "merge"}
-
-FROM = {"plan": "plan", "decision": "question", "demo": "demo", "pr": "pr", "reply": "reply"}
+FROM = {"pr": "pr", "reply": "reply"}  # the session file each of these cards shows
 
 
-def new_item(w, p):
-    """A Start card with no key: a new item for a repository, and an issue when there is one."""
-    if p.get("kind") != "start":
-        raise CommandError('a card with no "key" creates an item: only a "start" card does')
-    return {"key": f"w{w.next_id()}", "by": "orchestrator"}
+def upgrade(data):
+    """Plan, Decision and Demo cards from older stores read as question cards, and so do the
+    decisions on them and the ones in history; stage ids stay (they are labels now)."""
+    for it in (data.get("items") or {}).values():
+        question.upgrade_card(it.get("card"), it.get("decision"), it.get("session"))
+        d = it.get("decision") or {}
+        if not it.get("card") and d.get("card"):  # a decision taken on an old card
+            question.upgrade_card(d["card"], d, it.get("session"))
 
 
 def read_issue(w, repo, num):
@@ -102,8 +100,8 @@ def check_card(w, it, card, p):
     k = card["kind"]
     if k == "start":
         repo = str(p.get("repo") or it.get("repo") or "").strip()
-        if repo.lower() not in {r.lower() for r in w.watched()}:
-            raise CommandError(f"repo: one of the watched repositories ({', '.join(w.watched()) or 'none yet'})")
+        if not REPO_RE.match(repo):
+            raise CommandError("repo: the owner/repo to build in")
         if it.get("session"):
             raise CommandError(f"{it['key']} has started already")
         issue = p.get("issue", it.get("issue"))
@@ -126,8 +124,10 @@ def check_card(w, it, card, p):
         if p.get("slug"):
             it["slug"] = str(p["slug"])[:40]
         return card
-    if not it.get("repo") or not it.get("session") and k != "merge":
-        raise CommandError(f"{it['key']} has no work session: a {k} card answers one")
+    if not it.get("repo"):
+        raise CommandError(f"repo: {it['key']} names no repository; a {k} card needs one")
+    if k in FROM and not it.get("session"):
+        raise CommandError(f"{it['key']} has no session: a {k} card shows a session's {FROM[k]} file")
     if k in FROM:
         if p.get("from") is None:
             card["source"] = w.source(it, FROM[k], str(p.get("session") or "") or None)
@@ -172,21 +172,20 @@ def check_card(w, it, card, p):
 
 
 def finished(w, it, d):
+    """Drop ends the work; any other decision leaves the stage to the orchestrator."""
     if d["action"] in ("drop", "drop_close"):
         w.end(it, "dropped", it.get("result") or "Dropped.")
-    elif d["action"] in NEXT:
-        it["stage"] = NEXT[d["action"]]
 
 
 DESK = Desk(
     id="build", title="Build desk", prefix="build", icon="hammer", orch_title="Build orchestrator",
-    about="An idea or an issue to a merged pull request, through sandboxed work sessions.",
+    about="Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on.",
     imports=("dev.njbrake.build-desk",),
     group="Build desk", issues_url=ISSUES, stages=STAGES, kinds=KINDS, effects=EFFECTS, plans=PLANS,
     roles=[Role("work", [File("plan"), File("question", urgent=True), File("demo"), File("pr"), File("reply"),
                          File("done")]),
            Role("review", [File("review"), File("question", urgent=True)])],
-    facts=Facts(facts.read, facts.apply), check_card=check_card, new_item=new_item, finished=finished,
+    facts=Facts(facts.read, facts.apply), check_card=check_card, new_item=None, finished=finished, upgrade=upgrade,
     rules=prompts.RULES, commands_help=prompts.COMMANDS, setup=prompts.SETUP.replace("STARTER", prompts.STARTER),
     intake=Intake("New work", "An idea, an issue number or an issue URL", "idea"),
     attached=effects.attached, extra={"build.merge.ready": merge.ready_command(pr_of)}, facts_of=facts.facts_of,

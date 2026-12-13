@@ -50,7 +50,7 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
 
   // Start: a real aoe session on its own build/ branch, its plan back as a Plan card
   await press(frame, "Start");
-  const planned = await until(KEY, (it) => it.card?.kind === "plan", "the session's Plan card");
+  const planned = await until(KEY, (it) => it.card?.kind === "question" && it.stage === "plan", "the session's plan on a question card");
   expect(planned.branch).toMatch(/^build\//);
   const sid = planned.session!;
   const host = hostSessions().find((s) => s.id === sid);
@@ -67,7 +67,7 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
   const results = JSON.parse(readFileSync(`${STATE}/results.json`, "utf8"))[KEY];
   const answers = `${dirname(results.plan)}/answers`;
   await expect.poll(() => { try { return readdirSync(answers).length; } catch { return 0; } }, { timeout: 60_000 }).toBeGreaterThan(0);
-  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/approved/i);
+  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/picked Approve plan/);
 
   // Open PR with a note: the posted body follows the note
   await until(KEY, (it) => it.card?.kind === "pr", "the Open PR card");

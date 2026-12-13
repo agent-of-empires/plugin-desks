@@ -268,7 +268,7 @@ class WorkerContract(unittest.TestCase):
         self.assertTrue(att["ok"], att)
         folder = self.aoe_dir / "artifacts" / "sess-1"
         self.assertIn("Keep it small.", (folder / "brief.md").read_text())
-        p = self.page(host, lambda p: p["items"][0]["stage"] == "build" and p["items"][0]["state"] == "active")
+        p = self.page(host, lambda p: p["items"][0].get("session") == "sess-1" and p["items"][0]["state"] == "active")
         self.assertEqual({s["role"] for s in p["sessions"]}, {"work", "orchestrator"})
 
         # the session writes its plan; the Idle that follows brings the file event
@@ -278,11 +278,17 @@ class WorkerContract(unittest.TestCase):
         self.said(host, lambda m: m.startswith("Desk: ") and "event" in m)
         evs = host.command("build.events", {}, "h-ev2")["events"]
         self.assertIn(("session_file", "plan"), [(e["type"], e.get("file")) for e in evs])
-        self.assertTrue(host.command("build.card.put", {"key": "w1", "kind": "plan", "body": "Two files."}, "h-plan")["ok"])
-        p = self.page(host, lambda p: (p["items"][0].get("card") or {}).get("kind") == "plan")
+        put = host.command("build.card.put", {"key": "w1", "kind": "question", "body": "Two files.", "from": "plan",
+                                              "stage": "plan", "rec": "approve_plan",
+                                              "options": [{"id": "approve_plan", "label": "Approve plan"},
+                                                          {"id": "send_back", "label": "Send back", "note": "required"}]},
+                           "h-plan")
+        self.assertTrue(put["ok"], put)
+        p = self.page(host, lambda p: (p["items"][0].get("card") or {}).get("kind") == "question")
+        self.assertEqual(p["items"][0]["stage"], "plan")
         host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
-        p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "plan")
-        self.click(host, p["focus"], "approve_plan")
+        p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "question")
+        self.click(host, p["focus"], "pick", choice="approve_plan")
         self.page(host, lambda p: p["items"][0]["state"] == "decided")
         host.command("build.decision.take", {"key": "w1"}, "h-take2")
         out = host.command("build.session.answer", {"key": "w1"}, "h-answer")

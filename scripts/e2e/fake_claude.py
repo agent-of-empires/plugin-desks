@@ -145,10 +145,10 @@ def intake(ev):
     text = ev.get("text") or ""
     m = re.search(r"(?:^|#|/issues/)(\d+)\s*$", text.strip())
     if m:
-        desk("build.card.put", {"key": ev["key"], "kind": "start", "repo": REPO, "issue": int(m.group(1)),
+        desk("build.card.put", {"key": ev["key"], "kind": "start", "stage": "start", "repo": REPO, "issue": int(m.group(1)),
                                 "body": f"Issue #{m.group(1)} in {REPO}. Start a work session on it?"})
     else:
-        desk("build.card.put", {"key": ev["key"], "kind": "start", "repo": REPO, "title": text[:80],
+        desk("build.card.put", {"key": ev["key"], "kind": "start", "stage": "start", "repo": REPO, "title": text[:80],
                                 "body": f"{text[:200]}\n\nStart a work session on it?"})
 
 
@@ -215,7 +215,9 @@ def start_session(key, plan):
     # the session read its brief and wrote its plan
     write_json(at["results"]["plan"], {"summary": "Keep the widget's color through a resize.",
                                        "steps": ["Find where resize resets the style.", "Keep the color.", "Add a test."]})
-    desk("build.card.put", {"key": key, "kind": "plan",
+    desk("build.card.put", {"key": key, "kind": "question", "from": "plan", "stage": "plan", "rec": "approve_plan",
+                            "options": [{"id": "approve_plan", "label": "Approve plan", "text": "Build it as planned."},
+                                        {"id": "send_back", "label": "Send back", "note": "required"}],
                             "body": "1. Find where resize resets the style.\n2. Keep the color.\n3. Add a test."})
     return True
 
@@ -223,6 +225,8 @@ def start_session(key, plan):
 def after(key, took):
     """What follows a decision carried out, as the work session and the brief have it."""
     action = took.get("action")
+    if action == "pick":
+        action = (took.get("choice") or {}).get("id")
     if action == "approve_plan":
         # the session built it, pushed its branch and wrote pr.json
         it = desk("build.state", {"key": key}).get("item") or {}

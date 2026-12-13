@@ -20,6 +20,7 @@ from desk_core.config import REPO_RE
 from desk_core.desk import Done, Refused, Retry
 from desk_core.flow import CommandError
 from desk_core.gh import GhError, short_reason
+from desk_core import commands as core
 from desk_core.commands import session_in_profile, session_lines, session_tool
 from desk_core.orchestrator import clip, plain, start_options
 
@@ -82,9 +83,18 @@ def past_of(c):
 HIDDEN = ("done", "closed")  # review.state lists them only when asked: a busy desk has many
 
 
+def is_job(w, p):
+    """The command is about one of the desk's job items (any work beside a review card: a key
+    "j12", or a question card, which only a job item holds) rather than a review card."""
+    key = str(p.get("key") or "")
+    return bool((w.store.items.get(key) or {}).get("job")) or (not key and p.get("kind") == "question")
+
+
 def state(w, p):
     """The desk at a glance; cards done or closed only counted unless "states" asks for them;
-    "key": one card in full, whatever its state."""
+    "key": one card in full, whatever its state. Job items come under "items"."""
+    if is_job(w, p):
+        return core.state(w, p)
     if p.get("key"):
         key, c = existing(w, p)
         out = {k: v for k, v in w.page_card(c).items() if k not in ("qa", "card")}
@@ -93,9 +103,13 @@ def state(w, p):
     want = p.get("states")
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of card states, such as ["done"]')
-    cards, hidden = [], {}
+    cards, hidden, jobs = [], {}, []
     for c in sorted(data["items"].values(), key=lambda c: c.get("updatedAt") or ""):
         st = c.get("state") or "open"
+        if c.get("job"):
+            if (st in want) if want is not None else (st not in core.HIDDEN):
+                jobs.append(core.item_line(w, c))
+            continue
         if (st not in want) if want is not None else (st in HIDDEN):
             hidden[st] = hidden.get(st, 0) + 1
             continue
@@ -108,7 +122,7 @@ def state(w, p):
              "closedSession": (c.get("closed") or {}).get("session"), "result": clip(c.get("result"), 160),
              "body": body_state(w, c["key"], c) if c.get("state") not in ("done", "closed") else None}
         cards.append({k: v for k, v in x.items() if v not in (None, "", [], False)})
-    sessions = [{k: s[k] for k in ("id", "role", "repo", "kind", "num", "state", "card", "awaitingRemoval",
+    sessions = [{k: s[k] for k in ("id", "role", "repo", "kind", "num", "state", "card", "key", "awaitingRemoval",
                                     "archived", "snoozed", "profile", "tool", "purge") if s.get(k) not in (None, "", False)}
                 for s in w.desk_sessions()]
     st = data.get("status") or {}
@@ -118,7 +132,7 @@ def state(w, p):
         "paused": w.paused(), "projects": w.projects, "watch": w.watched(), "factCards": data.get("factCards") or {},
         "orchestrator": {"session": o["session"], "status": o["status"]},
         "order": o["order"], "skips": data["skips"],
-        "cards": cards, **({"hidden": hidden} if hidden else {}),
+        "cards": cards, **({"hidden": hidden} if hidden else {}), **({"items": jobs} if jobs else {}),
         "sessions": sessions, "sessionsCounted": w.counted_sessions(),
         **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
         "purge": w.to_purge(), "disk": w.disk(),
@@ -179,6 +193,10 @@ def put_card(w, p):
     rec). A card with its reviewer (the maintainer's Send back) takes the answer instead. Kind
     merge (key owner/repo#m<N>) writes a merge card from the merge facts and its "body"; "offer"
     on a PR card offers Approve and queue."""
+    if is_job(w, p):
+        return core.put_card(w, p)
+    if p.get("kind") == "question":
+        raise CommandError(f"{p.get('key')} is a review card: a question goes on a job item (send no key to make one)")
     if kind_of(p.get("key")) == "merge" or p.get("kind") == "merge":
         return put_merge(w, p)
     out = put_pr_or_issue(w, p)
@@ -563,6 +581,8 @@ def session_of(w, p, c, repo, kind, n):
 
 
 def drop(w, p):
+    if is_job(w, p):
+        return core.drop_card(w, p)
     key, c = existing(w, p)
     if key in w.deciding or c.get("state") in ("decided", "working"):
         raise CommandError(f"{key}: the maintainer decided it; carry the decision out or fail it first")
@@ -599,7 +619,10 @@ def revive(w, p):
 def attach(w, p):
     """Track a session the orchestrator started (aoe add) as the review of one item: the desk
     tells the orchestrator when it goes Idle, Waiting, Stopped or Error, and the item's card
-    links to it."""
+    links to it. With no PR or issue number, any session it takes on for a job item (the core's
+    attach)."""
+    if is_job(w, p) or p.get("num") in (None, ""):
+        return core.attach(w, p)
     sid = str(p.get("session") or "")
     kind = p.get("kind") or "pr"
     repo, n = str(p.get("repo") or ""), num(p.get("num"))

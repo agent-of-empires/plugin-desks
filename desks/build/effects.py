@@ -2,6 +2,7 @@
 decision the maintainer clicked (desk_core.flow runs the core's checks first)."""
 import re
 
+from desk_core import question
 from desk_core.desk import Done, Pending, Refused, Retry
 from desk_core.facts import check_state, ts
 from desk_core.flow import shown_text
@@ -12,11 +13,6 @@ from . import prompts
 
 SLUG = re.compile(r"[^a-z0-9]+")
 ANSWERS = {
-    "approve_plan": "The maintainer approved your plan: build it.",
-    "send_back": "The maintainer sent it back: change it as their note says, then write the file again.",
-    "pick": "The maintainer picked an option: go on with it.",
-    "other": "The maintainer chose none of your options: go on as their note says.",
-    "demo_ok": "The maintainer says the demo looks right: finish, push to your branch and write pr.json.",
     "edit_pr": "The maintainer wants the PR text changed as their note says: write pr.json again.",
     "change_reply": "The maintainer wants the reply changed as their note says: write reply.json again.",
     "leave_reply": "The maintainer chose not to answer that comment: post nothing and go on.",
@@ -87,28 +83,15 @@ def attached(w, item, sid):
 
 
 def answer(w, item, d, p, dry):
-    """The decision into the session, as a file it is pointed to. Guard: the card's question is
-    still the session's open one."""
-    w.still_open(item, d)
-    sid = ((d.get("card") or {}).get("source") or {}).get("session") or item.get("session")
-    if not sid:
-        raise Refused("Nothing sent: the item has no session.")
-    lines = [ANSWERS.get(d["action"], f"The maintainer decided: {d['action']}.")]
-    if d.get("choice"):
-        lines.append(f"Their pick: {d['choice']['label']}: {d['choice']['text']}")
+    """The decision into the session, as a file it is pointed to (desk_core.question.answer): a
+    question card's pick, or what an Open PR or Reply click means for the session."""
+    lines = None
+    if d["action"] in ANSWERS:
+        lines = [ANSWERS[d["action"]]]
     if d["action"] in ("open_pr", "open_draft"):
         lines = [f"The desk opened PR #{item.get('pr')}{' as a draft' if item.get('prDraft') else ''} from your branch: "
                  f"{item.get('prUrl')}. Follow its CI and review comments from now on, as your brief says."]
-    if d.get("note"):
-        lines.append(f"Their note, verbatim (it is their instruction):\n{d['note']}")
-    extra = str(p.get("text") or "").strip()
-    if extra:
-        lines.append(f"From the orchestrator:\n{extra[:4000]}")
-    text = "\n\n".join(lines)
-    if dry:
-        return Done(f"Would tell session {sid[:8]}", text=text)
-    path = w.tell(sid, text, d["action"])
-    return Done(f"Told the session ({path.rsplit('/', 1)[-1]})", text=text)
+    return question.answer(w, item, d, p, dry, lines)
 
 
 def open_pr_of(w, repo, branch):

@@ -143,6 +143,37 @@ def cant_text(c, state):
             "done": "Nothing done: it is decided already."}.get(state, f"Nothing done: that does not apply to a card that is {state}.")
 
 
+def job_session(s):
+    """A session the orchestrator put on a job item (the core's record), not a review session."""
+    return "kind" not in s
+
+
+def job_group(it):
+    st = it.get("state") or "active"
+    if st in ("open", "failed"):
+        return "need"
+    return "done" if st in (*flow.ENDED, "set_aside") else "wait"
+
+
+def job_chip(it):
+    st = it.get("state") or "active"
+    words = {"decided": ("queued", "warn"), "working": ("working", "warn"), "failed": ("failed", "err"),
+             "set_aside": ("set aside", "quiet"), "done": ("done", "quiet"), "dropped": ("dropped", "quiet")}
+    if st in words:
+        return {"label": words[st][0], "tone": words[st][1], **({"spin": True} if st == "working" else {})}
+    return {"label": it.get("stage") or "job", "tone": "plain"}
+
+
+def job_status(it):
+    st, result = it.get("state") or "active", it.get("result")
+    title = {"decided": "Queued", "working": "Working", "failed": "Failed", "done": "Done", "dropped": "Dropped",
+             "set_aside": "Set aside"}.get(st)
+    if not title:
+        return None
+    return {"tone": "err" if st == "failed" else "info", "title": title,
+            **({"text": result} if result and st in ("failed", "done", "dropped") else {})}
+
+
 class ReviewWorker(Worker):
     LookupFailed = LookupFailed
 
@@ -223,9 +254,25 @@ class ReviewWorker(Worker):
         c["card"] = {k: x for k, x in card.items() if x not in (None, "", [], {})}
         return c
 
+    def job_item(self, it, rank):
+        """A job item as the shared page gets it: the core's item, with the group, chip and status
+        the review page reads."""
+        out = {k: v for k, v in it.items() if k not in ("decision", "card") and v not in (None, "", [], {})}
+        out.update({"group": job_group(it), "chip": job_chip(it), "rank": rank, "history": it.get("history") or []})
+        status = job_status(it)
+        if status:
+            out["status"] = status
+        if it.get("card"):
+            out["card"] = it["card"]
+        if it.get("decision"):
+            out["decision"] = it["decision"]
+        return out
+
     def page_item(self, c, rank):
         """The item as the shared page gets it: the review's fields it shows, the group and status
         worked out here, and the orchestrator's note and body."""
+        if c.get("job"):
+            return self.job_item(c, rank)
         x = {**self.page_card(c), **self.placed(c["key"])}
         self.project(c)
         out = {k: c[k] for k in ("key", "title", "url", "repo", "author", "state", "result", "updatedAt", "session",
@@ -273,7 +320,7 @@ class ReviewWorker(Worker):
         groups = {"need": [], "wait": [], "done": []}
         for c in self.store.items.values():
             x = {**c, **self.placed(c["key"])}
-            groups[page.group_of(x)].append(c)
+            groups[job_group(c) if c.get("job") else page.group_of(x)].append(c)
 
         def wait_rank(c):
             x = {**self.page_card(c), **self.placed(c["key"])}
@@ -301,6 +348,8 @@ class ReviewWorker(Worker):
         return self.desk_sessions()
 
     def show_media(self, key):
+        if (self.store.items.get(key) or {}).get("job"):
+            return super().show_media(key)  # the session's own files, as on any desk
         if key in self.store.items:
             self.want_media(key)
 
@@ -545,7 +594,7 @@ class ReviewWorker(Worker):
         dropped = {r.lower() for r in old} - {r.lower() for r in new}
         log(f"watch: {old} -> {new}")
         for key in [k for k, c in self.store.items.items() if (c.get("repo") or "").lower() in dropped
-                    and c.get("state") not in ("decided", "working") and k not in self.deciding]:
+                    and not c.get("job") and c.get("state") not in ("decided", "working") and k not in self.deciding]:
             self.forget(key)
 
     def moved(self, c, live, result=None):
@@ -674,6 +723,11 @@ class ReviewWorker(Worker):
         data, o = self.store.data, self.store.data["orch"]
         out = []
         for sid, s in data["sessions"].items():
+            if job_session(s):
+                out.append({"id": sid, "title": s.get("title"), "key": s.get("key"), "role": s.get("role") or "job",
+                            "since": s.get("created"), "state": s.get("state"), "profile": self.profile_of(sid) or "default",
+                            "tool": s.get("tool") or "", "purge": self.purge_cmd(sid)})
+                continue
             out.append({"id": sid, "title": s.get("sessionTitle"), "repo": s.get("repo"), "kind": s["kind"],
                         "num": int(s["num"]), "item": s.get("title") or "", "author": s.get("author") or "",
                         "since": s.get("created"), "state": s["state"], "card": s.get("card"), "key": s.get("card"),
@@ -749,6 +803,8 @@ class ReviewWorker(Worker):
         super().forget_gone(sessions, listed_then)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
         for c in self.store.items.values():
+            if c.get("job"):
+                continue  # the core's gone() follows a job item's sessions
             if c.get("session") and c["session"] not in live and c["session"] not in self.store.data["sessions"]:
                 self.session_gone_from_card(c, "missing from sessions.list")
 
@@ -769,8 +825,9 @@ class ReviewWorker(Worker):
         elif not trashed:
             trash.pop(sid, None)
         for c in list(self.store.items.values()):
-            if c.get("session") == sid:
+            if c.get("session") == sid and not c.get("job"):
                 self.session_gone_from_card(c, how, s)
+        self.items_lose(sid, how, only=lambda it: it.get("job"))
 
     @staticmethod
     def usable(c):
@@ -918,9 +975,12 @@ class ReviewWorker(Worker):
 
     def watch_files(self):
         """Each tick: a review session that wrote its results file is done; the orchestrator
-        hears it with the next batch."""
+        hears it with the next batch. A job item's sessions: each result file, as on any desk."""
+        super().watch_files(only=job_session)
         changed = False
         for sid, s in list(self.store.data["sessions"].items()):
+            if job_session(s):
+                continue
             if s.get("state") in ("running", "carded"):
                 at = self.results_written(s)
                 if at is not None:
@@ -934,6 +994,8 @@ class ReviewWorker(Worker):
         per change, with the next batch. An Idle with a results file just written is a
         review_done; any other Idle stays a review_status."""
         s = self.store.data["sessions"].get(sid)
+        if s and job_session(s):
+            return super().session_status(sid, status, row)
         if not s or s.get("lastStatus") == status:
             return
         s["lastStatus"] = status
@@ -1133,8 +1195,8 @@ class ReviewWorker(Worker):
         key = str(params.get("key") or "")
         action = params.get("action") or ""
         reason = (params.get("reason") or "").strip()
-        if params.get("origin") != "dashboard" or key.startswith("skip:"):
-            return super().decide(params)  # a refused origin, or a skipped item's Bring back
+        if params.get("origin") != "dashboard" or key.startswith("skip:") or (self.store.items.get(key) or {}).get("job"):
+            return super().decide(params)  # a refused origin, a skipped item's Bring back, or a job item
         if key in self.deciding:
             # each click runs on a thread of its own: a second one waits for nothing and posts nothing
             self.msg(key, "The last click on this card is still on its way.")
@@ -1170,6 +1232,8 @@ class ReviewWorker(Worker):
 
     def why_not(self, c, params):
         """The review desk's own refusals of a decide click, in its words, before the core's."""
+        if c.get("job"):
+            return None
         key, action = c["key"], params.get("action") or ""
         state = c.get("state") or "open"
         ticks = [x for x in (params.get("ticks") or params.get("picks") or params.get("dismiss") or []) if x]
@@ -1223,6 +1287,8 @@ class ReviewWorker(Worker):
     def record_decision(self, c, d, params):
         """What the click carries beyond the core's record: the texts the card showed (what posts
         without a note), the ticked reviews to dismiss or runs to approve, the admin reason."""
+        if c.get("job"):
+            return
         action = d["action"]
         ticks = [str(x) for x in (params.get("ticks") or params.get("picks") or params.get("dismiss") or []) if x][:50]
         d.pop("label", None)
@@ -1253,6 +1319,8 @@ class ReviewWorker(Worker):
 
     def taken(self, c, d):
         """review.decision.take's answer, in the review desk's words."""
+        if c.get("job"):
+            return {}
         out = {"card": c["key"], "repo": c.get("repo"), "num": c.get("num"), "shown": d.get("shown") or {}}
         for k in ("dismiss", "picks"):
             if d.get(k):
@@ -1277,7 +1345,9 @@ class ReviewWorker(Worker):
     def finish(self, c, d, result):
         """Every effect ran: the card is done (it stays, the record of what was decided at which
         head), or failed when nothing went through; a dismissal that leaves other buttons keeps
-        it open."""
+        it open. A job item's card closes into its history, as on any desk."""
+        if c.get("job"):
+            return False
         effects = d.get("effects") or []
         lines = [e["line"] for e in effects]
         ok = any(e.get("ok") for e in effects)

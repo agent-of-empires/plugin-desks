@@ -23,7 +23,7 @@ def read(w, repo):
         if it.get("pr") and it["pr"] not in open_nums:
             p = w.gh.get(f"repos/{repo}/pulls/{it['pr']}") or {}
             closed[it["pr"]] = {"merged": bool(p.get("merged_at")), "at": p.get("merged_at") or p.get("closed_at")}
-        elif it.get("issue") and not it.get("session") and it.get("stage") in ("idea", "start"):
+        elif it.get("issue") and not it.get("session") and not it.get("pr"):  # not started
             i = w.gh.get(f"repos/{repo}/issues/{it['issue']}") or {}
             issues[it["issue"]] = i.get("state") or "gone"
     return {"prs": by_branch, "closed": closed, "issues": issues}

@@ -34,7 +34,8 @@ def buttons(desk, item):
             continue
         if b.choice:
             for ch in c.get("choices") or []:
-                out.append({**b.page(item), "choice": ch["id"], "label": f"{b.label} {ch['label']}".strip()})
+                out.append({**b.page(item), "choice": ch["id"], "label": f"{b.label} {ch['label']}".strip(),
+                            "note": ch.get("note") or b.note})
         elif b.variants:
             out.append(b.page(item))
             for vid, label in b.variants(item) or []:
@@ -88,10 +89,11 @@ def why_not(desk, item, params):
     variant = variant_of(b, item, params)
     if variant is False:
         return "Nothing done: that option is not the card's now; reload the page."
-    if b.note == "required" and not note and not variant:
-        return "Write your note first."
-    if b.choice and str(params.get("choice") or "") not in {c["id"] for c in item["card"].get("choices") or []}:
+    ch = next((c for c in item["card"].get("choices") or [] if c["id"] == str(params.get("choice") or "")), None)
+    if b.choice and not ch:
         return "Nothing done: pick one of the card's options."
+    if (ch.get("note") if b.choice and ch.get("note") else b.note) == "required" and not note and not variant:
+        return "Write your note first."
     ticks = params.get("ticks")
     if ticks is not None and (not isinstance(ticks, list)
                               or not set(map(str, ticks)) <= {t["id"] for t in item["card"].get("ticks") or []}):
@@ -121,6 +123,7 @@ def record(w, item, params):
     if b.choice:
         ch = next(x for x in c.get("choices") or [] if x["id"] == str(params.get("choice")))
         d["choice"] = {"id": ch["id"], "label": ch["label"], "text": ch.get("text") or ""}
+        d["label"] = f"{b.label} {ch['label']}".strip()
     v = variant_of(b, item, params)
     if v:
         d["variant"] = v[0]
@@ -209,6 +212,10 @@ def take(w, p):
                    if d.get("note") else "no note: carry out what the card showed, unchanged; dry-run each step first")
     if w.desk.taken:
         out.update(w.desk.taken(w, item, d) or {})
+    if not out["steps"]:  # nothing for the desk to run: the answer is yours to act on
+        finish(w, item, d)
+        out.update({"state": item.get("state"), "what": "the maintainer's answer, for you to act on as the desk "
+                    "instructions say" + (" (their note is their instruction)" if d.get("note") else "")})
     return out
 
 
@@ -340,7 +347,8 @@ def complete(w, item, d, eid, out, who=None, ok=True):
 def result_of(d):
     """What a finished decision did, its lines joined, with any text adjusted to the note in full."""
     effects = d.get("effects") or []
-    result = ". ".join(e["line"].rstrip(".") for e in effects) + "." if effects else "Done."
+    result = ". ".join(e["line"].rstrip(".") for e in effects) + "." if effects else \
+        (f"Answered: {d['choice']['label']}." if d.get("choice") else "Done.")
     for e in effects:
         if e.get("ok") and e.get("changed") and e.get("text") is not None:
             result += f"\n\nPosted text ({e['effect']}, adjusted to your note):\n\n{e['text']}"

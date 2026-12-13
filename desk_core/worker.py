@@ -150,6 +150,8 @@ class Worker:
         self.commands = desk.commands()
         self.deciding = set()  # item keys an effect command is running on
         self.store = store or Store(host.root / desk.id / "desk.json")
+        if desk.upgrade:  # an older store's items and cards in today's shape; nothing is dropped
+            desk.upgrade(self.store.data)
         self.media = {}  # the focused card's media for the page, in memory only
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
@@ -229,8 +231,10 @@ class Worker:
         return {"session": sid, "file": name, "at": at}
 
     def card_session(self, item):
-        """The session a card's answer and media go to: the one whose file it answers, else the item's."""
-        return ((item.get("card") or {}).get("source") or {}).get("session") or item.get("session")
+        """The session a card's answer and media go to: the one named on it, the one whose file it
+        answers, else the item's."""
+        c = item.get("card") or {}
+        return c.get("session") or (c.get("source") or {}).get("session") or item.get("session")
 
     def still_open(self, item, d):
         """The card's question is still the session's open one: its session is live and has not
@@ -776,11 +780,11 @@ class Worker:
         elif self.setting_up():
             self.msg("intake", "Set the desk up with the orchestrator first.")
         else:
-            key = f"w{self.next_id()}"
+            key = f"{self.desk.item_prefix}{self.next_id()}"
             first = " ".join(text.split())
             self.store.items[key] = {"key": key, "title": clip(first, 120), "idea": text[:INTAKE_MAX],
                                      "stage": self.desk.intake.stage, "state": "active", "history": [],
-                                     "createdAt": iso(now()), "updatedAt": stamp(), "by": "you"}
+                                     "createdAt": iso(now()), "updatedAt": stamp(), "by": "you", "job": True}
             self.event({"type": "intake", "key": key, "text": text[:INTAKE_MAX]})
             self.msg("intake", f"Added {key}; the orchestrator writes its card.")
         self.save()
@@ -800,10 +804,12 @@ class Worker:
         self.save()
         self.push()
 
-    def watch_files(self):
+    def watch_files(self, only=None):
         """A result file a session wrote, new or rewritten since last told, is an event; a question
-        file (an urgent one) wakes the orchestrator at once."""
+        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at."""
         for sid, s in list(self.store.data["sessions"].items()):
+            if only and not only(s):
+                continue
             role = self.desk.role(s.get("role") or "")
             folder = self.session_dir(sid)
             if not role or folder is None or s.get("state") != "running":
@@ -1180,7 +1186,14 @@ class Worker:
                         "why": "in aoe's trash, its container still holds the disk"}, wake=False)
         elif not trashed:
             trash.pop(sid, None)
+        self.items_lose(sid, how)
+
+    def items_lose(self, sid, how, only=None):
+        """The items a gone session worked on: another session on the item takes its place, else
+        the item notes it went. `only(item)`: the items to look at."""
         for it in self.store.items.values():
+            if only and not only(it):
+                continue
             if it.get("session") == sid:
                 left = self.item_sessions(it)  # another session on the item takes its place
                 it["session"] = left[0]["session"] if left else None

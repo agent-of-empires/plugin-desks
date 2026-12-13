@@ -6,6 +6,9 @@ from tests.base import Case, issue_of
 from tests.helpers import REPO
 
 
+OPTS = [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]
+
+
 class OtherProfile(Case):
     def test_an_attach_in_another_profile_records_it_and_its_lines_use_it(self):
         plan, out = self.started(profile="aoe", tool="codex")
@@ -42,8 +45,9 @@ class OtherProfile(Case):
     def test_relays_and_purge_use_the_stored_profile(self):
         self.started(profile="aoe")
         self.write_file("plan", {"summary": "s", "plan": "p"})
-        self.run_("card.put", key="w1", kind="plan", body="b", rec="approve_plan")
-        self.click("approve_plan")
+        self.run_("card.put", key="w1", kind="question", body="b", rec="approve_plan", **{"from": "plan"},
+                  options=[{"id": "approve_plan", "label": "Approve plan"}, {"id": "send_back", "label": "Send back"}])
+        self.click("pick", choice="approve_plan")
         self.run_("decision.take", key="w1")
         out = self.run_("session.answer", key="w1")
         self.assertTrue(out["ok"], out)
@@ -156,8 +160,8 @@ class Harnesses(Case):
         self.assertTrue(out["ok"], out)
         self.assertEqual((out["tool"], sorted(out["results"]), out["folder"]),
                          ("codex", ["question", "review"], "/aoe/artifacts"))
-        self.assertIn("brief it yourself", out["note"])
-        self.assertNotIn("send", out)
+        self.assertIn("tell it its job on w1", out["note"])
+        self.assertIn("review.json, question.json", out["send"])  # where its result files go
         it = self.item()
         self.assertEqual(it["session"], "S1")
         self.assertEqual([s["session"] for s in self.w.item_sessions(it)], ["S1", "S2"])
@@ -169,8 +173,8 @@ class Harnesses(Case):
         self.w.watch_files()
         (ev,) = self.w.orch.take()["events"]
         self.assertEqual((ev["type"], ev["session"], ev["file"]), ("session_file", "S2", "question"))
-        out = self.run_("card.put", key="w1", kind="decision", body="Keep it?", session="S2",
-                        choices=[{"id": "keep", "label": "Keep", "text": "Keep the flag"},
+        out = self.run_("card.put", key="w1", kind="question", body="Keep it?", session="S2", **{"from": "question"},
+                        options=[{"id": "keep", "label": "Keep", "text": "Keep the flag"},
                                  {"id": "drop", "label": "Drop", "text": "Drop the flag"}])
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.item()["card"]["source"]["session"], "S2")
@@ -181,7 +185,8 @@ class Harnesses(Case):
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S2"])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] in ("S1", "S2")])
         # a card answers a file of a session on the item
-        self.assertIn("is not a session of w1", self.run_("card.put", key="w1", kind="plan", body="b", session="S9")["error"])
+        self.assertIn("is not a session of w1", self.run_("card.put", key="w1", kind="question", body="b", session="S9",
+                                                                options=OPTS)["error"])
         # the work's end purges both, each in its own profile
         self.w.end(self.item(), "dropped", "Dropped.")
         runs = sorted(e["run"] for e in self.w.store.data["orch"]["events"] if e["type"] == "purge")

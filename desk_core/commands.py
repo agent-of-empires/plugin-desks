@@ -10,7 +10,7 @@ import re
 import shlex
 import shutil
 
-from . import flow
+from . import flow, question
 from .config import REPO_RE
 from .desk import Refused, Retry
 from .facts import iso
@@ -20,6 +20,8 @@ from .orchestrator import BODY_MAX, MEMORY_LIMIT, clip, cut_at_line, instruction
 PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 
 HIDDEN = ENDED  # state lists them only when asked: a long-lived desk has many
+STAGE_MAX = 40
+BRANCH = re.compile(r"^(?!/|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 CHOICE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,19}$")
 MEDIA_PICK = 4
 
@@ -57,6 +59,7 @@ def events(w, p):
 def item_line(w, it, full=False):
     c = it.get("card") or {}
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
+         **({"link": it["url"]} if it.get("url") and not it.get("num") else {}),
          "stage": it.get("stage"), "state": it.get("state"), "session": it.get("session"), "note": it.get("note"),
          **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
          "card": {"kind": c.get("kind"), "n": c.get("n"), "rec": c.get("rec"), "head": (c.get("head") or "")[:7],
@@ -302,6 +305,103 @@ def media_of(w, item, p, sid=None):
     return out, warnings
 
 
+def stage_of(p):
+    """The item's stage label, any short line the orchestrator picks ("building", "waiting on CI"):
+    code orders nothing by it. None when not sent."""
+    v = p.get("stage")
+    if v is None:
+        return None
+    v = plain(" ".join(str(v).split()))
+    if not v or len(v) > STAGE_MAX:
+        raise CommandError(f"stage: a short label, 1 to {STAGE_MAX} characters, such as \"building\"")
+    return v
+
+
+def item_fields(w, p, it=None):
+    """What an item is about, from the orchestrator: a title and, when there are, a repository,
+    issue, PR, branch and link. A repository need not be watched: an effect that needs one checks
+    it. An issue, PR or branch an item has keeps its value: cards and their effects are bound to it."""
+    it = it if it is not None else {}
+    out = {}
+    if p.get("title") is not None:
+        t = " ".join(str(p["title"]).split())[:200]
+        if not t:
+            raise CommandError("title: what the item is, in a line")
+        out["title"] = t
+    if p.get("repo") not in (None, ""):
+        repo = str(p["repo"]).strip()
+        if not REPO_RE.match(repo):
+            raise CommandError("repo: owner/repo")
+        if it.get("repo") and it["repo"].lower() != repo.lower() and (it.get("pr") or it.get("branch")):
+            raise CommandError(f"repo: {it['key']} is about {it['repo']} already")
+        out["repo"] = repo
+    for k in ("issue", "pr"):
+        if p.get(k) not in (None, ""):
+            n = num_of(str(p[k]).lstrip("#"), k)
+            if it.get(k) and it[k] != n:
+                raise CommandError(f"{k}: {it['key']} has #{it[k]} already")
+            out[k] = n
+    if p.get("branch") not in (None, ""):
+        b = str(p["branch"]).strip()
+        if not BRANCH.match(b):
+            raise CommandError("branch: a branch name")
+        if it.get("branch") and it["branch"] != b:
+            raise CommandError(f"branch: {it['key']} is on {it['branch']} already")
+        out["branch"] = b
+    if p.get("link") not in (None, ""):
+        link = str(p["link"]).strip()
+        if not re.fullmatch(r"https://[^\s]{1,500}", link):
+            raise CommandError("link: an https:// URL")
+        out["url"] = link
+    repo = out.get("repo") or it.get("repo")
+    if repo and (out.get("pr") or out.get("issue")) and not out.get("url") and not it.get("url"):
+        n = out.get("pr") or out.get("issue")
+        out["url"] = f"https://github.com/{repo}/{'pull' if out.get('pr') else 'issues'}/{n}"
+    if out.get("pr") and not it.get("num"):
+        out["num"] = out["pr"]
+    elif out.get("issue") and not it.get("num") and not it.get("pr"):
+        out["num"] = out["issue"]
+    if "pr" in out and repo:
+        out["prUrl"] = f"https://github.com/{repo}/pull/{out['pr']}"
+    return out
+
+
+def new_item(w, p):
+    """A new item, of any job: the core's fields from the orchestrator, then the desk's own."""
+    key = f"{w.desk.item_prefix}{w.next_id()}"
+    stage = stage_of(p) or (w.desk.intake.stage if w.desk.intake else "new")
+    item = {"key": key, "stage": stage, "state": "active", "history": [], "createdAt": iso(w.now()), "by": "orchestrator",
+            "job": True, **item_fields(w, p, {"key": key})}
+    if w.desk.new_item:
+        item.update(w.desk.new_item(w, p) or {})
+    return item
+
+
+def put_item(w, p):
+    """Create an item for any job (no key), or change one's stage, note and what it is about."""
+    if w.setting_up():
+        raise CommandError(SETTING_UP)
+    if p.get("key"):
+        it = w.item(p)
+        if it.get("state") in ENDED:
+            raise CommandError(f"{it['key']} has ended ({it['state']})")
+        fields = item_fields(w, p, it)
+        stage = stage_of(p)
+        it.update({**fields, **({"stage": stage} if stage else {}), "updatedAt": w.stamp()})
+        if "note" in p:
+            it["note"] = note_of(p["note"])
+        return {"ok": True, "key": it["key"], "stage": it.get("stage")}
+    if not str(p.get("title") or "").strip():
+        raise CommandError("title: what the item is, in a line")
+    it = new_item(w, p)
+    if "note" in p:
+        it["note"] = note_of(p["note"])
+    it["updatedAt"] = w.stamp()
+    w.store.items[it["key"]] = it
+    return {"ok": True, "key": it["key"], "stage": it["stage"],
+            "note": "write its card when it needs the maintainer, or attach a session to it"}
+
+
 def put_card(w, p):
     """Write the item's card (with "kind"), create an item (no key), or change the open card's note,
     body or rec. The core checks the shape; the desk's check_card the rest."""
@@ -323,6 +423,7 @@ def put_card(w, p):
     kind = desk.kind(p.get("kind"))
     if not kind:
         raise CommandError(f"kind: one of {', '.join(k.id for k in desk.kinds)}")
+    stage = stage_of(p)
     warnings = []
     card = {"kind": kind.id, "body": cut_at_line(text_of(p.get("body"), BODY_MAX * 2, "body"), BODY_MAX),
             "asOf": iso(w.now())}
@@ -336,29 +437,40 @@ def put_card(w, p):
             shown[s.field] = " ".join(shown[s.field].split())
     if shown:
         card["shown"] = shown
-    if kind.choices:
+    if kind.id == "question":
+        card["choices"] = question.options(p)
+        if any(c["pick"] for c in card["choices"]):
+            card["rec"] = "pick"
+    elif kind.choices:
         card["choices"] = choices_of(p)
     if kind.ticks:
         card["ticks"] = ticks_of(p)
-    if p.get("rec") is not None:
+    if p.get("rec") is not None and kind.id != "question":
         if p["rec"] not in {b.action for b in kind.buttons}:
             raise CommandError(f"rec: one of {', '.join(b.action for b in kind.buttons)}")
         card["rec"] = p["rec"]
     new = item is None
     if new:
-        fields = desk.new_item(w, p)
-        item = {"stage": desk.stages[0][0], "state": "active", "history": [], "createdAt": iso(w.now()), **fields}
+        item = new_item(w, p)
     if p.get("from") is not None:
         card["source"] = w.source(item, str(p["from"]), str(p.get("session") or "") or None)
-    if kind.media and "media" in p:
-        card["media"], warnings = media_of(w, item, p, (card.get("source") or {}).get("session"))
-    card = desk.check_card(w, item, card, p)
+    if kind.id == "question" and p.get("session") and not card.get("source"):
+        sid = str(p["session"])
+        if sid not in {s["session"] for s in w.item_sessions(item)}:
+            raise CommandError(f"session: {sid} is not a session of {item['key']}; attach it first")
+        card["session"] = sid
+    if "media" in p:  # a pick of the session's own files, on any card
+        card["media"], warnings = media_of(w, item, p, (card.get("source") or {}).get("session") or card.get("session"))
+    if kind.id != "question":
+        card = desk.check_card(w, item, card, p)
+    if not item.get("title"):
+        raise CommandError("title: what the item is, in a line")
     old = item.get("card")
     if old:
         flow.close_card(w, item, None, "Replaced by a new card.")
     card["n"] = (old or {}).get("n", max([h.get("n") or 0 for h in item.get("history") or []] or [0])) + 1
     item.update({"card": card, "state": "open", "decision": None, "result": None, "updatedAt": w.stamp(),
-                 **({"stage": kind.stage} if kind.stage else {})})
+                 **({"stage": stage} if stage else {})})
     if "note" in p:
         item["note"] = note_of(p["note"])
     w.store.items[item["key"]] = item
@@ -369,11 +481,21 @@ def put_card(w, p):
 
 def place(w, item, p):
     c = item["card"]
+    stage = stage_of(p)
+    if stage:
+        item["stage"] = stage
     if "note" in p:
         item["note"] = note_of(p["note"])
     if isinstance(p.get("body"), str) and p["body"].strip():
         c["body"] = cut_at_line(p["body"].strip(), BODY_MAX)
-    if p.get("rec") is not None:
+    if p.get("rec") is not None and c["kind"] == "question":
+        ids = {x["id"] for x in c.get("choices") or []}
+        if str(p["rec"]) not in ids:
+            raise CommandError(f"rec: one of the option ids ({', '.join(sorted(ids))})")
+        for x in c["choices"]:
+            x["pick"] = x["id"] == str(p["rec"])
+        c["rec"] = "pick"
+    elif p.get("rec") is not None:
         k = w.desk.kind(c["kind"])
         if p["rec"] not in {b.action for b in k.buttons}:
             raise CommandError(f"rec: one of {', '.join(b.action for b in k.buttons)}")
@@ -396,30 +518,41 @@ def drop_card(w, p):
 # ---- sessions --------------------------------------------------------------------------------
 
 def attach(w, p):
-    """Track a session the orchestrator started from a start plan: its brief goes into the
-    session's aoe artifact folder, and its result files are watched there."""
-    item = w.item(p)
+    """Track a session: one the orchestrator started from a start plan (its brief goes into the
+    session's aoe artifact folder), or any live aoe session it takes on, in any profile, with any
+    tool, for an item ("key") or a new one ("title"). Its result files are watched in its artifact
+    folder. Refused only for the orchestrator's own session, a session another item holds, or one
+    aoe does not list in that profile."""
     sid = str(p.get("session") or "")
-    role = w.desk.role(str(p.get("role") or ""))
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
+    role = w.desk.role(str(p.get("role") or "job"))
     if not role:
-        raise CommandError(f"role: one of {', '.join(r.name for r in w.desk.roles)}")
+        raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
     if sid == w.store.data["orch"]["session"]:
         raise CommandError("that is your own session")
+    item = w.item(p) if p.get("key") else None
     known = w.store.data["sessions"].get(sid)
     if known:
-        if known.get("key") == item["key"]:
-            return {"ok": True, "session": sid, "note": "already tracked"}
+        if item and known.get("key") == item["key"]:
+            return {"ok": True, "session": sid, "key": item["key"], "note": "already tracked"}
         raise CommandError(f"session {sid} works on {known.get('key')}")
-    profile, row = session_in_profile(w, sid, p)
-    tool = session_tool(row, p)
-    first = item.get("session") not in w.store.data["sessions"]
+    if item and item.get("state") in ENDED:
+        raise CommandError(f"{item['key']} has ended ({item['state']})")
     slug = str(p.get("brief") or "")
     src = w.store.path.parent / "briefs" / f"{slug}.md"
-    if (slug or first) and (not re.fullmatch(r"[a-z0-9._-]{1,120}", slug) or not src.is_file()):
-        raise CommandError(f"no brief {slug!r}: send the \"brief\" from the start plan"
-                           + ("" if first else ", or none for a further session you brief yourself"))
+    if slug and (not re.fullmatch(r"[a-z0-9._-]{1,120}", slug) or not src.is_file()):
+        raise CommandError(f"no brief {slug!r}: send the \"brief\" from the start plan, or none for a session you "
+                           "brief yourself")
+    profile, row = session_in_profile(w, sid, p)
+    tool = session_tool(row, p)
+    if not item:
+        if w.setting_up():
+            raise CommandError(SETTING_UP)
+        item = new_item(w, {**p, "title": p.get("title") or row.get("title") or sid})
+        item["updatedAt"] = w.stamp()
+        w.store.items[item["key"]] = item
+    first = item.get("session") not in w.store.data["sessions"]
     d = w.aoe_dir / "artifacts" / sid
     try:
         d.mkdir(parents=True, exist_ok=True)
@@ -430,24 +563,26 @@ def attach(w, p):
     sandbox = p.get("sandbox") is True
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
                                      "created": iso(w.now()), "state": "running", "sandbox": sandbox, "files": {},
-                                     **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {})}
+                                     **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {}),
+                                     **({} if slug else {"adopted": True})}
     if first:
         item["session"] = sid
     item["updatedAt"] = w.stamp()
     inside = "/aoe/artifacts" if sandbox else str(d)
     results = {f.name: str(d / f"{f.name}.json") for f in role.files}
+    files = ", ".join(f.name + ".json" for f in role.files)
     if slug:
         say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
         out = {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
                "results": results}
     else:
-        out = {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, None),
-               "folder": inside, "results": results,
-               "note": (f"brief it yourself: its job on {item['key']}, and that it writes its result files "
-                        f"({', '.join(f.name + '.json' for f in role.files)}) in {inside}")}
-    if not first:
-        return out
-    if w.desk.attached:
+        say = (f"The {w.desk.title} follows this session for {item['key']}. Write your result files as JSON in "
+               f"{inside}: {files}. Each one you write (or write again) reaches the desk.")
+        out = {"ok": True, "session": sid, "key": item["key"], "tool": tool, "role": role.name, "folder": inside,
+               "results": results, **session_lines(w, sid, say),
+               "note": (f"tell it its job on {item['key']} and where its result files go ({files} in {inside}); the "
+                        "send line says the second part")}
+    if first and w.desk.attached:
         out.update(w.desk.attached(w, item, sid) or {})
     return out
 
@@ -545,7 +680,7 @@ def instructions_put(w, p):
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 10000), "state": (state, 10000), "view.set": (view_set, 10000),
-    "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
+    "item.put": (put_item, 10000), "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
     "decision.take": (flow.take, 10000), "decision.fail": (flow.fail, 10000),
     "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "github.read": (github_read, 10000), "instructions.put": (instructions_put, 10000),

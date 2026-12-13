@@ -90,8 +90,7 @@ class Kind:
     label: str
     buttons: list
     shown: list = field(default_factory=list)
-    stage: Optional[str] = None  # the stage a card of this kind puts its item in; None keeps it
-    choices: bool = False  # the card carries 2 to 4 choices, one button each
+    choices: bool = False  # the card carries 2 to 6 choices, one button each
     media: bool = False  # the card shows the session's media pick
     ticks: bool = False  # the card carries a checklist; the decision records the ticked ids
     fact: bool = False  # the desk's facts write these cards; factCards turns them off per repository
@@ -119,11 +118,16 @@ class Role:
     files: list
 
 
+# a session the orchestrator puts on any job (adopted, or started for one-off work): a question
+# for the maintainer, and its result when it is done
+JOB = Role("job", [File("question", urgent=True), File("result")])
+
+
 @dataclass
 class Intake:
     label: str
     placeholder: str
-    stage: str
+    stage: str  # the label a new item from the box starts with
 
 
 @dataclass
@@ -141,19 +145,20 @@ class Desk:
     orch_title: str
     group: str
     issues_url: str
-    stages: list
+    stages: list  # suggested stage labels, (id, label): the page's order for them; any other label shows as written
     kinds: list
     effects: list
     plans: dict
     roles: list
     facts: Facts
-    check_card: Callable  # check_card(ctx, item, card, params) -> card
-    new_item: Callable  # new_item(ctx, params) -> item fields
+    check_card: Callable  # check_card(ctx, item, card, params) -> card (not called for a question card)
+    new_item: Optional[Callable]  # new_item(ctx, params) -> more item fields; None: the core's fields only
     finished: Callable  # finished(ctx, item, decision): where the item goes next
     rules: str  # the desk's rules for its orchestrator ({p}: the aoe -p flag, {cmd}: the call prefix)
     commands_help: str
     setup: str  # the onboarding interview's questions and what the instructions hold
     about: str = ""  # one line on what it does: its on setting's description
+    item_prefix: str = "w"  # an item key the core makes: "w12"
     imports: tuple = ()  # plugin ids whose data folder this desk takes over on its first start here
     intake: Optional[Intake] = None
     attached: Optional[Callable] = None  # attached(ctx, item, session id): after a session attach
@@ -174,6 +179,7 @@ class Desk:
     taken: Optional[Callable] = None  # taken(ctx, item, decision) -> more fields for decision.take's answer
     failed: Optional[Callable] = None  # failed(ctx, item, decision, why, exc): after a refusal failed it
     convert: Optional[Callable] = None  # convert(old store, old plugin id) -> this desk's store, at an import
+    upgrade: Optional[Callable] = None  # upgrade(store data): old items and cards in today's shape, at each load
     # the desk's own Worker subclass, for what it does that a declaration does not say (its reads,
     # its page projection, its session records); None: the core Worker
     worker: Optional[type] = None
@@ -185,7 +191,7 @@ class Desk:
         return next((e for e in self.effects if e.id == eid), None)
 
     def role(self, name):
-        return next((r for r in self.roles if r.name == name), None)
+        return next((r for r in [*self.roles, JOB] if r.name == name), None)
 
     def commands(self):
         """Every command the manifest declares: the core's, the effects, the extras."""

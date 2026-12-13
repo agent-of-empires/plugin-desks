@@ -195,7 +195,7 @@ def merge_admin(gh, repo, num, head, as_of, why, bypasses, dry=False):
 HARD = ("it is a draft", "changes requested", "a merge conflict", "it is not open")
 
 
-def kind(stage=None, extra=(), when=None, states=("open", "failed")):
+def kind(extra=(), when=None, states=("open", "failed")):
     """The merge card: Merge (or Add to the merge queue) while GitHub would merge it, and the
     admin merge only when the orchestrator offers it with its reason, behind its switch; the
     reason and the rule it bypasses show verbatim. `when(item)`: a desk's own condition on both."""
@@ -209,7 +209,7 @@ def kind(stage=None, extra=(), when=None, states=("open", "failed")):
                switch=lambda it: "Merge past branch protection: " + ((it.get("card") or {}).get("admin") or {}).get("bypasses", ""),
                states=states),
         *extra], shown=[Shown("adminWhy", "Why an admin merge", "plain", optional=True),
-                        Shown("adminBypasses", "What it bypasses", "plain", optional=True)], stage=stage)
+                        Shown("adminBypasses", "What it bypasses", "plain", optional=True)])
 
 
 def admin_of(p):

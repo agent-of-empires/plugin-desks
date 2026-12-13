@@ -29,6 +29,9 @@
     "pr": {
      "label": "Review"
     },
+    "question": {
+     "label": "Question"
+    },
     "stale": {
      "label": "Stale"
     }
@@ -398,6 +401,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"
@@ -911,6 +917,9 @@
     "pr": {
      "label": "Review"
     },
+    "question": {
+     "label": "Question"
+    },
     "stale": {
      "label": "Stale"
     }
@@ -1373,6 +1382,9 @@
     "pr": {
      "label": "Review"
     },
+    "question": {
+     "label": "Question"
+    },
     "stale": {
      "label": "Stale"
     }
@@ -1783,6 +1795,9 @@
     "pr": {
      "label": "Review"
     },
+    "question": {
+     "label": "Question"
+    },
     "stale": {
      "label": "Stale"
     }
@@ -2192,6 +2207,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"
@@ -2607,6 +2625,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"
@@ -3025,6 +3046,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"
@@ -3454,6 +3478,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"
@@ -3899,6 +3926,9 @@
     "pr": {
      "label": "Review"
     },
+    "question": {
+     "label": "Question"
+    },
     "stale": {
      "label": "Stale"
     }
@@ -4328,6 +4358,9 @@
     },
     "pr": {
      "label": "Review"
+    },
+    "question": {
+     "label": "Question"
     },
     "stale": {
      "label": "Stale"

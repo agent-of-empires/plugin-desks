@@ -37,16 +37,17 @@ class NewWork(Case):
         self.assertTrue(out["ok"], out)
         it = self.item()
         self.assertEqual((it["stage"], it["state"], it["issue"], it["title"], it["author"]),
-                         ("start", "open", 7, "Add a thing", "grace"))
+                         ("idea", "open", 7, "Add a thing", "grace"))  # the stage stays until the orchestrator sets one
 
     def test_a_start_card_with_no_key_creates_the_item_and_is_checked(self):
         self.start_card()
         self.assertEqual(self.item()["by"], "orchestrator")
         self.assertIn("has an item already", self.run_("card.put", kind="start", repo=REPO, issue=7, body="x")["error"])
-        self.assertIn("watched", self.run_("card.put", kind="start", repo="else/where", body="x", title="t")["error"])
+        self.assertTrue(self.run_("card.put", kind="start", repo="else/where", body="x", title="t")["ok"])  # watched or not
+        self.assertIn("repo: owner/repo", self.run_("card.put", kind="start", repo="nope", body="x", title="t")["error"])
         self.gh[f"repos/{REPO}/issues/8"] = issue_of(8, state="closed")
         self.assertIn("is closed", self.run_("card.put", kind="start", repo=REPO, issue=8, body="x")["error"])
-        self.assertIn("only a \"start\" card", self.run_("card.put", kind="plan", body="x")["error"])
+        self.assertIn("kind: one of start, question", self.run_("card.put", kind="plan", body="x")["error"])
         self.assertIn("title", self.run_("card.put", kind="start", repo=REPO, body="x")["error"])
 
 
@@ -112,7 +113,7 @@ class Start(Case):
     def test_the_attach_completes_the_start_and_watches_the_result_files(self):
         plan, out = self.started()
         it = self.item()
-        self.assertEqual((it["state"], it["stage"], it["session"], it["card"]), ("active", "build", "S1", None))
+        self.assertEqual((it["state"], it["stage"], it["session"], it["card"]), ("active", "idea", "S1", None))
         self.assertEqual(it["history"][-1]["action"], "start")
         self.assertIn("Started work session S1", it["history"][-1]["result"])
         d = self.w.aoe_dir / "artifacts" / "S1"
@@ -187,25 +188,32 @@ class Relay(Case):
         self.assertTrue(out["ok"], out)
         return out
 
+    def plan_card(self, **kw):
+        """A plan to approve: a question card on the session's plan file."""
+        out = self.run_("card.put", key="w1", kind="question", body=kw.pop("body", "b"), **{"from": "plan"},
+                        options=[{"id": "approve_plan", "label": "Approve plan", "text": "Build it as planned."},
+                                 {"id": "send_back", "label": "Send back", "note": "required"}], **kw)
+        self.assertTrue(out["ok"], out)
+        return out
+
     def test_a_plan_card_answers_the_plan_file_and_approve_tells_the_session(self):
         self.write_file("plan", {"summary": "s", "plan": "p"})
-        out = self.run_("card.put", key="w1", kind="plan", body="Two files; tests first.", rec="approve_plan")
-        self.assertTrue(out["ok"], out)
+        self.plan_card(body="Two files; tests first.", rec="approve_plan", stage="plan")
         self.assertEqual((self.item()["stage"], self.item()["card"]["source"]["file"]), ("plan", "plan"))
-        self.assertIn("Write your note first", self.click("send_back"))
-        self.decide("approve_plan")
+        self.assertIn("Write your note first", self.click("pick", choice="send_back"))
+        self.decide("pick", choice="approve_plan")
         out = self.run_("session.answer", key="w1")
         self.assertTrue(out["ok"], out)
-        self.assertIn("approved your plan", self.answer_file())
+        self.assertIn("The maintainer picked Approve plan: Build it as planned.", self.answer_file())
         (send,) = [p for m, p in self.calls if m == "sessions.message.send"]
         self.assertEqual(send["session_id"], "S1")
         self.assertIn("/aoe/artifacts/answers/1-approve_plan.md", send["message"])
-        self.assertEqual((self.item()["state"], self.item()["stage"]), ("active", "build"))
+        self.assertEqual((self.item()["state"], self.item()["stage"]), ("active", "plan"))  # its label is the orchestrator's
 
     def test_send_back_carries_the_note_verbatim(self):
         self.write_file("plan", {"summary": "s", "plan": "p"})
-        self.run_("card.put", key="w1", kind="plan", body="b")
-        self.decide("send_back", note="Use the existing theme hook; no new context.")
+        self.plan_card()
+        self.decide("pick", choice="send_back", note="Use the existing theme hook; no new context.")
         self.run_("session.answer", key="w1", text="The hook is in web/src/theme.ts.")
         text = self.answer_file()
         self.assertIn("Their note, verbatim (it is their instruction):\nUse the existing theme hook; no new context.", text)
@@ -213,8 +221,8 @@ class Relay(Case):
 
     def test_a_newer_file_than_the_card_refuses_the_answer(self):
         self.write_file("plan", {"plan": "1"})
-        self.run_("card.put", key="w1", kind="plan", body="b")
-        self.decide("approve_plan")
+        self.plan_card()
+        self.decide("pick", choice="approve_plan")
         self.write_file("plan", {"plan": "2"})
         out = self.run_("session.answer", key="w1")
         self.assertFalse(out["ok"])
@@ -224,8 +232,8 @@ class Relay(Case):
     def test_a_busy_session_is_a_retry_not_a_failure(self):
         from desk_core.rpc import HostError
         self.write_file("plan", {"plan": "1"})
-        self.run_("card.put", key="w1", kind="plan", body="b")
-        self.decide("approve_plan")
+        self.plan_card()
+        self.decide("pick", choice="approve_plan")
         self.refuse["sessions.message.send"] = HostError({"message": "busy", "data": {"kind": "input_line_busy"}})
         out = self.run_("session.answer", key="w1")
         self.assertIn("Try again", out["error"])
@@ -233,17 +241,18 @@ class Relay(Case):
 
     def test_a_decision_card_relays_the_pick(self):
         self.write_file("question", {"question": "Where?"})
-        out = self.run_("card.put", key="w1", kind="decision", body="Where does the toggle go?", pick="menu",
-                        choices=[{"id": "menu", "label": "Menu", "text": "In the user menu"},
-                                 {"id": "page", "label": "Settings", "text": "On the settings page"}])
+        out = self.run_("card.put", key="w1", kind="question", body="Where does the toggle go?", rec="menu",
+                        options=[{"id": "menu", "label": "Menu", "text": "In the user menu"},
+                                 {"id": "page", "label": "Settings", "text": "On the settings page"}], **{"from": "question"})
         self.assertTrue(out["ok"], out)
         acts = [a for a in flow.buttons(self.w.desk, self.item()) if a["action"] == "pick"]
-        self.assertEqual([(a["choice"], a["label"]) for a in acts], [("menu", "Pick Menu"), ("page", "Pick Settings")])
+        self.assertEqual([(a["choice"], a["label"], a["note"]) for a in acts],
+                         [("menu", "Menu", "optional"), ("page", "Settings", "optional")])
         self.assertIn("pick one of the card's options", self.click("pick", choice="nope"))
         self.decide("pick", choice="page")
         self.run_("session.answer", key="w1")
-        self.assertIn("Their pick: Settings: On the settings page", self.answer_file())
-        self.assertIn("2 to 4", self.run_("card.put", key="w1", kind="decision", body="b", choices=[])["error"])
+        self.assertIn("The maintainer picked Settings: On the settings page.", self.answer_file())
+        self.assertIn("2 to 6", self.run_("card.put", key="w1", kind="question", body="b", options=[])["error"])
 
     def test_a_demo_card_shows_the_sessions_pick(self):
         d = self.w.aoe_dir / "artifacts" / "S1"
@@ -252,7 +261,9 @@ class Relay(Case):
         (d / "shot.png").write_bytes(png)
         (d / "demo.mp4").write_bytes(b"not really a video")
         self.write_file("demo", {"media": [{"file": "shot.png"}]})
-        out = self.run_("card.put", key="w1", kind="demo", body="It works.",
+        out = self.run_("card.put", key="w1", kind="question", body="It works.", **{"from": "demo"},
+                        options=[{"id": "demo_ok", "label": "Looks right", "text": "Finish and write pr.json."},
+                                 {"id": "send_back", "label": "Send back", "note": "required"}],
                         media=[{"file": "shot.png", "caption": "The toggle"},
                                {"file": "demo.mp4", "caption": "Turning it on", "link": f"{PULL}#issuecomment-1"},
                                {"file": "../d.json"}])
@@ -265,7 +276,7 @@ class Relay(Case):
         self.assertEqual(img["caption"], "The toggle")
         self.assertEqual((vid["kind"], vid["link"]), ("video", f"{PULL}#issuecomment-1"))
         self.assertIn("cannot play video", vid["why"])
-        self.decide("demo_ok")
+        self.decide("pick", choice="demo_ok")
         self.run_("session.answer", key="w1")
         self.assertIn("write pr.json", self.answer_file())
 
@@ -290,7 +301,7 @@ class OpenPr(Case):
 
     def test_open_pr_posts_the_shown_text_from_the_branch_then_tells_the_session(self):
         c = self.item()["card"]
-        self.assertEqual((c["head"], self.item()["stage"]), (sha("b"), "pr"))
+        self.assertEqual(c["head"], sha("b"))
         self.open()
         out = self.run_("post.pr", key="w1", dry=True)
         self.assertIn("Would open a PR from build/w1-add-a-thing into main", out["would"])
@@ -301,7 +312,7 @@ class OpenPr(Case):
                                                               "head": BRANCH, "base": "main", "draft": False}))
         self.run_("session.answer", key="w1")
         it = self.item()
-        self.assertEqual((it["pr"], it["stage"], it["state"], it["url"]), (41, "review", "active", PULL))
+        self.assertEqual((it["pr"], it["stage"], it["state"], it["url"]), (41, "idea", "active", PULL))
         msg = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-open_pr.md").read_text()
         self.assertIn(f"The desk opened PR #41 from your branch: {PULL}", msg)
 
@@ -420,7 +431,7 @@ class Review(Case):
         self.run_("decision.take", key="w1")
         self.run_("merge", key="w1")
         self.assertEqual(self.gh.merges, [(REPO, "41", sha("b"))])
-        self.assertEqual(self.item()["stage"], "merge")
+        self.assertEqual(self.item()["stage"], "review")  # no stage moves by itself
         self.assertEqual(self.item()["history"][-1]["label"], "Add to the merge queue")  # the words clicked
 
     def test_an_admin_merge_is_offered_only_with_its_reason_behind_a_switch(self):
@@ -493,7 +504,7 @@ class Page(Case):
         self.assertEqual(page["desk"]["intake"]["label"], "New work")
         self.assertEqual([s["id"] for s in page["desk"]["stages"]][:3], ["idea", "start", "plan"])
         (row,) = page["items"]
-        self.assertEqual((row["key"], row["stage"], row["state"], row["card"]["kind"]), ("w1", "start", "open", "start"))
+        self.assertEqual((row["key"], row["stage"], row["state"], row["card"]["kind"]), ("w1", "idea", "open", "start"))
         f = page["focus"]
         self.assertEqual(f["card"]["body"], "Start #7?")
         self.assertEqual([a["action"] for a in f["card"]["actions"]], ["start", "not_now", "drop"])

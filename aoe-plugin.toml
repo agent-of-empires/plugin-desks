@@ -57,6 +57,10 @@ name = "build.card.put"
 timeout_ms = 60000
 
 [[provider_calls]]
+name = "build.item.put"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "build.card.drop"
 timeout_ms = 10000
 
@@ -143,6 +147,14 @@ timeout_ms = 60000
 [[provider_calls]]
 name = "review.card.put"
 timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.item.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.session.answer"
+timeout_ms = 30000
 
 [[provider_calls]]
 name = "review.card.drop"
@@ -242,7 +254,7 @@ id = "desk"
 [[settings]]
 key = "desk_build"
 label = "Build desk on"
-description = "An idea or an issue to a merged pull request, through sandboxed work sessions. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
+description = "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
 type = "bool"
 default = true
 
