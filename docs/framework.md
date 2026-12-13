@@ -94,8 +94,9 @@ The payload carries `desk`: `{title, prefix, stages: [{id, label}], kinds: {id: 
 intake: {label, placeholder} | null}`. Each item summary carries `key, title, url, num, repo,
 author, stage, state, head7, note, rec, result, updatedAt, decision, session, card: {kind, n}`.
 The full item adds `card: {kind, n, body, shown: [{field, label, text, format}], choices:
-[{id, label, text, pick}], media, actions: [{action, label, tone, note, group, switch, choice}],
-ticks: [{id, label, url, on}]}` and `history`. A click sends `decide {key, action, choice?,
+[{id, label, text, pick}], media, actions: [{action, label, tone, note, group, switch, choice, aside}],
+ticks: [{id, label, url, on}]}` and `history: [{kind, n, action, label, choice, note, result,
+at}]`; a decision and a history entry keep the `label` of the button clicked. A click sends `decide {key, action, choice?,
 reason, ticks?, switches?, seen: {updatedAt, head7}}`; the intake box sends `intake {text}`.
 
 ## The Build desk on the core
