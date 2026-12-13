@@ -42,20 +42,40 @@ checks aoe lists it there, stores them on the session and gives every later line
 (send, status, capture, purge) that profile's `-p`. Another profile's sessions are listed and
 messaged through the aoe CLI, since the host covers only its own; a session stored without a
 profile is in the plugin's own. An item may have several sessions, each with its role and
-tool. The brief is copied into the session's aoe artifact folder at attach, and the result
-files the session's role declares are watched there: each file written (new
+tool. The attach also takes on any live aoe session the orchestrator did not start from a
+plan: any profile, any tool, no brief, for an item or a new one, even as its first session (role
+`job` by default, files `question` and `result`); it is refused only for the orchestrator's own
+session, a session another item holds, and one aoe does not list in that profile, and answers
+with the folder and result-file names. With a brief, the brief is copied into the session's aoe
+artifact folder at attach. Either way the result files the session's role declares are watched
+there: each file written (new
 or rewritten) is an event, never aoe's Idle alone. Guards on every start: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor. A session counts toward the cap
-until purged (trashed ones too), whatever its profile; the orchestrator purges with the
+until purged (trashed ones and taken-on ones too), whatever its profile; `<prefix>.state` lists
+them by tool (`byTool`: running and total per tool, each session's profile, start and status)
+for the orchestrator to spread work as the instructions say, with no limit per tool in code; the orchestrator purges with the
 session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. Answers go into a session through a file in its artifact folder and
 a one-line `sessions.message.send`.
 
-**Items and cards.** An item is one thing the desk follows (a work item, a PR under review). It
-has a stage (the desk's list), a state, and at most one open card: the question the maintainer
-answers now. `<prefix>.card.put` writes a card of a declared kind on an item, or creates the
-item; the core checks the shape (body, note, rec, choices, shown text, media, source file) and
-calls the desk's check for the rest. Placement is the orchestrator's: the note, the order of
+**Items and cards.** An item is any job the desk follows (a work item, a PR under review, a
+release, a CI rerun, research). It needs a title; repo, issue, PR, branch and link are
+optional, and the repo need not be watched. `<prefix>.item.put` creates one (no key) or changes
+it. Its stage is a free label of at most 40 characters that the orchestrator sets (on
+`item.put` or `card.put`); the desk's `stages` are only suggestions and the page's order, and
+no code moves a stage or checks an order, beyond the facts that end an item when its PR merges
+or closes. An item has a state and at most one open card: the question the maintainer answers
+now. `<prefix>.card.put` writes a card of a declared kind on an item, or creates the item; the
+core checks the shape (body, note, rec, choices, shown text, media, source file) and calls the
+desk's check for the rest. Any card may carry a media pick.
+
+**Question cards.** `desk_core.question` gives every desk kind `question`: the orchestrator's
+body and two to six options (`{id, label, text?, note: optional | required | none}`), one button
+each, `rec` naming the recommended one, `session` the session the pick goes to. A click records
+the pick and its note. Its only effect is the desk's `session.answer` relaying them into the
+named session (or the session whose file the card answers); with none, the decision has no
+steps, `decision.take` closes the card, and the orchestrator acts on the answer. It has no
+GitHub effect, and the desk's `check_card` is not called for it. Placement is the orchestrator's: the note, the order of
 Needs you, the body. `<prefix>.card.drop` withdraws a card.
 
 **Decisions.** A click names an action the card's kind declares and that is available now, and
@@ -91,16 +111,17 @@ its commands to the manifest.
 | `about` | One line on what the desk does: the start of its on setting's description. |
 | `imports` | Plugin ids whose data folder the desk takes over on its first start (the Build desk: `dev.njbrake.build-desk`). |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
-| `stages` | `[(id, label)]`, in order; the In progress subgroups. |
-| `kinds` | `Kind(id, label, buttons, shown, stage, choices, media, ticks, fact)`: a card kind, its buttons, the shown text fields that post (`Shown(field, label, format, optional)`, format markdown, plain or inline: a list of `{path, line, text}` review comments; an optional one may be left out), the stage its card puts the item in, whether it carries choices, the session's media pick or a checklist, and `fact`: the desk's facts write these cards (fork CI), turned off per repository with `view.set {"factCards": {repo: {kind: false}}}`. |
+| `stages` | `[(id, label)]`: suggested stage labels, in the In progress order (any other label comes after them). |
+| `kinds` | `Kind(id, label, buttons, shown, choices, media, ticks, fact)`: a card kind, its buttons, the shown text fields that post (`Shown(field, label, format, optional)`, format markdown, plain or inline: a list of `{path, line, text}` review comments; an optional one may be left out), whether it carries choices, the session's media pick or a checklist, and `fact`: the desk's facts write these cards (fork CI), turned off per repository with `view.set {"factCards": {repo: {kind: false}}}`. |
 | `effects` | `Effect(id, command, run, timeout_ms, each, soft)`: a guarded command. `run(ctx, item, decision, params, dry)` returns `Done(line, text, changed, answer)`, or `Pending(line, answer)` when a later command completes it; it raises `Refused` (the decision fails with its words) or `Retry` (nothing written, run it again). `each` runs it once per ticked row, named by that param (a dismissal per `login`); a `soft` one's refusal is recorded as not done and the decision goes on. |
 | `plans` | `{action: [effect id, ...]}`: what each decision action runs. |
 | `roles` | `Role(name, files)`: a session role's result files, each `File(name, urgent)`. |
 | `facts` | `read(ctx, repo)` and `apply(ctx, facts)`: the GitHub reads for one watched repository, and what they change on items. |
 | `check_card(ctx, item, card, params)` | The desk's checks on a card put (a head that is the branch head, a comment that exists); returns the card or raises. |
-| `new_item(ctx, params)` | An item from a card put with no key (repo, title, link, author), or a refusal. |
-| `intake` | `Intake(label, placeholder, stage)`: the page's box for new work, or None. |
-| `finished(ctx, item, decision)` | Where an item goes when every effect of its decision ran (stage, state). |
+| `new_item(ctx, params)` | Fields of the desk's own on a new item (from `item.put` or a card put with no key), or a refusal; None: the core's fields only. |
+| `item_prefix` | The letter of new item keys (`w12`; the Review desk's job items `j12`). |
+| `intake` | `Intake(label, placeholder, stage)`: the page's box for new work (its starting label), or None. |
+| `finished(ctx, item, decision)` | What an item's decision does to it when every effect ran (Drop ends it); the stage is the orchestrator's. |
 | `rules`, `commands_help`, `setup` | The desk's part of the orchestrator brief, and the onboarding interview's questions and starter instructions. |
 | `attached(ctx, item, session)` | After a session attach (the Build desk completes its start there). |
 | `facts_of(ctx, item)` | What `<prefix>.state` says of an item beyond the core's fields. |
@@ -111,6 +132,7 @@ its commands to the manifest.
 | `skip_kinds` | Item kinds the orchestrator may skip (`view.set` `skip`, `unskip`, `skips`), as a tuple or `{kind: "the word for one"}`; the page lists them under Done with Bring back. |
 | `finish`, `why_not`, `record`, `taken`, `failed` | Hooks on the decision path, each optional: the desk closes an item its own way when every effect ran; refuses a click for its own reasons; adds to a decision at the click; adds to `decision.take`'s answer; acts after a refusal failed a decision. |
 | `convert(old, old_id)` | The old plugin's store in this desk's shape, at the import. |
+| `upgrade(data)` | An older store of this desk in today's shape, at every load, dropping nothing (the Build desk's Plan, Decision and Demo cards become question cards). |
 | `worker` | The desk's own Worker subclass, for what a declaration does not say: its GitHub reads, its page projection (group, status, chip), its session records. |
 
 `Button(action, label, tone, note, group, when, label_of, switch, choice, aside, ticks, ticked, offer,
@@ -155,13 +177,15 @@ variant?, reason, ticks?, switches?, seen: {updatedAt, head7}}`; Bring back on a
 
 ## The Build desk on the core
 
-Kinds: start (Start, Not now, Drop), plan (Approve plan, Send back), decision (one button per
-option, Other), demo (Looks right, Send back), pr (Open PR, Open as draft, Mark ready, Edit with
-note), reply (Post reply, Change it, Leave it), merge (Merge or Add to the merge queue, Admin
+Kinds: start (Start, Not now, Drop; its click runs `build.work.start` and its guards), question
+(the core's, with Drop: a plan, a choice, a demo or any one-off job), pr (Open PR, Open as
+draft, Mark ready, Edit with note), reply (Post reply, Change it, Leave it), merge (Merge or Add to the merge queue, Admin
 merge behind its switch). Every kind but merge also offers Drop, and Drop and close the PR once a
 PR is open. Effects: `build.work.start`, `build.session.answer`, `build.post.pr`,
 `build.post.reply`, `build.pr.ready`, `build.merge`, `build.merge.admin`, `build.work.drop`.
-Role `work` with files plan, question (urgent), demo, pr, reply, done. Facts: one listing of each
+Role `work` with files plan, question (urgent), demo, pr, reply, done; role `review` for a
+second session; role `job` (question, result) for a session taken on. Stored Plan, Decision and
+Demo cards and decisions load as question cards (`upgrade`), their old stage ids as labels. Facts: one listing of each
 watched repository's open PRs (its `build/` branches), then the PR of each item that left it
 (merged: done; closed: dropped) and the issue of each item not started (closed: dropped). A head
 that moved withdraws an Open PR or Merge card bound to the old one.
@@ -184,5 +208,6 @@ cards to items with their decisions bound to the card they showed, workers to se
 | Merge and admin merge | Kind `merge` from `desk_core.merge.kind`, shared with the Build desk, with Set aside and Bring back. |
 | Approve and queue | A `pr` button with `offer=True`: shown only while the orchestrator offers it; plan dismiss, review, then merge. |
 | Review sessions | Role `review` with one result file; its write is the review done event. |
+| Job items | Keys `j<N>` (`item_prefix`), marked `job`: the core's items beside the review cards, with question cards (and Set aside), `review.item.put`, the core's attach for a session taken on (no PR number) and `review.session.answer`. The worker routes them through the core's paths (decide, page projection, session status, files, gone) and lists them under `items` in `review.state`. |
 | Sections, order, skips | The orchestrator's placements (`card.put` section and note), `view.set` order, `skip_kinds` pr and issue. |
 | Its own worker | `ReviewWorker`: the GitHub facts and their cache, the card projection (`item["card"]`) and the page's group, status and chip, review session records, the disk and session cap checks, the 14-day prune (a done CI card after a day). |

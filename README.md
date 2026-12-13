@@ -69,8 +69,13 @@ flowchart LR
   W == guarded posts: PR, reply, merge ==> GH
 ```
 
-One piece of work is an **item** (`w12`) that moves through stages: idea, start, plan, build,
-demo, pr, review, merge, then done or dropped.
+Each job is an **item** (`w12`): an idea or issue on its way to a merged PR, or any one-off job
+the orchestrator takes on, such as a release, a CI rerun, a dependency update or research. An
+item needs only a title; a repository, issue, PR, branch and link are optional, and the
+repository need not be watched. Its stage is a label the orchestrator sets ("building",
+"releasing", "waiting on CI"): the page shows it and nothing checks an order. The suggested
+labels are idea, start, plan, build, demo, pr, review and merge; a merged or closed PR ends the
+item as done or dropped.
 
 1. **New work.** Type an idea, an issue number or an issue URL in the page's **New work** box,
    or let the orchestrator find issues your instructions point at. Either way you get a
@@ -79,12 +84,12 @@ demo, pr, review, merge, then done or dropped.
    `build/<key>-<slug>`, started the way your instructions say, made from the repository's
    default branch, with a brief that holds the issue or idea, your note verbatim and what your
    instructions say this work needs.
-3. **Plan and decisions.** The session writes result files; each becomes a card. A **Plan**
-   card (Approve plan, Send back with a note) when your instructions want one; a **Decision**
-   card when it needs your choice (one button per option, or Other with a note). Your answer
-   goes back into the session.
-4. **Demo.** A **Demo** card shows the session's screenshots or a recording's poster frame with
-   captions and a link to the recording (Looks right, Send back with a note).
+3. **Questions.** The session writes result files; each becomes a card. A plan to approve, a
+   choice, or a demo to look at is a **question** card: the orchestrator's body and two to six
+   options, each a button with its own note field, one of them recommended. Your pick and note
+   go back into the session the card names.
+4. **Demo.** A demo's question card shows the session's screenshots or a recording's poster
+   frame with captions and a link to the recording (any card can carry such a media pick).
 5. **Open PR.** An **Open PR** card shows the title and description the session wrote, bound to
    the branch head it pushed (Open PR, Open as draft, Edit with a note). What posts is the text
    the card showed, unless your note changes it.
@@ -95,6 +100,13 @@ demo, pr, review, merge, then done or dropped.
    merge only when the orchestrator offers it, behind a switch naming what it bypasses).
 8. **Done.** When the PR merges or closes the item ends and its session is purged. Drop (and
    Drop and close the PR) ends work at any stage.
+
+**Other jobs.** The orchestrator may take on any job, and may take over a running aoe session it
+did not start (any profile, any harness, no brief) as an item's session. Work outside the
+guarded GitHub effects (a release, a CI rerun, a dependency update) is done by a session after
+your pick on a question card, the way your instructions say. A question card has no GitHub
+effect: its pick and note go to the session it names, or to the orchestrator to act on. Cards
+from before the question card (Plan, Decision, Demo) read as question cards.
 
 Every word a card says is the orchestrator's: the page shows only the item's link and title,
 its stage, the head a decision is bound to, the card's state (Queued, Working, Failed with the
@@ -149,6 +161,9 @@ A card is keyed by what it is about: `owner/repo#17` a PR review, `#i17` an issu
 - A click records your decision (**Queued**, with Undo); the orchestrator takes it (**Working**)
   and carries it out through the guarded commands; the result shows what was posted, at which
   head. A done card is not changed again: a new draft writes a new card in its place.
+- **Job items** (`j12`) are any other work the orchestrator takes on beside reviews, as on the
+  Build desk: a free stage label, question cards, and sessions it started or took over in any
+  profile. The review cards and their buttons are unchanged.
 
 ## Install
 
@@ -166,8 +181,9 @@ Then register the projects the Build desk should build in (any aoe project with 
 remote), open the *Build desk* page (its button beside the dashboard search, the *Desks* section
 on the overview, or the command palette) and click **Set up with the orchestrator**. It asks,
 one question at a time, which repositories to build in, which issues get Start cards on their
-own, how many work sessions may run at once (it offers 3), when work needs a Plan card, when and
-how to record a demo, how PR text and replies should read, and how PRs merge; then it proposes
+own, how sessions start and on which harness, which harnesses you have credits on and how to
+spread work across them, which one-off jobs it may take on, how many work sessions may run at
+once (it offers 3), when work needs a plan approved, when and how to record a demo, how PR text and replies should read, and how PRs merge; then it proposes
 the desk instructions and saves them once you agree. A desk you do not want is turned off in the
 plugin's settings.
 
@@ -190,15 +206,17 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
 each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`; every command of a desk
 that is off answers `ok: false` with the reason. The core's: `build.brief`,
-`build.events`, `build.state`, `build.view.set`, `build.card.put`, `build.card.drop`,
-`build.decision.take`, `build.decision.fail`, `build.session.attach`, `build.session.forget`,
-`build.github.read`, `build.instructions.put`. The Build desk's effects, each a step of a
+`build.events`, `build.state`, `build.view.set`, `build.item.put`, `build.card.put`,
+`build.card.drop`, `build.decision.take`, `build.decision.fail`, `build.session.attach`,
+`build.session.forget`, `build.github.read`, `build.instructions.put`. `build.state` lists the
+tracked sessions by tool (`byTool`: running and total per tool; each session's profile, start
+time and status). The Build desk's effects, each a step of a
 decision you clicked and re-checking what it guards:
 
 | Effect | Guards |
 |---|---|
 | `build.work.start` | The session cap your instructions name, 40 GB free on aoe's volume, the GitHub quota floor, the issue still open, a registered project for the repository. |
-| `build.session.answer` | The card's question is still the session's open one: the session is live and has not written that file again since the card. |
+| `build.session.answer` | The card's question is still the session's open one: the session is live and has not written that file again since the card. A question card's only effect. |
 | `build.post.pr` | The branch head is the one the card showed; no PR is open for the branch yet. |
 | `build.post.reply` | The thread is unresolved and has no comment newer than the card's. |
 | `build.pr.ready` | The head is the card's; no required check is failing. |
@@ -210,7 +228,9 @@ decision you clicked and re-checking what it guards:
 The Review desk has the same core commands under `review.` (its `review.card.put`, `state`,
 `github.read`, `session.attach` and `session.forget` keep the review desk's own params), and
 `review.review.start` (the plan for a review session), `review.card.fail`, `review.card.revive`
-and `review.merge.ready`. Its effects:
+and `review.merge.ready`. A job item goes through the core's commands (`review.item.put`, and
+`review.card.put`, `review.session.attach` on a `j` key or with no PR number), and a question
+card's pick through `review.session.answer`. Its effects:
 
 | Effect | Guards |
 |---|---|
@@ -253,7 +273,13 @@ any of the last 50 versions can be restored. They hold, among what you tell it:
 
 - `Keep at most N work sessions at a time.`: the desk reads the cap from this line and refuses a
   start at it.
-- When a Plan card is needed (the interview offers: anything beyond one small file, none for a
+- How sessions start (profile, sandbox, harness, model) and how work spreads across the
+  harnesses you have credits on, under `## Sessions`. The desk sets no limit or ratio per
+  harness; the orchestrator follows these lines, and may check a harness's remaining usage with
+  that harness's own CLI before choosing.
+- `## Other jobs`: the one-off jobs it may take on, each after your pick on a question card, and
+  whether it may take over running sessions.
+- When a plan needs approving on a card (the interview offers: anything beyond one small file, none for a
   fix the issue spells out).
 - When a demo is needed and how it is made (for agent-of-empires the interview offers the
   record-pr-demo flow: the session runs a real `aoe serve`, drives it in Chromium and attaches
@@ -296,14 +322,19 @@ whose one result file is the review done event.
 - **Work sessions**: `build.work.start` answers with what the desk owns (the item, the branch
   and base, the brief, the attach) and an example `aoe add`. The orchestrator starts the session
   its own way, as your instructions say: the aoe profile, sandbox or not, the harness
-  (`--tool`: claude, codex, opencode, gemini, ...), its flags and the model. It attaches the session
+  (`--tool`, any tool aoe offers), its flags and the model. It attaches the session
   with that profile, sandbox and tool (`build.session.attach` checks aoe lists the session in
   that profile and copies the brief into its artifact folder) and sends it the brief. The desk
   keeps each session's profile and uses it for every later line about it (send, status, capture,
   purge), and it reads a session only through aoe's status and its files, whatever its harness.
   A session stored before profiles were recorded is in the plugin's own profile. An item may
   have several sessions, for example a second review of the change on another harness, each
-  attached with its own role and tool. Each result file the session writes (`plan`, `question`,
+  attached with its own role and tool. **Taking over a session**: `build.session.attach` with a
+  `key` (or a `title`, for a new item) and no brief tracks any live aoe session in any profile
+  with any tool, even as an item's first session. It refuses only the orchestrator's own session,
+  a session another item holds, and one aoe does not list in that profile, and answers with the
+  session's artifact folder and result-file names (`question`, `result`) for the orchestrator to
+  tell it. Each result file the session writes (`plan`, `question`,
   `demo`, `pr`, `reply`, `done`) is an event; aoe's Idle alone never means it is done. Answers
   go back as a file in the session's folder and one line pointing there. A session may push only
   to its own branch and never opens PRs, comments, reviews or merges; once its PR is open it
@@ -317,14 +348,14 @@ whose one result file is the review done event.
 ## Limits
 
 - **Session cap**: each desk's instructions' number; every session the desk tracks counts until
-  it is purged, trashed ones too, whatever its profile or harness. No desk starts a session
+  it is purged, trashed ones and taken-over ones too, whatever its profile or harness. No desk starts a session
   below 40 GB free on aoe's volume or while fewer than 1,500 GitHub requests are left; one
   GitHub client serves every desk.
 - **Done items** go 14 days after their PR merged or closed (a done fork CI card after a day);
   `build.state` and `review.state` list ended items (and the Review desk's closed ones) only as
   counts unless asked.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`
-  (aoe issue #6911), so no video plays on the page: the Demo card shows a poster frame or
+  (aoe issue #6911), so no video plays on the page: a demo's card shows a poster frame or
   screenshots and links to the recording.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB per desk: summaries, the open card in full, and its
