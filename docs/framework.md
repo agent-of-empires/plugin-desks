@@ -1,19 +1,28 @@
 # The desk framework
 
-A desk is an aoe plugin with one long-lived orchestrator session, work or review sessions it
-starts, and a page of cards the maintainer decides on. `desk_core` (Python) and the shared page
-(`page-src`) are the parts every desk has; a desk package (the Build desk is `build_desk/`)
-declares what is its own. This document is the seam between them, kept to what the Build desk
-and the Review desk need.
+A desk is one long-lived orchestrator session, the work or review sessions it starts, and a
+page of cards the maintainer decides on. The Desks plugin (`dev.njbrake.desks`) runs every desk
+that is on in one worker process. `desk_core` (Python) and the shared page (`page-src`) are the
+parts every desk has; a desk module (the Build desk is `desks/build/`) declares what is its own.
+This document is the seam between them, kept to what the Build desk and the Review desk need.
 
 ## What the core owns
 
-**Worker.** JSON-RPC over stdio with the host, one job thread that owns the store, page clicks
-on their own thread, a sender thread for `ui.state.set`. The store (`desk.json` under
-`~/.agent-of-empires/plugin-data/<plugin id>/`, written atomically, mode 0600) holds items,
-sessions, the orchestrator's state, the instructions and their history (last 50). Growth is
-bounded: an item that ended (done or dropped) goes 14 days after it closed; `<prefix>.state`
-lists ended items only as counts unless asked; events and notes are capped.
+**Host.** One per process (`desk_core.host`): JSON-RPC over stdio with aoe, one job thread that
+runs every desk's jobs in order under one lock, page clicks on their own thread, a sender thread
+for `ui.state.set`, one GitHub client (so the quota floor is shared) and the disk reading. It
+decides which desks are on: the plugin's `desks` setting when it lists any, else the Desks
+page's choice (`desks.json`, written by the `desks.set` page action, since a plugin cannot write
+its own settings). It starts a Worker for each desk that is on and stops the Worker of a desk
+turned off; a command of a desk that is off answers `ok: false` with the reason. On first start
+it copies a desk's old plugin folder (`Desk.imports`) into the desk's folder, once. It sends the
+Desks page its index and the home pane its combined count.
+
+**Worker.** One per desk that is on, on the host's threads. Its store (`desk.json` under
+`~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
+holds items, sessions, the orchestrator's state, the instructions and their history (last 50).
+Growth is bounded: an item that ended (done or dropped) goes 14 days after it closed;
+`<prefix>.state` lists ended items only as counts unless asked; events and notes are capped.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes; a
@@ -51,21 +60,27 @@ A guard's refusal fails the decision with its words verbatim. When every effect 
 `finished` hook says where the item goes next. `<prefix>.decision.fail` fails one the
 orchestrator cannot carry out; `"resume": true` takes one an earlier session left working.
 
-**Page.** One built page (`page/desk.html`) for every desk: the list beside the open card, a home
-pane, the warning banner, the phone layout and note sheet, Instructions and History. The list
-groups items as Needs you (an open or failed card), In progress (decided, working, or no card,
-subgrouped by stage, set aside last), Done (done, dropped). The card view shows only the item's link
-and title, its stage, the head the decision is bound to, the state, a refusal verbatim, the
-orchestrator's markdown body, the choices, the media pick, the shown text, and the buttons the
-payload lists for the card. It has no per-desk code: it renders the `desk` schema in the payload.
+**Page.** One built page (`page/desk.html`) for every desk: a switcher between the Desks Home
+(what needs you across desks) and each desk that is on, the chooser of desks, and in a desk the
+list beside the open card, a home pane, the warning banner, the phone layout and note sheet,
+Instructions and History. The list groups items as Needs you (an open or failed card), In
+progress (decided, working, or no card, subgrouped by stage, set aside last), Done (done,
+dropped). The card view shows only the item's link and title, its stage, the head the decision
+is bound to, the state, a refusal verbatim, the orchestrator's markdown body, the choices, the
+media pick, the shown text, and the buttons the payload lists for the card. It has no per-desk
+code: it renders the `desk` schema in the payload.
 
 ## What a desk declares
 
-`desk_core.desk.Desk`, which the desk's `__main__` passes to `desk_core.worker.main`:
+`desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
+`desks.NAMES`; the host loads each desk by name. A new desk also adds its page entry
+(`[[ui]] slot = "page"`, id the desk's id) and its commands to the manifest.
 
 | Field | What |
 |---|---|
-| `id`, `title`, `prefix`, `icon` | Plugin id, page title, command prefix (`build`), home pane icon. |
+| `id`, `title`, `prefix`, `icon` | Desk id (its data folder, its page id, its name in the `desks` setting), title, command prefix (`build`), icon. |
+| `about` | One line on what the desk does, for the chooser. |
+| `imports` | Plugin ids whose data folder the desk takes over on its first start (the Build desk: `dev.njbrake.build-desk`). |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label)]`, in order; the In progress subgroups. |
 | `kinds` | `Kind(id, label, buttons, shown, stage, choices, media, ticks)`: a card kind, its buttons, the shown text fields that post (`Shown(field, label, format)`), the stage its card puts the item in, and whether it carries choices, the session's media pick or a checklist. |
@@ -90,7 +105,16 @@ parks the item at the click with no decision to carry out.
 
 ### The page schema
 
-The payload carries `desk`: `{title, prefix, stages: [{id, label}], kinds: {id: {label}},
+Every desk's payload goes to the page entry named by its id (`ui.state.set` slot `page`, id
+`build`), so the 64 KiB cap is per desk; a desk turned off gets `{v, off: true}`. The Desks
+page's index goes to id `desk`: `{desks: [{id, title, icon, about, on, setup, need, paused,
+orch}], choice: {from: "setting" | "page" | null, enabled, unknown}, home: {items, more},
+status: {disk, github}, msgs, msgAt}`, where each Home item is an item summary with `desk`,
+`stageLabel` and `kindLabel`. The page is one build for every entry; the bridge's `pageId` says
+which it was opened as, and it reads the index and every desk's entry. Every action it sends
+carries `desk`; `desks.set {enabled}` chooses the desks while the setting is blank.
+
+A desk's payload carries `desk`: `{id, title, prefix, stages: [{id, label}], kinds: {id: {label}},
 intake: {label, placeholder} | null}`. Each item summary carries `key, title, url, num, repo,
 author, stage, state, head7, note, rec, result, updatedAt, decision, session, card: {kind, n}`.
 The full item adds `card: {kind, n, body, shown: [{field, label, text, format}], choices:

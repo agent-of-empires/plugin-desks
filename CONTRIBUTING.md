@@ -5,8 +5,8 @@ the end to end rig.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe and takes one issue from the New work box to a merged PR,
-checking what would have reached GitHub.
+Runs the page on a real aoe: turns the Build desk on from the Desks page, then takes one issue
+from the New work box to a merged PR, checking what would have reached GitHub.
 
 ```sh
 cd page-src && npm ci
@@ -30,9 +30,9 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   logs every write to `gh-writes.jsonl`. Nothing reaches GitHub.
 - Puts a stand-in `claude` on PATH. In the orchestrator's folder it runs
   `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
-  types and works through `aoe plugin call` and the fake gh. It sets the fresh desk up
-  at once, turns new work into a Start card, carries out each decision (take it, dry-run
-  each step, run it, with the PR body changed to follow a note), runs the start plan's
+  types and works through `aoe plugin call` and the fake gh. It sets the desk up as soon
+  as it is turned on, turns new work into a Start card, carries out each decision (take it,
+  dry-run each step, run it, with the PR body changed to follow a note), runs the start plan's
   `aoe add` for real, and stands in for the work session by writing its `plan.json` and
   `pr.json`. It purges a finished session as the purge event says. Elsewhere `claude`
   only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
@@ -40,9 +40,10 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   the orchestrator.
 - Installs this checkout with `aoe plugin install`.
 
-The desktop project (1440x900) runs the whole flow: New work, Start (a session on a
-`build/` branch), Approve plan (the answer in the session's folder), Open PR with a note,
-Merge, then the item done and its session purged. The iPhone project (Chromium with
+The desktop project (1440x900) runs the whole flow: the chooser of a fresh install turning the
+Build desk on (its orchestrator starts as *Build orchestrator*), New work, the card opened from
+the Desks Home, Start (a session on a `build/` branch), Approve plan (the answer in the
+session's folder), Open PR with a note, Merge, then the item done and its session purged. The iPhone project (Chromium with
 iPhone 13 emulation) adds an issue by URL, writes a note in the sheet, sets the item aside
 with Not now and brings it back. `E2E_WEBKIT=1` adds the iPhone on WebKit where
 Playwright supports it.

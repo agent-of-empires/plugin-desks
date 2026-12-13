@@ -1,21 +1,51 @@
-# plugin-build-desk (`dev.njbrake.build-desk`)
+# plugin-desks (`dev.njbrake.desks`)
 
-An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin that takes your
-ideas and GitHub issues to merged pull requests: an aoe session (the **Build orchestrator**)
-routes each piece of work through a sandboxed **work session** that builds it on its own
-branch, and a dashboard page shows the cards you decide on. Nothing starts without your Start
-click, and nothing reaches GitHub without a click, except a work session's push to its own
-branch.
+An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
+GitHub work. Each desk you turn on has its own orchestrator (an aoe terminal session), its own
+instructions and its own cards to decide on; one **Desks** page switches between them and
+lists what needs you across all of them. All desks are built on one framework, `desk_core`
+(see [docs/framework.md](docs/framework.md)).
 
-It installs beside the [review desk](https://github.com/agent-of-empires/plugin-review-desk)
-(its own plugin id, data folder, `build.*` commands, page and orchestrator), and both are built
-on the same framework, `desk_core` (see [docs/framework.md](docs/framework.md)).
+The desk today is the **Build desk**, which takes your ideas and GitHub issues to merged pull
+requests: the **Build orchestrator** routes each piece of work through a sandboxed **work
+session** that builds it on its own branch. Nothing starts without your Start click, and
+nothing reaches GitHub without a click, except a work session's push to its own branch. The
+[review desk](https://github.com/agent-of-empires/plugin-review-desk) moves in as a second desk
+next.
 
-## What it does
+## Desks
+
+**Which desks are on.** A fresh install has none on: the Desks page asks which you want, with a
+line on what each does, and keeps your choice. The plugin's **Desks** setting (one desk per
+line, `build`) overrides the page when it lists any; the page then shows the choice read only.
+A desk that is off starts no orchestrator and no sessions, its commands refuse with the reason,
+and its data stays for when it is turned on again. Turn desks on or off later with **Choose
+desks** on the Desks page's Home.
+
+**The Desks page.** The top bar switches between **Home** and each desk that is on, each with
+its Needs you count. Home lists the cards that need you across desks, each row opening its card
+in its own desk, with the shared disk and GitHub warnings. Each desk also has a page of its
+own (*Build desk* in aoe's page buttons and command palette) that opens straight on it. The
+dashboard overview's section counts across desks, lists the top three with their desk, and
+pauses or resumes every orchestrator at once.
+
+**What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
+orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
+session cap, its batched messages and its Retry, its `<desk>.*` commands and its page state (the
+64 KiB page state cap is per desk). **What the desks share**: the disk floor and the GitHub
+quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
+
+**Moving from the Build desk plugin.** On its first start the plugin copies the data of the
+earlier `dev.njbrake.build-desk` plugin into its Build desk (the old folder stays as it was).
+A Build desk you had set up there is on here; its orchestrator session carries on and is briefed
+again with the new commands. Uninstall the old plugin afterwards
+(`aoe plugin uninstall dev.njbrake.build-desk`) so two workers do not drive the same session.
+
+## What the Build desk does
 
 ```mermaid
 flowchart LR
-  You -- New work, clicks --> P[Build desk page]
+  You -- New work, clicks --> P[Desks page<br/>Build desk]
   P -- a decision --> W[Plugin worker<br/>store, guards, facts]
   W -- "Desk: 1 decision" --> O[Build orchestrator<br/>terminal session]
   O -- build.* commands --> W
@@ -66,7 +96,7 @@ items need you and the top three.
 ## Install
 
 ```sh
-aoe plugin install gh:agent-of-empires/plugin-build-desk
+aoe plugin install gh:agent-of-empires/plugin-desks
 ```
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
@@ -75,16 +105,17 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 (`api_version = 35`), a container runtime for the sandboxed sessions, and `gh` on the
 daemon's PATH, signed in.
 
-Then register the projects the desk should build in (any aoe project with a GitHub remote),
-open the page (the button beside the dashboard search, the *Build desk* section on the
-overview, or the command palette) and click **Set up with the orchestrator**. It asks, one
+Then register the projects the Build desk should build in (any aoe project with a GitHub
+remote), open the *Desks* page (the button beside the dashboard search, the *Desks* section on
+the overview, or the command palette), turn the Build desk on and click **Set up with the
+orchestrator**. It asks, one
 question at a time, which repositories to build in, which issues get Start cards on their
 own, how many work sessions may run at once (it offers 3), when work needs a Plan card, when
 and how to record a demo, how PR text and replies should read, and how PRs merge; then it
 proposes the desk instructions and saves them once you agree.
 
 To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
-the manifest, `build_desk/`, `desk_core/`, the built page and the build script. The checkout
+the manifest, `desks/`, `desk_core/`, the built page and the build script. The checkout
 itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
 
 ## Grants, and why
@@ -96,11 +127,12 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 | `session.message` | One-line messages typed into the orchestrator's terminal and, for your answers, into a work session's (`sessions.message.send`). |
 | `process.spawn` | Run `gh`, `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | The desk store, `~/.agent-of-empires/plugin-data/dev.njbrake.build-desk/desk.json` (mode 0600, written atomically), and each work session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), the page's choice of desks beside them, the Build desk plugin's old folder (read once, to import it), and each work session's brief, answers and result files in its aoe artifact folder. |
 
-**Commands.** The manifest's `provider_calls` are the orchestrator's way into the desk:
-`aoe [-p PROFILE] plugin call dev.njbrake.build-desk <name> --params '<json>'`, each answering
-`{"ok": true, ...}` or `{"ok": false, "error": "..."}`. The core's: `build.brief`,
+**Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
+the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
+each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`; every command of a desk
+that is off answers `ok: false` with the reason. The core's: `build.brief`,
 `build.events`, `build.state`, `build.view.set`, `build.card.put`, `build.card.drop`,
 `build.decision.take`, `build.decision.fail`, `build.session.attach`, `build.session.forget`,
 `build.github.read`, `build.instructions.put`. The Build desk's effects, each a step of a
@@ -125,16 +157,17 @@ arrives as `token` and the desk refuses it, saying so.
 
 ## Configuring the orchestrator
 
-Five optional settings, under the *Orchestrator session* labels on the plugin's settings page,
-shape the orchestrator's own session; blank keeps the default.
+Four optional settings, under the *Orchestrator session* labels on the plugin's settings page,
+shape every desk's orchestrator session; blank keeps the default.
 
 | Setting | Blank means |
 |---|---|
 | `orchestrator_agent` | The `claude` agent. |
 | `orchestrator_model` (advanced) | The agent's default model. |
 | `orchestrator_mode` (advanced) | `auto`, Claude Code's mode that judges each action. |
-| `orchestrator_dir` | The desk's own folder under `plugin-data`, so Claude asks to trust it once. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository the desk builds in. |
-| `orchestrator_title` | `Build orchestrator`. |
+| `orchestrator_dir` | Each desk's own folder under `plugin-data`, so Claude asks to trust it once. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository a desk builds in. Every desk's orchestrator starts there. |
+
+Each orchestrator is titled by its desk (*Build orchestrator*).
 
 A saved change starts a new orchestrator session when it is next Idle. Work sessions have no
 settings: the orchestrator may give a start its own `agent` and `model`.
@@ -161,7 +194,7 @@ any of the last 50 versions can be restored. They hold, among what you tell it:
 - `## Card style`: how the orchestrator writes card bodies.
 
 When you ask for something the desk cannot do because the plugin lacks it, the orchestrator
-says so and points you to https://github.com/agent-of-empires/plugin-build-desk/issues with a
+says so and points you to https://github.com/agent-of-empires/plugin-desks/issues with a
 drafted issue to paste. It never posts it itself.
 
 ## How the orchestrator works
@@ -195,25 +228,31 @@ instructions and its memory from the last session.
 
 ## Limits
 
-- **Session cap**: the instructions' number; every session the desk started counts until it is
-  purged, trashed ones too. No start below 40 GB free on aoe's volume or while fewer than 1,500
-  GitHub requests are left.
+- **Session cap**: each desk's instructions' number; every session the desk started counts until
+  it is purged, trashed ones too. No desk starts a session below 40 GB free on aoe's volume or
+  while fewer than 1,500 GitHub requests are left; one GitHub client serves every desk.
 - **Done items** go 14 days after their PR merged or closed; `build.state` lists ended items only
   as counts unless asked.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`
   (aoe issue #6911), so no video plays on the page: the Demo card shows a poster frame or
   screenshots and links to the recording.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
-- **Page state** is capped at 64 KiB: summaries, the open card in full, and its neighbours when
-  they fit.
-- **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.build-desk/`;
-  `DESK_DATA_DIR` overrides it.
+- **Page state** is capped at 64 KiB per desk: summaries, the open card in full, and its
+  neighbours when they fit. The Desks page's Home lists the first 60 cards that need you.
+- **Choosing desks on the page** writes the plugin's data, not its settings: a plugin cannot
+  change its own settings in aoe, so the page's choice holds only while the Desks setting is
+  blank.
+- **Each desk's page** is its own entry in aoe's page buttons, beside *Desks*: page state is
+  capped per entry, and this keeps each desk's own 64 KiB.
+- **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.desks/`, a folder per desk
+  and `desks.json` (the page's choice and what was imported); `DESK_DATA_DIR` overrides it.
 
 ## Development
 
 ```sh
-python3 -m unittest            # core and Build desk: decision flow, guards, orchestrator,
-                               # GitHub budget, manifest, and a contract test that plays the host
+python3 -m unittest            # core, desks and Build desk: decision flow, guards, orchestrator,
+                               # desks on and off, GitHub budget, manifest, and a contract test
+                               # that plays the host
 cd page-src && npm ci
 npm run typecheck && npm run lint && npm run test:unit
 npm run build                  # writes ../page/desk.html; commit it with the source
@@ -222,12 +261,13 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 ```
 
 `gh` is faked in every test (`tests/fake_gh.py` refuses writes); no test touches GitHub.
-`desk_core/` is the framework, `build_desk/` the Build desk's declaration (kinds, effects,
-facts, prompts); [docs/framework.md](docs/framework.md) is the seam between them and maps every
-review desk feature onto it. `scripts/write_worker_launcher.py` is the `[[runtime.build]]` step:
-it writes `.aoe-build/bin/build-desk-worker`. Worker diagnostics go to stderr (`aoe plugin logs
-dev.njbrake.build-desk`).
+`desk_core/` is the framework, `desks/` the list of desks and each desk's declaration
+(`desks/build/`: kinds, effects, facts, prompts); [docs/framework.md](docs/framework.md) is the
+seam between them and maps every review desk feature onto it.
+`scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
+`.aoe-build/bin/desks-worker`. Worker diagnostics go to stderr, each line naming its desk
+(`aoe plugin logs dev.njbrake.desks`).
 
 Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps
-`aoe-plugin.toml`, `build_desk/__init__.py` and `page-src/package.json` and writes
+`aoe-plugin.toml`, `desks/__init__.py` and `page-src/package.json` and writes
 `CHANGELOG.md`.
