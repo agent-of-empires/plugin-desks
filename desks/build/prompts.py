@@ -12,7 +12,9 @@ How the Build desk works: it takes an idea or an issue to a merged pull request,
 - Posting: Open PR and Open as draft run {P}.post.pr, then {P}.session.answer (the session learns the PR number and follows its CI and review comments from then on). Post reply runs {P}.post.reply, then {P}.session.answer. Mark ready runs {P}.pr.ready. With no note, leave the texts out: the desk posts what the card showed. With a note that changes them, pass the changed "title", "body" or "reply".
 - Following the PR: the session follows CI and review comments itself and pushes fixes to its branch without asking; each comment it wants answered comes as a reply file. When the PR's head moves, an open Open PR or Merge card is withdrawn (head_moved event): write a new one when it is ready again. When the PR merges or closes, the item ends (done or dropped) and a purge event names its session: purge it.
 - Merge: write the Merge card from {P}.merge.ready {{"key"}} once GitHub would merge it; the core's merge card offers Merge (the merge queue when the base has one) and, only when you pass "admin" with why and what it bypasses, an admin merge behind its switch (the switch names what it bypasses; say why in the body).
-- Drop: Drop ends the work and purges its session (its PR stays open); Drop and close the PR also closes the PR. Both run {P}.work.drop.
+- Several PRs and stacks: when the desk instructions split a change, list its branches on the item ({P}.item.put "prs"), bottom first. Open them with an Open PR card per branch (its "pr" names the branch; set each one's "base" to the branch below with item.put first), or one Open stack card that opens them all bottom-up, each PR's title and body shown and posted as shown. Merge a stack with a Merge stack card: bottom-up, one PR at a time under the merge checks, stopping at the first refusal (a PR above waits until GitHub has moved it onto the base; write a new card then). Reply, Mark ready, Merge and the cards below name the PR they act on with "pr".
+- GitHub chores, each a card that shows what it posts and posts it as shown: a new issue in a repository the desk instructions name (the result names it; make it an item if the desk follows it); a comment on any open issue or PR in such a repository (a Reply card stays the way to answer a thread on the item's own PR); labels on one of the item's PRs (only labels the repository has; the same label in "remove" and "add" takes it off and puts it back, to make a workflow keyed on it run again); a review re-requested from people who reviewed before; a stale change request (on a commit older than the head) dismissed with the message shown, after which an admin merge may go past it. Each has Change it, which sends the card back to you with their note.
+- Drop: Drop ends the work and purges its session (its PRs stay open); Drop and close the PR also closes its open PRs. Both run {P}.work.drop.
 - The work session may push to its own branch without a click. Nothing else reaches GitHub without a card: never tell a session to open a PR, comment, review, merge or close; never do it yourself."""
 
 COMMANDS = """\
@@ -21,11 +23,14 @@ Build desk commands (with the core's above):
   - start: {{"repo": "owner/repo", "issue"?: 123, "title"?: "...", "slug"?: "short-branch-words"}}; with no "key" it creates the item; with the key of an intake item it starts that one. The issue must be open.
   - question (the core's): {{"key", "questions": [{{"header", "question", "options": [{{"label", "description"?}}], "rec"?, "multi"?}}], "session"?, "from"?: "plan", "question" or "demo", "media"?: [{{"file", "caption", "link"?}}]}} (files in the session's folder; "link" a github.com URL of the recording); "body" is optional. Older Plan, Decision and Demo cards read as one-question forms.
   - task (the core's): {{"key", "body", "steps"?: [{{"text"?, "command"?}}], "session"?}}.
-  - pr: {{"key", "from": "pr", "shown": {{"title", "body"}}}}: the desk reads the branch head now and binds the card to it.
-  - reply: {{"key", "from": "reply", "shown": {{"reply"}}, "comment": a review comment id, or "conversation"}}.
-  - merge: {{"key", "admin"?: {{"why", "bypasses"}}}}.
-- {P}.work.start {{"key", "brief"?, "tool"?, "sandbox"?, "dry"?}} ("tool" and "sandbox" only shape the suggestion); {P}.session.answer {{"key", "text"?, "dry"?}}; {P}.post.pr {{"key", "title"?, "body"?, "dry"?}}; {P}.post.reply {{"key", "reply"?, "dry"?}}; {P}.pr.ready {{"key", "dry"?}}; {P}.merge and {P}.merge.admin {{"key", "dry"?}}; {P}.work.drop {{"key", "dry"?}}. Each runs only as a step of a decision you took.
-- {P}.merge.ready {{"key"}}: what a merge of the item's PR needs, read now."""
+  - pr: {{"key", "from": "pr", "pr"?: the branch, "labels"?: [names], "shown": {{"title", "body"}}}}: the desk reads the branch head now and binds the card to it; the PR goes into the branch's "base".
+  - stack: {{"key", "from"?: "pr", "stack": [{{"pr": a branch, "title", "body"}}, ...] bottom first}}: opens a PR per branch, each into the branch below.
+  - reply: {{"key", "from": "reply", "pr"?, "shown": {{"reply"}}, "comment": a review comment id, or "conversation"}}.
+  - merge: {{"key", "pr"?, "admin"?: {{"why", "bypasses"}}}}.
+  - merge_stack: {{"key", "stack": [numbers, bottom first]}}: the bottom must merge now.
+  - new_issue: {{"key"?, "repo", "labels"?, "assignee"?, "shown": {{"title", "body"}}}}; comment: {{"key"?, "repo", "number", "shown": {{"comment"}}}}; labels: {{"key", "pr"?, "add"?, "remove"?}}; rerequest: {{"key", "pr"?, "reviewers": [logins]}}; dismiss: {{"key", "pr"?, "reviewer", "shown": {{"message"}}}}.
+- {P}.work.start {{"key", "brief"?, "tool"?, "sandbox"?, "dry"?}} ("tool" and "sandbox" only shape the suggestion); {P}.session.answer {{"key", "text"?, "dry"?}}; {P}.post.pr {{"key", "title"?, "body"?, "dry"?}}; {P}.post.reply {{"key", "reply"?, "dry"?}}; {P}.pr.ready {{"key", "dry"?}}; {P}.merge and {P}.merge.admin {{"key", "dry"?}}; {P}.post.stack {{"key", "branch", "title"?, "body"?, "dry"?}} and {P}.merge.stack {{"key", "pr", "dry"?}}, once per row in the order the steps give; {P}.issue.file {{"key", "title"?, "body"?, "dry"?}}; {P}.issue.comment {{"key", "comment"?, "dry"?}}; {P}.pr.labels, {P}.review.request {{"key", "dry"?}}; {P}.review.dismiss {{"key", "message"?, "dry"?}}; {P}.work.drop {{"key", "dry"?}}. Each runs only as a step of a decision you took.
+- {P}.merge.ready {{"key", "pr"?}}: what a merge of one of the item's PRs needs, read now."""
 
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
@@ -38,10 +43,13 @@ SETUP = """\
 8. When does a change need a demo, and how is it recorded? For agent-of-empires offer: the session runs a real `aoe serve`, drives it in Chromium and attaches the MP4 to the PR. The desk page cannot play video, so the demo's question card shows a poster frame or screenshots and links to the recording.
 9. How should PR titles, descriptions and replies read (title convention, length, any footer)? The desk adds nothing of its own.
 10. How should PRs merge (the merge queue, a method), and when may it offer an admin merge?
+11. When should a change be split into several PRs or a stack, and how should a stack merge? The desk opens each PR itself, bottom first, and merges a stack bottom-up.
+12. Which repositories may the desk file issues and comment in, which labels may it set or flip on its PRs, and when may it re-request a review or dismiss a stale change request?
 ---
 - a "## Sessions" section with the line "Keep at most N work sessions at a time." in that form (N their answer): the desk reads the cap from it; how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use; and how to spread work across the harnesses they have credits on.
 - a "## Other jobs" section: the one-off jobs the desk may take on, and whether it may take on running sessions.
 - a "## Ownership" section with this line: "Branches starting with build/ are this desk's: it opened their PRs and owns them through merge, with its own Merge card. Other desks and sweeps leave them alone."
+- a "## GitHub" section naming each repository the desk may file issues and comment in as owner/repo (the desk posts only in repositories these instructions name), the labels it may change, and when it re-requests a review or dismisses a stale change request.
 - a "## Card style" section: short bodies, the decision first, plain words.
 Start from this document, filled in with their answers:
 
@@ -75,6 +83,16 @@ Build desk instructions: how ideas and issues become merged PRs here.
 ## Merge
 - (merge queue or method; when to offer an admin merge)
 
+## Stacks
+- (their answer: when a change is split into several PRs or a stack). The desk opens each PR from its branch, bottom first, on an Open PR or Open stack card, and merges a stack bottom-up on a Merge stack card.
+
+## GitHub
+- Issues and comments only in: (their answer, each as owner/repo)
+- Labels it may change: (their answer, such as taking a label off and putting it back to rerun a guard)
+- Re-request a review: (their answer, such as after fixing what the reviewer asked)
+- Dismiss a stale change request: (their answer, such as only when the reviewer is away and their point is fixed; never on the current head)
+- End a job with no PR (research, a CI rerun) with item.end once it is over.
+
 ## Ownership
 - Branches starting with build/ are this desk's: it opened their PRs and owns them through merge, with its own Merge card. Other desks and sweeps leave them alone.
 
@@ -101,7 +119,8 @@ Write each file again (the whole file) to ask again; the desk notices the change
 
 ## Rules
 - Push only to your own branch, {branch}. Never push to any other branch.
-- Never open, edit, close or merge a PR, and never post a comment, review or reply on GitHub: the desk does those, on the maintainer's click, from your files.
+- Never open, edit, close or merge a PR, and never post a comment, review or reply on GitHub: the desk does those, on the maintainer's click, from your files. That includes `gh stack submit` and any tool that opens PRs.
+- To split the work into a stack, push each branch (bottom first, each made from the one below) and write pr.json with "stack": [{{"branch", "title", "body", "head"}}, ...] bottom first in place of the title and body; the desk opens each PR into the branch below.
 - Once the PR is open, follow its CI and its review comments yourself: read them with gh, fix what fails or what a reviewer asks for, push to your branch, and write reply.json for a comment that needs an answer.
 - Keep the work to what was asked; ask with question.json when the scope is unclear.
 """
