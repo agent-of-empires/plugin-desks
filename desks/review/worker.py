@@ -276,7 +276,8 @@ class ReviewWorker(Worker):
         x = {**self.page_card(c), **self.placed(c["key"])}
         self.project(c)
         out = {k: c[k] for k in ("key", "title", "url", "repo", "author", "state", "result", "updatedAt", "session",
-                                 "setAsideAt", "card", "decision", "updates", "lastUpdate")
+                                 "setAsideAt", "card", "decision", "updates", "lastUpdate", "about", "origin",
+                                 "originUrl", "now")
                if c.get(k) not in (None, "", [], {})}
         if c.get("kind") != "ci":
             out["num"] = c.get("num")

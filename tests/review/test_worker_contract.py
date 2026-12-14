@@ -287,7 +287,7 @@ class WorkerContract(unittest.TestCase):
         self.assertIn({"session": "sess-1", "status": "Idle"},
                       [{k: e.get(k) for k in ("session", "status")} for e in evs if e["type"] == "review_status"])
         put = host.command("review.card.put", {"key": K17, "draft": DRAFT, "section": "needs_you",
-                                             "note": "clean outside PR"}, "h-put")
+                                             "note": "clean outside PR", "about": "Adds a widget cache."}, "h-put")
         self.assertEqual((put["ok"], put["session"], put["head"]), (True, "sess-1", HEAD))
         self.assertTrue(host.command("review.view.set", {"order": [K17]}, "h-order")["ok"])
         state = self.page(host, lambda p: any(c.get("note") for c in p["items"]))

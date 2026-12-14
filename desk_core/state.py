@@ -75,9 +75,26 @@ def targets(it, c):
     return None
 
 
-def full(desk, it, buttons):
-    """The item as the card view shows it: the card's body, shown texts, choices and buttons."""
+def context(it, sessions=None):
+    """The item's context for the top of its card: about, origin (and its link), now, and the
+    aoe status of each of its sessions. None for an item from before that has none."""
+    ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
+    if not ctx:
+        return None
+    rows = [{"id": sid, **{k: v for k, v in (("role", s.get("role")), ("status", s.get("lastStatus"))) if v}}
+            for sid, s in (sessions or {}).items()
+            if isinstance(s, dict) and s.get("key") == it.get("key")]
+    if rows:
+        ctx["sessions"] = rows[-3:]
+    return ctx
+
+
+def full(desk, it, buttons, sessions=None):
+    """The item as the card view shows it: its context, the card's body, shown texts, choices and buttons."""
     out = summary(it, {})
+    ctx = context(it, sessions)
+    if ctx:
+        out["context"] = ctx
     c = it.get("card") or {}
     if c:
         k = desk.kind(c.get("kind"))
@@ -127,7 +144,7 @@ def build(desk, data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None
     for k, v in (extra or {}).items():
         payload[k] = v[:50] if isinstance(v, list) else v
     if focus_key in items:
-        payload["focus"] = full(desk, items[focus_key], buttons)
+        payload["focus"] = full(desk, items[focus_key], buttons, data.get("sessions"))
     if size(payload) <= limit:
         add_media(payload, media, limit)
         add_details(desk, payload, order, focus_key, recent, limit, buttons)

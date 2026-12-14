@@ -241,11 +241,17 @@ class WorkerContract(unittest.TestCase):
         self.said(host, lambda m: m.startswith("Desk: ") and "event" in m)
         (ev,) = [e for e in host.command("build.events", {}, "h-ev")["events"] if e["type"] == "intake"]
         self.assertEqual((ev["key"], ev["text"]), ("w1", "#17"))
-        put = host.command("build.card.put", {"key": "w1", "kind": "start", "repo": REPO, "issue": 17,
-                                              "body": "Grace's issue: add a thing.", "slug": "add-a-thing"}, "h-put")
+        start = {"key": "w1", "kind": "start", "repo": REPO, "issue": 17, "body": "Grace's issue: add a thing.",
+                 "slug": "add-a-thing"}
+        put = host.command("build.card.put", start, "h-put0")
+        self.assertIn("w1 has no about: write the item's context first", put["error"])
+        put = host.command("build.card.put", {**start, "about": "Grace wants a thing added to the widget list.",
+                                              "now": "Nothing started yet."}, "h-put")
         self.assertTrue(put["ok"], put)
         host.send({"jsonrpc": "2.0", "method": "focus", "params": {"key": "w1", "origin": "dashboard"}})
         p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("kind") == "start")
+        self.assertEqual(p["focus"]["context"], {"about": "Grace wants a thing added to the widget list.",
+                                                 "origin": "Your New work: #17", "now": "Nothing started yet."})
         self.assertEqual([a["action"] for a in p["focus"]["card"]["actions"]], ["start", "not_now", "drop"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"

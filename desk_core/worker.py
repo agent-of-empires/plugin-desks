@@ -783,6 +783,7 @@ class Worker:
             key = f"{self.desk.item_prefix}{self.next_id()}"
             first = " ".join(text.split())
             self.store.items[key] = {"key": key, "title": clip(first, 120), "idea": text[:INTAKE_MAX],
+                                     "origin": "Your New work: " + clip(first, 300),
                                      "stage": self.desk.intake.stage, "state": "active", "history": [],
                                      "createdAt": iso(now()), "updatedAt": stamp(), "by": "you", "job": True}
             self.event({"type": "intake", "key": key, "text": text[:INTAKE_MAX]})

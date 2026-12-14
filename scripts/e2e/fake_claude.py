@@ -144,6 +144,9 @@ def intake(ev):
     """New work from the page: an issue number gets its Start card."""
     text = ev.get("text") or ""
     m = re.search(r"(?:^|#|/issues/)(\d+)\s*$", text.strip())
+    # the context every card needs first; the origin is the page's New work text
+    desk("build.item.put", {"key": ev["key"], "about": f"The maintainer asked for: {text[:200]}",
+                            "now": "Nothing started yet."})
     if m:
         desk("build.card.put", {"key": ev["key"], "kind": "start", "stage": "start", "repo": REPO, "issue": int(m.group(1)),
                                 "body": f"Issue #{m.group(1)} in {REPO}. Start a work session on it?"})

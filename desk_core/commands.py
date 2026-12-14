@@ -367,12 +367,53 @@ def item_fields(w, p, it=None):
     return out
 
 
+CONTEXT_MAX = {"about": 1200, "origin": 400, "now": 400}
+
+
+def context_of(p):
+    """The item's context, from the orchestrator: "about" (what the work is and why), "origin"
+    (where it came from: a string, or {"text", "url"}) and "now" (what has happened and what the
+    session does now). Markdown and the page's HTML, stored as sent; the page shows it on every card."""
+    out = {}
+    for k in ("about", "now"):
+        if p.get(k) is not None:
+            v = str(p[k]).strip()
+            if not v or len(v) > CONTEXT_MAX[k]:
+                raise CommandError(f"{k}: {'what the work is and why, 2 to 4 sentences' if k == 'about' else 'what has happened and what the session does now, a line or two'}, at most {CONTEXT_MAX[k]} characters")
+            out[k] = v
+    o = p.get("origin")
+    if o is not None:
+        text, url = (o.get("text"), o.get("url")) if isinstance(o, dict) else (o, None)
+        text = str(text or "").strip()
+        if not text or len(text) > CONTEXT_MAX["origin"]:
+            raise CommandError('origin: where the work came from (New work, an issue, a PR, a session handed over), '
+                               f'as "text" or {{"text", "url"}}, at most {CONTEXT_MAX["origin"]} characters')
+        out["origin"] = text
+        if url not in (None, ""):
+            if not re.fullmatch(r"https://[^\s]{1,500}", str(url).strip()):
+                raise CommandError("origin.url: an https:// URL")
+            out["originUrl"] = str(url).strip()
+    return out
+
+
+def needs_context(w, item, ctx):
+    """The shape guard on a card: the item says what it is about and where it came from first."""
+    have = {**(item or {}), **ctx}
+    missing = [k for k in ("about", "origin") if not have.get(k)]
+    if missing:
+        key = (item or {}).get("key") or "the new item"
+        raise CommandError(
+            f"{key} has no {' or '.join(missing)}: write the item's context first, so the card can be answered "
+            f"from the page alone ({w.desk.prefix}.item.put {{\"key\", \"about\": what the work is and why, \"origin\": "
+            '{"text", "url"} where it came from, "now": what is happening}, or send them with this card.put); nothing changed')
+
+
 def new_item(w, p):
     """A new item, of any job: the core's fields from the orchestrator, then the desk's own."""
     key = f"{w.desk.item_prefix}{w.next_id()}"
     stage = stage_of(p) or (w.desk.intake.stage if w.desk.intake else "new")
     item = {"key": key, "stage": stage, "state": "active", "history": [], "createdAt": iso(w.now()), "by": "orchestrator",
-            "job": True, **item_fields(w, p, {"key": key})}
+            "job": True, **item_fields(w, p, {"key": key}), **context_of(p)}
     if w.desk.new_item:
         item.update(w.desk.new_item(w, p) or {})
     return item
@@ -386,7 +427,7 @@ def put_item(w, p):
         it = w.item(p)
         if it.get("state") in ENDED:
             raise CommandError(f"{it['key']} has ended ({it['state']})")
-        fields = item_fields(w, p, it)
+        fields = {**item_fields(w, p, it), **context_of(p)}
         stage = stage_of(p)
         if p.get("prs") is not None:
             if it.get("state") in BUSY or it["key"] in w.deciding:
@@ -490,6 +531,8 @@ def put_card(w, p):
     kind = desk.kind(p.get("kind"))
     if not kind:
         raise CommandError(f"kind: one of {', '.join(k.id for k in desk.kinds)}")
+    ctx = context_of(p)
+    needs_context(w, item, ctx)
     stage = stage_of(p)
     warnings = []
     own = kind.id in ("question", "task")  # the core's kinds: their shape is checked here alone
@@ -547,6 +590,7 @@ def put_card(w, p):
                  **({"stage": stage} if stage else {})})
     if "note" in p:
         item["note"] = note_of(p["note"])
+    item.update(ctx)
     w.store.items[item["key"]] = item
     w.show_media(item["key"])
     return {"ok": True, "key": item["key"], "card": card["n"], "stage": item["stage"],

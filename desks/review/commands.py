@@ -211,10 +211,31 @@ def put_card(w, p):
     return out
 
 
+def context(w, key, c, p, writing):
+    """The card's context: the orchestrator's "about" and "now" (kept from the card before when not
+    sent); its origin is the PR's or issue's author and link unless the orchestrator says otherwise.
+    A card written with no "about" is refused (the shape guard the core has)."""
+    ctx = core.context_of(p)
+    kept = {k: (c or {})[k] for k in ("about", "origin", "originUrl", "now") if (c or {}).get(k)}
+    if writing and not (ctx.get("about") or kept.get("about")):
+        raise CommandError(
+            f"{key} has no about: write what the PR or issue is and why it matters, 2 to 4 sentences, as \"about\" "
+            "(and \"now\": where the review stands) with this card.put, so the card can be answered from the page "
+            "alone; nothing changed")
+    return {**kept, **ctx}
+
+
+def origin(c, kind):
+    who = f"@{c['author']}" if c.get("author") else "someone"
+    return {"origin": f"{'Filed' if kind == 'issue' else 'Opened'} by {who}", "originUrl": c.get("url")}
+
+
 def put_pr_or_issue(w, p):
     repo, kind, n = item_of(p)
     key = card_key(repo, kind, n)
     c = w.store.items.get(key)
+    ctx = context(w, key, c, p, isinstance(p.get("draft"), dict) and "answer" not in p and "decline" not in p
+                  and not (c and c.get("state") == "with_reviewer"))
     if c:
         settled(w, key, c, replace=isinstance(p.get("draft"), dict) and "answer" not in p and "decline" not in p)
         if c.get("state") == "with_reviewer":
@@ -235,6 +256,7 @@ def put_pr_or_issue(w, p):
             warnings = set_media(w, key, c, p["media"], c.get("session"))
             show_media(w, key)
         place(w, key, c, view)
+        c.update(ctx)
         c["updatedAt"] = w.stamp()
         return {"ok": True, "card": key, **({"warnings": warnings} if warnings else {})}
     try:
@@ -257,6 +279,7 @@ def put_pr_or_issue(w, p):
     for k in ("checks", "waitOn", "stack"):
         if old.get(k) and old.get("head") == card.get("head"):
             card[k] = old[k]
+    card.update({**origin(card, kind), **ctx})
     if kind == "pr":
         w.review_blockers(card, repo, n, card["author"])
     if kind == "issue":
@@ -369,6 +392,7 @@ def put_merge(w, p):
                                                                  if isinstance(p.get("draft"), dict) else None)
     if c:
         settled(w, key, c, replace=bool((body or "").strip()))
+    ctx = context(w, key, c, p, bool((body or "").strip()))
     view, problems = card_view(key, {**{k: v for k, v in p.items() if k in ("section", "note", "rec")},
                                      **({"body": body} if body else {})}, "merge", need_section=False)
     if view is None or problems:
@@ -377,6 +401,7 @@ def put_merge(w, p):
         if not c:
             raise CommandError(f"no card {key}; send \"body\": what the maintainer reads before he merges")
         place(w, key, c, view)
+        c.update(ctx)
         c["updatedAt"] = w.stamp()
         return {"ok": True, "card": key}
     try:
@@ -407,6 +432,7 @@ def put_merge(w, p):
     }
     if not f["ready"]:
         card["rec"] = "merge_admin"
+    card.update({**origin(card, "pr"), **ctx})
     w.store.items[key] = card
     if "section" not in view and not (w.view["cards"].get(key) or {}).get("section"):
         view["section"] = "needs_you"
