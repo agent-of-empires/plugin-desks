@@ -50,7 +50,7 @@ SETUP = """\
 - a "## Other jobs" section: the one-off jobs the desk may take on, and whether it may take on running sessions.
 - a "## Ownership" section with this line: "Branches starting with build/ are this desk's: it opened their PRs and owns them through merge, with its own Merge card. Other desks and sweeps leave them alone."
 - a "## GitHub" section naming each repository the desk may file issues and comment in as owner/repo (the desk posts only in repositories these instructions name), the labels it may change, and when it re-requests a review or dismisses a stale change request.
-- a "## Card style" section: short bodies, the decision first, plain words.
+- a "## Card style" section: the item's context written first and kept current, a card answerable from the page alone, the decision first, evidence under folds, plain words.
 Start from this document, filled in with their answers:
 
 STARTER"""
@@ -97,7 +97,9 @@ Build desk instructions: how ideas and issues become merged PRs here.
 - Branches starting with build/ are this desk's: it opened their PRs and owns them through merge, with its own Merge card. Other desks and sweeps leave them alone.
 
 ## Card style
-- Lead with what to decide. Short, plain sentences; no restating the title or stage."""
+- Every item's context (about, origin, now) is written before its first card and kept current; the body leads with what to decide.
+- A card can be answered from the page alone: every term, PR and option it uses is explained or linked. Evidence and logs go under a fold.
+- Short, plain sentences; no restating the title, stage or context."""
 
 WORK = """\
 You are a work session of the {title} for {maintainer}. You build one piece of work, {key}, in {repo}: this worktree is your own, on the branch {branch}, made from {base}.
@@ -112,7 +114,7 @@ Each file is JSON (write a .md beside it for long text if you like and name it i
 - plan.json: {{"summary": "two lines", "plan": "markdown: what you will change and how"}}, when the work needs a plan before you build.
 - question.json: {{"questions": [{{"header": "Push" (at most 12 characters), "question": "...", "options": [{{"label": "short", "description": "one line on what it means"}}, ...] (2 to 4), "rec"?: the label you recommend, "multi"?: true to allow several}}, ...] (1 to 4)}}, when a choice is the maintainer's to make. Put the related questions about this work in one file, one question per decision; the maintainer can always answer in their own words instead.
 - demo.json: {{"summary": "...", "media": [{{"file": "relative path in your folder", "caption": "what it shows"}}]}}, screenshots or a recording of the change working.
-- pr.json: {{"title": "...", "body": "markdown", "head": "the commit sha you pushed"}}, once the work is done and pushed: the desk opens the PR from your branch when the maintainer clicks.
+- pr.json: {{"title": "...", "body": "markdown (long evidence under <details><summary>...</summary> folds, which GitHub renders)", "head": "the commit sha you pushed"}}, once the work is done and pushed: the desk opens the PR from your branch when the maintainer clicks.
 - reply.json: {{"comment": the review comment id, or "conversation", "about": "the comment, quoted short", "reply": "markdown"}}, for a review comment you want to answer.
 - done.json: {{"summary": "..."}}, when nothing is left for you (CI green, every comment addressed).
 Write each file again (the whole file) to ask again; the desk notices the change.
