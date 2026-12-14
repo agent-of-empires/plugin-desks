@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import card as cards
 from . import commands, media, rules
-from .commands import ENDED, add_feed
+from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
 from .errors import CommandError
@@ -906,7 +906,10 @@ class Worker:
         return int(m.group(1)) if m else None
 
     def purge_cmd(self, sid):
-        return f"aoe {self.spflag(sid)}remove --purge --delete-worktree {sid}"
+        """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never
+        for a session in a project's own checkout (a taken-on one), where it would remove that checkout."""
+        rec = self.store.data["sessions"].get(sid) or self.store.data["trashed"].get(sid) or {}
+        return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
         return [{"id": sid, "key": t.get("key"), "since": t.get("at"), "run": self.purge_cmd(sid)}
@@ -977,7 +980,8 @@ class Worker:
                 continue
             state = r.get("state") or "live"
             row = {"id": r["id"], "title": r.get("title") or "", "tool": r.get("tool") or "", "profile": profile,
-                   "trashed": state == "trashed", "archived": state == "archived"}
+                   "trashed": state == "trashed", "archived": state == "archived",
+                   **({"worktree": r["worktree"]} if isinstance(r.get("worktree"), dict) else {})}
             if r["id"] in tracked and state == "live":
                 code, shown, _ = self.run_aoe(["-p", profile, "session", "show", r["id"], "--json"])
                 try:
@@ -1002,7 +1006,7 @@ class Worker:
         for p, sids in others.items():
             got = self.profile_rows(p)
             if got is None:
-                got = [{"id": sid, "trashed": sid in data["trashed"]} for sid in sids]
+                got = [{"id": sid, "trashed": sid in data["trashed"], "stale": True} for sid in sids]
             rows = [*rows, *got]
         return rows
 
@@ -1035,6 +1039,8 @@ class Worker:
             sid = s.get("id")
             if s.get("trashed"):
                 continue
+            if sid in data["sessions"] and not s.get("stale"):
+                data["sessions"][sid]["worktree"] = aoe_worktree(s)
             if sid in data["sessions"] and s.get("status"):
                 self.session_status(sid, s["status"], s)
             if sid and sid == o["session"] and s.get("status"):
@@ -1077,7 +1083,8 @@ class Worker:
         trash = self.store.data["trashed"]
         if trashed and s:
             trash[sid] = {"at": iso(now()), "key": s.get("key"), "title": s.get("title") or "",
-                          **({"profile": s["profile"]} if s.get("profile") else {})}
+                          **({"profile": s["profile"]} if s.get("profile") else {}),
+                          **({"worktree": True} if s.get("worktree") else {})}
             self.event({"type": "purge", "session": sid, "key": s.get("key"), "run": self.purge_cmd(sid),
                         "why": "in aoe's trash, its container still holds the disk"}, wake=False)
         elif not trashed:

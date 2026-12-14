@@ -121,13 +121,14 @@ class Case(unittest.TestCase):
         self.assertTrue(out.get("ok"), out)
         return out["key"]
 
-    def started(self, sid="S1", profile=None, tool="claude", sandbox=True, key=None):
+    def started(self, sid="S1", profile=None, tool="claude", sandbox=True, key=None, worktree=True):
         """w1 with a work session sid planned and attached (sandboxed, in the plugin's own profile
-        unless another is named)."""
+        unless another is named, in a worktree aoe made unless worktree is False)."""
         key = key or self.work_item()
         plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing")
         self.assertTrue(plan.get("ok"), plan)
-        row = {"id": sid, "title": f"{key}: Add a thing", "tool": tool}
+        row = {"id": sid, "title": f"{key}: Add a thing", "tool": tool,
+               **({"worktree": {"branch": BRANCH, "main_repo_path": "/p", "managed_by_aoe": True}} if worktree else {})}
         if profile:
             self.aoe.setdefault(profile, []).append({**row, "profile": profile, "state": "live"})
         else:

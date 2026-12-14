@@ -406,6 +406,13 @@ def session_plan(w, p):
                      "whether it is sandboxed and its tool")}
 
 
+def aoe_worktree(row):
+    """Whether aoe made the session a worktree of its own (sessions.list's and aoe list --json's
+    `worktree`, present only for a worktree session): the one case a purge may delete its checkout."""
+    w = (row or {}).get("worktree")
+    return isinstance(w, dict) and w.get("managed_by_aoe") is True
+
+
 def attach(w, p):
     """Track a session: one the orchestrator started from a plan (its brief goes into the session's
     aoe artifact folder), or any live aoe session it takes on, in any profile, with any tool, for
@@ -449,6 +456,7 @@ def attach(w, p):
     sandbox = p.get("sandbox") is True
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
                                      "created": w.iso_now(), "state": "running", "sandbox": sandbox, "files": {},
+                                     "worktree": aoe_worktree(row),
                                      **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {}),
                                      **({} if slug else {"adopted": True})}
     if first:
