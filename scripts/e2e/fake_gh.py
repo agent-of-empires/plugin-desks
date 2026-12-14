@@ -10,7 +10,8 @@ State lives in the rig directory given by $E2E_STATE (the wrapper the rig writes
 
 It answers as GitHub would: any build/ branch exists, at a head derived from its name (the
 work session's push); a PR opened from one is listed open, and the reviewer approves it at its
-head at once; a merge closes it with merged_at, so the desk's next read sees it merged.
+head at once; a merge closes it with merged_at. The desk itself only reads user and rate_limit;
+the fake orchestrator makes the writes.
 """
 import fcntl
 import hashlib
@@ -78,6 +79,8 @@ def read(data, p):
         return []
     if base == "user":
         return {"login": data["me"], "type": "User"}
+    if base == "rate_limit":
+        return {"resources": {"core": {"limit": 5000, "remaining": 4900, "reset": int(time.time()) + 3600}}}
     m = re.fullmatch(r"repos/([^/]+/[^/]+)(?:/(.*))?", base)
     if not m or m.group(1) not in data["repos"]:
         not_found(p)

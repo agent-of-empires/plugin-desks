@@ -1,8 +1,8 @@
 // Bring the rig up (unless E2E_REUSE=1) and wait until the fake orchestrator has set the fresh
-// desk up: its instructions saved and acme/widgets watched.
+// desk up: its instructions saved.
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { REPO, store } from "./rig";
+import { store } from "./rig";
 
 export default async function setup() {
   mkdirSync("../e2e-artifacts/screenshots", { recursive: true });
@@ -11,7 +11,7 @@ export default async function setup() {
   for (;;) {
     try {
       const s = store();
-      if (s.instructions && (s.watch || []).includes(REPO)) return;
+      if (s.instructions) return;
     } catch {
       /* the worker has not written its store yet */
     }

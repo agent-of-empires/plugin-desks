@@ -1,27 +1,30 @@
-// Milestone 1 end to end on a real aoe: the Review desk is set off in the plugin's settings and
-// its page says so; on the Build desk's page an issue number typed in the New work box becomes
-// a merged PR. The fake orchestrator (scripts/e2e/fake_claude.py) carries out each click through
-// the desk's commands and starts the work session with a real `aoe add` on a build/ branch.
+// End to end on a real aoe: the Review desk is set off in the plugin's settings and its page
+// says so; on the Build desk's page a message to the orchestrator becomes a merged PR. The fake
+// orchestrator (scripts/e2e/fake_claude.py) writes each card, carries out each answer with gh and
+// aoe itself and reports it on the item's feed; the work session starts with a real `aoe add`.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { hostSessions, item, openDesk, PLUGIN, rigSh, shot, STATE, store, until, writes } from "./rig";
+import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, until, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
 
-/** Open the item from the list: after a click the page moves on to the next card. */
+/** Open the item from the list: after an answer the page moves on to the next card. */
 const openItem = async (frame: FrameLocator) => {
   await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${KEY}"]`).click();
   await expect(frame.getByRole("main", { name: "Card" }).locator("article")).toBeVisible();
 };
 
-/** A button of the open card's own row (the list has none). */
+/** A button of the open card's ask. */
 const press = async (frame: FrameLocator, name: string) => {
   const b = frame.locator("[data-actions]").getByRole("button", { name, exact: true }).first();
   await expect(b).toBeEnabled();
   await b.click();
 };
+
+/** The card numbered n is open on the item. */
+const card = (n: number, what: string) => until(KEY, (it) => it.state === "open" && it.card?.n === n, what);
 
 test("the Review desk, set off in the plugin's settings: its page says so and its commands refuse", async ({ page }) => {
   const { frame, errors } = await openDesk(page, undefined, "review");
@@ -35,53 +38,53 @@ test("the Review desk, set off in the plugin's settings: its page says so and it
   expect(errors).toEqual([]);
 });
 
-test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a note, Merge", async ({ page }) => {
+test("a message becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   // its own page: no switcher between desks
   await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
 
-  // New work: the issue number; the orchestrator writes its Start card
-  await frame.getByRole("textbox", { name: "New work" }).fill("7");
-  await frame.getByRole("region", { name: "New work" }).getByRole("button", { name: "Add" }).click();
-  const started = await until(KEY, (it) => it.card?.kind === "start", "a Start card");
-  expect(started.stage).toBe("start");
+  // new work is a message to the orchestrator; it answers on the desk's conversation and asks
+  const talk = frame.getByRole("region", { name: "Desk conversation" });
+  await talk.getByRole("textbox", { name: "Message the orchestrator" }).fill("Fix #7, the widget color on resize.");
+  await talk.getByRole("button", { name: "Send" }).click();
+  const asked = await card(1, "a Start card");
+  expect(asked.card?.buttons?.map((b) => b.label)).toEqual(["Start", "Not now"]);
+  await expect(talk).toContainText("On it: w1");
   await openItem(frame);
-  // its context, above the ask: the orchestrator's about and now, the origin from the New work text
   const context = frame.getByRole("main", { name: "Card" }).getByRole("region", { name: "Context" });
-  await expect(context).toContainText("The maintainer asked for: 7");
-  await expect(context).toContainText("Your New work: 7");
+  await expect(context).toContainText("The maintainer asked for: Fix #7");
   await shot(page, "desktop-1-start");
 
-  // Start: a real aoe session on its own build/ branch, its plan back as a Plan card
+  // Start: a real aoe session on its own build/ branch, its plan back as a question card
   await press(frame, "Start");
-  const planned = await until(KEY, (it) => it.card?.kind === "question" && it.stage === "plan", "the session's plan on a question card");
+  const planned = await card(2, "the session's plan on a question card");
   expect(planned.branch).toMatch(/^build\//);
   const sid = planned.session!;
-  const host = hostSessions().find((s) => s.id === sid);
-  expect(host, `aoe has session ${sid}`).toBeTruthy();
+  expect(hostSessions().find((s) => s.id === sid), `aoe has session ${sid}`).toBeTruthy();
   const branch = rigSh(`git -C "$(aoe list --json | python3 -c 'import json,sys; print(next(s["path"] for s in json.load(sys.stdin) if s["id"] == "${sid}"))')" branch --show-current`).trim();
   expect(branch).toBe(planned.branch);
   expect(store().sessions[sid]?.key).toBe(KEY);
   await openItem(frame);
   await expect(frame.getByText("Find where resize resets the style.")).toBeVisible();
+  // the first card's record: what was answered, and what the orchestrator reported doing
+  expect(planned.history?.[0]).toMatchObject({ n: 1, closed: "answered", answer: { button: "Start" } });
+  expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // Approve plan: picked on the form, then Submit; the answer lands in the session's own folder
-  await expect(frame.locator("[data-actions]").getByRole("button", { name: "Submit", exact: true }).first()).toBeDisabled();
+  // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
   await press(frame, "Submit");
   const results = JSON.parse(readFileSync(`${STATE}/results.json`, "utf8"))[KEY];
   const answers = `${dirname(results.plan)}/answers`;
   await expect.poll(() => { try { return readdirSync(answers).length; } catch { return 0; } }, { timeout: 60_000 }).toBeGreaterThan(0);
-  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/Answer: Approve plan/);
+  expect(readdirSync(answers).map((f) => readFileSync(`${answers}/${f}`, "utf8")).join("\n")).toMatch(/Approve plan/);
 
-  // Open PR with a note: the posted body follows the note
-  await until(KEY, (it) => it.card?.kind === "pr", "the Open PR card");
+  // Open PR with a reply: the orchestrator posts the PR itself, its body following the reply
+  await card(3, "the Open PR card");
   await openItem(frame);
-  await expect(frame.getByText("Keep the widget color on resize (#7)")).toBeVisible();
-  await frame.getByRole("button", { name: "Add a note" }).click();
-  await frame.getByRole("textbox", { name: /^Note on / }).fill(NOTE);
-  await shot(page, "desktop-3-pr-note");
+  await expect(frame.getByText("The PR, as it will post")).toBeVisible();
+  await frame.getByRole("textbox", { name: /^Reply on / }).fill(NOTE);
+  await shot(page, "desktop-3-pr-reply");
   await press(frame, "Open PR");
   await expect.poll(() => writes().filter((w) => w.method === "POST" && w.path.endsWith("/pulls")).length, { timeout: 60_000 }).toBe(1);
   const pr = writes().find((w) => w.method === "POST")!.body!;
@@ -89,25 +92,30 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
   expect(pr.body).toContain("Fixes #7.");
   expect(pr.body).toContain(NOTE);
 
-  // Merge: the PR merges at the head the card showed; the next read ends the item and the
-  // orchestrator purges its session
-  const merging = await until(KEY, (it) => it.card?.kind === "merge", "the Merge card");
+  // a message about the item: the orchestrator answers on its feed
+  const merging = await card(4, "the Merge card");
   expect(merging.pr).toBe(101);
   await openItem(frame);
-  await expect(frame.locator("[data-actions]").getByRole("button", { name: "Merge", exact: true }).first()).toBeVisible();
+  const box = frame.getByRole("textbox", { name: "Message the orchestrator about this item" });
+  await box.fill("Squash it, please.");
+  await box.press("Enter");
+  await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text.startsWith("Noted: Squash")), "the reply on its feed");
+  await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Squash it, please.");
   await shot(page, "desktop-4-merge");
+
+  // Merge: re-checked, merged with gh, reported; the item ends and its session is purged
   await press(frame, "Merge");
   await expect.poll(() => writes().filter((w) => w.method === "MERGE").length, { timeout: 60_000 }).toBe(1);
   expect(writes().find((w) => w.method === "MERGE")!.path).toBe("repos/acme/widgets/pulls/101/merge");
   const done = await until(KEY, (it) => it.state === "done", "the item done");
-  expect(done.history?.map((h) => h.label).filter(Boolean)).toEqual(["Start", "Answered", "Open PR", "Merge"]);
+  expect(done.history?.map((h) => h.answer?.button || "form")).toEqual(["Start", "form", "Open PR", "Merge"]);
+  expect(done.history?.[2].answer?.text).toBe(NOTE);
+  expect(done.history?.[3].reports?.map((r) => r.text)).toEqual(["Merged PR #101."]);
   await expect.poll(() => hostSessions().some((s) => s.id === sid), { timeout: 90_000 }).toBe(false);
   await expect.poll(() => sid in store().sessions, { timeout: 30_000 }).toBe(false);
-  // Home lists it under Ended lately (the list's Done group starts folded)
+  // Home lists it under Ended lately
   await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="home"]`).click();
-  await expect(frame.getByRole("region", { name: "Ended lately" })).toContainText("Keep the widget color on resize");
+  await expect(frame.getByRole("region", { name: "Ended lately" })).toContainText("Fix #7");
   await shot(page, "desktop-5-done");
-
-  expect(item(KEY)?.result || "").not.toMatch(/fail/i);
   expect(errors).toEqual([]);
 });

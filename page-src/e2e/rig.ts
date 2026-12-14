@@ -20,8 +20,10 @@ export type Item = {
   session?: string | null;
   branch?: string;
   pr?: number;
-  card?: { kind?: string } | null;
-  history?: { action?: string; label?: string }[];
+  card?: { n: number; body?: string; buttons?: { label: string }[]; questions?: { header: string }[] } | null;
+  answer?: Record<string, unknown> | null;
+  feed?: { by: "you" | "orch"; text: string; card?: number }[];
+  history?: { n: number; closed: string; answer?: { button?: string; text?: string }; reports?: { text: string }[] }[];
 };
 
 /** Every GitHub write the fake gh recorded, oldest first. */
@@ -44,7 +46,7 @@ export function hostSessions(): { id: string; title: string }[] {
 export function store(): {
   items: Record<string, Item>;
   sessions: Record<string, { key?: string; role?: string }>;
-  watch?: string[];
+  feed?: { by: "you" | "orch"; text: string }[];
   instructions?: string | null;
 } {
   return JSON.parse(readFileSync(STORE, "utf8"));
@@ -87,7 +89,7 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   const origin = await signIn(page);
   await page.goto(`${origin}/plugins/${PLUGIN}/${desk}${link ? `?link=${link}` : ""}`);
   const frame = page.frameLocator(`iframe[title="${desk === "build" ? "Build desk" : "Review desk"}"]`);
-  await expect(frame.locator('[data-intake], [data-note-sheet], main').first()).toBeVisible({ timeout: 30_000 });
+  await expect(frame.locator('[data-desk-talk], main').first()).toBeVisible({ timeout: 30_000 });
   return { frame, errors };
 }
 

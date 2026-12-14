@@ -6,8 +6,8 @@ the end to end rig.
 ## `npm run e2e`
 
 Runs the page on a real aoe with the Build desk on and the Review desk set off in the plugin's
-settings: checks the off desk's page and commands, then takes one issue from the Build desk's
-New work box to a merged PR, checking what would have reached GitHub.
+settings: checks the off desk's page and commands, then takes one issue from a message on the
+Build desk's page to a merged PR, checking what would have reached GitHub.
 
 ```sh
 cd page-src && npm ci
@@ -31,11 +31,13 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   logs every write to `gh-writes.jsonl`. Nothing reaches GitHub.
 - Puts a stand-in `claude` on PATH. In the Build orchestrator's folder it runs
   `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
-  types and works through `aoe plugin call` and the fake gh. It sets the desk up as soon
-  as it starts, turns new work into a Start card, carries out each decision (take it,
-  dry-run each step, run it, with the PR body changed to follow a note), runs the start plan's
-  `aoe add` for real, and stands in for the work session by writing its `plan.json` and
-  `pr.json`. It purges a finished session as the purge event says. Elsewhere `claude`
+  types and works through `aoe plugin call`, the fake gh and the aoe CLI. It sets the desk up
+  as soon as it starts, answers each message on its feed (new work becomes an item and a
+  card with Start and Not now), and carries out each answer itself after a re-check: the
+  plan's `aoe add` for real, the PR opened with `gh api` (its body following the reply), the
+  merge with `gh pr merge --match-head-commit`, each reported on the item's feed. It stands in
+  for the work session by writing its `plan.json` and `pr.json`, and purges a finished session
+  as the purge event says. Elsewhere `claude`
   only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
   the container sandbox, and `DESK_NUDGE_GAP` shortens the pause between two messages to
   the orchestrator.
@@ -45,10 +47,11 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 
 The desktop project (1440x900) runs the whole flow: the Review desk's page saying it is off
 and its `review.state` refusing (only the *Build orchestrator* runs), then on the Build
-desk's page New work, Start (a session on a `build/` branch), Approve plan (the answer in
-the session's folder), Open PR with a note, Merge, then the item done and its session
-purged. The iPhone project (Chromium with iPhone 13 emulation) adds an issue by URL, writes
-a note in the sheet, sets the item aside with Not now and brings it back. `E2E_WEBKIT=1`
+desk's page a message, Start (a session on a `build/` branch), Approve plan (the answer in
+the session's folder), Open PR with a reply, a message about the item, Merge, then the item
+done with each card's record and its session purged. The iPhone project (Chromium with iPhone
+13 emulation) sends new work as a message with an issue URL, answers Not now with a reply (the
+orchestrator parks it and starts nothing) and sends a message about the item. `E2E_WEBKIT=1`
 adds the iPhone on WebKit where Playwright supports it.
 
 Output, all in `e2e-artifacts/` (gitignored): `videos/` (one per test), `screenshots/`,
