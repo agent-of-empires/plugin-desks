@@ -35,8 +35,25 @@ message from the page and an urgent event (a session's question file) wake it at
 failed creates or sessions in a row stop it until Retry. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, messages, items,
-cards, answers, sessions, page text, instructions, missing features), the desk's rules, card
-writing, the instructions and its memory.
+cards, answers, sessions, page text, instructions, missing features, small output), the desk's
+rules, card writing, the instructions and its memory.
+
+**Brief versions.** `desk_core/changes.py` keeps one entry per brief version, a few lines each in
+the brief's words (optionally for one desk only). The store records the version each session was
+given (`orch.briefVersion`; none means 1). At start the worker queues the entries since then for
+a briefed session and types one line asking it to run `<prefix>.events`, which returns them under
+`changes`; it does not send the brief again. A new session gets the whole brief. Every change
+that alters the brief adds an entry and raises the version.
+
+**Fresh orchestrator.** The page action `orch.fresh` (refused while paused or with no session)
+sets `orch.fresh` to `asked`; at its next Idle the session is told to finish its step, save its
+memory with `view.set` and run `<prefix>.orch.handover` (`told`, then `handed`). Once it handed
+over and is Idle again, or `HANDOVER_WAIT` (5 minutes) after it was told (twice that if it never
+was), the desk runs `aoe session archive` on it (a failed archive lists it for removal), drops
+it, and creates a new session (`starting`) that gets the full brief; `fresh` clears when that
+session runs its first command. Events that arrive meanwhile wait for the new session. A session
+the maintainer archives or removes by hand is replaced the same way. The page sees `orch.fresh`
+as `{state: handover | starting, at}`.
 
 **Sessions.** `<prefix>.session.plan` holds what the desk owns of a start (the item, project,
 title, branch and base, the brief filled from the role's template, the attach params) and an
@@ -99,7 +116,7 @@ text, card?}`, newest last, the last 30 kept.
 session?, answer?: {at, button?, answers?, text?}, takenAt?, closed, closedAt, reports: [{at,
 text}]}`, `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, `message`, Pause, Restore and Retry are accepted only
+**The origin guard.** `answer`, `undo`, `message`, Pause, Restore, Retry and Fresh orchestrator are accepted only
 with the host-set origin `dashboard`.
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
@@ -120,7 +137,7 @@ with Undo; then the item's conversation and message box, then its records.
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
-its on setting (`desk_<id>`) and its 13 commands to the manifest.
+its on setting (`desk_<id>`) and its 14 commands to the manifest.
 
 | Field | What |
 |---|---|

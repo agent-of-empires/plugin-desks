@@ -1,7 +1,16 @@
 # Contributing
 
 Unit tests and the page harness are in the README's Development section. This file covers
-the end to end rig.
+the orchestrator's brief and the end to end rig.
+
+## Changing the orchestrator's brief
+
+A running orchestrator is not sent its brief again after a plugin update; it gets the entries of
+`desk_core/changes.py` since the version it was given. So a change that alters what the brief
+says (`desk_core/orchestrator.py`, a desk's `prompts.py` rules or card writing) adds an entry
+there with the next version number: a few lines in the brief's own words, `{P}` for the command
+prefix, and the desk ids when it is about one desk only. Keep the brief short: say a thing once,
+and leave to the starter instructions what they already say.
 
 ## `npm run e2e`
 

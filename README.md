@@ -35,8 +35,8 @@ three with their desk, and pauses or resumes every orchestrator at once.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
-session cap, its batched messages and its Retry, its `<desk>.*` commands and its page state (the
-64 KiB page state cap is per desk). **What the desks share**: the disk floor and the GitHub
+session cap, its batched messages, its Retry and Fresh orchestrator, its `<desk>.*` commands and
+its page state (the 64 KiB page state cap is per desk). **What the desks share**: the disk floor and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
 ## The page
@@ -128,12 +128,12 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
 the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
-each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk has the same 13:
+each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk has the same 14:
 
 | Command | What it does |
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
-| `build.events` | What happened since the last read: `answers`, `messages`, session `events`, `notes`. Reading an answer closes its card and writes it into the card's session. |
+| `build.events` | What happened since the last read: `answers`, `messages`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Reading an answer closes its card and writes it into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), the desk's feed, disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory. |
 | `build.item.put` | Make or change an item: title, links, stage, note, context. |
@@ -143,6 +143,7 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
+| `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
 The Review desk's are the same under `review.`.
 
@@ -186,7 +187,18 @@ drafted issue to paste. It never posts it itself.
 
 Each orchestrator is one long-lived terminal session that the worker creates with `aoe add`
 (terminal view, its desk's group) and types short lines into when it is Idle. Its brief is the
-desk's rules and commands, your instructions and its memory from the last session.
+desk's rules and commands, your instructions and its memory from the last session. The brief
+asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
+listings, long files in parts) and to read the brief once.
+
+- **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
+  since the version it was given (`build.events` `changes`), not the whole brief again. A new
+  session gets the whole brief.
+- **Fresh orchestrator** (in the desk status details, with a confirm step): the desk asks the
+  orchestrator to finish its step and save its memory, and waits for `build.orch.handover` (or
+  5 minutes). Then it archives the session and starts a new one with the full brief and that
+  memory; the status shows *Handing over*, then *Starting*. Archiving or removing the session
+  yourself does the same, without the handover.
 
 - **Messages are batched**: "Desk: 1 answer, 2 messages, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM" about every 15 minutes, when it looks for new work. An answer, a
