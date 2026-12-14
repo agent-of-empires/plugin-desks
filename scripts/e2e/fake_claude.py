@@ -4,7 +4,8 @@
 It draws what aoe watches for (Claude's input box when idle, a spinner while working), reads
 each line the desk types and does what the brief asks, through `aoe plugin call`, the fake gh
 and the aoe CLI. On a fresh desk it saves the instructions at once. Each turn it reads the
-events: a message from the page gets a reply on its feed (new work becomes an item and a card),
+events: a message about an item gets a reply on its feed, and new work typed here ("New work: ...")
+becomes an item and a card,
 an answer is carried out with its own tools after a re-check (a work session started with a
 real `aoe add`, a PR opened and merged with gh) and reported on the item's feed, and a purge
 event purges the session. It also stands in for the work session: it writes the result files
@@ -129,6 +130,8 @@ def write_json(path, obj):
 
 # ---- one turn ---------------------------------------------------------------------------
 def turn(text):
+    if text.startswith("New work:"):
+        new_work(text[len("New work:"):].strip())
     if "build.brief" in text:
         desk("build.brief")
     st = desk("build.state")
@@ -159,18 +162,19 @@ def handle(out):
 
 
 def message(m):
-    """A message from the page: about an item, a reply on its feed; otherwise new work."""
-    text = m.get("text") or ""
-    if m.get("key"):
-        desk("build.item.update", {"key": m["key"], "text": f"Noted: {text[:200]}"})
-        return
+    """A message from the page, about an item: a reply on its feed."""
+    desk("build.item.update", {"key": m["key"], "text": f"Noted: {(m.get('text') or '')[:200]}"})
+
+
+def new_work(text):
+    """New work the maintainer typed in this session: its item, a line on its feed and a Start card."""
     n = re.search(r"#(\d+)|/issues/(\d+)", text)
     issue = int(n.group(1) or n.group(2)) if n else None
     put = desk("build.item.put", {"title": text[:80], "repo": REPO, **({"issue": issue} if issue else {}),
                                   "about": f"The maintainer asked for: {text[:200]}", "origin": "Your message",
                                   "now": "Nothing started yet.", "stage": "new"})
     key = put.get("key")
-    desk("build.item.update", {"text": f"On it: {key}, {text[:80].rstrip('.')}."})
+    desk("build.item.update", {"key": key, "text": f"On it: {key}, {text[:80].rstrip('.')}."})
     desk("build.card.put", {"key": key, "buttons": ["Start", "Not now"], "rec": "Start",
                             "body": f"Issue #{issue} in {REPO}. Start a work session on it?" if issue else
                             f"{text[:200]}\n\nStart a work session on it?"})

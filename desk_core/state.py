@@ -1,6 +1,6 @@
 """The page state pushed with ui.state.set: every item's summary in the orchestrator's order,
-the focused item in full (its context, its card, its conversation and its cards' records), the
-desk's conversation, kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
+the focused item in full (its context, its card, its conversation and its cards' records),
+kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
 import json
 
 from .card import summary as answer_line
@@ -109,8 +109,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         add_details(payload, order, focus_key, recent, limit, data.get("sessions"))
         return payload
     payload["items"] = [summary(it, {k: 80 for k in SHORT}) for it in order]
-    if payload.get("feed") and size(payload) > limit:
-        payload["feed"] = [{**x, "text": clip(x.get("text"), 400)} for x in payload["feed"][-8:]]
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
         payload["omitted"] += len(payload["items"]) - len(keep)

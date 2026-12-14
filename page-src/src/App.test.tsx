@@ -107,44 +107,12 @@ describe("the desk", () => {
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
 
-  it("the desk's conversation sits above the list, the last three shown, the older under a fold", async () => {
+  it("the list has no desk-wide conversation: messages go on an item", async () => {
     await setup(deskPayload());
-    const talk = screen.getByRole("region", { name: "Desk conversation" });
     const nav = screen.getByRole("navigation", { name: "Cards" });
-    expect(talk.compareDocumentPosition(within(nav).getByRole("region", { name: "Needs you" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const lines = [...talk.querySelectorAll("[data-feed]")];
-    expect(lines.map((l) => l.getAttribute("data-feed"))).toEqual(["you", "orch", "you", "orch", "orch"]);
-    expect(lines.at(-1)!.textContent).toContain("Two cards need you: w1 and w2.");
-    expect(lines[0].closest("details")!.open).toBe(false);
-    expect(within(talk).getByText("2 earlier")).toBeTruthy();
-    expect(lines[2].closest("details")).toBeNull();
-    expect(lines[3].textContent).toMatch(/^Orchestrator/);
-    expect(lines[2].textContent).toMatch(/^You/);
-  });
-
-  it("the desk's message box sends message with no key, and clears", async () => {
-    const t = await setup(deskPayload());
-    const box = screen.getByRole("textbox", { name: "Message the orchestrator" }) as HTMLTextAreaElement;
-    expect(box.placeholder).toBe("Ask for new work, a change, or anything else");
-    const send = within(box.closest("[data-message]") as HTMLElement).getByRole("button", { name: "Send" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    await t.user.type(box, "Look at the flaky CI");
-    await t.user.click(send);
-    expect(sent(t.calls, "message")).toEqual([{ text: "Look at the flaky CI" }]);
-    expect(box.value).toBe("");
-    // Enter sends on a desktop; Shift+Enter is a new line
-    await t.user.type(box, "one{Shift>}{Enter}{/Shift}two{Enter}");
-    expect(sent(t.calls, "message").at(-1)).toEqual({ text: "one\ntwo" });
-    expect(sent(t.calls, "answer")).toEqual([]);
-  });
-
-  it("the worker's refusal of a desk message shows under the box", async () => {
-    const p = deskPayload();
-    const t = await setup(p);
-    p.ctx = { ...p.ctx, rev: 4, msgs: { _: "Set the desk up with the orchestrator first." }, msgAt: { _: 1 } };
-    await act(() => t.store.poll());
-    const box = screen.getByRole("textbox", { name: "Message the orchestrator" });
-    expect(within(box.closest("[data-message]") as HTMLElement).getByText("Set the desk up with the orchestrator first.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Desk conversation" })).toBeNull();
+    expect(within(nav).queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Message the orchestrator" })).toBeNull();
   });
 
   it("warnings: a stopped orchestrator leads with Retry, then the rest", async () => {
@@ -211,7 +179,7 @@ describe("the desk", () => {
     await main().findByText(/three steps/);
     expect(sent(t.calls, "focus")).toEqual([]);
     expect((main().getByRole("button", { name: "Approve plan" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("textbox", { name: "Message the orchestrator" }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect((main().getByRole("textbox", { name: "Message the orchestrator about this item" }) as HTMLTextAreaElement).disabled).toBe(true);
   });
 
   it("keyboard: arrows move through the list", async () => {
@@ -408,6 +376,9 @@ describe("the card", () => {
     expect(main().getAllByText("Step 1 done; tests pass locally.").length).toBeGreaterThan(0);
     await t.user.type(main().getByRole("textbox", { name: "Message the orchestrator about this item" }), "Status?{Enter}");
     expect(sent(t.calls, "message")).toEqual([{ key: "w8", text: "Status?" }]);
+    // Enter sends on a desktop; Shift+Enter is a new line
+    await t.user.type(main().getByRole("textbox", { name: "Message the orchestrator about this item" }), "one{Shift>}{Enter}{/Shift}two{Enter}");
+    expect(sent(t.calls, "message").at(-1)).toEqual({ key: "w8", text: "one\ntwo" });
   });
 
   it("history: a done item's closed cards, newest first, each body folded, the answer and the reports", async () => {

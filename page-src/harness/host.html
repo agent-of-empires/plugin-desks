@@ -125,13 +125,13 @@ function message(q) {
   const p = D.payload;
   const text = String(q.text || "").trim();
   const k = q.key || "_";
-  if (!text) say(k, "Write a message first.");
+  if (!q.key) say(k, "A message goes on an item: open its card and write there.");
+  else if (!text) say(k, "Write a message first.");
   else if (text.length > 2000) say(k, "That message is too long.");
   else if (q.key && !D.full[q.key]) say(k, "That item is gone.");
   else {
     const e = { at: new Date().toISOString(), by: "you", text };
-    if (q.key) setItem(q.key, { feed: [...(D.full[q.key].feed || []), e].slice(-30), lastFeed: e.at });
-    else p.feed = [...(p.feed || []), e].slice(-30);
+    setItem(q.key, { feed: [...(D.full[q.key].feed || []), e].slice(-30), lastFeed: e.at });
   }
   p.ctx.rev += 1;
 }

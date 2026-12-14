@@ -224,8 +224,6 @@ export interface Payload {
   orch?: Orch;
   sessions?: DeskSession[];
   desk?: DeskSchema;
-  /** the desk-level conversation, oldest first */
-  feed?: FeedEntry[];
   /** only while the page shows the Instructions view */
   instructions?: Instructions;
   /** the focused item's media pick */

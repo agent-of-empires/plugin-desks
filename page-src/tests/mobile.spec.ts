@@ -1,5 +1,5 @@
-// The phone layout (390x844): the list is the home with the desk's conversation on top, a card
-// is its own view with Back, and a field that takes focus lifts clear of the keyboard.
+// The phone layout (390x844): the list is the home, a card is its own view with Back, and a
+// field that takes focus lifts clear of the keyboard.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
 import { actions, card, loaded, open, opened, pageFrame } from "./harness";
@@ -11,7 +11,8 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   const nav = frame.getByRole("navigation", { name: "Cards" });
   await expect(nav).toBeVisible();
   await expect(frame.getByRole("main", { name: "Desk home" })).toBeHidden();
-  await expect(nav.getByRole("region", { name: "Desk conversation" })).toBeInViewport();
+  await expect(nav.getByRole("region", { name: "Needs you" })).toBeInViewport();
+  await expect(nav.getByRole("region", { name: "Desk conversation" })).toHaveCount(0);
   await nav.locator('[data-key="w3"]').click();
   const main = await loaded(frame);
   await expect(nav).toBeHidden();
@@ -30,16 +31,17 @@ test("the session button sits in the card's top bar", async ({ page }) => {
 });
 
 test("Enter is a new line on a phone; Send sends", async ({ page }) => {
-  const { frame } = await open(page, PHONE);
-  const box = frame.getByRole("textbox", { name: "Message the orchestrator" });
+  const { frame } = await open(page, { ...PHONE, link: "w8" });
+  const main = await loaded(frame);
+  const box = main.getByRole("textbox", { name: "Message the orchestrator about this item" });
   await box.fill("one");
   await box.press("Enter");
   await box.pressSequentially("two");
   expect(await actions(page, "message")).toEqual([]);
-  const send = frame.locator('[data-message=""]').getByRole("button", { name: "Send" });
+  const send = main.locator('[data-message="w8"]').getByRole("button", { name: "Send" });
   expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await send.click();
-  await expect.poll(() => actions(page, "message")).toEqual([{ text: "one\ntwo" }]);
+  await expect.poll(() => actions(page, "message")).toEqual([{ key: "w8", text: "one\ntwo" }]);
 });
 
 test("a reply box that takes focus moves to the top of the card, clear of the keyboard", async ({ page }) => {

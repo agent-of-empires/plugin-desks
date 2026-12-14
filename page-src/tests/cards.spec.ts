@@ -113,25 +113,13 @@ for (const size of SIZES)
       expect(errors).toEqual([]);
     });
 
-    test(`${size.name} ${theme}: the desk's conversation above the list, and its message box`, async ({ page }) => {
+    test(`${size.name} ${theme}: the list starts with the cards, no desk-wide conversation`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...o, link: "w1" });
       await loaded(frame);
       const nav = await toList(frame, phone);
-      const talk = nav.getByRole("region", { name: "Desk conversation" });
-      const first = (await nav.getByRole("region", { name: "Needs you" }).boundingBox())!;
-      expect((await talk.boundingBox())!.y).toBeLessThan(first.y);
-      const shown = phone ? 2 : 3;
-      await expect(talk.locator("[data-feed]:visible")).toHaveCount(shown);
-      await expect(talk.locator("[data-feed]:visible").last()).toContainText("Two cards need you: w1 and w2.");
-      await talk.getByText(`${5 - shown} earlier`).click();
-      await expect(talk.locator("[data-feed]:visible")).toHaveCount(5);
-      const box = talk.getByRole("textbox", { name: "Message the orchestrator" });
-      await expect(box).toHaveAttribute("placeholder", "Ask for new work, a change, or anything else");
-      await box.fill("Look at the flaky CI on widgets.");
-      if (phone) await talk.getByRole("button", { name: "Send" }).click();
-      else await box.press("Enter");
-      await expect.poll(() => actions(page, "message")).toEqual([{ text: "Look at the flaky CI on widgets." }]);
-      await expect(talk.locator("[data-feed]").last()).toHaveText(/^You.*Look at the flaky CI on widgets\.$/);
+      await expect(nav.getByRole("region", { name: "Needs you" })).toBeVisible();
+      await expect(nav.getByRole("region", { name: "Desk conversation" })).toHaveCount(0);
+      await expect(nav.getByRole("textbox")).toHaveCount(0);
       const w = await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth);
       expect(w).toBeLessThanOrEqual(size.width);
       expect(errors).toEqual([]);

@@ -12,6 +12,9 @@ CHANGES = [
 - Keep output small: {P}.state {{"key"}} for one item, or pipe state through jq for the fields you need; capture at most 40 pane lines; cap greps and listings with head; read long files in parts; never cat your brief or the instructions.
 - Fresh orchestrator: when the maintainer asks for one, a desk message asks you to finish your step, save your memory with {P}.view.set, then run {P}.orch.handover {{}}. A new session takes over with the full brief.
 - The brief was shortened; nothing else changed in how the desk works.""", None),
+    (3, """\
+- The desk page has no desk-wide conversation any more. Messages from the page are about one item ("key"): answer on its feed.
+- New work reaches you here in your session or as a message on an item. {P}.item.update needs a "key" now; {P}.state no longer lists a desk feed.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import card as cards
 from . import commands, media, rules
-from .commands import ENDED, FEED_MAX, add_feed
+from .commands import ENDED, add_feed
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
 from .errors import CommandError
@@ -652,14 +652,17 @@ class Worker:
         self.push()
 
     def message(self, params):
-        """A message typed on the page: on the item's feed (or the desk's), and to the orchestrator at once."""
+        """A message typed on an item's card: on its feed, and to the orchestrator at once. The page has
+        no desk-wide box: new work goes to the orchestrator in its session or on an item."""
         key = str(params.get("key") or "")
         text = re.sub(r"\n{3,}", "\n\n", str(params.get("text") or "").strip())
         it = self.store.items.get(key) if key else None
         where = key or "_"
         if params.get("origin") != "dashboard":
             self.msg(where, not_signed_in(params, "Messages go"))
-        elif key and not it:
+        elif not key:
+            self.msg(where, "A message goes on an item: open its card and write there. Ask for new work in the orchestrator's session.")
+        elif not it:
             self.msg(where, "That item is gone.")
         elif not text:
             self.msg(where, "Write the message first.")
@@ -667,10 +670,9 @@ class Worker:
             self.msg(where, f"Nothing sent: at most {MESSAGE_MAX} characters ({len(text)} written).")
         else:
             at = iso(now())
-            add_feed(it.setdefault("feed", []) if it else self.store.data["feed"], {"at": at, "by": "you", "text": text})
-            if it:
-                it["lastFeed"] = at
-            self.event({"type": "message", **({"key": key, "title": it.get("title")} if it else {}), "text": text})
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text})
+            it["lastFeed"] = at
+            self.event({"type": "message", "key": key, "title": it.get("title"), "text": text})
         self.save()
         self.push()
 
@@ -712,8 +714,7 @@ class Worker:
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
-        extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema(),
-                 "feed": data["feed"][-FEED_MAX:]}
+        extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),

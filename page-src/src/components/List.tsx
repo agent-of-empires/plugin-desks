@@ -1,13 +1,11 @@
-// The left pane: the desk's conversation with the orchestrator and its message box, then the
-// items by group, one compact row each; In progress is split by stage. The selected row is a soft
-// filled pill, as in aoe's sidebar.
+// The left pane: the items by group, one compact row each; In progress is split by stage. The
+// selected row is a soft filled pill, as in aoe's sidebar. Messages go on an item, in its card.
 import clsx from "clsx";
 import { ChevronRight, House } from "lucide-react";
 import { GROUPS, HOME, homeOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { SetUp } from "./SetUp";
-import { Feed, MessageBox } from "./Talk";
 import { Note } from "./ui";
 
 /** The row's chip: Sent for an answer the orchestrator has not read, and Dropped. */
@@ -85,24 +83,6 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
         </span>
       </button>
     </li>
-  );
-}
-
-/** The desk's conversation with the orchestrator, the last few lines, and its message box. */
-function DeskTalk({ d }: { d: Desk }) {
-  const p = d.s.payload;
-  const phone = usePhone();
-  if (!p) return null;
-  return (
-    <section aria-label="Desk conversation" data-desk-talk className="mb-3 space-y-2 rounded-lg border border-surface-700 bg-surface-900 p-2">
-      <Feed d={d} l={p.feed} id="desk" shown={phone ? 2 : 3} label="Conversation" />
-      <MessageBox
-        d={d}
-        label="Message the orchestrator"
-        placeholder="Ask for new work, a change, or anything else"
-        refusal={p.ctx?.msgs?.["_"]}
-      />
-    </section>
   );
 }
 
@@ -197,7 +177,6 @@ function Items({ d }: { d: Desk }) {
 export function ListPane({ d, className }: { d: Desk; className?: string }) {
   return (
     <nav aria-label="Cards" className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
-      <DeskTalk d={d} />
       <Items d={d} />
     </nav>
   );

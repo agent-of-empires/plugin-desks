@@ -35,7 +35,7 @@ def empty():
         "status": {"lastPass": None},
         "focus": None,
         "recent": [],
-        "feed": [],       # the desk's conversation: the maintainer's messages and the orchestrator's answers
+        "feed": [],       # the desk's old conversation, from before the page dropped it: kept, not shown
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],

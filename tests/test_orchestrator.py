@@ -431,8 +431,9 @@ class Commands(Desk):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
         st = commands.run(self.w, "build.state", {})
         self.assertEqual((st["projects"][0]["repo"], st["pending"]), (REPO, 1))
-        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge", "feed"):
+        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge"):
             self.assertIn(k, st)
+        self.assertNotIn("feed", st)
 
 
 class StoreState(unittest.TestCase):

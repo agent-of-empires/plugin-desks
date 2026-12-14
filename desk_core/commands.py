@@ -20,7 +20,7 @@ BRANCH = re.compile(r"^(?!/|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
 STAGE_MAX = 40
-FEED_MAX, LINE_MAX = 30, 1000  # an item's (and the desk's) feed: its last 30 lines, each at most 1000 characters
+FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
 CONTEXT_MAX = {"about": 1200, "origin": 400, "now": 400}
 SETTING_UP = ("the desk is not set up yet: ask the maintainer how they want it to work, as your brief says, "
@@ -109,7 +109,7 @@ def state(w, p):
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
-        "items": items, **({"hidden": hidden} if hidden else {}), "feed": data["feed"][-10:],
+        "items": items, **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
         "purge": w.to_purge(), "disk": w.disk(), "github": {"quota": w.gh.rate or None},
@@ -295,12 +295,11 @@ def add_feed(feed, entry):
 
 def update_item(w, p):
     """A line on an item's feed (with "card", a report on what was done about that card, kept on
-    its record too), or with no key on the desk's feed: an answer to a message, progress, a result."""
+    its record too): an answer to a message, progress, a result. The page shows no desk-wide feed."""
+    if not p.get("key"):
+        raise CommandError("key: the page shows feeds on items only; post on the item (make one with item.put for new work)")
     text = feed_line(p.get("text"))
     at = w.iso_now()
-    if not p.get("key"):
-        add_feed(w.store.data["feed"], {"at": at, "by": "orch", "text": text})
-        return {"ok": True, "feed": len(w.store.data["feed"])}
     item = w.item(p)
     n = None
     if p.get("card") is not None:

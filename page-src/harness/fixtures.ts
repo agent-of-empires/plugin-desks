@@ -1,7 +1,7 @@
 // Page payloads as desk_core builds them for the redesigned desks, with Build desk data:
 // summaries for every item, and the full item for whichever one the page focuses. Shared by
 // the Playwright harness and Vitest.
-import type { DeskSchema, FeedEntry, Item, Media, Orch, Payload } from "../src/types";
+import type { DeskSchema, Item, Media, Orch, Payload } from "../src/types";
 
 export const PLUGIN = "dev.njbrake.desks";
 export const R = "acme/widgets";
@@ -264,15 +264,6 @@ export const FULL: Record<string, Item> = {
 // a full item's lastFeed is its newest feed line, as in its summary
 for (const it of Object.values(FULL)) if (it.feed?.length) it.lastFeed = it.feed[it.feed.length - 1].at;
 
-/** The desk's conversation with the orchestrator, oldest first. */
-export const DESK_FEED: FeedEntry[] = [
-  { at: "2026-12-10T11:00:00Z", by: "you", text: "Look at the open theme issues first." },
-  { at: "2026-12-10T11:02:00Z", by: "orch", text: "Will do: #74 first, then #71." },
-  { at: "2026-12-10T12:30:00Z", by: "you", text: "Retry flaky sandbox image pulls, three times with a backoff." },
-  { at: "2026-12-10T12:31:00Z", by: "orch", text: "Added it as **w9**; I write its plan next." },
-  { at: "2026-12-10T13:00:00Z", by: "orch", text: "Two cards need you: w1 and w2." },
-];
-
 /** The demo card's media pick: an image, a video with its frame, a file. */
 export const MEDIA: Record<string, Media> = {
   w3: {
@@ -325,7 +316,6 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
       { id: "orch-2", title: "Build orchestrator", role: "orchestrator", state: "idle" },
     ],
     desk: structuredClone(DESK),
-    feed: structuredClone(DESK_FEED),
     ...(f && MEDIA[f.key] ? { media: structuredClone(MEDIA[f.key]) } : {}),
   };
 }
@@ -338,14 +328,11 @@ export function payloadFor(name: PayloadName): Payload {
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w4", "w5", "w8", "w9", "w10", "w11", "w12"]);
   if (name === "empty") {
-    const p = deskPayload(null, 1, "idle", []);
-    p.feed = [];
-    return p;
+    return deskPayload(null, 1, "idle", []);
   }
   if (name === "setup") {
     const p = deskPayload(null, 1, "idle", []);
     p.ctx!.setup = true;
-    p.feed = [];
     return p;
   }
   if (name === "paused") {
@@ -403,7 +390,6 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
   p.items = Object.values(REVIEW_FULL).map(summary);
   p.focus = focus && REVIEW_FULL[focus] ? structuredClone(REVIEW_FULL[focus]) : null;
   p.desk = structuredClone(REVIEW);
-  p.feed = [];
   p.sessions = [];
   return p;
 }

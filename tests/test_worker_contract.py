@@ -223,23 +223,14 @@ class WorkerContract(unittest.TestCase):
         self.idle(host, "orch-1")
         self.said(host, lambda m: m.startswith("You are the build desk orchestrator. Run"))
 
-        # a message from the page: a socket one is refused; a dashboard one shows on the desk's
-        # feed and wakes the orchestrator at once
-        self.act(host, "message", text="Add a thing to the widget list.", origin="socket")
-        self.page(host, lambda p: "dashboard" in p["ctx"]["msgs"].get("_", ""))
-        self.idle(host, "orch-1")
-        mark = len(host.lines)
-        self.act(host, "message", text="Add a thing to the widget list, issue 17.")
-        self.told(host, lambda m: "Desk: 1 message" in m, mark)  # alone, or after a refresh
-        host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "page"
-                  and [f["by"] for f in m["params"]["payload"].get("feed") or []] == ["you"], since=mark)
-        (msg,) = host.command("build.events", {}, "h-ev")["messages"]
-        self.assertEqual(msg["text"], "Add a thing to the widget list, issue 17.")
+        # new work came in the orchestrator's session: it makes the item, says so on the item's feed
+        # (the page shows no desk feed) and asks on a card
         put = host.command("build.item.put", {"title": "Add a thing", "repo": REPO, "issue": 17,
                                               "about": "Grace wants a thing added to the widget list.",
                                               "origin": "Your message", "now": "Nothing started yet."}, "h-item")
         self.assertEqual(put["key"], "w1")
-        self.assertTrue(host.command("build.item.update", {"text": "On it: w1."}, "h-reply")["ok"])
+        self.assertFalse(host.command("build.item.update", {"text": "On it: w1."}, "h-desk")["ok"])
+        self.assertTrue(host.command("build.item.update", {"key": "w1", "text": "On it: w1."}, "h-reply")["ok"])
         put = host.command("build.card.put", {"key": "w1", "body": "Start it in a work session?",
                                               "buttons": ["Start", "Not now"], "rec": "Start"}, "h-put")
         self.assertTrue(put["ok"], put)
@@ -247,11 +238,24 @@ class WorkerContract(unittest.TestCase):
         p = self.page(host, lambda p: ((p.get("focus") or {}).get("card") or {}).get("n") == 1)
         self.assertEqual(p["focus"]["context"]["about"], "Grace wants a thing added to the widget list.")
         self.assertEqual(p["focus"]["card"]["buttons"], [{"label": "Start", "rec": True}, {"label": "Not now"}])
-        self.assertEqual([(f["by"], f["text"]) for f in p["feed"]],
-                         [("you", "Add a thing to the widget list, issue 17."), ("orch", "On it: w1.")])
+        self.assertNotIn("feed", p)
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
                   and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
+
+        # a message about the item: a socket one is refused; a dashboard one shows on its feed and
+        # wakes the orchestrator at once
+        self.act(host, "message", key="w1", text="Issue 17 has the details.", origin="socket")
+        self.page(host, lambda p: "dashboard" in p["ctx"]["msgs"].get("w1", ""))
+        self.idle(host, "orch-1")
+        mark = len(host.lines)
+        self.act(host, "message", key="w1", text="Issue 17 has the details.")
+        self.told(host, lambda m: "Desk: 1 message" in m, mark)  # alone, or after a refresh
+        host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "page"
+                  and [f["by"] for f in (m["params"]["payload"].get("focus") or {}).get("feed") or []] == ["orch", "you"],
+                  since=mark)
+        (msg,) = host.command("build.events", {}, "h-ev")["messages"]
+        self.assertEqual((msg["key"], msg["text"]), ("w1", "Issue 17 has the details."))
 
         # the answer: the button and the reply go to the orchestrator at once
         self.idle(host, "orch-1")

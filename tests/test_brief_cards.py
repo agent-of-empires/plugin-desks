@@ -29,7 +29,7 @@ class Briefs(Case):
                          "how to post, is in the desk instructions", "post only what the maintainer approved",
                          "First re-check what it depends on", "write a new card and ask again",
                          f'{did}.item.update {{"key", "card": its number, "text"}}', "Code attaches no meaning to an option",
-                         '["Done", "Can\'t do it"]', "New work is a message", f"{did}.events"):
+                         '["Done", "Can\'t do it"]', "New work reaches you here in your session or as a message on an item", f"{did}.events"):
                 self.assertIn(want, text, (did, want))
 
     def test_the_starters_hold_the_defaults_the_guards_enforced_as_instructions(self):

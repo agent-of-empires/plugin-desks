@@ -1,11 +1,11 @@
 // End to end on a real aoe: the Review desk is set off in the plugin's settings and its page
-// says so; on the Build desk's page a message to the orchestrator becomes a merged PR. The fake
+// says so; on the Build desk new work typed in the orchestrator's session becomes a merged PR. The fake
 // orchestrator (scripts/e2e/fake_claude.py) writes each card, carries out each answer with gh and
 // aoe itself and reports it on the item's feed; the work session starts with a real `aoe add`.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, until, writes } from "./rig";
+import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
@@ -38,21 +38,21 @@ test("the Review desk, set off in the plugin's settings: its page says so and it
   expect(errors).toEqual([]);
 });
 
-test("a message becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
+test("new work from the session becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   // its own page: no switcher between desks
   await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
 
-  // new work is a message to the orchestrator; it answers on the desk's conversation and asks
-  const talk = frame.getByRole("region", { name: "Desk conversation" });
-  await talk.getByRole("textbox", { name: "Message the orchestrator" }).fill("Fix #7, the widget color on resize.");
-  await talk.getByRole("button", { name: "Send" }).click();
+  // the list has no desk-wide conversation: new work is asked in the orchestrator's session; it
+  // answers on the item's feed and asks on a card
+  await expect(frame.getByRole("region", { name: "Desk conversation" })).toHaveCount(0);
+  tellOrchestrator("New work: Fix #7, the widget color on resize.");
   const asked = await card(1, "a Start card");
   expect(asked.card?.buttons?.map((b) => b.label)).toEqual(["Start", "Not now"]);
-  await expect(talk).toContainText("On it: w1");
   await openItem(frame);
-  const context = frame.getByRole("main", { name: "Card" }).getByRole("region", { name: "Context" });
-  await expect(context).toContainText("The maintainer asked for: Fix #7");
+  const main = frame.getByRole("main", { name: "Card" });
+  await expect(main.getByRole("region", { name: "Context" })).toContainText("The maintainer asked for: Fix #7");
+  await expect(main.getByRole("region", { name: "Conversation" })).toContainText("On it: w1");
   await shot(page, "desktop-1-start");
 
   // Start: a real aoe session on its own build/ branch, its plan back as a question card

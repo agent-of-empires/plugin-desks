@@ -46,10 +46,17 @@ export function hostSessions(): { id: string; title: string }[] {
 export function store(): {
   items: Record<string, Item>;
   sessions: Record<string, { key?: string; role?: string }>;
-  feed?: { by: "you" | "orch"; text: string }[];
+  orch: { session?: string | null };
   instructions?: string | null;
 } {
   return JSON.parse(readFileSync(STORE, "utf8"));
+}
+
+/** A line typed to the orchestrator in its own session (aoe send), as the maintainer asks for new work. */
+export function tellOrchestrator(text: string) {
+  const sid = store().orch.session;
+  expect(sid, "the orchestrator has a session").toBeTruthy();
+  rigSh(`aoe send ${sid} '${text.replace(/'/g, "'\\''")}'`);
 }
 
 export function item(key: string): Item | undefined {
@@ -89,7 +96,7 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   const origin = await signIn(page);
   await page.goto(`${origin}/plugins/${PLUGIN}/${desk}${link ? `?link=${link}` : ""}`);
   const frame = page.frameLocator(`iframe[title="${desk === "build" ? "Build desk" : "Review desk"}"]`);
-  await expect(frame.locator('[data-desk-talk], main').first()).toBeVisible({ timeout: 30_000 });
+  await expect(frame.locator('nav[aria-label="Cards"], main').first()).toBeVisible({ timeout: 30_000 });
   return { frame, errors };
 }
 
