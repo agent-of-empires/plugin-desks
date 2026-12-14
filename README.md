@@ -138,9 +138,28 @@ optional note and are relayed like an answer.
 item's feed (`build.item.update`), shown on the item newest first, the last 30 kept. They never
 ask for a click.
 
+**Context.** Every card opens with its item's context, above the ask: what the work is and
+why, where it came from (your New work text, an issue, a PR, a session handed over) with its
+link, and what is happening now, with each session's aoe status and the last three updates.
+The orchestrator writes it before the item's first card (a card is refused until it does) and
+keeps it current; on the Review desk the origin is the PR's author and link. It folds, and
+stays folded on that item while the page is open. An item from before shows no context until
+its next card.
+
+**HTML in cards.** Bodies, the context, option texts and shown texts mix Markdown with a short
+list of HTML tags: folds (`details`, `summary`), tables, `kbd`, `mark`, `code`, `pre`, `sub`,
+`sup`, lists, quotes, `h3`/`h4` and a callout (`<div class="callout" data-tone="info|warn|danger">`
+or `<aside data-tone>`). A sanitizer (rehype-sanitize, with an explicit schema) removes
+everything else: scripts, styles, classes, ids, handlers, forms and buttons, frames, SVG.
+Images show as their alt text and links do not open. Bodies quote GitHub text written by
+anyone, and a click on this page counts as yours, so markup can never run, add a control or sit
+over the card's buttons; those stay drawn by the page, outside the body. A body with folds shows
+whole; one without is cut at about 600 characters under "more". Folds remember their state per
+card while the page is open.
+
 Every word a card says is the orchestrator's: the page shows only the item's link and title,
 its stage, the head a decision is bound to, the card's state (Queued, Working, Failed with the
-guard's words verbatim), the orchestrator's body, the questions or a task's steps, the media
+guard's words verbatim), the item's context, the orchestrator's body, the questions or a task's steps, the media
 pick, the shown text a decision posts and the buttons the card offers. A click only records your decision; the
 orchestrator takes it and carries it out through the desk's guarded commands.
 

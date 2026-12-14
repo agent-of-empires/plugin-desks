@@ -61,7 +61,13 @@ a one-line `sessions.message.send`.
 **Items and cards.** An item is any job the desk follows (a work item, a PR under review, a
 release, a CI rerun, research). It needs a title; repo, issue, PR, branch and link are
 optional, and the repo need not be watched. `<prefix>.item.put` creates one (no key) or changes
-it. `<prefix>.item.end {key, as: done | dropped, why}` ends one that has no open card, no decision
+it, and writes its context: `about` (what the work is and why), `origin` (a string or `{text,
+url}`) and `now` (what is happening), Markdown and the page's HTML, at most 1200, 400 and 400
+characters. `<prefix>.card.put` takes the same three and refuses a card while the item has no
+`about` or `origin` (a shape guard; cards code writes are not checked). New work from the page
+gets its origin from the text; the Review desk fills a card's origin from the PR's or issue's
+author and link and asks for `about` when it writes a card from a draft or a merge body.
+`<prefix>.item.end {key, as: done | dropped, why}` ends one that has no open card, no decision
 and no open PR (read now), and lists its sessions for purge.
 
 **Several PRs.** `desk_core.prs` keeps an item's PRs. An item from before keeps its one PR in its
@@ -215,7 +221,12 @@ variant, aside, ticks, ticked, on_note, form}], ticks: [{id, label, name, text, 
 `updates: [{at, text}]` and `history: [{kind, n, action, label, choice, note, result, at}]`, and `card.targets: [{label, url?,
 text?, head7?}]` (what the card acts on: the PR it names when the item has several, each branch
 or PR of a stack, the issue a comment goes on) and `prs: [{label, url?, base?, state?, draft?}]`
-(the item's PRs, when it has several); a decision and a history entry
+(the item's PRs, when it has several), and `context: {about?, origin?, originUrl?, now?,
+sessions?: [{id, role?, status?}]}` (the item's context with each session's last aoe status;
+absent for an item from before). Text the page renders as Markdown (a body, the context, an
+option's text, a Markdown shown text, the instructions) goes through rehype-raw and
+rehype-sanitize with `page-src/src/sanitize.ts`'s schema: only its tags and attributes survive;
+a `details` fold's open state is kept in the page's `open` state per card; a decision and a history entry
 keep the `label` of the button clicked. The payload also lists `sessions` (a session at work
 with no card yet is `pending`: the page gives it a row in In progress) and, for a desk with skip
 kinds, `skips: [{key, repo, kind, num, reason}]`. A click sends `decide {key, action, choice?,
