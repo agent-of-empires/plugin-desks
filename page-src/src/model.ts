@@ -439,6 +439,8 @@ export function reducer(s: DeskState, a: Action): DeskState {
           if (k.startsWith("msg:")) continue; // a message box is busy while its call is out
           if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
+          } else if (k === "fresh") {
+            if (said(k) || old || p.orch?.fresh) delete busy[k];
           } else if (k === "pause") {
             if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
           } else {
@@ -508,6 +510,8 @@ export function deskStatus(p: Payload | null): DeskStatus {
   const paused = p.ctx?.paused;
   if (o.status === "blocked") return { tone: "err", label: "Stopped", sub: "needs Retry" };
   if (paused) return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
+  if (o.fresh?.state === "handover") return { tone: "busy", label: "Handing over", sub: "to a fresh orchestrator" };
+  if (o.fresh?.state === "starting") return { tone: "busy", label: "Starting", sub: "a fresh orchestrator" };
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };

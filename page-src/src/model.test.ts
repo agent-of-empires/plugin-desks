@@ -210,6 +210,22 @@ describe("fullOf", () => {
     expect(s.busy.w2).toBeUndefined();
     expect(s.busy["msg:"]).toBeDefined();
   });
+  it("Fresh orchestrator stays busy until the handover shows, or the worker says why not", () => {
+    let s = withPayload(deskPayload());
+    s = reducer(s, { type: "busy", key: "fresh", busy: { at: Date.now(), action: "fresh" } });
+    s = withPayload(deskPayload(null, 2), s);
+    expect(s.busy.fresh).toBeDefined();
+    const p = deskPayload(null, 3);
+    p.orch = { ...p.orch, fresh: { state: "handover", at: "2026-12-10T14:00:00Z" } };
+    s = withPayload(p, s);
+    expect(s.busy.fresh).toBeUndefined();
+    s = reducer(s, { type: "busy", key: "fresh", busy: { at: Date.now(), action: "fresh" } });
+    const q = deskPayload(null, 4);
+    q.ctx!.msgs = { fresh: "Resume the desk first." };
+    q.ctx!.msgAt = { fresh: 9 };
+    s = withPayload(q, s);
+    expect(s.busy.fresh).toBeUndefined();
+  });
 });
 
 describe("an answer's params", () => {
@@ -266,6 +282,13 @@ describe("words", () => {
     expect(deskStatus(payloadFor("warnings")).label).toBe("Stopped");
     expect(deskStatus(payloadFor("paused")).label).toBe("Paused");
     expect(deskStatus(payloadFor("thinking")).label).toBe("Orchestrator thinking");
+  });
+  it("says a fresh orchestrator is handing over, then starting", () => {
+    const p = deskPayload(null, 1, "thinking");
+    p.orch = { ...p.orch, fresh: { state: "handover", at: "2026-12-10T14:00:00Z" } };
+    expect(deskStatus(p)).toEqual({ tone: "busy", label: "Handing over", sub: "to a fresh orchestrator" });
+    p.orch = { status: "starting", session: null, fresh: { state: "starting", at: "2026-12-10T14:00:00Z" } };
+    expect(deskStatus(p)).toEqual({ tone: "busy", label: "Starting", sub: "a fresh orchestrator" });
   });
   it("sums up the home", () => {
     const h = homeOf(deskPayload());

@@ -168,6 +168,8 @@ export interface Orch {
   queued?: boolean;
   failure?: Failure | null;
   blocked?: boolean;
+  /** Fresh orchestrator: the session hands over, then a new one starts */
+  fresh?: { state: "handover" | "starting"; at: string } | null;
 }
 
 export interface DeskSession {

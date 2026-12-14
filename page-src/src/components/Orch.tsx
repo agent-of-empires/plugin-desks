@@ -1,6 +1,6 @@
 // The orchestrator's part of the page: the top bar.
 import clsx from "clsx";
-import { FileText, Info, LoaderCircle, Pause, Play } from "lucide-react";
+import { FileText, Info, LoaderCircle, Pause, Play, RotateCcw } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { age, deskStatus, deskTitle, when } from "../model";
 import type { Desk } from "../useDesk";
@@ -26,9 +26,11 @@ const SHORT: Record<string, string> = {
 /** The top bar, with no visible title (aoe titles the page above it; the heading is for
  *  screen readers). At the left, what the desk is doing now (its details, Retry when it
  *  stopped, behind a click) and how many cards need you; at the right one toolbar: Pause,
- *  Instructions and Open orchestrator. The warnings that need you are the banner under it. */
+ *  Instructions and Open orchestrator. The warnings that need you are the banner under it.
+ *  The details hold Fresh orchestrator, with a confirm step. */
 export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const statusRef = useRef<HTMLButtonElement>(null);
   // a desk that is off has no status, Needs you or toolbar
   const shown = !d.s.off;
@@ -47,6 +49,8 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const { g } = d;
   const parked = g.done.length;
   const stopped = o?.status === "blocked";
+  const fresh = o?.fresh;
+  const freshMsg = d.s.msgs.fresh || p?.ctx?.msgs?.fresh;
   // a phone has room for icons only: each keeps its name for touch and screen readers
   const phoneBtn = "max-sm:w-11 max-sm:px-0";
   const need = g.need.length;
@@ -141,7 +145,18 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
         </div>
       )}
       {p && (
-        <Popover anchor={statusRef} open={open} onClose={() => setOpen(false)} label="Desk status" id="orch-gen" align="start" className="w-[24rem] gap-2 p-3">
+        <Popover
+          anchor={statusRef}
+          open={open}
+          onClose={() => {
+            setOpen(false);
+            setConfirm(false);
+          }}
+          label="Desk status"
+          id="orch-gen"
+          align="start"
+          className="w-[24rem] gap-2 p-3"
+        >
           <p className="m-0 font-medium">
             {st.label}
             {st.sub ? ` ${st.sub}` : ""}
@@ -158,6 +173,52 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
           )}
           {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers and messages wait for it.</p>}
           <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
+          <div data-fresh className="flex flex-col gap-2 border-t border-surface-700 pt-2">
+            {fresh ? (
+              <p className="m-0 text-text-secondary" role="status">
+                {fresh.state === "handover"
+                  ? "Handing over: the orchestrator finishes its step and saves its memory, then a new session takes over."
+                  : "Starting a fresh orchestrator with the full brief."}
+              </p>
+            ) : confirm ? (
+              <>
+                <p className="m-0">
+                  Start a fresh orchestrator? This one finishes its step and saves its memory; then it is archived and a new
+                  session starts with the full brief.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    small
+                    main
+                    onClick={() => {
+                      setConfirm(false);
+                      void d.freshOrch();
+                    }}
+                  >
+                    Start fresh
+                  </Button>
+                  <Button small onClick={() => setConfirm(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-start gap-2">
+                <p className="m-0 flex-1 text-text-secondary">A new session with the full brief, when this one's context is full.</p>
+                <Button
+                  small
+                  disabled={d.ro || !d.s.connected || !o?.session || !!paused}
+                  pending={d.s.busy.fresh ? "sending" : false}
+                  title={paused ? "Resume the desk first" : !o?.session ? "No orchestrator session now" : undefined}
+                  onClick={() => setConfirm(true)}
+                >
+                  <RotateCcw size={13} aria-hidden />
+                  Fresh orchestrator
+                </Button>
+              </div>
+            )}
+            {freshMsg && <Msg>{freshMsg}</Msg>}
+          </div>
           {footer}
         </Popover>
       )}

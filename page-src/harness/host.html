@@ -189,6 +189,15 @@ function onRequest({ data: m }) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
         p.ctx.rev += 1;
       }
+      if (m.params.method === "orch.fresh" && p && !H.freshRefused) {
+        p.orch = { ...p.orch, fresh: { state: "handover", at: new Date().toISOString() } };
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "orch.fresh" && p && H.freshRefused) {
+        p.ctx.msgs = { ...(p.ctx.msgs || {}), fresh: H.freshRefused };
+        p.ctx.msgAt = { ...(p.ctx.msgAt || {}), fresh: Date.now() / 1000 };
+        p.ctx.rev += 1;
+      }
       if (m.params.method === "desk.pause" && p) {
         p.ctx.paused = m.params.params.paused ? "2026-12-10T14:05:00Z" : null;
         p.ctx.rev += 1;
