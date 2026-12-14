@@ -119,3 +119,28 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
 });
+
+test("the card list: dragged wider and hidden, the worker keeps both across a reload", async ({ page }) => {
+  const { frame, errors } = await openDesk(page);
+  const nav = frame.getByRole("navigation", { name: "Cards" });
+  const edge = frame.getByRole("separator", { name: "Resize the card list" });
+  const before = (await nav.boundingBox())!.width;
+  const b = (await edge.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => store().listLayout?.listWidth ?? 0, { timeout: 15_000 }).toBeGreaterThan(before + 100);
+  const saved = store().listLayout!.listWidth!;
+  await page.reload();
+  await expect.poll(async () => Math.round((await nav.boundingBox())?.width ?? 0), { timeout: 30_000 }).toBe(saved);
+  await nav.getByRole("button", { name: "Hide the card list" }).click();
+  await expect.poll(() => store().listLayout?.listCollapsed, { timeout: 15_000 }).toBe(true);
+  await page.reload();
+  await expect(frame.getByRole("button", { name: "Show the card list" })).toBeVisible({ timeout: 30_000 });
+  await expect(nav).toBeHidden();
+  await shot(page, "desktop-6-list-hidden");
+  await frame.getByRole("button", { name: "Show the card list" }).click();
+  await expect.poll(() => store().listLayout?.listCollapsed, { timeout: 15_000 }).toBe(false);
+  expect(errors).toEqual([]);
+});

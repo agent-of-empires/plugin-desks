@@ -40,6 +40,7 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "listFolds": {},
+        "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }
 
 

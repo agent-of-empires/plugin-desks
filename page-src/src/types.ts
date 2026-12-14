@@ -206,6 +206,8 @@ export interface PayloadCtx {
   setup?: boolean;
   maintainer?: string | null;
   folds?: Record<string, boolean>;
+  /** the card list's width (px) and hidden state on a desktop, as last left */
+  layout?: { listWidth?: number; listCollapsed?: boolean };
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
 }

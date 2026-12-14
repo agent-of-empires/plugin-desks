@@ -190,6 +190,85 @@ describe("the desk", () => {
   });
 });
 
+describe("the card list's layout", () => {
+  const sep = () => screen.getByRole("separator", { name: "Resize the card list" });
+  const nav = () => screen.getByRole("navigation", { name: "Cards", hidden: true });
+
+  it("Hide and Show: the strip counts what needs you, and the worker keeps it", async () => {
+    const t = await setup(deskPayload());
+    const need = within(screen.getByRole("region", { name: "Needs you" })).getAllByRole("listitem").length;
+    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
+    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
+    expect(nav().className).toContain("min-[720px]:hidden");
+    expect(screen.queryByRole("separator")).toBeNull();
+    const show = screen.getByRole("button", { name: "Show the card list" });
+    expect(show.parentElement!.querySelector("[data-rail-need]")!.textContent).toBe(`Needs you: ${need}`);
+    await t.user.click(show);
+    expect(sent(t.calls, "layout.set").at(-1)).toEqual({ listWidth: null, listCollapsed: false });
+    expect(nav().className).not.toContain("min-[720px]:hidden");
+    expect(sep()).toBeTruthy();
+  });
+
+  it("the edge resizes from the keyboard, saved once the steps stop, and never moves the selection", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w1.title!);
+    sep().focus();
+    expect(sep().getAttribute("aria-valuemin")).toBe("224");
+    expect(sep().getAttribute("aria-valuemax")).toBe(String(Math.round(window.innerWidth / 2)));
+    await t.user.keyboard("{ArrowRight}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("240");
+    await t.user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("304");
+    await t.user.keyboard("{ArrowLeft}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("288");
+    expect(nav().style.getPropertyValue("--list-w")).toBe("288px");
+    expect(main().getByText(FULL.w1.title!)).toBeTruthy(); // the arrows stayed on the edge
+    expect(sent(t.calls, "layout.set")).toEqual([]);
+    await act(() => new Promise((r) => setTimeout(r, 350)));
+    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: 288, listCollapsed: false }]);
+    await t.user.keyboard("{End}");
+    expect(sep().getAttribute("aria-valuenow")).toBe(String(Math.round(window.innerWidth / 2)));
+    await t.user.keyboard("{Home}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("224");
+    await t.user.dblClick(sep());
+    expect(nav().style.getPropertyValue("--list-w")).toBe("");
+    sep().focus();
+    await t.user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+  });
+
+  it("[ hides and shows the list, except while typing", async () => {
+    const t = await setup(deskPayload("w8"), { link: "w8" });
+    await act(() => t.store.poll());
+    const box = await main().findByRole("textbox", { name: "Message the orchestrator about this item" });
+    await t.user.type(box, "[[x]");
+    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
+    expect((box as HTMLTextAreaElement).value).toBe("[x]");
+    (document.activeElement as HTMLElement).blur();
+    await t.user.keyboard("[[");
+    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+    await t.user.keyboard("[[");
+    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
+    expect(sent(t.calls, "layout.set").map((l) => l.listCollapsed)).toEqual([true, false]);
+  });
+
+  it("opens as the worker kept it", async () => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx, layout: { listWidth: 300, listCollapsed: true } };
+    await setup(p);
+    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+    expect(nav().style.getPropertyValue("--list-w")).toBe("300px");
+    expect(nav().className).toContain("w-[min(var(--list-w),50vw)]");
+  });
+
+  it("read-only: the list still hides, nothing is saved", async () => {
+    const t = await setup(deskPayload(), { readOnly: true });
+    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
+    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+    expect(sent(t.calls, "layout.set")).toEqual([]);
+  });
+});
+
 describe("the card", () => {
   it("questions: the context, the body, the form with the recommended option first, a reply box and one Submit", async () => {
     await openCard("w1");

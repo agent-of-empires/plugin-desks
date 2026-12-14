@@ -8,7 +8,7 @@ import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
-import { ListPane } from "./components/List";
+import { ListColumn } from "./components/Split";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
 import { Button, Msg, Note } from "./components/ui";
@@ -141,12 +141,20 @@ export default function App({ store }: { store: DeskStore }) {
       }
       if (
         store.get().page === "instructions" ||
-        t?.matches?.("textarea,input,select") ||
+        t?.matches?.("textarea,input,select,[role=separator]") ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey
       )
         return;
+      // [ hides or shows the card list on a desktop
+      if (e.key === "[") {
+        if (typeof matchMedia === "function" && !matchMedia("(min-width: 720px)").matches) return;
+        e.preventDefault();
+        const hide = !store.get().layout.collapsed;
+        store.setLayout({ collapsed: hide });
+        return;
+      }
       const to =
         e.key === "ArrowUp" || e.key === "ArrowLeft"
           ? "prev"
@@ -192,13 +200,7 @@ export default function App({ store }: { store: DeskStore }) {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
-          <ListPane
-            d={d}
-            className={clsx(
-              "w-[clamp(18rem,28vw,24rem)] flex-none max-[719px]:w-full max-[719px]:flex-1 max-[719px]:px-2",
-              card && "max-[719px]:hidden",
-            )}
-          />
+          <ListColumn d={d} cardOpen={card} />
           <Detail
             d={d}
             className={clsx(

@@ -24,6 +24,22 @@ H.desks = H.desks || { meta: [], on: ["build"] };
 // the desk an action is for (params.desk): its payload and full items
 let D = H;
 const deskOf = (id) => (id === "review" ? H.review : H);
+// the card list's layout, kept across a reload as the worker keeps it across restarts
+const layoutKey = (id) => `harness-layout-${id}`;
+for (const id of ["build", "review"]) {
+  const saved = sessionStorage.getItem(layoutKey(id));
+  const b = deskOf(id);
+  if (saved && b && b.payload && b.payload.ctx) b.payload.ctx.layout = JSON.parse(saved);
+}
+function setLayout(p, q, id) {
+  const lay = { ...(p.ctx.layout || {}) };
+  if ("listWidth" in q && q.listWidth === null) delete lay.listWidth;
+  else if (typeof q.listWidth === "number") lay.listWidth = Math.round(Math.min(Math.max(q.listWidth, 224), 960));
+  if (typeof q.listCollapsed === "boolean") lay.listCollapsed = q.listCollapsed;
+  p.ctx.layout = lay;
+  sessionStorage.setItem(layoutKey(id), JSON.stringify(lay));
+  p.ctx.rev += 1;
+}
 const NONCE = "n" + Math.random().toString(36).slice(2);
 window.__calls = [];
 window.__actions = [];
@@ -202,6 +218,7 @@ function onRequest({ data: m }) {
         p.ctx.paused = m.params.params.paused ? "2026-12-10T14:05:00Z" : null;
         p.ctx.rev += 1;
       }
+      if (m.params.method === "layout.set" && p) setLayout(p, m.params.params, D === H ? "build" : "review");
       if (m.params.method === "folds.set" && p) {
         p.ctx.folds = { ...(p.ctx.folds || {}), ...m.params.params.folded };
         p.ctx.rev += 1;

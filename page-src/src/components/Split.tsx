@@ -1,0 +1,161 @@
+// The card list's column. On a desktop the list keeps the width it was dragged to, with a handle
+// on its right edge, or hides to a narrow strip; the worker keeps both per desk (the page's frame
+// has no storage). Below 720px the list is a full-width view, as before, and neither shows.
+import clsx from "clsx";
+import { PanelLeftOpen } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { toggleList } from "../listLayout";
+import { clampWidth, LIST_MIN, LIST_SNAP, listMax } from "../model";
+import type { Desk } from "../useDesk";
+import { ListPane } from "./List";
+
+const STEP = 16;
+const BIG_STEP = 64;
+const KEY_SAVE_MS = 300;
+const frameWidth = () => window.innerWidth;
+
+function Rail({ d }: { d: Desk }) {
+  const need = d.all.filter((e) => e.group === "need").length;
+  return (
+    <div data-list-rail className="hidden w-10 flex-none flex-col items-center gap-2 pt-1 min-[720px]:flex">
+      <button
+        type="button"
+        data-list-show
+        aria-label="Show the card list"
+        aria-keyshortcuts="["
+        title="Show the card list ( [ )"
+        onClick={() => toggleList(d)}
+        className="grid size-8 cursor-pointer place-items-center rounded-lg text-text-secondary hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
+      >
+        <PanelLeftOpen size={16} aria-hidden />
+      </button>
+      {need > 0 && (
+        <span
+          data-rail-need
+          title={`${need} need${need === 1 ? "s" : ""} you`}
+          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-status-warning/45 px-1 font-mono text-[11px] text-status-warning"
+        >
+          <span className="sr-only">Needs you: </span>
+          {need}
+        </span>
+      )}
+    </div>
+  );
+}
+
+type Drag = { live: number | null; setLive: (w: number | null) => void; snap: boolean; setSnap: (s: boolean) => void };
+
+function Handle({ d, width, live, setLive, snap, setSnap }: { d: Desk; width: number } & Drag) {
+  const drag = useRef<{ x: number; w: number; raw: number } | null>(null);
+  // a drag's two clicks are no double-click
+  const dragged = useRef(false);
+  const max = listMax(frameWidth());
+
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = { x: e.clientX, w: width, raw: width };
+    setLive(width);
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const g = drag.current;
+    if (!g) return;
+    g.raw = g.w + e.clientX - g.x;
+    setSnap(g.raw < LIST_SNAP);
+    setLive(clampWidth(g.raw, frameWidth()));
+  };
+  const up = () => {
+    const g = drag.current;
+    if (!g) return;
+    drag.current = null;
+    setSnap(false);
+    setLive(null);
+    dragged.current = Math.round(g.raw) !== Math.round(g.w);
+    if (g.raw < LIST_SNAP) toggleList(d);
+    else if (dragged.current) d.setLayout({ width: clampWidth(g.raw, frameWidth()) });
+  };
+  // arrows move the edge, Shift for bigger steps; Home and End go to the bounds; Enter hides
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? BIG_STEP : STEP;
+    const to = { ArrowLeft: width - step, ArrowRight: width + step, Home: LIST_MIN, End: max }[e.key];
+    if (to === undefined && e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (to === undefined) toggleList(d);
+    else d.setLayout({ width: clampWidth(to, frameWidth()) }, KEY_SAVE_MS);
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the card list"
+      aria-valuemin={LIST_MIN}
+      aria-valuemax={max}
+      aria-valuenow={Math.round(live ?? width)}
+      tabIndex={0}
+      data-list-handle
+      data-snap={snap || undefined}
+      title="Drag to resize; double-click for the default width"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onDoubleClick={() => !dragged.current && d.setLayout({ width: null })}
+      onKeyDown={key}
+      className="group relative -mx-2 w-2 flex-none cursor-col-resize touch-none outline-none max-[719px]:hidden"
+    >
+      <span
+        aria-hidden
+        className={clsx(
+          "absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors",
+          live !== null ? "bg-accent-500" : "bg-transparent group-hover:bg-surface-600 group-focus-visible:bg-accent-500",
+        )}
+      />
+    </div>
+  );
+}
+
+/** The list (hidden on a phone while a card is open), then its handle, or the strip while hidden. */
+export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
+  const { width, collapsed } = d.s.layout;
+  const box = useRef<HTMLDivElement>(null);
+  const [live, setLive] = useState<number | null>(null);
+  // dragged narrower than LIST_SNAP: letting go hides the list, and it dims to say so
+  const [snap, setSnap] = useState(false);
+  // the list's laid-out width (the default is CSS's, and the frame bounds a saved one)
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const nav = box.current?.querySelector("nav");
+    if (!nav || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setShown(nav.getBoundingClientRect().width));
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [collapsed]);
+  // the width shown: the saved one as the frame bounds it (known at once, for quick key steps),
+  // else the default as laid out
+  const now = width !== null ? clampWidth(width, frameWidth()) : Math.round(shown) || LIST_MIN;
+  const w = live ?? width;
+  const style = w !== null ? ({ "--list-w": `${w}px` } as CSSProperties) : undefined;
+  return (
+    <div ref={box} className={clsx("contents", live !== null && "select-none")}>
+      <ListPane
+        d={d}
+        style={style}
+        className={clsx(
+          "flex-none max-[719px]:w-full max-[719px]:flex-1 max-[719px]:px-2",
+          w !== null ? "w-[min(var(--list-w),50vw)]" : "w-[clamp(18rem,28vw,24rem)]",
+          cardOpen && "max-[719px]:hidden",
+          collapsed && "min-[720px]:hidden",
+          snap && "opacity-50",
+        )}
+      />
+      {collapsed ? (
+        <Rail d={d} />
+      ) : (
+        <Handle d={d} width={now} live={live} setLive={setLive} snap={snap} setSnap={setSnap} />
+      )}
+    </div>
+  );
+}

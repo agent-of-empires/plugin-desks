@@ -39,6 +39,9 @@ export interface DeskStore {
   openSession(id: string): void;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
+  /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
+   *  that many ms for more changes before saving (keyboard steps) */
+  setLayout(l: { width?: number | null; collapsed?: boolean }, later?: number): void;
   /** History: show this version's diff (null: none) */
   showVersion(id: number | null): void;
   restoreInstructions(id: number): Promise<void>;
@@ -58,6 +61,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let focusSent = "";
   // the instructions version History shows, sent with the instructions focus
   let version: number | null = null;
+  let layoutTimer: ReturnType<typeof setTimeout> | undefined;
   const subs = new Set<() => void>();
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
@@ -288,6 +292,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "fold", group, folded });
       if (isReadOnly(state)) return;
       act("folds.set", { folded: { [group]: folded } }).catch(() => {});
+    },
+    setLayout(l, later = 0) {
+      dispatch({ type: "layout", ...l });
+      if (isReadOnly(state)) return;
+      const save = () => {
+        const { width, collapsed } = state.layout;
+        act("layout.set", { listWidth: width, listCollapsed: collapsed }).catch(() => {});
+      };
+      clearTimeout(layoutTimer);
+      if (later) layoutTimer = setTimeout(save, later);
+      else save();
     },
     openSession(id) {
       // the failure shows beside the button that was clicked (OpenSession), for a while

@@ -28,6 +28,7 @@ export function useDesk(store: DeskStore) {
     retryOrch: store.retryOrch,
     freshOrch: store.freshOrch,
     setFold: store.setFold,
+    setLayout: store.setLayout,
     showVersion: store.showVersion,
     restoreInstructions: store.restoreInstructions,
   };

@@ -47,6 +47,7 @@ export function store(): {
   items: Record<string, Item>;
   sessions: Record<string, { key?: string; role?: string }>;
   orch: { session?: string | null };
+  listLayout?: { listWidth?: number; listCollapsed?: boolean };
   instructions?: string | null;
 } {
   return JSON.parse(readFileSync(STORE, "utf8"));

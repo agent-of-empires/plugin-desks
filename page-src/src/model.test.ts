@@ -4,6 +4,7 @@ import {
   answerParams,
   buttonsOf,
   choose,
+  clampWidth,
   CUT_MSG,
   cutAtLine,
   deskStatus,
@@ -15,6 +16,9 @@ import {
   groups,
   homeOf,
   initialState,
+  LIST_MAX,
+  LIST_MIN,
+  listMax,
   keyOfLink,
   linkOf,
   mediaName,
@@ -172,6 +176,31 @@ describe("selection", () => {
     p.ctx!.folds = { need: true };
     const s = withPayload(p);
     expect(s.folded).toEqual({ done: true, need: true });
+  });
+  it("takes the saved layout from the worker, and keeps a change made here until it comes back", () => {
+    const p = deskPayload();
+    let s = withPayload(structuredClone(p));
+    expect(s.layout).toEqual({ width: null, collapsed: false });
+    p.ctx!.layout = { listWidth: 320 };
+    s = withPayload(structuredClone(p), s);
+    expect(s.layout).toEqual({ width: 320, collapsed: false });
+    s = reducer(s, { type: "layout", collapsed: true });
+    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    // a push from before the save carries the old layout: the change stays
+    s = withPayload({ ...structuredClone(p), ctx: { ...p.ctx, rev: 9 } }, s);
+    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    p.ctx!.layout = { listWidth: 320, listCollapsed: true };
+    s = withPayload(structuredClone(p), s);
+    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    s = reducer(s, { type: "layout", width: null });
+    expect(s.layout.width).toBeNull();
+  });
+  it("bounds the list's width: at least LIST_MIN, at most half the frame and LIST_MAX", () => {
+    expect(clampWidth(100, 1440)).toBe(LIST_MIN);
+    expect(clampWidth(500.4, 1440)).toBe(500);
+    expect(clampWidth(900, 1440)).toBe(720);
+    expect(clampWidth(2000, 4000)).toBe(LIST_MAX);
+    expect(listMax(300)).toBe(LIST_MIN);
   });
 });
 

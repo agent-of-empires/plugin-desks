@@ -44,7 +44,8 @@ REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
-PAGE_ACTIONS = {"focus", "answer", "undo", "message", "desk.pause", "instructions.restore", "folds.set"}
+LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
+PAGE_ACTIONS = {"focus", "answer", "undo", "message", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -411,6 +412,8 @@ class Worker:
             self.set_paused(params)
         elif method == "folds.set":
             self.set_folds(params)
+        elif method == "layout.set":
+            self.set_layout(params)
         elif method == "instructions.restore":
             self.restore_instructions(params)
         elif method == "orch.retry":
@@ -705,6 +708,22 @@ class Worker:
         self.save()
         self.push()
 
+    def set_layout(self, params):
+        """The card list's width in px (null: back to the default) and whether it is hidden (the
+        page's desktop layout)."""
+        lay = dict(self.store.data["listLayout"])
+        width = params.get("listWidth")
+        if "listWidth" in params and width is None:
+            lay.pop("listWidth", None)
+        elif isinstance(width, (int, float)) and not isinstance(width, bool) and width == width:
+            lay["listWidth"] = int(min(max(width, LIST_WIDTH[0]), LIST_WIDTH[1]))
+        if isinstance(params.get("listCollapsed"), bool):
+            lay["listCollapsed"] = params["listCollapsed"]
+        if lay != self.store.data["listLayout"]:
+            self.store.data["listLayout"] = lay
+            self.save()
+        self.push()
+
     # the page --------------------------------------------------------------------------------------
     def push(self):
         self.rev += 1
@@ -713,6 +732,7 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
+               "layout": data["listLayout"],
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         if data.get("focus") == "instructions":

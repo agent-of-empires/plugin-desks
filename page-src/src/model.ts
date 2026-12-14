@@ -271,6 +271,20 @@ export interface Busy {
   action?: string;
 }
 
+/** The card list's width bounds in px (the worker's LIST_WIDTH), and the drag width below which
+ *  the list hides. */
+export const LIST_MIN = 224;
+export const LIST_MAX = 960;
+export const LIST_SNAP = 160;
+
+export type ListLayout = { width: number | null; collapsed: boolean };
+
+/** The widest the list may be in a frame this wide: half of it, within the bounds. */
+export const listMax = (frame: number) => Math.round(Math.max(LIST_MIN, Math.min(LIST_MAX, frame / 2)));
+
+/** A width the list may take in a frame this wide. */
+export const clampWidth = (w: number, frame: number) => Math.round(Math.min(Math.max(w, LIST_MIN), listMax(frame)));
+
 export interface DeskState {
   /** the desk this page entry shows (the bridge's pageId) */
   desk: string;
@@ -294,6 +308,8 @@ export interface DeskState {
   idx: number;
   fromNeed: boolean;
   folded: Partial<Record<GroupName, boolean>>;
+  /** the card list on a desktop: its width (null: the default) and whether it is hidden */
+  layout: ListLayout;
   /** below 720px the list and the card are two views */
   view: "list" | "card";
   page: "desk" | "instructions";
@@ -320,6 +336,7 @@ export const initialState: DeskState = {
   idx: 0,
   fromNeed: true,
   folded: DEFAULT_FOLDS,
+  layout: { width: null, collapsed: false },
   view: "list",
   page: "desk",
   cache: [],
@@ -360,6 +377,7 @@ export type Action =
   | { type: "go"; to: "prev" | "next" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
+  | { type: "layout"; width?: number | null; collapsed?: boolean }
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: "desk" | "instructions" }
   | { type: "draft"; key: string; text: string }
@@ -428,6 +446,10 @@ export function reducer(s: DeskState, a: Action): DeskState {
       const saved = JSON.stringify(p.ctx?.folds || {});
       if (!s.payload || saved !== JSON.stringify(s.payload.ctx?.folds || {}))
         s = { ...s, folded: { ...DEFAULT_FOLDS, ...(p.ctx?.folds as Partial<Record<GroupName, boolean>>) } };
+      // the saved layout likewise, so a change made here stays until the worker sends it back
+      const lay = p.ctx?.layout || {};
+      if (!s.payload || JSON.stringify(lay) !== JSON.stringify(s.payload.ctx?.layout || {}))
+        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null, collapsed: !!lay.listCollapsed } };
       let { busy, lastRev } = s;
       if (rev !== lastRev) {
         lastRev = rev;
@@ -467,6 +489,14 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return { ...pick(s, a.key), view: a.view ? "card" : s.view };
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
+    case "layout":
+      return {
+        ...s,
+        layout: {
+          width: a.width === undefined ? s.layout.width : a.width,
+          collapsed: a.collapsed === undefined ? s.layout.collapsed : a.collapsed,
+        },
+      };
     case "view":
       return s.view === a.view ? s : { ...s, view: a.view };
     case "page":

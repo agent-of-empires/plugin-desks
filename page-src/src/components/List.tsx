@@ -1,7 +1,9 @@
 // The left pane: the items by group, one compact row each; In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar. Messages go on an item, in its card.
 import clsx from "clsx";
-import { ChevronRight, House } from "lucide-react";
+import { ChevronRight, House, PanelLeftClose } from "lucide-react";
+import type { CSSProperties } from "react";
+import { toggleList } from "../listLayout";
 import { GROUPS, HOME, homeOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
@@ -97,22 +99,35 @@ function Items({ d }: { d: Desk }) {
   return (
     <>
       {!phone && (
-        <button
-          type="button"
-          aria-current={home || undefined}
-          data-key={HOME}
-          onClick={() => d.dispatch({ type: "select", key: HOME, view: true })}
-          className={clsx(
-            "mb-2 flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11",
-            home ? "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-session-active)]" : "text-text-primary hover:bg-surface-900",
-          )}
-        >
-          <House size={14} aria-hidden className="flex-none text-text-secondary" />
-          <span className="text-[13px] font-medium">Home</span>
-          <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
-            {p.ctx?.setup ? "Set up" : h.need.length ? h.title : "All clear"}
-          </span>
-        </button>
+        <div className="mb-2 flex items-center gap-1">
+          <button
+            type="button"
+            aria-current={home || undefined}
+            data-key={HOME}
+            onClick={() => d.dispatch({ type: "select", key: HOME, view: true })}
+            className={clsx(
+              "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11",
+              home ? "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-session-active)]" : "text-text-primary hover:bg-surface-900",
+            )}
+          >
+            <House size={14} aria-hidden className="flex-none text-text-secondary" />
+            <span className="text-[13px] font-medium">Home</span>
+            <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
+              {p.ctx?.setup ? "Set up" : h.need.length ? h.title : "All clear"}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-list-hide
+            aria-label="Hide the card list"
+            aria-keyshortcuts="["
+            title="Hide the card list ( [ )"
+            onClick={() => toggleList(d)}
+            className="grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 max-[719px]:hidden"
+          >
+            <PanelLeftClose size={14} aria-hidden />
+          </button>
+        </div>
       )}
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
@@ -174,9 +189,9 @@ function Items({ d }: { d: Desk }) {
   );
 }
 
-export function ListPane({ d, className }: { d: Desk; className?: string }) {
+export function ListPane({ d, className, style }: { d: Desk; className?: string; style?: CSSProperties }) {
   return (
-    <nav aria-label="Cards" className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
+    <nav aria-label="Cards" style={style} className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
       <Items d={d} />
     </nav>
   );

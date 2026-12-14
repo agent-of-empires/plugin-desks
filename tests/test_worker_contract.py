@@ -239,6 +239,9 @@ class WorkerContract(unittest.TestCase):
         self.assertEqual(p["focus"]["context"]["about"], "Grace wants a thing added to the widget list.")
         self.assertEqual(p["focus"]["card"]["buttons"], [{"label": "Start", "rec": True}, {"label": "Not now"}])
         self.assertNotIn("feed", p)
+        # the card list's layout, kept by the worker
+        self.act(host, "layout.set", listWidth=400, listCollapsed=False)
+        self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
                   and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
