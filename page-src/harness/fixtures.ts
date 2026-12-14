@@ -35,6 +35,13 @@ export const DESK: DeskSchema = {
     merge: { label: "Merge" },
     question: { label: "Question" },
     task: { label: "Task" },
+    stack: { label: "Open stack" },
+    merge_stack: { label: "Merge stack" },
+    new_issue: { label: "New issue" },
+    comment: { label: "Comment" },
+    labels: { label: "Labels" },
+    rerequest: { label: "Re-request review" },
+    dismiss: { label: "Dismiss review" },
   },
   intake: { label: "New work", placeholder: "An idea, an issue number or an issue URL" },
 };
@@ -243,6 +250,52 @@ export const FULL: Record<string, Item> = {
     },
     history: [],
   },
+  w15: {
+    key: "w15", title: "Split the config loader", num: 80, repo: R, url: `${URL}/pull/80`, stage: "merge", state: "open",
+    updatedAt: "2026-12-10T13:56:00Z", session: "sess-w15", rec: "merge", head7: "8a1b2c3",
+    card: {
+      kind: "merge", n: 2, body: "#81 is approved and green; #80 and #82 wait on review.",
+      targets: [{ label: "#81", url: `${URL}/pull/81`, text: "build/w15-parse into main" }],
+      actions: [{ action: "merge", label: "Merge", tone: "go", note: "optional", group: "decide" }],
+    },
+    prs: [
+      { label: "#80 (build/w15-split)", url: `${URL}/pull/80`, base: "main", state: "open" },
+      { label: "#81 (build/w15-parse)", url: `${URL}/pull/81`, base: "main", state: "open" },
+      { label: "#82 (build/w15-docs)", url: `${URL}/pull/82`, base: "main", state: "open", draft: true },
+    ],
+    history: [],
+  },
+  w16: {
+    key: "w16", title: "Grok harness support", repo: "acme/plugin", stage: "pr", state: "open",
+    updatedAt: "2026-12-10T13:57:30Z", session: "sess-w16", rec: "open_stack", head7: "1a2b3c4",
+    card: {
+      kind: "stack", n: 1, body: "Three branches, each on the one below. Tests pass on each.",
+      targets: [
+        { label: "build/w16-api", text: "into main", head7: "1a2b3c4" },
+        { label: "build/w16-cli", text: "into build/w16-api", head7: "5d6e7f8" },
+        { label: "build/w16-docs", text: "into build/w16-cli", head7: "9a0b1c2" },
+      ],
+      shown: [
+        { field: "title.1", label: "1. build/w16-api: title", format: "plain", text: "feat: a grok harness API" },
+        { field: "body.1", label: "1. build/w16-api: description", format: "markdown", text: "Adds the harness API." },
+        { field: "title.2", label: "2. build/w16-cli: title", format: "plain", text: "feat: grok in the CLI" },
+        { field: "body.2", label: "2. build/w16-cli: description", format: "markdown", text: "Wires it into `aoe add --tool`." },
+        { field: "title.3", label: "3. build/w16-docs: title", format: "plain", text: "docs: grok" },
+        { field: "body.3", label: "3. build/w16-docs: description", format: "markdown", text: "Documents the harness." },
+      ],
+      actions: [
+        { action: "open_stack", label: "Open the stack", tone: "go", note: "optional", group: "decide" },
+        { action: "edit_pr", label: "Edit with note", tone: "say", note: "required", group: "send" },
+        ...DROP,
+      ],
+    },
+    prs: [
+      { label: "build/w16-api", base: "main" },
+      { label: "build/w16-cli", base: "build/w16-api" },
+      { label: "build/w16-docs", base: "build/w16-cli" },
+    ],
+    history: [],
+  },
   w12: {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "dropped", state: "dropped", result: "Dropped: out of scope.",
     updatedAt: "2026-12-10T08:00:00Z", closedAt: "2026-12-10T08:00:00Z", history: [],
@@ -266,6 +319,8 @@ const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state
   "setAsideAt", "closedAt", "sessionGone", "by", "head7", "rec", "decision", "lastUpdate"] as const;
 /** The desk with a question form (w13) and a task (w14) beside the rest. */
 export const FORM_ORDER = ["w13", ...ORDER.slice(0, 7), "w14", ...ORDER.slice(7)];
+/** The desk with an item of several PRs (w15) and a stack to open (w16). */
+export const PRS_ORDER = ["w15", "w16", ...ORDER];
 
 /** An item's summary (state.py summary). */
 export function summary(it: Item): Item {
@@ -305,11 +360,12 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake" | "forms";
+export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake" | "forms" | "prs";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
   if (name === "forms") return deskPayload(null, 1, "idle", FORM_ORDER);
+  if (name === "prs") return deskPayload(null, 1, "idle", PRS_ORDER);
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w6", "w7", "w9", "w8", "w10", "w11", "w12"]);
   if (name === "empty") return deskPayload(null, 1, "idle", []);
@@ -351,6 +407,8 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "form", payload: "forms", link: "w13" },
   { name: "task", payload: "forms", link: "w14" },
   { name: "updates", payload: "forms", link: "w9" },
+  { name: "several-prs", payload: "prs", link: "w15" },
+  { name: "stack", payload: "prs", link: "w16" },
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },
   { name: "setup", payload: "setup", link: null },

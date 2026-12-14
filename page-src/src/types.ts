@@ -69,6 +69,24 @@ export interface TaskStep {
   command?: string;
 }
 
+/** What a card acts on: a PR or branch of the item, each PR of a stack, the issue a comment goes on. */
+export interface Target {
+  label: string;
+  url?: string;
+  /** "build/w4-b into main" */
+  text?: string;
+  head7?: string;
+}
+
+/** One of an item's pull requests, when it has several. */
+export interface ItemPr {
+  label: string;
+  url?: string;
+  base?: string;
+  state?: "open" | "merged" | "closed";
+  draft?: boolean;
+}
+
 /** One line of an item's feed of updates. */
 export interface Update {
   at: string;
@@ -121,6 +139,8 @@ export interface ItemCard {
   questions?: FormQuestion[];
   /** a task card: what to do, step by step */
   steps?: TaskStep[];
+  /** what the card acts on, when the item has several PRs, a stack, or an issue elsewhere */
+  targets?: Target[];
   ticks?: Tick[];
   /** cut to fit the page: no click acts on it */
   cut?: boolean;
@@ -175,6 +195,8 @@ export interface Item {
   decision?: Decision;
   /** the intake text, on an item the maintainer added */
   idea?: string;
+  /** the item's pull requests, when it has more than one (the full item only) */
+  prs?: ItemPr[];
   /** the orchestrator's updates, oldest first (the full item only) */
   updates?: Update[];
   /** when the last update came (the summary), so a cached full item is known stale */

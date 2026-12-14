@@ -368,6 +368,80 @@ function Steps({ c }: { c: Item }) {
   );
 }
 
+/** What the card acts on: the PR it names, a stack bottom first, the issue a comment goes on. */
+function Targets({ c }: { c: Item }) {
+  const l = arr(c.card?.targets);
+  if (!l.length) return null;
+  const stack = l.length > 1;
+  return (
+    <section aria-label="Acts on" data-targets className="mt-3">
+      <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">{stack ? "Acts on, bottom first" : "Acts on"}</h4>
+      <ol className={clsx("m-0 list-none p-0", stack ? "space-y-1" : "")}>
+        {l.map((t, i) => (
+          <li key={i} data-target={t.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px]">
+            {stack && (
+              <span aria-hidden className="w-4 flex-none text-right font-mono text-xs text-text-muted">
+                {i + 1}
+              </span>
+            )}
+            {t.url ? (
+              <a
+                href={t.url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-xs font-medium text-text-primary underline decoration-surface-600 underline-offset-2 hover:decoration-text-secondary focus-visible:outline-2 focus-visible:outline-accent-500 tap:inline-flex tap:min-h-11 tap:items-center"
+              >
+                {t.label}
+              </a>
+            ) : (
+              <span className="font-mono text-xs font-medium text-text-primary">{t.label}</span>
+            )}
+            {t.text && <span className="min-w-0 text-text-secondary [overflow-wrap:anywhere]">{t.text}</span>}
+            {t.head7 && <span className="font-mono text-xs text-text-muted">{t.head7}</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const PR_STATE: Record<string, string> = { open: "Open", merged: "Merged", closed: "Closed" };
+
+/** The item's pull requests, when it has several. */
+function Prs({ c }: { c: Item }) {
+  const l = arr(c.prs);
+  if (!l.length) return null;
+  return (
+    <section aria-label="Pull requests" data-prs className="mt-4">
+      <h4 className="m-0 mb-1.5 text-xs font-medium text-text-secondary">
+        Pull requests <span className="font-mono text-text-muted">{l.length}</span>
+      </h4>
+      <ul className="m-0 list-none space-y-1 p-0">
+        {l.map((x, i) => (
+          <li key={i} data-pr={x.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px]">
+            {x.url ? (
+              <a
+                href={x.url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-xs font-medium text-text-primary underline decoration-surface-600 underline-offset-2 hover:decoration-text-secondary focus-visible:outline-2 focus-visible:outline-accent-500 tap:inline-flex tap:min-h-11 tap:items-center"
+              >
+                {x.label}
+              </a>
+            ) : (
+              <span className="font-mono text-xs text-text-primary">{x.label}</span>
+            )}
+            {x.base && <span className="text-text-secondary">into {x.base}</span>}
+            <span className="text-xs text-text-muted">
+              {[x.draft ? "Draft" : "", x.state ? PR_STATE[x.state] : x.url ? "" : "No PR yet"].filter(Boolean).join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The orchestrator's updates on the item, newest first. */
 function Updates({ c }: { c: Item }) {
   const l = arr(c.updates).slice().reverse();
@@ -855,6 +929,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
             <p className="m-0 whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">{c.idea}</p>
           </section>
         )}
+        {F && <Targets c={F} />}
         {F && <Body d={d} k={s.key} text={F.card?.body || ""} card={!!F.card} />}
         {F && <Choices c={F} />}
         {F && !NEED_STATES.includes(s.state || "open") && <Answered c={F} />}
@@ -863,6 +938,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
         <Media key={s.key} d={d} k={s.key} />
         {waiting && <Skeleton />}
         {a.pre}
+        {F && <Prs c={F} />}
         {F && <Updates c={F} />}
         {F && <History d={d} c={F} />}
       </article>
