@@ -3,6 +3,7 @@ the focused item in full (its card with the buttons its kind offers now, and its
 the desk's schema, kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
 import json
 
+from . import prs
 from .flow import ENDED
 
 LIMIT = 64 * 1024
@@ -53,6 +54,27 @@ def summary(it, short=SHORT):
     return {k: v for k, v in out.items() if v not in (None, "")}
 
 
+def targets(it, c):
+    """What a card acts on, for the page: the PR (or branch) it names when the item has several,
+    each PR of a stack bottom first, the issue a comment goes on, the repository an issue goes in."""
+    def one(e, base=None, head=None):
+        url = e.get("url") or (f"https://github.com/{e['repo']}/pull/{e['pr']}" if e.get("pr") else "")
+        text = " into ".join(x for x in (e.get("branch") if e.get("pr") else "", base or e.get("base")) if x)
+        return {"label": f"#{e['pr']}" if e.get("pr") else str(e.get("branch") or ""), **({"url": url} if url else {}),
+                **({"text": text} if text else {}), **({"head7": head[:7]} if head else {})}
+    if c.get("stack"):
+        return [one({**(prs.find(it, r["branch"] if not r.get("pr") else str(r["pr"])) or {}), **r},
+                    r.get("base"), r.get("head")) for r in c["stack"]]
+    if c.get("kind") == "comment" and c.get("number"):
+        return [{"label": f"{c['repo']}#{c['number']}", "url": c.get("url") or "", "text": f"a comment on the {c.get('on') or 'issue'}"}]
+    if c.get("kind") == "new_issue" and c.get("repo"):
+        return [{"label": c["repo"], "url": f"https://github.com/{c['repo']}/issues", "text": "a new issue"}]
+    if isinstance(c.get("pr"), dict) and len(prs.entries(it)) > 1:
+        e = prs.of_card(it, c)
+        return [one(e or c["pr"], c.get("base"))] if (e or c["pr"]) else None
+    return None
+
+
 def full(desk, it, buttons):
     """The item as the card view shows it: the card's body, shown texts, choices and buttons."""
     out = summary(it, {})
@@ -60,17 +82,20 @@ def full(desk, it, buttons):
     if c:
         k = desk.kind(c.get("kind"))
         shown = [{"field": s.field, "label": s.label, "format": s.format, "text": (c.get("shown") or {}).get(s.field, "")}
-                 for s in (k.shown if k else []) if not s.optional or (c.get("shown") or {}).get(s.field)]
+                 for s in (k.shown_for(c) if k else []) if not s.optional or (c.get("shown") or {}).get(s.field)]
         out["card"] = {"kind": c.get("kind"), "n": c.get("n"), "body": c.get("body") or "",
                        **({"shown": shown} if shown else {}),
                        **({"choices": c["choices"]} if c.get("choices") else {}),
                        **({"questions": c["questions"]} if c.get("questions") else {}),
                        **({"steps": c["steps"]} if c.get("steps") else {}),
                        **({"ticks": c["ticks"]} if c.get("ticks") else {}),
+                       **({"targets": targets(it, c)} if targets(it, c) else {}),
                        **({"cut": True} if c.get("cut") else {}),
                        "actions": buttons(it)}
     if it.get("idea"):
         out["idea"] = it["idea"]
+    if prs.page(it):
+        out["prs"] = prs.page(it)
     if it.get("updates"):
         out["updates"] = it["updates"][-30:]
     out["history"] = [{k: h.get(k) for k in ("kind", "n", "action", "label", "choice", "note", "result", "at")

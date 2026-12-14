@@ -80,6 +80,7 @@ class Manifest(unittest.TestCase):
         for c in M["provider_calls"]:
             self.assertRegex(c["name"], rf"^({prefixes})\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
+            self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
         every = {}
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())

@@ -87,7 +87,8 @@ def is_job(w, p):
     """The command is about one of the desk's job items (any work beside a review card: a key
     "j12", or a question card, which only a job item holds) rather than a review card."""
     key = str(p.get("key") or "")
-    return bool((w.store.items.get(key) or {}).get("job")) or (not key and p.get("kind") in ("question", "task"))
+    from . import JOB_KINDS
+    return bool((w.store.items.get(key) or {}).get("job")) or (not key and p.get("kind") in JOB_KINDS)
 
 
 def state(w, p):
@@ -195,8 +196,9 @@ def put_card(w, p):
     on a PR card offers Approve and queue."""
     if is_job(w, p):
         return core.put_card(w, p)
-    if p.get("kind") in ("question", "task"):
-        raise CommandError(f"{p.get('key')} is a review card: a question goes on a job item (send no key to make one)")
+    from . import JOB_KINDS
+    if p.get("kind") in JOB_KINDS:
+        raise CommandError(f"{p.get('key')} is a review card: a {p['kind']} card goes on a job item (send no key to make one)")
     if kind_of(p.get("key")) == "merge" or p.get("kind") == "merge":
         return put_merge(w, p)
     out = put_pr_or_issue(w, p)

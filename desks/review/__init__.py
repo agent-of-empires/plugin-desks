@@ -3,7 +3,7 @@ each, and only what they click posted, declared on desk_core (docs/framework.md 
 on the core"). Its cards are keyed by the item they are about (owner/repo#17, #s17 stale, #i17
 issue, #m17 merge, #ci the fork CI card); its own worker (worker.py) reads GitHub for them, keeps
 its review sessions and works out how each card reads on the shared page (page.py)."""
-from desk_core import merge, question
+from desk_core import merge, posts, question
 from desk_core.desk import Button, Desk, Effect, Facts, File, Kind, Role, Shown
 
 from . import brief, commands, legacy, page
@@ -65,9 +65,13 @@ CI = Kind("ci", "Fork CI", [
 ASIDE = Button("set_aside", "Set aside", group="aside", note="none", aside=True)
 QUESTION = question.kind([ASIDE])
 TASK = question.task_kind([ASIDE])
+# a job item's cards that write: a new issue, a comment, labels on the item's PR
+POSTS = [k for k in posts.kinds([ASIDE]) if k.id in ("new_issue", "comment", "labels")]
+JOB_KINDS = ("question", "task", *(k.id for k in POSTS))
 
 EFFECTS = [
     question.effect("review"),
+    *[e for e in posts.effects("review") if e.id in ("post_issue", "post_comment", "labels")],
     Effect("dismiss", "review.post.dismiss", commands.post_dismiss, each="login", soft=True),
     Effect("review", "review.post.review", commands.post_review),
     Effect("comment", "review.post.comment", commands.post_comment),
@@ -78,12 +82,14 @@ EFFECTS = [
 ]
 
 ACTIONS = [*EVENTS, "merge_admin", "dismiss_stale", *COMMENT_ACTIONS, "merge", "ci_approve"]
-PLANS = {**{a: plan_of({"action": a}) for a in ACTIONS}, **question.PLANS}
+PLANS = {**{a: plan_of({"action": a}) for a in ACTIONS}, **question.PLANS,
+         **{a: v for a, v in posts.PLANS.items() if a in ("post_issue", "post_comment", "set_labels", "change_it")}}
 
 
 def job_card(w, it, card, p):
-    """A job item holds question and task cards; review cards are keyed by their PR or issue."""
-    raise commands.CommandError(f"{it.get('key')} is a job item: it takes a question or task card; a {card['kind']} card "
+    """A job item holds question, task, new issue, comment and labels cards; review cards are keyed
+    by their PR or issue."""
+    raise commands.CommandError(f"{it.get('key')} is a job item: it takes a {', '.join(JOB_KINDS)} card; a {card['kind']} card "
                                 "goes on its PR or issue (key owner/repo#N)")
 
 
@@ -100,7 +106,7 @@ DESK = Desk(
     id="review", title="Review desk", prefix="review", icon="git-pull-request", orch_title="Review orchestrator",
     about="The PRs and issues that need you, each with a review session's draft; only what you click posts.",
     imports=("dev.njbrake.review-desk",), group="Review desk", issues_url=ISSUES,
-    stages=[("review", "Review")], kinds=[PR, STALE, ISSUE, MERGE, CI, QUESTION, TASK], effects=EFFECTS, plans=PLANS,
+    stages=[("review", "Review")], kinds=[PR, STALE, ISSUE, MERGE, CI, QUESTION, TASK, *POSTS], effects=EFFECTS, plans=PLANS,
     roles=[Role("review", [File("results")])], facts=Facts(lambda w, repo: None, lambda w, f: None),
     check_card=job_card, new_item=None, finished=finished, item_prefix="j", upgrade=question.upgrade,
     rules=brief.RULES, commands_help="", setup=brief.SETUP, own_rules=True, hidden=("closed",), skip_kinds={"pr": "Pull request", "issue": "Issue"},

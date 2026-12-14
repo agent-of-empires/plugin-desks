@@ -129,6 +129,38 @@ name = "build.merge.ready"
 timeout_ms = 30000
 
 [[provider_calls]]
+name = "build.item.end"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "build.post.stack"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.merge.stack"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.issue.file"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.issue.comment"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.pr.labels"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.review.request"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "build.review.dismiss"
+timeout_ms = 60000
+
+[[provider_calls]]
 name = "review.brief"
 timeout_ms = 10000
 
@@ -159,6 +191,22 @@ timeout_ms = 10000
 [[provider_calls]]
 name = "review.item.update"
 timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.item.end"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "review.issue.file"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.issue.comment"
+timeout_ms = 60000
+
+[[provider_calls]]
+name = "review.pr.labels"
+timeout_ms = 60000
 
 [[provider_calls]]
 name = "review.session.answer"

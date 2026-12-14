@@ -10,10 +10,11 @@ import re
 import shlex
 import shutil
 
-from . import flow, question
+from . import flow, posts, prs, question
 from .config import REPO_RE
 from .desk import Refused, Retry
 from .facts import iso
+from .gh import GhError, short_reason
 from .flow import CommandError, ENDED, BUSY
 from .orchestrator import BODY_MAX, MEMORY_LIMIT, clip, cut_at_line, instructions_entry, note_of, plain, words
 
@@ -387,19 +388,66 @@ def put_item(w, p):
             raise CommandError(f"{it['key']} has ended ({it['state']})")
         fields = item_fields(w, p, it)
         stage = stage_of(p)
+        if p.get("prs") is not None:
+            if it.get("state") in BUSY or it["key"] in w.deciding:
+                raise CommandError(f"{it['key']}: a decision on it is being carried out; list its PRs after")
+            prs.put(it, p["prs"], lambda m: (_ for _ in ()).throw(CommandError(m)))
         it.update({**fields, **({"stage": stage} if stage else {}), "updatedAt": w.stamp()})
         if "note" in p:
             it["note"] = note_of(p["note"])
-        return {"ok": True, "key": it["key"], "stage": it.get("stage")}
+        return {"ok": True, "key": it["key"], "stage": it.get("stage"),
+                **({"prs": [prs.name_of(e, it) for e in prs.entries(it)]} if p.get("prs") is not None else {})}
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
     it = new_item(w, p)
+    if p.get("prs") is not None:
+        prs.put(it, p["prs"], lambda m: (_ for _ in ()).throw(CommandError(m)))
     if "note" in p:
         it["note"] = note_of(p["note"])
     it["updatedAt"] = w.stamp()
     w.store.items[it["key"]] = it
     return {"ok": True, "key": it["key"], "stage": it["stage"],
             "note": "write its card when it needs the maintainer, or attach a session to it"}
+
+
+def end_item(w, p):
+    """End an item that has nothing left on GitHub: done or dropped, with a short reason. Refused
+    while it has an open card or a decision, or any of its PRs is open (it ends with its PR);
+    its sessions are listed for purge."""
+    item = w.item(p)
+    key, st = item["key"], item.get("state")
+    if st in ENDED:
+        raise CommandError(f"{key} has ended already ({st})")
+    if st in BUSY or key in w.deciding:
+        raise CommandError(f"{key}: a decision on it is being carried out; finish or fail it first")
+    if item.get("card"):
+        raise CommandError(f"{key} has an open card; withdraw it with {w.desk.prefix}.card.drop first")
+    how = p.get("as")
+    if how not in ("done", "dropped"):
+        raise CommandError('as: "done" or "dropped"')
+    why = " ".join(str(p.get("why") or "").split())
+    if not why or len(why) > 200:
+        raise CommandError("why: a short reason, at most 200 characters, shown as its result")
+    for e in prs.entries(item):
+        if e.get("state") in prs.ENDED:
+            continue
+        try:
+            if e.get("pr"):
+                live = w.gh.get(f"repos/{e['repo']}/pulls/{e['pr']}", etag=False) or {}
+                if live.get("state") == "open":
+                    raise CommandError(f"{key}: PR #{e['pr']} is open; the item ends with it (merged or closed)")
+            elif e.get("branch"):
+                owner = e["repo"].split("/")[0]
+                open_ = w.gh.get(f"repos/{e['repo']}/pulls?state=open&head={owner}:{e['branch']}", etag=False) or []
+                if open_:
+                    raise CommandError(f"{key}: PR #{open_[0].get('number')} is open for {e['branch']}; the item ends "
+                                       "with it (merged or closed)")
+        except GhError as x:
+            raise CommandError(f"GitHub did not answer: {short_reason(x)}; try again") from None
+    purge = [{"session": s["session"], "run": w.purge_cmd(s["session"])} for s in w.item_sessions(item)]
+    w.end(item, how, why[0].upper() + why[1:] + ("" if why.endswith((".", "!", "?")) else "."))
+    return {"ok": True, "key": key, "state": how, **({"purge": purge} if purge else {}),
+            **({"note": "purge each session with its run line, then session.forget"} if purge else {})}
 
 
 UPDATES_MAX, UPDATE_MAX = 30, 300
@@ -485,7 +533,9 @@ def put_card(w, p):
         card["session"] = sid
     if "media" in p:  # a pick of the session's own files, on any card
         card["media"], warnings = media_of(w, item, p, (card.get("source") or {}).get("session") or card.get("session"))
-    if not own:
+    if kind.id in posts.KINDS:
+        card = posts.check(w, item, card, p)
+    elif not own:
         card = desk.check_card(w, item, card, p)
     if not item.get("title"):
         raise CommandError("title: what the item is, in a line")
@@ -699,7 +749,7 @@ def instructions_put(w, p):
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 10000), "state": (state, 10000), "view.set": (view_set, 10000),
-    "item.put": (put_item, 10000), "item.update": (update_item, 10000), "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
+    "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 30000), "card.put": (put_card, 60000), "card.drop": (drop_card, 10000),
     "decision.take": (flow.take, 10000), "decision.fail": (flow.fail, 10000),
     "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "github.read": (github_read, 10000), "instructions.put": (instructions_put, 10000),

@@ -279,12 +279,16 @@ def deciding(w, p, effect):
     if key in w.deciding:
         raise CommandError(f"{key}: another command on it is running now")
     who = None
+    plan = plan_of(w.desk, d)
     if effect.each:
         who = str(p.get(effect.each) or "")
-        if who not in (d.get("ticks") or []):
+        whos = [x for e, x in plan if e == effect.id]
+        if who not in whos and d.get("ticks") is not None:
             raise CommandError(f"the maintainer did not tick {who or 'anyone'} for {effect.command} (ticked: "
                                f"{', '.join(d.get('ticks') or []) or 'nobody'}); nothing done")
-    plan = plan_of(w.desk, d)
+        if who not in whos:  # rows the card listed (a stack's branches, bottom first)
+            raise CommandError(f"{effect.command}: {effect.each} is one of {', '.join(map(str, whos)) or 'none'}, as "
+                               "the card listed them; nothing done")
     if (effect.id, who) not in plan:
         names = ", ".join(dict.fromkeys(w.desk.effect(e).command for e, _ in plan)) or "nothing"
         raise CommandError(f"the maintainer decided {d.get('action')}; it asks for no {effect.command} (it asks for "

@@ -99,6 +99,10 @@ class Kind:
     media: bool = False  # the card shows the session's media pick
     ticks: bool = False  # the card carries a checklist; the decision records the ticked ids
     fact: bool = False  # the desk's facts write these cards; factCards turns them off per repository
+    shown_of: Optional[Callable] = None  # shown_of(card) -> [Shown]: texts that depend on the card (a stack's)
+
+    def shown_for(self, card):
+        return self.shown_of(card or {}) if self.shown_of else self.shown
 
 
 @dataclass

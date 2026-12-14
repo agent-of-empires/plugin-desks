@@ -2,7 +2,7 @@
 decision the maintainer clicked (desk_core.flow runs the core's checks first)."""
 import re
 
-from desk_core import question
+from desk_core import merge, prs, question
 from desk_core.desk import Done, Pending, Refused, Retry
 from desk_core.facts import check_state, ts
 from desk_core.flow import shown_text
@@ -89,8 +89,14 @@ def answer(w, item, d, p, dry):
     if d["action"] in ANSWERS:
         lines = [ANSWERS[d["action"]]]
     if d["action"] in ("open_pr", "open_draft"):
-        lines = [f"The desk opened PR #{item.get('pr')}{' as a draft' if item.get('prDraft') else ''} from your branch: "
-                 f"{item.get('prUrl')}. Follow its CI and review comments from now on, as your brief says."]
+        e = prs.of_card(item, d.get("card") or {}) or {}
+        lines = [f"The desk opened PR #{e.get('pr')}{' as a draft' if e.get('draft') else ''} from your branch: "
+                 f"{e.get('url')}. Follow its CI and review comments from now on, as your brief says."]
+    if d["action"] == "open_stack":
+        opened = [prs.find(item, r["branch"]) or {} for r in (d.get("card") or {}).get("stack") or []]
+        lines = ["The desk opened your stack, bottom first: " + "; ".join(
+            f"#{e.get('pr')} from {e.get('branch')} into {e.get('base')} ({e.get('url')})" for e in opened)
+            + ". Follow their CI and review comments from now on, as your brief says."]
     return question.answer(w, item, d, p, dry, lines)
 
 
@@ -100,12 +106,21 @@ def open_pr_of(w, repo, branch):
     return prs[0] if prs else None
 
 
+def entry(item, d):
+    """The PR or branch the decided card acts on; a card from before acts on the item's own."""
+    return prs.of_card(item, d.get("card") or {})
+
+
 def post_pr(w, item, d, p, dry):
-    """The PR from the session's branch. Guards: the branch head is the one the card showed, no PR
-    open for the branch yet."""
-    repo, branch, head = item.get("repo"), item.get("branch"), d.get("head") or ""
-    if not branch:
+    """The PR from the card's branch, into its base, with its labels. Guards: the branch head is the
+    one the card showed, no PR open for the branch yet, the labels exist."""
+    e = entry(item, d)
+    if not e or not e.get("branch"):
         raise Refused("Not opened: the item has no branch.")
+    repo, branch, head = e["repo"], e["branch"], d.get("head") or ""
+    c = d.get("card") or {}
+    base = c.get("base") or e.get("base") or item.get("base") or "main"
+    labels = c.get("labels") or []
     br = gh_call(w.gh.get, f"repos/{repo}/branches/{branch}", False) or {}
     live = (br.get("commit") or {}).get("sha") or ""
     if live != head:
@@ -113,18 +128,68 @@ def post_pr(w, item, d, p, dry):
     there = open_pr_of(w, repo, branch)
     if there:
         raise Refused(f"Not opened: PR #{there['number']} is open for {branch} already.")
+    prs.labels_exist(w, repo, labels, "Not opened")
     title, t_changed = shown_text(d, "title", p.get("title"))
     body, b_changed = shown_text(d, "body", p.get("body"))
     draft = d["action"] == "open_draft"
-    what = f"PR {'draft ' if draft else ''}from {branch} into {item.get('base')}"
+    what = f"PR {'draft ' if draft else ''}from {branch} into {base}"
     if dry:
-        return Done(f"Would open a {what}: {title}", text=f"{title}\n\n{body}")
+        return Done(f"Would open a {what}: {title}" + (f", labelled {', '.join(labels)}" if labels else ""),
+                    text=f"{title}\n\n{body}")
     pr = gh_call(w.gh.write, "POST", f"repos/{repo}/pulls",
-                 {"title": title, "body": body, "head": branch, "base": item.get("base") or "main", "draft": draft}) or {}
-    item.update({"pr": pr.get("number"), "num": pr.get("number"), "prUrl": pr.get("html_url"), "url": pr.get("html_url"),
-                 "prDraft": draft, "head": head, "title": title})
-    return Done(f"Opened {'draft ' if draft else ''}PR #{pr.get('number')}", text=f"{title}\n\n{body}",
-                changed=t_changed or b_changed, answer={"pr": pr.get("number"), "url": pr.get("html_url")})
+                 {"title": title, "body": body, "head": branch, "base": base, "draft": draft}) or {}
+    n = pr.get("number")
+    opened(item, e, n, pr.get("html_url"), draft, head, base, title)
+    line = f"Opened {'draft ' if draft else ''}PR #{n}"
+    if labels:
+        try:
+            w.gh.write("POST", f"repos/{repo}/issues/{n}/labels", {"labels": labels})
+            line += f", labelled {', '.join(labels)}"
+        except GhError as x:
+            line += f"; the labels were not added ({short_reason(x)})"
+    return Done(line, text=f"{title}\n\n{body}", changed=t_changed or b_changed,
+                answer={"pr": n, "url": pr.get("html_url")})
+
+
+def opened(item, e, n, url, draft, head, base, title):
+    """A PR the desk opened: its entry, and the item's own fields when it is the item's first."""
+    e.update({"pr": n, "url": url, "draft": draft, "head": head, "base": base, "state": "open"})
+    prs.save(item, e)
+    first = not prs.listed(item) or item["prs"][0] is e
+    if first:
+        item.update({"pr": n, "num": n, "prUrl": url, "url": url, "prDraft": draft, "head": head, "title": title})
+
+
+def post_stack(w, item, d, p, dry):
+    """One branch of a stack, bottom first: its PR into the branch below. Guards: the branch head
+    is the card's, no PR open for it yet, the one below was opened by the step before."""
+    c = d.get("card") or {}
+    rows = c.get("stack") or []
+    i = next((n for n, r in enumerate(rows) if r["branch"] == p.get("_who")), None)
+    if i is None:
+        raise Refused("Not opened: the card lists no such branch.")
+    r = rows[i]
+    e = prs.find(item, r["branch"])
+    if not e:
+        raise Refused(f"Not opened: {r['branch']} is no longer one of the item's.")
+    br = gh_call(w.gh.get, f"repos/{r['repo']}/branches/{r['branch']}", False) or {}
+    live = (br.get("commit") or {}).get("sha") or ""
+    if live != r["head"]:
+        raise Refused(f"Not opened: {r['branch']} is at {live[:7] or 'nothing'} now; the card showed {r['head'][:7]}.")
+    there = open_pr_of(w, r["repo"], r["branch"])
+    if there:
+        raise Refused(f"Not opened: PR #{there['number']} is open for {r['branch']} already.")
+    if i and not (prs.find(item, rows[i - 1]["branch"]) or {}).get("pr"):
+        raise Refused(f"Not opened: {rows[i - 1]['branch']} below it has no PR.")
+    title, tc = shown_text(d, f"title.{i + 1}", p.get("title"))
+    body, bc = shown_text(d, f"body.{i + 1}", p.get("body"))
+    if dry:
+        return Done(f"Would open a PR from {r['branch']} into {r['base']}: {title}", text=f"{title}\n\n{body}")
+    pr = gh_call(w.gh.write, "POST", f"repos/{r['repo']}/pulls",
+                 {"title": title, "body": body, "head": r["branch"], "base": r["base"], "draft": False}) or {}
+    opened(item, e, pr.get("number"), pr.get("html_url"), False, r["head"], r["base"], title)
+    return Done(f"Opened PR #{pr.get('number')} from {r['branch']} into {r['base']}", text=f"{title}\n\n{body}",
+                changed=tc or bc, answer={"pr": pr.get("number"), "url": pr.get("html_url")})
 
 
 THREADS = """query($o:String!,$n:String!,$pr:Int!){repository(owner:$o,name:$n){pullRequest(number:$pr){
@@ -149,13 +214,15 @@ def last_conversation(w, repo, pr):
 
 
 def post_reply(w, item, d, p, dry):
-    """The session's reply. Guards: the thread is unresolved and has no comment newer than the
-    card's (for the conversation: no newer comment on the PR)."""
-    repo, pr = item.get("repo"), item.get("pr")
+    """The session's reply. Guards: the PR is open and the item's, the thread is unresolved and
+    has no comment newer than the card's (for the conversation: no newer comment on the PR)."""
+    e = entry(item, d) or {}
+    repo, pr = e.get("repo"), e.get("pr")
     c = d.get("card") or {}
     target = c.get("comment")
     if not pr or not target:
         raise Refused("Not posted: the card names no PR comment.")
+    prs.owned(w, item, e, "Not posted")
     if target == "conversation":
         last = last_conversation(w, repo, pr)
         path, payload = f"repos/{repo}/issues/{pr}/comments", "body"
@@ -177,13 +244,13 @@ def post_reply(w, item, d, p, dry):
 
 
 def pr_ready(w, item, d, p, dry):
-    """A draft PR marked ready. Guards: the head is the card's, no required check failing."""
-    repo, pr = item.get("repo"), item.get("pr")
+    """A draft PR marked ready. Guards: the PR is open and the item's, the head is the card's, no
+    required check failing."""
+    e = entry(item, d) or {}
+    repo, pr = e.get("repo"), e.get("pr")
     if not pr:
         raise Refused("Not marked ready: the item has no PR.")
-    live = gh_call(w.gh.get, f"repos/{repo}/pulls/{pr}", False) or {}
-    if live.get("state") != "open":
-        raise Refused(f"Not marked ready: the PR is {live.get('state') or 'gone'}.")
+    live = prs.owned(w, item, e, "Not marked ready")
     head = (live.get("head") or {}).get("sha") or ""
     if head != d.get("head"):
         raise Refused(f"Not marked ready: the PR is at {head[:7]} now; the card showed {(d.get('head') or '')[:7]}.")
@@ -199,20 +266,84 @@ def pr_ready(w, item, d, p, dry):
     if dry:
         return Done(f"Would mark PR #{pr} ready for review")
     gh_call(w.gh.ready, repo, pr)
-    item["prDraft"] = False
+    e["draft"] = False
+    prs.save(item, e)
     return Done(f"Marked PR #{pr} ready for review")
 
 
+def merge_one(w, item, d, p, dry):
+    """The card's PR merged (into the merge queue when its base has one). Guards: the PR is the
+    item's own, then the merge checks (desk_core.merge)."""
+    e = entry(item, d)
+    prs.owned(w, item, e, "Not merged")
+    return Done(merge.merge(w.gh, e["repo"], e["pr"], d["head"], d.get("asOf"), dry))
+
+
+def merge_admin(w, item, d, p, dry):
+    a = (d.get("card") or {}).get("admin") or {}
+    if not a.get("why") or not a.get("bypasses"):
+        raise Refused("the card gave no reason for an admin merge, or no rule it bypasses; nothing merged")
+    e = entry(item, d)
+    prs.owned(w, item, e, "Not merged")
+    return Done(merge.merge_admin(w.gh, e["repo"], e["pr"], d["head"], d.get("asOf"), a["why"], a["bypasses"], dry))
+
+
+def merge_stack(w, item, d, p, dry):
+    """One PR of a stack, bottom first. Guards: every PR below it has merged, it is the item's
+    own and now based on the stack's base (GitHub moves it there once the one below merged and
+    its branch went), then the merge checks at the card's head. The first refusal stops the
+    stack: the PRs above wait for a new card."""
+    c = d.get("card") or {}
+    rows = c.get("stack") or []
+    i = next((n for n, r in enumerate(rows) if str(r["pr"]) == str(p.get("_who"))), None)
+    if i is None:
+        raise Refused("Not merged: the card lists no such PR.")
+    r = rows[i]
+    for below in rows[:i]:
+        b = gh_call(w.gh.get, f"repos/{below['repo']}/pulls/{below['pr']}", False) or {}
+        if not (b.get("merged") or b.get("merged_at")):
+            raise Refused(f"Not merged: #{below['pr']} below it has not merged yet"
+                          + (" (it may be in the merge queue)" if b.get("state") == "open" else "") + ".")
+    e = prs.find(item, str(r["pr"]))
+    live = prs.owned(w, item, e, "Not merged")
+    base = (live.get("base") or {}).get("ref") or ""
+    if i and base != c.get("into"):
+        raise Refused(f"Not merged: #{r['pr']} is still based on {base}, not {c.get('into')}; retarget it (GitHub "
+                      "does once the branch below is deleted), then write a new card.")
+    out = merge.merge(w.gh, r["repo"], r["pr"], r["head"], d.get("asOf"), dry)
+    return Done(f"#{r['pr']}: {out}")
+
+
+def merge_ready(w, p):
+    """build.merge.ready {"key", "pr"?}: what a merge of one of the item's PRs needs, read now."""
+    item = w.item(p)
+    e = prs.choose(item, p.get("pr"), refuse)
+    if not e.get("pr"):
+        raise Refused(f"{prs.ref_of(e)} has no pull request yet")
+    try:
+        return {"ok": True, **merge.merge_ready(w.gh, e["repo"], e["pr"], w.maintainer)}
+    except GhError as x:
+        raise Retry(f"GitHub did not answer: {short_reason(x)}") from None
+
+
+def refuse(msg):
+    raise Refused(msg)
+
+
 def work_drop(w, item, d, p, dry):
-    """End the work: close the PR only when the decision says so; the session goes to purge."""
-    close = d["action"] == "drop_close"
-    repo, pr = item.get("repo"), item.get("pr")
-    if close and pr:
-        live = gh_call(w.gh.get, f"repos/{repo}/pulls/{pr}", False) or {}
-        if live.get("state") != "open":
-            close = False
+    """End the work: close its open PRs only when the decision says so (top of a stack first);
+    the session goes to purge."""
+    shut = []
+    if d["action"] == "drop_close":
+        for e in reversed(prs.entries(item)):
+            if not e.get("pr") or e.get("state") in prs.ENDED:
+                continue
+            live = gh_call(w.gh.get, f"repos/{e['repo']}/pulls/{e['pr']}", False) or {}
+            if live.get("state") == "open":
+                shut.append(e)
+    what = ", ".join(f"#{e['pr']}" for e in shut)
     if dry:
-        return Done(f"Would drop {item['key']}" + (f" and close PR #{pr}" if close else ""))
-    if close:
-        gh_call(w.gh.write, "PATCH", f"repos/{repo}/pulls/{pr}", {"state": "closed"})
-    return Done(f"Dropped {item['key']}" + (f"; closed PR #{pr}" if close else ""))
+        return Done(f"Would drop {item['key']}" + (f" and close PR {what}" if shut else ""))
+    for e in shut:
+        gh_call(w.gh.write, "PATCH", f"repos/{e['repo']}/pulls/{e['pr']}", {"state": "closed"})
+    return Done(f"Dropped {item['key']}" + (f"; closed PR {what}" if shut else ""))

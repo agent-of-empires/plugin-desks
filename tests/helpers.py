@@ -32,6 +32,7 @@ class FakeGh:
         self.reads, self.writes, self.merges = [], [], []
         self.write_errors = {}  # path -> the GhError a write there fails with (a message or a GhError)
         self.answers = {}  # path -> what a write there answers
+        self.read_errors = {}  # path -> the GhError a read there fails with
         self.gql = None  # graphql(query, variables) -> data
         self.readied = []
         self.rate = {}
@@ -49,12 +50,17 @@ class FakeGh:
     def __setitem__(self, k, v):
         self.routes[norm(k)] = v
 
+    def __getitem__(self, k):
+        return self.routes[norm(k)]
+
     def get(self, path, etag=True, accept=None):
         self.reads.append(path)
         self.stats["requests"] += 1
         if self.progress:
             self.progress()
         p = norm(path)
+        if p in self.read_errors:
+            raise self.read_errors[p]
         if p in self.routes:
             return self.routes[p]
         if p.endswith(("/check-runs", "/status")) or "/actions/runs" in p:

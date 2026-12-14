@@ -20,11 +20,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -396,11 +405,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -914,11 +932,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -1382,11 +1409,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -1798,11 +1834,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -2214,11 +2259,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -2635,11 +2689,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -3059,11 +3122,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -3494,11 +3566,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -3944,11 +4025,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"
@@ -4380,11 +4470,20 @@
     "ci": {
      "label": "Fork CI"
     },
+    "comment": {
+     "label": "Comment"
+    },
     "issue": {
      "label": "Issue"
     },
+    "labels": {
+     "label": "Labels"
+    },
     "merge": {
      "label": "Merge"
+    },
+    "new_issue": {
+     "label": "New issue"
     },
     "pr": {
      "label": "Review"

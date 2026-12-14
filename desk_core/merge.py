@@ -1,9 +1,9 @@
 """The merge card both desks use: what a merge of a PR needs (merge_ready), the card a merge
 kind writes from those facts, and the two guarded merges, the plain one (into the merge queue
 when the base has one, else with the first method the repository allows) and the admin merge
-behind its switch, naming what it bypasses. A desk adds `kind()`, `effects()` and `ready_command()`
-to its declaration and says how an item names its PR (`pr_of`)."""
-from .desk import Button, Done, Effect, Kind, Refused, Retry, Shown
+behind its switch, naming what it bypasses. A desk adds `kind()` to its declaration and calls
+`merge` and `merge_admin` from its own effects, on the PR its card names."""
+from .desk import Button, Kind, Refused, Retry, Shown
 from .facts import latest_reviews, login, ts
 from .gh import GhError, short_reason
 
@@ -249,32 +249,3 @@ def card(ctx, repo, num, card_, params):
     if not f["ready"]:
         card_["rec"] = "merge_admin"
     return card_
-
-
-def effects(prefix, pr_of):
-    """build.merge and build.merge.admin, or any prefix: pr_of(item) -> (repo, num)."""
-    def go(ctx, item, d, p, dry):
-        repo, num = pr_of(item)
-        return Done(merge(ctx.gh, repo, num, d["head"], d.get("asOf"), dry))
-
-    def admin(ctx, item, d, p, dry):
-        a = (d.get("card") or {}).get("admin") or {}
-        if not a.get("why") or not a.get("bypasses"):
-            raise Refused("the card gave no reason for an admin merge, or no rule it bypasses; nothing merged")
-        repo, num = pr_of(item)
-        return Done(merge_admin(ctx.gh, repo, num, d["head"], d.get("asOf"), a["why"], a["bypasses"], dry))
-    return [Effect("merge", f"{prefix}.merge", go), Effect("merge_admin", f"{prefix}.merge.admin", admin)]
-
-
-def ready_command(pr_of):
-    """<prefix>.merge.ready {"key"}: the merge facts of an item's PR, read now."""
-    def run(ctx, p):
-        item = ctx.item(p)
-        repo, num = pr_of(item)
-        if not num:
-            raise Refused(f"{item['key']} has no pull request yet")
-        try:
-            return {"ok": True, **merge_ready(ctx.gh, repo, num, ctx.maintainer)}
-        except GhError as e:
-            raise Retry(f"GitHub did not answer: {short_reason(e)}") from None
-    return run, 30000
