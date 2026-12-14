@@ -100,8 +100,26 @@ item as done or dropped.
    it). A draft PR's card offers Mark ready for review.
 7. **Merge.** A **Merge** card (Merge, or Add to the merge queue when the base has one; an admin
    merge only when the orchestrator offers it, behind a switch naming what it bypasses).
-8. **Done.** When the PR merges or closes the item ends and its session is purged. Drop (and
-   Drop and close the PR) ends work at any stage.
+8. **Done.** When its PRs merge or close the item ends and its session is purged. Drop (and
+   Drop and close the PR) ends work at any stage. A job with no PR (research, a CI rerun) ends
+   when the orchestrator says it is over (`build.item.end`, done or dropped with a reason).
+
+**Several PRs and stacks.** An item can hold several PRs (a change split in parts, a stack),
+which the orchestrator lists on it; the page lists them on the item. Open PR, Reply, Mark ready
+and Merge cards name the PR they act on, and each guard checks that one: its head, that it is
+open, and that it comes from the item's own branch in the repository (not a fork). A stack opens
+bottom-up, either an Open PR card per branch (each based on the branch below) or one **Open
+stack** card that shows every PR's title and description and posts them as shown. A **Merge
+stack** card merges bottom-up, one PR at a time under the merge checks, and stops at the first
+refusal. Sessions never open PRs, `gh stack submit` included: the desk does.
+
+**GitHub chores.** Cards that each show what they post, posted as shown: a **new issue** or a
+**comment** on any open issue or PR, both only in a repository your instructions name; **labels**
+added or taken off one of the item's PRs (only labels the repository has; one label in both is
+taken off and put back, to rerun a workflow keyed on it); a review **re-requested** from people
+who reviewed before; a stale change request (on a commit older than the head) **dismissed** with
+the message shown, after which an admin merge may go past it. Each has Change it, which sends the
+card back to the orchestrator with your note.
 
 **Other jobs.** The orchestrator may take on any job, and may take over a running aoe session it
 did not start (any profile, any harness, no brief) as an item's session. Work outside the
@@ -174,8 +192,8 @@ A card is keyed by what it is about: `owner/repo#17` a PR review, `#i17` an issu
   and carries it out through the guarded commands; the result shows what was posted, at which
   head. A done card is not changed again: a new draft writes a new card in its place.
 - **Job items** (`j12`) are any other work the orchestrator takes on beside reviews, as on the
-  Build desk: a free stage label, question and task cards, a feed of updates, and sessions it
-  started or took over in any profile. The review cards and their buttons are unchanged.
+  Build desk: a free stage label, question and task cards, new issue, comment and labels cards,
+  a feed of updates, and sessions it started or took over in any profile. The review cards and their buttons are unchanged.
 
 ## Install
 
@@ -218,7 +236,8 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
 each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`; every command of a desk
 that is off answers `ok: false` with the reason. The core's: `build.brief`,
-`build.events`, `build.state`, `build.view.set`, `build.item.put`, `build.item.update`, `build.card.put`,
+`build.events`, `build.state`, `build.view.set`, `build.item.put` (with `prs`, the item's PRs),
+`build.item.update`, `build.item.end`, `build.card.put`,
 `build.card.drop`, `build.decision.take`, `build.decision.fail`, `build.session.attach`,
 `build.session.forget`, `build.github.read`, `build.instructions.put`. `build.state` lists the
 tracked sessions by tool (`byTool`: running and total per tool; each session's profile, start
@@ -229,20 +248,30 @@ decision you clicked and re-checking what it guards:
 |---|---|
 | `build.work.start` | The session cap your instructions name, 40 GB free on aoe's volume, the GitHub quota floor, the issue still open, a registered project for the repository. |
 | `build.session.answer` | The card's question is still the session's open one: the session is live and has not written that file again since the card. The only effect of a question's Submit and a task's Done or Can't do it. |
-| `build.post.pr` | The branch head is the one the card showed; no PR is open for the branch yet. |
-| `build.post.reply` | The thread is unresolved and has no comment newer than the card's. |
-| `build.pr.ready` | The head is the card's; no required check is failing. |
-| `build.merge`, `build.merge.admin` | Open, at the card's head, no change request standing or new since the card, no conflict; the plain merge also needs an approval and GitHub's clean merge state. |
-| `build.work.drop` | Not while another command on the item runs; closes the PR only for Drop and close the PR. |
+| `build.post.pr` | The card's branch head is the one it showed; no PR is open for the branch yet; its labels exist. Into the branch's base. |
+| `build.post.stack` | Once per branch, bottom first: its head is the card's, no PR open for it, the branch below got its PR in the step before. |
+| `build.post.reply` | The card's PR is open and the item's own; the thread is unresolved and has no comment newer than the card's. |
+| `build.pr.ready` | The card's PR is open and the item's own, at the card's head; no required check is failing. |
+| `build.merge`, `build.merge.admin` | The card's PR is the item's own; open, at the card's head, no change request standing or new since the card, no conflict; the plain merge also needs an approval and GitHub's clean merge state. |
+| `build.merge.stack` | Once per PR, bottom first: every PR below has merged, it is the item's own and now based on the stack's base, then the merge checks at the card's head. The first refusal stops the stack. |
+| `build.issue.file` | Your instructions still name the repository; its labels exist. |
+| `build.issue.comment` | Your instructions still name the repository; the issue or PR is open and nobody wrote on it since the card. |
+| `build.pr.labels` | The card's PR is open and the item's own; every label exists. Takes labels off, then adds. |
+| `build.review.request` | The card's PR is open and the item's own; each reviewer has reviewed it before. |
+| `build.review.dismiss` | The card's PR is open and the item's own, at the card's head; the reviewer's latest review is still the change request the card showed, on an older commit. |
+| `build.work.drop` | Not while another command on the item runs; closes its open PRs only for Drop and close the PR. |
 
-`build.merge.ready` reads what a merge of an item's PR needs.
+`build.merge.ready` reads what a merge of one of an item's PRs needs. `build.item.end` ends an
+item with no open card and no open PR, its sessions listed for purge.
 
 The Review desk has the same core commands under `review.` (its `review.card.put`, `state`,
 `github.read`, `session.attach` and `session.forget` keep the review desk's own params), and
 `review.review.start` (the plan for a review session), `review.card.fail`, `review.card.revive`
 and `review.merge.ready`. A job item goes through the core's commands (`review.item.put`, and
-`review.card.put`, `review.session.attach` on a `j` key or with no PR number, `review.item.update`),
-and a question's or task's answer through `review.session.answer`. Its effects:
+`review.card.put`, `review.session.attach` on a `j` key or with no PR number, `review.item.update`,
+`review.item.end`), and a question's or task's answer through `review.session.answer`. A job item
+also takes new issue, comment and labels cards (`review.issue.file`, `review.issue.comment`,
+`review.pr.labels`, guarded as on the Build desk). Its effects:
 
 | Effect | Guards |
 |---|---|

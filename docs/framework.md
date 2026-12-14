@@ -61,7 +61,16 @@ a one-line `sessions.message.send`.
 **Items and cards.** An item is any job the desk follows (a work item, a PR under review, a
 release, a CI rerun, research). It needs a title; repo, issue, PR, branch and link are
 optional, and the repo need not be watched. `<prefix>.item.put` creates one (no key) or changes
-it. Its stage is a free label of at most 40 characters that the orchestrator sets (on
+it. `<prefix>.item.end {key, as: done | dropped, why}` ends one that has no open card, no decision
+and no open PR (read now), and lists its sessions for purge.
+
+**Several PRs.** `desk_core.prs` keeps an item's PRs. An item from before keeps its one PR in its
+own fields (`repo, pr, branch, base, head, prDraft, prUrl`) and loads unchanged; `item.put
+{"prs": [{pr?, branch?, base?, repo?}]}` makes `prs` the list, adding entries and filling in what
+one lacks (an entry keeps its number and branch), its first entry the item's own and mirrored
+into those fields. A card that acts on a PR keeps `pr: {repo, pr?, branch?}`, given as `"pr"` (a
+number or a branch) when the item has several; `prs.of_card` finds it again, and `prs.owned` is
+the guard's read: open, from the entry's branch, in its repository (not a fork). Its stage is a free label of at most 40 characters that the orchestrator sets (on
 `item.put` or `card.put`); the desk's `stages` are only suggestions and the page's order, and
 no code moves a stage or checks an order, beyond the facts that end an item when its PR merges
 or closes. An item has a state and at most one open card: what the maintainer answers or does
@@ -82,6 +91,17 @@ writing every question with its answer, and the note, into the session named by 
 the session whose file the card answers); with none, the decision has no steps,
 `decision.take` closes the card and gives the orchestrator the answers. Code checks only the
 shape; grouping, wording and recommendations are the orchestrator's.
+
+**Cards that write.** `desk_core.posts` gives a desk kinds `new_issue` (repo, title, body,
+labels, assignee), `comment` (any open issue or PR), `labels` (add and remove on one of the
+item's PRs; a label in both comes off and goes back on, in one effect), `rerequest` (reviewers who
+reviewed before) and `dismiss` (a reviewer's latest change request, on a commit older than the
+head, with the message shown), each with Change it (no steps: back to the orchestrator) and the
+desk's own buttons. Issues and comments go only to a repository the desk instructions name as
+owner/repo. Their effects are `<prefix>.issue.file`, `.issue.comment`, `.pr.labels`,
+`.review.request` and `.review.dismiss`; each posts the card's shown text, or the orchestrator's
+adjustment to the maintainer's note. A dismissed review no longer stands, so an admin merge goes
+past it; a change request on the head still stops one.
 
 **Task cards.** Kind `task` is something only the maintainer can do: a body, and `steps` (at
 most 12 `{text?, command?}`, each command shown in a block to copy). Done and Can't do it each
@@ -192,7 +212,10 @@ full item adds `card: {kind, n, body, shown: [{field, label, text, format}], cho
 label, text, pick}], questions: [{id, header, text, options: [{label, text, rec}], multi}],
 steps: [{text, command}], media, actions: [{action, label, tone, note, group, switch, choice,
 variant, aside, ticks, ticked, on_note, form}], ticks: [{id, label, name, text, url, on}]}`,
-`updates: [{at, text}]` and `history: [{kind, n, action, label, choice, note, result, at}]`; a decision and a history entry
+`updates: [{at, text}]` and `history: [{kind, n, action, label, choice, note, result, at}]`, and `card.targets: [{label, url?,
+text?, head7?}]` (what the card acts on: the PR it names when the item has several, each branch
+or PR of a stack, the issue a comment goes on) and `prs: [{label, url?, base?, state?, draft?}]`
+(the item's PRs, when it has several); a decision and a history entry
 keep the `label` of the button clicked. The payload also lists `sessions` (a session at work
 with no card yet is `pending`: the page gives it a row in In progress) and, for a desk with skip
 kinds, `skips: [{key, repo, kind, num, reason}]`. A click sends `decide {key, action, choice?,
@@ -205,16 +228,24 @@ variant?, reason, ticks?, switches?, answers?, seen: {updatedAt, head7}}`; Bring
 Kinds: start (Start, Not now, Drop; its click runs `build.work.start` and its guards), question
 (the core's, with Drop: a plan, a choice, a demo or any one-off job), task (the core's, with
 Drop), pr (Open PR, Open as
-draft, Mark ready, Edit with note), reply (Post reply, Change it, Leave it), merge (Merge or Add to the merge queue, Admin
-merge behind its switch). Every kind but merge also offers Drop, and Drop and close the PR once a
-PR is open. Effects: `build.work.start`, `build.session.answer`, `build.post.pr`,
-`build.post.reply`, `build.pr.ready`, `build.merge`, `build.merge.admin`, `build.work.drop`.
+draft, Mark ready, Edit with note; on the branch its "pr" names, with optional labels), stack
+(Open the stack: a PR per branch, bottom first, each into the branch below; its texts per PR via
+`Kind.shown_of`), reply (Post reply, Change it, Leave it), merge (Merge or Add to the merge queue,
+Admin merge behind its switch), merge_stack (Merge the stack: bottom-up, one step per PR, the
+first refusal fails it with what merged before), and the core's new_issue, comment, labels,
+rerequest and dismiss (with Not now). Every kind but the merges also offers Drop, and Drop and
+close the PR once a PR is open (it closes every open PR of the item, top first). Effects:
+`build.work.start`, `build.session.answer`, `build.post.pr`, `build.post.stack`,
+`build.post.reply`, `build.pr.ready`, `build.merge`, `build.merge.admin`, `build.merge.stack`,
+the core's five, `build.work.drop`. A step run once per row of the card (`Effect.each`) takes its
+row from the plan: a stack's branches or PRs, or the ticked rows.
 Role `work` with files plan, question (urgent), demo, pr, reply, done; role `review` for a
 second session; role `job` (question, result) for a session taken on. Stored Plan, Decision and
 Demo cards and decisions load as one-question forms (`upgrade`), their old stage ids as labels. Facts: one listing of each
-watched repository's open PRs (its `build/` branches), then the PR of each item that left it
-(merged: done; closed: dropped) and the issue of each item not started (closed: dropped). A head
-that moved withdraws an Open PR or Merge card bound to the old one.
+watched repository's open PRs, then each PR of an item that left it (an item ends once every one
+of its PRs merged or closed: done when any merged, else dropped; a PR opened for a listed branch
+is noted) and the issue of each item not started (closed: dropped). A head
+that moved withdraws an Open PR, Open stack, Merge, Merge stack or Dismiss card bound to the old one.
 
 ## The Review desk on the core
 
@@ -234,6 +265,6 @@ cards to items with their decisions bound to the card they showed, workers to se
 | Merge and admin merge | Kind `merge` from `desk_core.merge.kind`, shared with the Build desk, with Set aside and Bring back. |
 | Approve and queue | A `pr` button with `offer=True`: shown only while the orchestrator offers it; plan dismiss, review, then merge. |
 | Review sessions | Role `review` with one result file; its write is the review done event. |
-| Job items | Keys `j<N>` (`item_prefix`), marked `job`: the core's items beside the review cards, with question and task cards (and Set aside), `review.item.put`, `review.item.update`, the core's attach for a session taken on (no PR number) and `review.session.answer`. The worker routes them through the core's paths (decide, page projection, session status, files, gone) and lists them under `items` in `review.state`. |
+| Job items | Keys `j<N>` (`item_prefix`), marked `job`: the core's items beside the review cards, with question, task, new issue, comment and labels cards (and Set aside), `review.item.put`, `review.item.update`, `review.item.end`, the core's attach for a session taken on (no PR number) and `review.session.answer`. The worker routes them through the core's paths (decide, page projection, session status, files, gone) and lists them under `items` in `review.state`. |
 | Sections, order, skips | The orchestrator's placements (`card.put` section and note), `view.set` order, `skip_kinds` pr and issue. |
 | Its own worker | `ReviewWorker`: the GitHub facts and their cache, the card projection (`item["card"]`) and the page's group, status and chip, review session records, the disk and session cap checks, the 14-day prune (a done CI card after a day). |
