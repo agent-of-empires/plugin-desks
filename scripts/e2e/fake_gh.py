@@ -101,6 +101,8 @@ def read(data, p):
         if query.get("head"):
             prs = [x for x in prs if f"{repo.split('/')[0]}:{x['head']['ref']}" == query["head"]]
         return [{k: v for k, v in x.items() if k != "reviews"} for x in prs]
+    if re.fullmatch(r"pulls/\d+/comments", rest):  # review comments: none in the rig
+        return []
     m = re.fullmatch(r"pulls/(\d+)(/reviews)?", rest)
     if m:
         pr = r["pulls"].get(m.group(1)) or not_found(p)

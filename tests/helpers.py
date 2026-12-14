@@ -27,6 +27,9 @@ class FakeGh:
         self.reads.append("rate_limit")
         return self.rate
 
+    def get_cached(self, path, etag=None):  # the GitHub watch's reads: nothing there
+        return 200, self.get(path), None
+
 
 def cfg(**kw):
     return Config({"maintainer": "alice", **kw})
