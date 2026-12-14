@@ -17,7 +17,7 @@ class OtherProfile(Case):
         self.assertIn(["profile", "list"], self.aoe_calls)
         self.assertIn(["-p", "aoe", "list", "--json"], self.aoe_calls)
         self.assertTrue(out["send"].startswith("aoe -p aoe send S1 'Read /aoe/artifacts/brief.md"))
-        self.assertEqual(out["capture"], "aoe -p aoe session capture S1 --json --strip-ansi")
+        self.assertEqual(out["capture"], "aoe -p aoe session capture S1 -n 40 --strip-ansi")
         self.assertEqual(out["status"], "aoe -p aoe session show S1 --json")
         self.assertEqual(out["purge"], "aoe -p aoe remove --purge --delete-worktree S1")
         (line,) = [x for x in self.run_("state")["sessions"] if x["id"] == "S1"]

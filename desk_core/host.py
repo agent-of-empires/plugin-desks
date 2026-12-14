@@ -266,7 +266,7 @@ class Host:
             self.each(lambda w: w.handle(method, params), method)
         elif method in ("session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
-        elif method in PAGE_ACTIONS or method == "orch.retry":
+        elif method in PAGE_ACTIONS or method in ("orch.retry", "orch.fresh"):
             self.page_action(method, params)
 
     def page_action(self, method, params):

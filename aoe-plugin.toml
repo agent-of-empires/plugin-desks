@@ -88,6 +88,10 @@ name = "build.instructions.put"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "build.orch.handover"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "review.brief"
 timeout_ms = 10000
 
@@ -137,6 +141,10 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.instructions.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.orch.handover"
 timeout_ms = 10000
 
 # A page per desk, the same entry opened on that desk; a page's state is capped at 64 KiB per

@@ -1,0 +1,23 @@
+"""What changed in the orchestrator's brief, version by version. After a plugin update a running
+orchestrator gets the entries since the version it was given, not the whole brief again; a new
+session gets the whole brief. With every change that alters the brief, add an entry here: a few
+lines in the brief's own words ({P}: the command prefix), and the desks it is about when it is
+only one's."""
+
+# (version, text, desks): desks None for every desk, else a tuple of desk ids
+CHANGES = [
+    (1, "", None),  # the brief of the one card kind: the base every running orchestrator has
+    (2, """\
+- Plugin updates now come as a short note like this one. Do not re-read your brief ({P}.brief) unless a note asks.
+- Keep output small: {P}.state {{"key"}} for one item, or pipe state through jq for the fields you need; capture at most 40 pane lines; cap greps and listings with head; read long files in parts; never cat your brief or the instructions.
+- Fresh orchestrator: when the maintainer asks for one, a desk message asks you to finish your step, save your memory with {P}.view.set, then run {P}.orch.handover {{}}. A new session takes over with the full brief.
+- The brief was shortened; nothing else changed in how the desk works.""", None),
+]
+
+VERSION = max(v for v, _, _ in CHANGES)
+
+
+def since(version, desk_id):
+    """The entries after `version` that are about this desk, oldest first: [{version, text}]."""
+    return [{"version": v, "text": t} for v, t, d in CHANGES
+            if v > (version or 1) and t and (d is None or desk_id in d)]

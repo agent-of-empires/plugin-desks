@@ -10,6 +10,7 @@ import shlex
 import shutil
 
 from . import card as cards
+from . import changes
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
@@ -42,8 +43,9 @@ def brief(w, p):
     path = w.store.path.parent / "briefs" / "orchestrator.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-    w.store.data["orch"]["briefed"] = True
-    return {"ok": True, "file": str(path), "bytes": len(text.encode()), "note": "read the whole file and follow it"}
+    w.store.data["orch"].update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
+    return {"ok": True, "file": str(path), "bytes": len(text.encode()),
+            "note": "read it once, in parts, and follow it; do not read it again unless a desk note asks"}
 
 
 def events(w, p):
@@ -60,7 +62,8 @@ def events(w, p):
             messages.append({k: v for k, v in e.items() if k != "type"})
         else:
             rest.append(e)
-    res = {"ok": True, "answers": answers, "messages": messages, "events": rest, "notes": out["notes"]}
+    res = {"ok": True, "answers": answers, "messages": messages, "events": rest, "notes": out["notes"],
+           **({"changes": out["changes"]} if out["changes"] else {})}
     if answers:
         res["note"] = ("carry out each answer yourself as it and the desk instructions say, after re-checking what "
                        "it depends on; then report what you did with item.update {key, card, text}")
@@ -508,7 +511,7 @@ def session_lines(w, sid, say):
     f = w.spflag(sid)
     return {**({"send": f"aoe {f}send {sid} {shlex.quote(say)}"} if say else {}),
             "status": f"aoe {f}session show {sid} --json",
-            "capture": f"aoe {f}session capture {sid} --json --strip-ansi",
+            "capture": f"aoe {f}session capture {sid} -n 40 --strip-ansi",
             "purge": w.purge_cmd(sid)}
 
 
@@ -541,13 +544,20 @@ def instructions_put(w, p):
     return {"ok": True, "version": v["id"] if v else None, **({} if v else {"note": "the same text: nothing changed"})}
 
 
+def handover(w, p):
+    """The orchestrator saved what the next session needs: the desk replaces it when it is quiet."""
+    if not w.orch.handover():
+        raise CommandError("no handover was asked: the maintainer has not asked for a fresh orchestrator")
+    return {"ok": True, "note": "end your turn now; a new session takes over with the full brief"}
+
+
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
     "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),
-    "instructions.put": (instructions_put, 10000),
+    "instructions.put": (instructions_put, 10000), "orch.handover": (handover, 10000),
 }
 
 

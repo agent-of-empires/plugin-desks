@@ -415,6 +415,8 @@ class Worker:
             self.restore_instructions(params)
         elif method == "orch.retry":
             self.retry_orchestrator(params)
+        elif method == "orch.fresh":
+            self.fresh_orchestrator(params)
         elif method == "plugin.settings.changed":
             self.settings_changed(params)
         elif method == "session.status.changed":
@@ -442,6 +444,7 @@ class Worker:
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
+        self.orch.upgrade()
         self.save()
         self.push()
         if not self.threaded:
@@ -565,6 +568,14 @@ class Worker:
             return self.push()
         if self.orch.retry():
             log("orchestrator: Retry clicked; creates may start again")
+        self.save()
+        self.push()
+
+    def fresh_orchestrator(self, params):
+        """Fresh orchestrator: the session hands over, then a new one starts with the full brief."""
+        why = not_signed_in(params, "A fresh orchestrator") if params.get("origin") != "dashboard" else self.orch.fresh()
+        if why:
+            self.msg("fresh", why)
         self.save()
         self.push()
 
@@ -1021,6 +1032,8 @@ class Worker:
             del data["trashed"][sid]  # purged: it stops counting
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
             self.orch.gone("missing from sessions.list")
+        elif o["session"] and "archived" in self.parked.get(o["session"], []):
+            self.orch.gone("archived")
         o["old"] = [sid for sid in o["old"] if sid in live or sid not in listed_then["old"]]
 
     def forget_gone_at_start(self):
@@ -1073,6 +1086,10 @@ class Worker:
                 self.parked[sid] = flags
             else:
                 self.parked.pop(sid, None)
+            if kind == "archived" and sid == self.store.data["orch"]["session"]:
+                self.orch.gone("session archived")  # archived by hand: a new one starts with the full brief
+                self.save()
+                self.push()
             return
         if kind == "restored":
             self.store.data["trashed"].pop(sid, None)

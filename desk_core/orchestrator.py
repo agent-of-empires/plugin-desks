@@ -10,6 +10,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
+from . import changes
 from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin
 from .times import iso, ts
 from .rpc import HostError, log
@@ -28,6 +29,8 @@ NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
 # test rigs only; the desk has no setting for it.
 BATCH = timedelta(seconds=float(os.environ.get("DESK_BATCH", "300")))
 URGENT = ("answer", "message")
+# Fresh orchestrator: how long the old session has to say it handed over before it is archived anyway
+HANDOVER_WAIT = timedelta(seconds=float(os.environ.get("DESK_HANDOVER_WAIT", "300")))
 NOTE_WORDS = 10
 # sessions.message.send refusals that mean the agent shows a prompt only the maintainer answers
 PROMPTED = ("agent_folder_not_trusted", "agent_bypass_not_accepted", "agent_waiting", "agent_blocked",
@@ -224,6 +227,11 @@ def empty_state():
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
         "blocked": None,
         "lastCreate": None,
+        # the brief version this session was given (None: from before versions, 1); the changes
+        # since then wait here for its next events
+        "briefVersion": None, "changes": [],
+        # Fresh orchestrator: {state: asked|told|handed|starting, at, from, toldAt?}
+        "fresh": None,
     }
 
 
@@ -276,8 +284,8 @@ class Orchestrator:
     def take(self):
         """The events and notes, cleared: the events command."""
         evs = [{k: v for k, v in e.items() if k not in ("told", "now")} for e in self.st["events"]]
-        out = {"events": evs, "notes": list(self.st["notes"])}
-        self.st["events"], self.st["notes"] = [], []
+        out = {"events": evs, "notes": list(self.st["notes"]), "changes": [{k: v for k, v in c.items() if k != "told"} for c in self.st.get("changes") or []]}
+        self.st["events"], self.st["notes"], self.st["changes"] = [], [], []
         return out
 
     def seen(self):
@@ -285,6 +293,9 @@ class Orchestrator:
         self.st["seen"] = iso(self.clock())
         if self.st["status"] in ("starting", "unavailable") and self.st["session"]:
             self.st.update({"status": "thinking", "reason": ""})
+        f = self.st.get("fresh")
+        if f and f["state"] == "starting" and self.st["session"] and self.st["briefed"]:
+            self.st["fresh"] = None  # the new session runs on its brief
 
     def unread(self):
         """Events it has not been told about yet."""
@@ -313,7 +324,9 @@ class Orchestrator:
         if self.paused() or self.st.get("blocked") or self.creating:
             return
         if self.st["session"]:
-            if self.st.get("settings") != self.session_settings() and self.host_status in ("Idle", "Stopped"):
+            if self.handover_due():
+                self.archive("the maintainer asked for a fresh orchestrator")
+            elif self.st.get("settings") != self.session_settings() and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
                             "The maintainer changed the orchestrator's session settings")
             else:
@@ -404,6 +417,8 @@ class Orchestrator:
             log(f"orchestrator session {self.st['session']} is gone ({how})")
             self.forget()
             self.st.update({"status": "starting", "reason": "The orchestrator session is gone; a new one starts"})
+            if self.st.get("fresh"):
+                self.st["fresh"]["state"] = "starting"
 
     def on_status(self, status):
         """A status of the current session, from session.status.changed or sessions.list."""
@@ -425,7 +440,70 @@ class Orchestrator:
             if self.st["briefed"]:
                 self.st.update({"fails": 0, "failure": None})
             self.st.update({"status": "idle", "reason": ""})
+            self.ensure()
             self.nudge()
+
+    # Fresh orchestrator -------------------------------------------------------------------
+    def upgrade(self):
+        """At start: a session briefed on an earlier version gets the changes since, not the brief."""
+        had = self.st.get("briefVersion") or 1
+        if had >= changes.VERSION:
+            return
+        if self.st["session"] and self.st["briefed"] and self.cfg["desk_instructions"].strip():
+            self.st["changes"] = [{**c, "text": fill(c["text"], self.cfg, self.desk)}
+                                  for c in changes.since(had, self.desk.id)]
+            log(f"orchestrator: brief {had} -> {changes.VERSION}; {len(self.st['changes'])} change notes wait")
+        self.st["briefVersion"] = changes.VERSION
+
+    def fresh(self):
+        """The maintainer's Fresh orchestrator: ask the session to finish and save its memory;
+        None, or why not."""
+        if self.paused():
+            return "Resume the desk first: a paused desk sends the orchestrator nothing."
+        if not self.st["session"]:
+            return "There is no orchestrator session now; a new one starts on its own."
+        if self.st.get("fresh"):
+            return "A fresh orchestrator is on its way already."
+        self.st["fresh"] = {"state": "asked", "at": iso(self.clock()), "from": self.st["session"]}
+        log(f"orchestrator: fresh session asked; {self.st['session']} hands over first")
+        self.nudge()
+        return None
+
+    def handover(self):
+        """The session says it saved what it must and is done: replace it at its next quiet moment."""
+        f = self.st.get("fresh")
+        if not f or f["state"] not in ("asked", "told") or f.get("from") != self.st["session"]:
+            return False
+        f.update({"state": "handed", "handedAt": iso(self.clock())})
+        return True
+
+    def handover_due(self):
+        """Archive now: it handed over and is quiet, or it did not answer within HANDOVER_WAIT."""
+        f = self.st.get("fresh")
+        if not f or f["state"] == "starting":
+            return False
+        if f["state"] == "handed" and self.host_status in ("Idle", "Stopped") and not self.assumed:
+            return True
+        # waiting for it to be told counts too, at twice the wait: a session that never goes Idle
+        start, wait = (ts(f["toldAt"]), HANDOVER_WAIT) if f.get("toldAt") else (ts(f["at"]), 2 * HANDOVER_WAIT)
+        return bool(start and self.clock() - start >= wait)
+
+    def archive(self, why):
+        """Archive the session in aoe and drop it; the next create starts one with the full brief."""
+        sid = self.st["session"]
+        argv = [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []),
+                "session", "archive", sid]
+
+        def done(code, out, err):
+            if code != 0:  # still in aoe: list it for removal, as a retired one
+                log(f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); listed for removal")
+                self.st["old"] = ([x for x in self.st["old"] if x != sid] + [sid])[-OLD_MAX:]
+                self.save()
+        log(f"orchestrator session {sid} archived: {why}")
+        self.forget()
+        self.st["fresh"]["state"] = "starting"
+        self.st.update({"status": "starting", "reason": "Starting a fresh orchestrator"})
+        self.spawn(argv, done)
 
     # messages ------------------------------------------------------------------------
     def refresh(self):
@@ -446,6 +524,17 @@ class Orchestrator:
             return f"{who}. Run {self.cmd('brief')} and follow it."
         if self.host_status not in ("Idle", "Stopped"):
             return None
+        f = self.st.get("fresh")
+        if f and f.get("from") == self.st["session"]:
+            if f["state"] != "asked" or not self.due(True):
+                return None  # told: everything else waits for the new session
+            save = command(self.cfg, self.desk, "view.set", '{"memory": "..."}')
+            return ("The maintainer asked for a fresh orchestrator session. Finish the step you are on and start "
+                    f"nothing new; save what the next session must know with {save}, then run "
+                    f"{self.cmd('orch.handover')}. A new session then takes over with the full brief.")
+        if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
+            return (f"The desk plugin was updated. Run {self.cmd('events')}: its \"changes\" says what changed in "
+                    "your brief. Do not re-read the brief unless a change asks.")
         evs = self.unread()
         if not evs and not self.st["pendingRefresh"]:
             return None
@@ -474,7 +563,9 @@ class Orchestrator:
         text = self.message()
         if not text:
             return
-        kind = "brief" if not self.st["briefed"] else "refresh" if self.st["pendingRefresh"] else "events"
+        f = self.st.get("fresh")
+        kind = ("brief" if not self.st["briefed"] else "handover" if f and f["state"] == "asked"
+                else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
@@ -493,7 +584,13 @@ class Orchestrator:
         self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock()), "status": "thinking", "reason": ""})
         self.host_status, self.assumed = "Running", True
         if kind == "brief":
-            self.st["briefed"] = True
+            self.st.update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
+        if kind == "handover":
+            f.update({"state": "told", "toldAt": iso(self.clock())})
+            return
+        if kind == "changes":
+            for c in self.st["changes"]:
+                c["told"] = True
         self.st["pendingRefresh"] = False
         for e in self.st["events"]:
             e["told"] = True
@@ -510,4 +607,6 @@ class Orchestrator:
                 "queued": bool(st["pendingRefresh"] or self.unread()),
                 "failure": {k: (st.get("failure") or {}).get(k) or "" for k in ("code", "reason", "hint")}
                 if st.get("failure") else None,
-                "blocked": bool(st.get("blocked"))}
+                "blocked": bool(st.get("blocked")),
+                "fresh": {"state": "starting" if st["fresh"]["state"] == "starting" else "handover",
+                          "at": st["fresh"]["at"]} if st.get("fresh") else None}
