@@ -11,14 +11,14 @@ from pathlib import Path
 from unittest import mock
 
 from desk_core import worker as W
-from desk_core.desk import Refused
+from desk_core.errors import CommandError
 from desk_core.host import Host
 from desks.build import DESK
 from tests.helpers import REPO, FakeGh
 
-# a second desk for the tests: the Build desk's kinds under another id and prefix, no effects
+# a second desk for the tests: the Build desk under another id and prefix
 NOTES = replace(DESK, id="notes", title="Notes desk", prefix="notes", icon="note", orch_title="Notes orchestrator",
-                group="Notes desk", effects=[], plans={}, extra={}, imports=(), about="A desk for the tests.")
+                group="Notes desk", about="A desk for the tests.", convert=None)
 
 
 class Desks(unittest.TestCase):
@@ -26,10 +26,8 @@ class Desks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "data"
-        self.legacy = Path(self.tmp.name) / "legacy"
-        self.gh = FakeGh({"user": {"login": "alice"}, f"repos/{REPO}": {"permissions": {"admin": True}}})
-        self.host = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh,
-                         root=self.root, legacy=self.legacy)
+        self.gh = FakeGh()
+        self.host = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
         self.settings = {}  # desk_<id> -> value; unset is on
         self.calls = []
         self.listed = []
@@ -66,10 +64,10 @@ class Desks(unittest.TestCase):
 
     def put_card(self, did, title):
         w = self.host.workers[did]
-        w.store.data["watch"] = [REPO]
         key = f"w{w.next_id()}"
-        w.store.items[key] = {"key": key, "title": title, "stage": "start", "state": "open", "repo": REPO,
-                              "card": {"kind": "start", "n": 1, "body": "Start it?"}, "updatedAt": "2026-12-10T10:00:00.000Z"}
+        w.store.items[key] = {"key": key, "title": title, "stage": "Start", "state": "open", "repo": REPO,
+                              "card": {"n": 1, "body": "Start it?", "buttons": [{"label": "Start"}]},
+                              "updatedAt": "2026-12-10T10:00:00.000Z"}
         w.store.data["orch"]["order"].append(key)
         w.push()
         return key
@@ -198,47 +196,6 @@ class SideBySide(Desks):
         self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/dev.njbrake.desks/notes"))
 
 
-class Import(Desks):
-    def old(self, store):
-        d = self.legacy / "dev.njbrake.build-desk"
-        (d / "orchestrator").mkdir(parents=True)
-        (d / "desk.json").write_text(json.dumps(store))
-        (d / "github-cache.json").write_text('{"v": 1}')
-        return d
-
-    def test_the_build_desks_old_folder_comes_over_once(self):
-        old = self.old({"v": 1, "instructions": "", "items": {}, "nextId": 4,
-                        "orch": {"session": "O9", "briefed": True, "old": [], "order": []}})
-        self.listed = [{"id": "O9", "title": "Build orchestrator", "status": "Idle"}]
-        self.host.start()
-        store = json.loads((self.root / "build" / "desk.json").read_text())
-        self.assertEqual((store["nextId"], store["orch"]["session"]), (4, "O9"))
-        # the old orchestrator carries on, briefed again with the new commands
-        sent = [p for m, p in self.calls if m == "sessions.message.send" and p.get("session_id") == "O9"]
-        self.assertTrue(sent and "dev.njbrake.desks build.brief" in json.dumps(sent), sent)
-        self.assertTrue((self.root / "build" / "github-cache.json").is_file())
-        self.assertTrue((old / "desk.json").is_file())  # the old folder stays
-        choice = json.loads((self.root / "desks.json").read_text())
-        self.assertEqual(choice, {"v": 1, "imported": {"build": choice["imported"]["build"]}})
-        self.assertEqual(choice["imported"]["build"]["from"], str(old))
-        self.assertEqual(self.host.workers["build"].store.data["nextId"], 4)
-        (old / "desk.json").write_text(json.dumps({"v": 1, "nextId": 99}))
-        (self.root / "build" / "desk.json").unlink()  # even with its store gone, desks.json says it came over
-        again = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root,
-                     legacy=self.legacy)
-        again.call, again.disk_free_gb = self.host.call, self.host.disk_free_gb
-        again.start()
-        self.assertNotEqual(again.workers["build"].store.data.get("nextId"), 99)  # once only
-
-    def test_a_desk_set_off_still_imports_and_keeps_it_for_later(self):
-        self.old({"v": 1, "instructions": "Mine.\n- Keep at most 3 work sessions at a time.", "items": {}})
-        self.settings = {"desk_build": False}
-        self.host.start()
-        self.assertEqual(self.on(), ["notes"])
-        self.choose("build", "notes")
-        self.assertIn("Mine.", self.host.workers["build"].instructions())
-
-
 class SharedLimits(Desks):
     def test_the_disk_floor_counts_every_desks_sessions(self):
         self.host.start()
@@ -251,7 +208,7 @@ class SharedLimits(Desks):
         floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
         self.addCleanup(setattr, W, "DISK_FLOOR_GB", floor)
         self.host.disk_free_gb = lambda: 12.0
-        with self.assertRaises(Refused) as e:
+        with self.assertRaises(CommandError) as e:
             b.session_guard()
         self.assertIn("disk low, 12 GB free (the floor is 40 GB); 2 sessions across the desks hold disk", str(e.exception))
         b.push()

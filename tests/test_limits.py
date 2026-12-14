@@ -1,0 +1,124 @@
+"""What the desk still bounds in code: the disk floor, the session cap counted until purged, the
+GitHub quota floor, an ended item kept 14 days, the page payload under the host's cap, a card's
+media read from its session's folder, and a session gone from aoe leaving its item and card."""
+import time
+from datetime import timedelta
+
+import desk_core.worker as W
+from desk_core import state as S
+from desk_core.times import iso
+from tests.base import CONTEXT, Case
+
+
+class Floors(Case):
+    def test_a_plan_under_the_disk_floor_is_refused_and_the_page_shows_it(self):
+        key = self.work_item()
+        floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
+        self.addCleanup(setattr, W, "DISK_FLOOR_GB", floor)
+        self.w.disk_free_gb = lambda: 12.0
+        self.assertIn("disk low, 12 GB free (the floor is 40 GB)", self.run_("session.plan", key=key)["error"])
+        self.w.push()
+        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        self.assertEqual(page["status"]["disk"], {"freeGB": 12, "floorGB": 40, "low": True})
+        self.w.disk_free_gb = lambda: 40.0
+        self.assertTrue(self.run_("session.plan", key=key)["ok"])
+
+    def test_a_plan_while_the_github_quota_is_low_is_refused(self):
+        key = self.work_item()
+        self.w.gh.rate = {"remaining": W.QUOTA_FLOOR - 1, "reset": time.time() + 600}
+        self.assertIn("GitHub quota low", self.run_("session.plan", key=key)["error"])
+        self.w.gh.rate = {"remaining": W.QUOTA_FLOOR - 1, "reset": time.time() - 1}  # the hour turned
+        self.assertTrue(self.run_("session.plan", key=key)["ok"])
+
+    def test_the_refresh_reads_the_quota_and_flags_it_low(self):
+        self.gh.rate = {"remaining": 12, "limit": 5000, "reset": time.time() + 600}
+        self.w.refresh(force=True)
+        gh = self.w.store.data["status"]["github"]
+        self.assertEqual((gh["state"], gh["detail"]), ("low", "12 of 5000 requests left"))
+        self.gh.rate = {"remaining": 4000, "limit": 5000, "reset": time.time() + 600}
+        self.w.last_refresh = 0
+        self.w.refresh(force=True)
+        self.assertIsNone(self.w.store.data["status"]["github"])
+
+    def test_a_trashed_session_counts_until_purged_and_forgotten(self):
+        self.started()
+        self.assertEqual(self.w.counted_sessions(), 1)
+        self.listed[0]["trashed"] = True
+        self.w.sync_sessions()
+        self.assertEqual(([p["id"] for p in self.w.to_purge()], self.w.counted_sessions()), (["S1"], 1))
+        self.listed.clear()
+        self.w.sync_sessions()
+        self.assertTrue(self.run_("session.forget", session="S1")["ok"])
+        self.assertEqual(self.w.counted_sessions(), 0)
+
+
+class Bounds(Case):
+    def test_an_ended_item_goes_14_days_after_it_closed(self):
+        key = self.work_item()
+        self.run_("item.end", key=key, **{"as": "done"}, why="Merged.")
+        it = self.item(key)
+        self.w.prune()
+        self.assertIn(key, self.w.store.items)
+        it["closedAt"] = iso(W.now() - timedelta(days=15))
+        self.w.prune()
+        self.assertNotIn(key, self.w.store.items)
+
+    def test_records_and_reports_are_bounded(self):
+        key = self.work_item()
+        for i in range(W.HISTORY_MAX + 3):
+            self.run_("card.put", key=key, body=f"card {i}", buttons=["Go"])
+        self.assertEqual(len(self.item(key)["history"]), W.HISTORY_MAX)
+        self.run_("card.drop", key=key)
+        n = self.item(key)["history"][-1]["n"]
+        for i in range(14):
+            self.run_("item.update", key=key, card=n, text=f"r{i}")
+        self.assertEqual(len(self.item(key)["history"][-1]["reports"]), 10)
+
+    def test_the_payload_stays_under_the_cap_and_keeps_the_focused_card(self):
+        for i in range(200):
+            self.w.store.items[f"w{i}"] = {"key": f"w{i}", "title": "t" * 80, "state": "done", "stage": "done",
+                                           "about": "a" * 900, "feed": [{"at": "x", "by": "orch", "text": "f" * 900}] * 30,
+                                           "history": [], "updatedAt": "1"}
+        self.w.store.items["w1"].update(state="open", card={"n": 1, "body": "The body. " * 150, "buttons": [{"label": "Go"}]})
+        p = S.build(self.w.store.data, "w1", {}, limit=60_000)
+        self.assertLessEqual(S.size(p), 60_000)
+        self.assertEqual(p["focus"]["card"]["n"], 1)
+        self.assertIn("w1", [x["key"] for x in p["items"]])
+        self.assertGreater(p["omitted"], 0)
+
+
+class Media(Case):
+    def test_a_card_shows_files_from_its_sessions_folder(self):
+        self.started()
+        d = self.w.aoe_dir / "artifacts" / "S1"
+        (d / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        out = self.run_("card.put", key="w1", body="It works.", buttons=["Looks right"],
+                        media=[{"file": "shot.png", "caption": "The new row"}, {"file": "gone.mp4"}, {"file": "../x.png"}])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(out["warnings"]), 2)  # not files in the session's folder: left out
+        self.w.show_media("w1")
+        (shot,) = self.w.media["w1"]["items"]
+        self.assertEqual((shot["name"], shot["caption"], shot["kind"]), ("shot.png", "The new row", "image"))
+        (d / "shot.png").unlink()
+        self.w.media.clear()
+        self.w.show_media("w1")
+        self.assertIn("gone", self.w.media["w1"]["items"][0]["why"])
+        for i in range(5):
+            (d / f"{i}.png").write_bytes(b"x")
+        out = self.run_("card.put", key="w1", body="b", media=[{"file": f"{i}.png"} for i in range(5)])
+        self.assertIn("at most 4", " ".join(out["warnings"]))
+        self.assertEqual(len(self.item()["card"]["media"]), 4)
+
+
+class SessionGone(Case):
+    def test_a_session_gone_from_aoe_leaves_the_item_and_its_card(self):
+        self.started()
+        self.run_("card.put", key="w1", body="Still wanted?", buttons=["Yes", "No"], session="S1")
+        self.listed.clear()
+        self.w.sync_sessions()
+        it = self.item()
+        self.assertEqual((it["state"], it["card"]["n"], it.get("session")), ("open", 1, None))
+        self.assertNotIn("S1", self.w.store.data["sessions"])
+        self.answer(button="Yes")
+        (a,) = self.run_("events")["answers"]
+        self.assertEqual(a["button"], "Yes")

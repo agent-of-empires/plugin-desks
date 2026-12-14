@@ -142,7 +142,7 @@ class Manifest(unittest.TestCase):
         self.assertTrue(html.lower().startswith("<!doctype html>"))
         self.assertIn("<style", html)
         # built from page-src/ (minified): look for names any build keeps
-        for needle in ("aoeBridge", "MessageChannel", "ready", "plugins.uiState", "focus", "decide",
+        for needle in ("aoeBridge", "MessageChannel", "ready", "plugins.uiState", "focus", "answer", "message",
                        "openSession", "cssVars", "--color-surface-950"):
             self.assertIn(needle, html)
         self.assertNotIn("/src/main.tsx", html)  # the dev entry never ships

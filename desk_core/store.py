@@ -3,7 +3,8 @@
 The host gives a worker no data directory (it sets only AOE_PLUGIN_ID and AOE_PLUGIN_WORKER_ID,
 with the plugin directory as cwd, which an update replaces), so the store lives at
 ~/.agent-of-empires/plugin-data/<plugin id>/<desk id>/desk.json, a folder per desk. DESK_DATA_DIR
-overrides the plugin folder (tests).
+overrides the plugin folder (tests). A store of an older version is converted once, at load, by
+the desk's conversion (convert.py); nothing else reads an old shape.
 """
 import json
 import os
@@ -12,8 +13,8 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = 1
-HISTORY_MAX = 30  # closed cards kept on an item: what was asked, decided and done
+VERSION = 2  # 2: one card kind, answers, messages and feeds
+HISTORY_MAX = 30  # closed cards kept on an item: what each showed, what was answered, what was done
 
 
 def data_dir(plugin_id):
@@ -34,20 +35,28 @@ def empty():
         "status": {"lastPass": None},
         "focus": None,
         "recent": [],
-        "watch": [],      # owner/repo the orchestrator watches (view.set "watch")
+        "feed": [],       # the desk's conversation: the maintainer's messages and the orchestrator's answers
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "listFolds": {},
-        "skips": [],      # items the orchestrator chose not to look at (view.set "skip"), with its reason
-        "factCards": {},  # owner/repo -> {kind: bool}: the desk's fact cards there, on or off
     }
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, convert=None):
         self.path = Path(path)
         self.data = self.load()
+        self.converted = False
+        if convert:
+            self.convert(convert)
+
+    def convert(self, fn):
+        """An older store in today's shape (the desk's conversion), once; the file is written at the next save."""
+        self.converted = True
+        if (self.data.get("version") or 1) < VERSION:
+            fn(self.data)
+            self.data["version"] = VERSION
 
     def load(self):
         """The store, or a fresh one when there is none. A file that does not parse (cut short,

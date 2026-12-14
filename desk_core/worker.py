@@ -1,11 +1,11 @@
 """One desk that is on, inside the plugin's worker process (host.py owns the stdio JSON-RPC 2.0
 transport, the queues and the lock, shared by every desk).
 
-A terminal aoe session (the orchestrator) finds the work, writes the cards and starts the sessions
-from its shell with the commands in commands.py; this process is the relay plus guardrails. It
-creates that session, types short messages into it, keeps the events it reads, reads the GitHub
-facts the desk declares, watches the result files of the sessions it tracks, pushes the page
-state, and writes to GitHub only through a desk's effect commands, carrying out a click.
+A terminal aoe session (the orchestrator) finds the work, writes the cards, starts the sessions
+and carries out the maintainer's answers with its own gh, git and aoe; this process relays. It
+creates that session, types short messages into it, keeps the events it reads (the maintainer's
+answers and messages from the page among them), watches the result files of the sessions it
+tracks, keeps each card's record, and pushes the page state. It writes nothing to GitHub.
 
 The host's reader thread owns stdin (rpc.Transport). Its one job thread runs everything else in
 order, so each store has a single writer; page clicks and commands take the same lock.
@@ -21,33 +21,30 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import commands, flow, media, rules
+from . import card as cards
+from . import commands, media, rules
+from .commands import ENDED, FEED_MAX, add_feed
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
-from .desk import Refused, Role
-from .facts import iso, ts
-from .gh import GhError, RateLimited, short_reason
-from .orchestrator import QUOTA_NOTE, Orchestrator, clip
+from .errors import CommandError
+from .gh import GhError, short_reason
+from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
 from .state import build
-from .store import Store
+from .store import HISTORY_MAX, Store
+from .times import iso, ts
 
 DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
-NO_READABLE = "No registered project in this aoe profile has a GitHub repository your gh login can read"
-PERMISSIONS = ("admin", "maintain", "push", "triage", "pull")  # strongest first; push is "write"
-FOLD_GROUPS = ("need", "task", "wait", "done")
-CACHE_FILE = "github-cache.json"  # next to the store: ETags and facts across restarts
-CACHE_BYTES = 8 * 1024 * 1024
-PERMISSION_TTL = 3600
-INTAKE_MAX = 4000
-# the page's clicks: their own thread, never queued behind the main loop's GitHub reads
-# aoe list --json's state, and session show's status, in sessions.list's words
+FOLD_GROUPS = ("need", "wait", "done")
+MESSAGE_MAX = 2000  # a message typed on the page
+REFRESH_MINUTES = 15
+# aoe session show's status words, as sessions.list writes them
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
-PAGE_ACTIONS = {"focus", "decide", "intake", "desk.pause", "instructions.restore", "folds.set"}
+PAGE_ACTIONS = {"focus", "answer", "undo", "message", "desk.pause", "instructions.restore", "folds.set"}
 
 
 def now():
@@ -59,7 +56,7 @@ _last_stamp = ""
 
 def stamp():
     """An item's version, set on every change: the UTC time to the millisecond, strictly
-    increasing within the worker. A click is refused unless it names the version on the screen."""
+    increasing within the worker; the page knows a cached item is stale by it."""
     global _last_stamp
     t = now()
     if _last_stamp:
@@ -71,9 +68,7 @@ def stamp():
 
 def not_signed_in(params, what):
     """The refusal for a click whose host-set origin is not a signed-in dashboard login."""
-    why = {"token": "it came with the access token (aoe's default token auth, or a script), not a "
-                    "signed-in login: serve aoe with --auth passphrase and sign in",
-           "socket": "it came from a process on the daemon's socket, not a person"}.get(
+    why = {"cityhall": "a City Hall page can't act on the desk", "readonly": "the dashboard is read-only"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
 
@@ -124,7 +119,7 @@ def _shared(name):
 
 
 class Worker:
-    """One desk that is on: its store, its orchestrator, its cards and sessions. The plumbing
+    """One desk that is on: its store, its orchestrator, its items and sessions. The plumbing
     and the host limits are its Host's (host.py), shared with the other desks."""
 
     t = _shared("t")
@@ -141,38 +136,29 @@ class Worker:
         self.desk = desk
         if host is None:  # a desk on its own (tests): a host holding only it
             from .host import Host
-            host = Host({desk.id: desk}, inp, out, gh=gh,
-                        root=store.path.parent if store else None)
+            host = Host({desk.id: desk}, inp, out, gh=gh, root=store.path.parent if store else None)
             host.fixed = True
             host.workers[desk.id] = self
         self.host = host
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
-        self.deciding = set()  # item keys an effect command is running on
-        self.store = store or Store(host.root / desk.id / "desk.json")
-        if desk.upgrade:  # an older store's items and cards in today's shape; nothing is dropped
-            desk.upgrade(self.store.data)
+        self.store = store or Store(host.root / desk.id / "desk.json", desk.convert)
+        if store is not None and desk.convert and not store.converted:
+            store.convert(desk.convert)
         self.media = {}  # the focused card's media for the page, in memory only
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
         self.no_projects = None
         self.projects_read = False
         self.settings = {}
-        self.refresh_minutes = 15
         self.last_refresh = 0.0
-        self.progress_at = 0.0
         self.last_sync = 0.0
         self.msgs = {}
         self.rev = 0
-        self.facts = {}  # repo -> the desk's facts of its last read
-        self.read_repos = set()
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
-        self.perms = {}
-        self.quota_reset = 0.0
         self.orch = self.make_orch()
 
-    # what a desk's code uses (docs/framework.md) ------------------------------------------
     @property
     def maintainer(self):
         return self.cfg["maintainer"]
@@ -181,7 +167,7 @@ class Worker:
         key = str((p or {}).get("key") or "")
         it = self.store.items.get(key)
         if not it:
-            raise flow.CommandError(f"no item {key!r}")
+            raise CommandError(f"no item {key!r}")
         return it
 
     def next_id(self):
@@ -189,16 +175,11 @@ class Worker:
         self.store.data["nextId"] = n + 1
         return n
 
+    def iso_now(self):
+        return iso(now())
+
     def event(self, ev, wake=True, urgent=False):
         self.orch.event(ev, wake=wake, urgent=urgent)
-
-    def complete(self, item, effect, line):
-        """A pending effect done (a session start, at its attach)."""
-        d = item.get("decision") or {}
-        if item.get("state") != "working" or (effect, None) not in flow.plan_of(self.desk, d):
-            return None
-        from .desk import Done
-        return flow.complete(self, item, d, effect, Done(line))
 
     def session_dir(self, sid):
         return self.aoe_dir / "artifacts" / sid if sid and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) else None
@@ -208,65 +189,70 @@ class Worker:
         out = [s for s in self.store.data["sessions"].values() if s.get("key") == item.get("key")]
         return sorted(out, key=lambda s: (s["session"] != item.get("session"), s.get("created") or ""))
 
-    def source(self, item, name, sid=None):
-        """The result file a card answers, as it is now: the answer guard compares it later. With
-        several sessions on the item: the one named, else the one that wrote the file last."""
-        mine = [s for s in self.item_sessions(item) if name in {f.name for f in (self.desk.role(s.get("role") or "")
-                                                                                 or Role("", [])).files}]
+    # cards and their record -------------------------------------------------------------------
+    def close_card(self, item, closed, answer=None):
+        """The open card into the item's history (what it showed, what was answered, when)."""
+        c = item.get("card")
+        if not c:
+            return None
+        at = iso(now())
+        rec = cards.record(c, closed, at, answer, taken=at if answer else None)
+        item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
+        item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
+                     "updatedAt": stamp()})
+        self.media.pop(item["key"], None)
+        return rec
+
+    def take_answer(self, ev):
+        """The orchestrator read an answer: the card closes into its record, the answer goes into
+        the card's session when it names one, and the conversation shows it. None when the
+        maintainer took it back (Undo) before it was read."""
+        it = self.store.items.get(ev.get("key") or "")
+        a = (it or {}).get("answer")
+        if not a or a.get("n") != ev.get("card"):
+            return None
+        c = it["card"]
+        out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
+               **{k: a[k] for k in ("button", "answers", "text") if a.get(k)}}
+        sid = c.get("session")
         if sid:
-            mine = [s for s in mine if s["session"] == sid]
-            if not mine:
-                raise flow.CommandError(f"session: {sid} is not a session of {item.get('key')} that writes {name}")
-        if not mine:
-            raise flow.CommandError(f"from: no session of {item.get('key')} writes a {name} file")
-        found = []
-        for s in mine:
+            out["session"] = sid
             try:
-                found.append((os.path.getmtime(self.session_dir(s["session"]) / f"{name}.json"), s["session"]))
-            except OSError:
-                pass
-        if not found:
-            raise flow.CommandError(f"from: the session has not written {name}.json")
-        at, sid = max(found)
-        return {"session": sid, "file": name, "at": at}
+                out["relayed"] = self.tell(sid, cards.session_text(c, a), f"card-{a['n']}")
+            except CommandError as e:
+                out["relay"] = f"not written into the session: {e}; tell it yourself"
+        self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
+        line = cards.summary(a)
+        if a.get("text") and not line.startswith("Reply: "):
+            line += "\n\n" + a["text"]
+        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": clip(line, 4300), "card": a["n"]})
+        it["lastFeed"] = iso(now())
+        return out
 
-    def card_session(self, item):
-        """The session a card's answer and media go to: the one named on it, the one whose file it
-        answers, else the item's."""
-        c = item.get("card") or {}
-        return c.get("session") or (c.get("source") or {}).get("session") or item.get("session")
-
-    def still_open(self, item, d):
-        """The card's question is still the session's open one: its session is live and has not
-        written that file again since the card."""
-        src = (d.get("card") or {}).get("source") or {}
-        if not src:
-            return
-        s = self.store.data["sessions"].get(src["session"])
-        if not s or s.get("state") != "running":
-            raise Refused("Nothing sent: the card's session is gone.")
-        try:
-            at = os.path.getmtime(self.session_dir(src["session"]) / f"{src['file']}.json")
-        except OSError:
-            at = None
-        if at != src.get("at"):
-            raise Refused(f"Nothing sent: the session wrote a new {src['file']} since the card; read it first.")
+    def end(self, item, state, result):
+        """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
+        if item.get("card"):
+            self.close_card(item, "ended")
+        item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
+        for s in self.item_sessions(item):
+            sid = s["session"]
+            self.event({"type": "purge", "key": item["key"], "session": sid, "run": self.purge_cmd(sid),
+                        "why": f"the work {state}: purge its session"}, wake=False)
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
-        pointing it there (sessions.message.send). Raises Retry for a busy or starting session."""
-        from .desk import Retry
+        pointing it there (sessions.message.send); CommandError when it does not reach it."""
         s = self.store.data["sessions"].get(sid) or {}
         folder = self.session_dir(sid)
         if not s or folder is None:
-            raise Refused("Nothing sent: the item has no session the desk tracks.")
+            raise CommandError("the card's session is not one the desk tracks")
         n = len(list((folder / "answers").glob("*.md"))) + 1 if (folder / "answers").is_dir() else 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text.rstrip() + "\n")
         except OSError as e:
-            raise Retry(f"could not write the answer file: {e}") from None
+            raise CommandError(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
         message = f"The maintainer answered: read {inside} and go on as it says."
         profile = self.profile_of(sid)
@@ -275,36 +261,36 @@ class Worker:
             if code != 0:
                 why = clip(" ".join((err or "").split()) or f"exit {code}", 200)
                 if re.search(r"not found|no session|trash|archived", why, re.I):
-                    raise Refused(f"Nothing sent: the session can't take it ({why}).")
-                raise Retry(f"aoe send did not take it ({why})")
+                    raise CommandError(f"the session can't take it ({why})")
+                raise CommandError(f"aoe send did not take it ({why})")
             return str(path)
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": message})
         except HostError as e:
             if e.kind in ("session_not_found", "session_trashed", "session_archived", "ignored"):
-                raise Refused(f"Nothing sent: the session can't take it ({e.kind}).") from None
-            raise Retry(f"the session did not take the message ({e.kind or e.message})") from None
+                raise CommandError(f"the session can't take it ({e.kind})") from None
+            raise CommandError(f"the session did not take the message ({e.kind or e.message})") from None
         return str(path)
 
     def session_guard(self):
         """Refused when no session may start: paused, the cap, the disk floor, the quota floor."""
         if self.paused():
-            raise Refused("Not started: the desk is paused; the maintainer resumes it.")
+            raise CommandError("Not started: the desk is paused; the maintainer resumes it.")
         disk = self.disk()
         if disk and disk["low"]:
-            raise Refused(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
+            raise CommandError(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
                           f"{self.host.disk_sessions()} sessions across the desks hold disk until purged: "
                           "purge finished ones first.")
         cap, counted = self.session_cap(), self.counted_sessions()
         if cap is None:
-            raise Refused('Not started: the desk instructions name no session cap (a line such as "Keep at most 3 '
+            raise CommandError('Not started: the desk instructions name no session cap (a line such as "Keep at most 3 '
                           'work sessions at a time"); add one with the maintainer first.')
         if counted >= cap:
-            raise Refused(f"Not started: session limit, {counted} sessions count toward the cap of {cap}; a session "
+            raise CommandError(f"Not started: session limit, {counted} sessions count toward the cap of {cap}; a session "
                           "counts until it is purged.")
         r = self.gh.rate
         if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
-            raise Refused(f"Not started: GitHub quota low, {r['remaining']} requests left until "
+            raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
                           f"{iso(datetime.fromtimestamp(r['reset'], timezone.utc))}.")
 
     def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
@@ -385,11 +371,6 @@ class Worker:
     stamp = staticmethod(stamp)
     now = staticmethod(now)
 
-    def queue_read(self):
-        self.last_refresh = 0.0
-        if self.threaded:
-            self.jobs.put(("__refresh__", {"desk": self.desk.id}))
-
     def provider_call(self, method, params):
         name = method[len("provider."):]
         if name not in self.commands:
@@ -446,14 +427,9 @@ class Worker:
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
-        elif method == "focus":
-            self.focus(params)
-        elif method == "decide":
-            self.decide(params)
-        elif method == "intake":
-            self.intake(params)
+        elif method in ("focus", "answer", "undo", "message"):
+            getattr(self, method)(params)
 
-    # startup ------------------------------------------------------------------------------
     def start(self):
         o = self.store.data["orch"]
         if o.get("blocked"):
@@ -463,7 +439,6 @@ class Worker:
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
-        self.load_cache()
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
@@ -510,6 +485,14 @@ class Worker:
         except GhError as e:
             log(f"gh api user: {e}")
 
+    def identify(self):
+        if self.cfg["maintainer"]:
+            return
+        try:
+            self.cfg["maintainer"] = (self.gh.get("user") or {}).get("login") or ""
+        except GhError as e:
+            log(f"gh api user: {short_reason(e)}")
+
     def git_remote(self, path, name):
         try:
             with self.lock.released():
@@ -518,31 +501,14 @@ class Worker:
             return ""
         return r.stdout.strip() if r.returncode == 0 else ""
 
-    def permission(self, repo):
-        """The maintainer's strongest permission on repo, read once an hour; a failed read keeps
-        the last answer, or "unknown"."""
-        at, last = self.perms.get(repo, (0.0, None))
-        if at and time.time() - at < PERMISSION_TTL:
-            return last
-        try:
-            perms = (self.gh.get(f"repos/{repo}") or {}).get("permissions") or {}
-        except GhError as e:
-            log(f"gh api repos/{repo}: {short_reason(e)}")
-            return last if at else "unknown"
-        top = next((p for p in PERMISSIONS if perms.get(p)), None)
-        top = {"push": "write", "pull": "read"}.get(top, top)
-        self.perms[repo] = (time.time(), top)
-        return top
-
     def list_projects(self):
-        """Registered aoe projects, each with its GitHub repo (upstream before origin) and the
-        maintainer's permission there."""
+        """Registered aoe projects, each with its GitHub repo (upstream before origin)."""
         try:
             projects = (self.call("projects.list") or {}).get("projects", [])
         except HostError as e:
             log(f"projects.list: {e}")
             return self.projects
-        perms, out = {}, []
+        out = []
         for p in projects:
             path = p.get("path") or ""
             repo = None
@@ -550,22 +516,15 @@ class Worker:
                 repo = repo_from_remote(self.git_remote(path, remote)) if path else None
                 if repo:
                     break
-            if repo and repo not in perms:
-                perms[repo] = self.permission(repo)
-            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path,
-                        "repo": repo, "permission": perms.get(repo) if repo else None})
+            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo})
         self.projects = out
-        readable = [p for p in out if p["repo"] and p["permission"] and p["permission"] != "none"]
-        self.no_projects = None if readable else NO_PROJECTS if not out else NO_READABLE
+        self.no_projects = None if out else NO_PROJECTS
         return out
 
     def project_for(self, repo):
         hits = [p for p in self.projects if p["repo"] and p["repo"].lower() == (repo or "").lower()]
         named = [p for p in hits if p["name"].lower() == repo.split("/")[-1].lower()]
         return ((named or hits) or [{}])[0].get("path")
-
-    def watched(self):
-        return list(self.store.data.get("watch") or [])
 
     def save_rules(self, text, by, kind, why):
         old = self.instructions()
@@ -575,8 +534,7 @@ class Worker:
         data["instructions"] = text
         self.cfg["desk_instructions"] = text
         if not old.strip():
-            data["orch"]["briefed"] = False  # set up: the full brief, then the first read and refresh
-            self.queue_read()
+            data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
         if by != "orchestrator":
@@ -610,9 +568,103 @@ class Worker:
         self.save()
         self.push()
 
+    def focus(self, params):
+        key = params.get("key")
+        if key == "instructions":
+            self.store.data["focusVersion"] = params.get("version") if isinstance(params.get("version"), int) else None
+        if key is None or key in self.store.items or key == "instructions":
+            self.store.data["focus"] = key
+            if key in self.store.items:
+                recent = [k for k in self.store.data["recent"] if k != key and k in self.store.items]
+                self.store.data["recent"] = (recent + [key])[-RECENT:]
+            self.save()
+        self.push()
+        if key in self.store.items:
+            self.show_media(key)
+
+    def show_media(self, key):
+        """The open card's media pick, read from its session's folder for the page."""
+        it = self.store.items.get(key) or {}
+        c = it.get("card") or {}
+        picks = c.get("media") or []
+        if not picks:
+            self.media.pop(key, None)
+            return
+        stamp_ = json.dumps(picks)
+        if (self.media.get(key) or {}).get("for") == stamp_:
+            return
+        folder = self.session_dir(c.get("session") or it.get("session"))
+        self.media[key] = {"for": stamp_, "items": media.load(folder, picks) if folder else []}
+        while len(self.media) > RECENT:
+            self.media.pop(next(iter(self.media)))
+        if self.store.data.get("focus") == key:
+            self.push()
+
+    def answer(self, params):
+        """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it)
+        and the orchestrator woken. Code reads no meaning into it."""
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        if params.get("origin") != "dashboard":
+            self.msg(key, not_signed_in(params, "Answers go"))
+        elif not it or not it.get("card"):
+            self.msg(key, "That card is gone.")
+        elif it.get("answer"):
+            self.msg(key, "You answered this card already; Undo first to change the answer.")
+        elif params.get("card") != it["card"].get("n"):
+            self.msg(key, "Nothing sent: the card changed since you opened it; read it again.")
+        else:
+            a, why = cards.answer_of(it["card"], params)
+            if why:
+                self.msg(key, why)
+            else:
+                it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a}
+                it.update({"state": "answered", "updatedAt": stamp()})
+                self.event({"type": "answer", "key": key, "card": it["card"]["n"]})
+        self.save()
+        self.push()
+
+    def undo(self, params):
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        if params.get("origin") != "dashboard":
+            self.msg(key, not_signed_in(params, "Undo"))
+        elif not it or not it.get("answer"):
+            self.msg(key, "Too late to undo: the orchestrator has read it." if it else "That item is gone.")
+        else:
+            n = it["answer"]["n"]
+            o = self.store.data["orch"]
+            o["events"] = [e for e in o["events"] if not (e.get("type") == "answer" and e.get("key") == key
+                                                          and e.get("card") == n)]
+            it.update({"answer": None, "state": "open", "updatedAt": stamp()})
+        self.save()
+        self.push()
+
+    def message(self, params):
+        """A message typed on the page: on the item's feed (or the desk's), and to the orchestrator at once."""
+        key = str(params.get("key") or "")
+        text = re.sub(r"\n{3,}", "\n\n", str(params.get("text") or "").strip())
+        it = self.store.items.get(key) if key else None
+        where = key or "_"
+        if params.get("origin") != "dashboard":
+            self.msg(where, not_signed_in(params, "Messages go"))
+        elif key and not it:
+            self.msg(where, "That item is gone.")
+        elif not text:
+            self.msg(where, "Write the message first.")
+        elif len(text) > MESSAGE_MAX:
+            self.msg(where, f"Nothing sent: at most {MESSAGE_MAX} characters ({len(text)} written).")
+        else:
+            at = iso(now())
+            add_feed(it.setdefault("feed", []) if it else self.store.data["feed"], {"at": at, "by": "you", "text": text})
+            if it:
+                it["lastFeed"] = at
+            self.event({"type": "message", **({"key": key, "title": it.get("title")} if it else {}), "text": text})
+        self.save()
+        self.push()
+
     def set_paused(self, params):
-        """Paused: no orchestrator messages, no new session, no GitHub read; decisions still run.
-        Resume sends one catch-up refresh."""
+        """Paused: no orchestrator messages and no new session. Resume sends one catch-up refresh."""
         if params.get("origin") != "dashboard":
             self.msg("pause", not_signed_in(params, "Pause and resume work"))
             return self.push()
@@ -640,19 +692,17 @@ class Worker:
         self.save()
         self.push()
 
-    # the page ------------------------------------------------------------------------------
+    # the page --------------------------------------------------------------------------------------
     def push(self):
         self.rev += 1
         cutoff = time.time() - 120
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
         data = self.store.data
-        ctx = {"rev": self.rev, "repos": self.watched(), "paused": self.paused(), "noProjects": self.no_projects,
+        ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema(),
-                 # the items the orchestrator chose not to look at, listed under Done with Bring back
-                 **({"skips": [{**x, "key": commands.skip_key(x)} for x in data["skips"]]}
-                    if self.desk.skip_kinds else {})}
+                 "feed": data["feed"][-FEED_MAX:]}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
@@ -662,24 +712,12 @@ class Worker:
                 extra["instructions"]["version"] = {"id": v["id"], "diff": rules.clip_diff(v["diff"])}
         status = dict(data.get("status") or {})
         status["disk"] = self.disk()
-        if not self.paused() and self.last_refresh:
-            nxt = self.last_refresh + self.refresh_minutes * 60
-            status["nextPass"] = iso(datetime.fromtimestamp(max(nxt, self.quota_reset or 0), timezone.utc))
         focus = data.get("focus")
         m = self.media.get(focus)
-        payload = build(self.desk, {**data, "items": self.page_items(), "status": status}, focus, ctx=ctx, extra=extra,
-                        recent=data.get("recent") or (), media=m and {"key": focus, "items": m["items"]},
-                        buttons=self.page_buttons)
+        payload = build(data, focus, ctx=ctx, extra=extra, status=status, recent=data.get("recent") or (),
+                        media=m and {"key": focus, "items": m["items"]})
         self.send_state("page", self.desk.id, payload)
         self.host.push_home()
-
-    def page_items(self):
-        """The items as the page gets them: the desk's own, unless a desk's worker projects them."""
-        return self.store.items
-
-    def page_buttons(self, it):
-        """The buttons an item's card offers now, as the page shows them."""
-        return flow.buttons(self.desk, it)
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
@@ -690,111 +728,9 @@ class Worker:
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
-    def watch_changed(self, old, new):
-        """The orchestrator changed the watch list (view.set "watch"); a desk may follow it."""
-
-    def focus(self, params):
-        key = params.get("key")
-        if key == "instructions":
-            self.store.data["focusVersion"] = params.get("version") if isinstance(params.get("version"), int) else None
-        if key is None or key in self.store.items or key == "instructions":
-            self.store.data["focus"] = key
-            if key in self.store.items:
-                recent = [k for k in self.store.data["recent"] if k != key and k in self.store.items]
-                self.store.data["recent"] = (recent + [key])[-RECENT:]
-            self.save()
-        self.push()
-        if key in self.store.items:
-            self.show_media(key)
-
-    def show_media(self, key):
-        """The open card's media pick, read from its session's folder for the page."""
-        it = self.store.items.get(key) or {}
-        picks = (it.get("card") or {}).get("media") or []
-        if not picks:
-            self.media.pop(key, None)
-            return
-        stamp_ = json.dumps(picks)
-        if (self.media.get(key) or {}).get("for") == stamp_:
-            return
-        folder = self.session_dir(self.card_session(it))
-        self.media[key] = {"for": stamp_, "items": media.load(folder, picks) if folder else []}
-        while len(self.media) > RECENT:
-            self.media.pop(next(iter(self.media)))
-        if self.store.data.get("focus") == key:
-            self.push()
-
-    def decide(self, params):
-        key = str(params.get("key") or "")
-        action = str(params.get("action") or "")
-        if params.get("origin") != "dashboard":
-            self.msg(key, not_signed_in(params, "Decisions run"))
-            return self.push()
-        it = self.store.items.get(key)
-        skip = next((x for x in self.store.data["skips"] if commands.skip_key(x) == key), None) \
-            if action == "bring_back" and not it else None
-        if skip:
-            self.event({"type": "bring_back", "repo": skip["repo"], "kind": skip["kind"], "num": skip["num"],
-                        "note": "an item you skipped: the maintainer wants it looked at"})
-            self.msg(key, "Asked the orchestrator to look at it.")
-        elif not it:
-            self.msg(key, "That item is gone.")
-        elif key in self.deciding:
-            self.msg(key, "A command on this item is running now; try again in a moment.")
-        elif action == "undo":
-            why = flow.undo(self, it)
-            if why:
-                self.msg(key, why)
-        elif action == "bring_back":
-            if it.get("state") != "set_aside":
-                self.msg(key, "Nothing to bring back.")
-            else:
-                it.update({"state": "open" if it.get("card") else "active", "updatedAt": stamp()})
-                self.event({"type": "bring_back", "key": key})
-        else:
-            why = (self.desk.why_not and self.desk.why_not(self, it, params)) or flow.why_not(self.desk, it, params)
-            b = flow.button(self.desk, it, action)
-            if why:
-                self.msg(key, why)
-            elif b.aside:
-                it.update({"state": "set_aside", "setAsideAt": iso(now()), "updatedAt": stamp()})
-                self.event({"type": "set_aside", "key": key, "action": action,
-                            **({"note": str(params.get("reason")).strip()[:600]} if str(params.get("reason") or "").strip() else {})},
-                           wake=False)
-            else:
-                flow.record(self, it, params)
-        self.save()
-        self.push()
-
-    def intake(self, params):
-        """The page's new work box: an item at the desk's first stage, and the orchestrator told at
-        once. Nothing starts: the orchestrator writes its first card."""
-        if params.get("origin") != "dashboard":
-            self.msg("intake", not_signed_in(params, "New work"))
-            return self.push()
-        text = str(params.get("text") or "").strip()
-        if not self.desk.intake:
-            self.msg("intake", "This desk takes no new work from the page.")
-        elif not text:
-            self.msg("intake", "Write what to work on first.")
-        elif self.setting_up():
-            self.msg("intake", "Set the desk up with the orchestrator first.")
-        else:
-            key = f"{self.desk.item_prefix}{self.next_id()}"
-            first = " ".join(text.split())
-            self.store.items[key] = {"key": key, "title": clip(first, 120), "idea": text[:INTAKE_MAX],
-                                     "origin": "Your New work: " + clip(first, 300),
-                                     "stage": self.desk.intake.stage, "state": "active", "history": [],
-                                     "createdAt": iso(now()), "updatedAt": stamp(), "by": "you", "job": True}
-            self.event({"type": "intake", "key": key, "text": text[:INTAKE_MAX]})
-            self.msg("intake", f"Added {key}; the orchestrator writes its card.")
-        self.save()
-        self.push()
-
     # periodic work -------------------------------------------------------------------------
     def tick(self):
-        if not self.paused() and (time.time() - self.last_refresh >= self.refresh_minutes * 60
-                                  or (self.quota_reset and time.time() >= self.quota_reset + 5)):
+        if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True)
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
@@ -841,98 +777,50 @@ class Worker:
         self.event(ev, wake=status != "Idle")
         self.save()
 
+    def session_status(self, sid, status, row=None):
+        s = self.store.data["sessions"].get(sid)
+        if not s or s.get("lastStatus") == status:
+            return
+        s["lastStatus"] = status
+        if status not in ("Idle", "Waiting", "Stopped", "Error"):
+            return
+        self.watch_files()  # a file written just before the Idle comes first
+        ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
+        if status == "Error":
+            ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
+        self.event(ev, wake=status != "Idle")
+        self.save()
+
     def refresh(self, force):
-        if self.paused():
+        """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
+        refresh message that asks the orchestrator to look for new work."""
+        if self.paused() or (not force and time.time() - self.last_refresh < 60):
             return
-        if not force and time.time() - self.last_refresh < 60:
-            return
-        self.last_refresh, self.quota_reset = time.time(), 0.0
-        data = self.store.data
-        self.gh.floor = QUOTA_FLOOR
+        self.last_refresh = time.time()
+        st = self.store.data["status"]
+        self.identify()
+        self.list_projects()
+        self.projects_read = True
         try:
-            self.identify()
-            self.list_projects()
-            self.projects_read = True
-            self.orch.ensure()
-            errors, limited = ([], None) if self.setting_up() else self.read_github()
-        finally:
-            self.gh.floor = 0
-        self.save_cache()
-        st = data["status"]
-        st["readErrors"] = errors
-        st["github"] = None
-        if limited:
-            self.quota_reset = float(limited.reset)
-            st["github"] = {"state": "low" if limited.kind == "floor" else "used_up",
-                            "resetAt": iso(datetime.fromtimestamp(limited.reset, timezone.utc)),
-                            "detail": clip(limited.detail, 600)}
-            log(f"GitHub read stopped until {st['github']['resetAt']}: {limited.detail}")
-            self.orch.note(f"The desk's GitHub reads stopped for the quota until {st['github']['resetAt']}.")
-        if errors:
-            self.orch.note(clip("GitHub read failed: " + "; ".join(f"{e['repo']}: {e['reason']}" for e in errors), 500))
+            r = self.gh.read_rate()
+            low = r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time()
+            st["github"] = {"state": "low", "resetAt": iso(datetime.fromtimestamp(r["reset"], timezone.utc)),
+                            "detail": f"{r['remaining']} of {r.get('limit') or '?'} requests left"} if low else None
+        except GhError as e:
+            log(f"gh api rate_limit: {short_reason(e)}")
+        self.orch.ensure()
         self.sync_sessions()
         self.prune()
-        if not self.quota_hold() and not self.setting_up():
+        if not self.setting_up():
             self.orch.refresh()
         st["lastPass"] = iso(now())
         self.save()
         self.push()
 
-    def read_github(self):
-        """One read per watched repo through the desk's facts. A repo whose read fails keeps its
-        last facts and is reported; a rate limit, or the floor, stops the pass."""
-        errors, self.read_repos, limited = [], set(), None
-        watch = self.watched()
-        st = self.store.data["status"]
-        st["reading"] = {"since": iso(now()), "repos": len(watch), "done": 0, "requests": 0}
-        base = self.gh.stats["requests"] + self.gh.stats.get("graphql", 0)
-        self.gh.progress = lambda: self.read_progress(base)
-        self.push()
-        try:
-            for i, repo in enumerate(watch):
-                try:
-                    self.facts[repo] = self.desk.facts.read(self, repo)
-                    self.read_repos.add(repo)
-                except RateLimited as e:
-                    limited = e
-                    break
-                except Exception as e:  # never half-applied: this repo's items stay as they were
-                    errors.append({"repo": repo, "reason": short_reason(e),
-                                   "detail": clip(getattr(e, "detail", None) or str(e), 1000)})
-                st["reading"]["done"] = i + 1
-        finally:
-            self.gh.progress = None
-            st["reading"] = None
-        self.facts = {r: f for r, f in self.facts.items() if r in watch}
-        try:
-            self.desk.facts.apply(self, {r: self.facts[r] for r in self.read_repos})
-        except RateLimited as e:
-            limited = limited or e
-        if self.read_repos and not limited and not errors:
-            self.clear_quota_notes()
-        return errors, limited
-
-    def read_progress(self, base):
-        r = self.store.data["status"].get("reading")
-        if not r:
-            return
-        r["requests"] = self.gh.stats["requests"] + self.gh.stats.get("graphql", 0) - base
-        if time.monotonic() - self.progress_at >= 2:
-            self.progress_at = time.monotonic()
-            self.push()
-
-    def quota_hold(self):
-        return bool(self.quota_reset) and time.time() < self.quota_reset
-
-    def clear_quota_notes(self):
-        for it in self.store.items.values():
-            if it.get("note") and QUOTA_NOTE.search(it["note"]):
-                it["note"] = ""
-
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""
         for key, it in list(self.store.items.items()):
-            if it.get("state") in flow.ENDED and it.get("closedAt") \
+            if it.get("state") in ENDED and it.get("closedAt") \
                     and (now() - ts(it["closedAt"])).total_seconds() > ENDED_KEEP:
                 self.forget(key)
 
@@ -941,48 +829,6 @@ class Worker:
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
-
-    def end(self, item, state, result):
-        """The item ended: done or dropped, its card closed, its session for the orchestrator to purge."""
-        if item.get("card"):
-            flow.close_card(self, item, item.get("decision"), result)
-        item.update({"state": state, "stage": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
-        for s in self.item_sessions(item):
-            sid = s["session"]
-            self.event({"type": "purge", "key": item["key"], "session": sid, "run": self.purge_cmd(sid),
-                        "why": f"the work {state}: purge its session"}, wake=False)
-
-    # kept GitHub answers ------------------------------------------------------------------
-    def cache_path(self):
-        return os.path.join(os.path.dirname(os.path.abspath(self.store.path)), CACHE_FILE)
-
-    def load_cache(self):
-        """ETags and permissions from the last run, so a restart is not a full read."""
-        try:
-            with open(self.cache_path()) as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            return
-        if not isinstance(d, dict) or d.get("v") != 1:
-            return
-        self.gh.load_etags(d.get("etags"))
-        self.perms.update({r: tuple(v) for r, v in (d.get("perms") or {}).items() if isinstance(v, list) and len(v) == 2})
-
-    def save_cache(self):
-        out = {"v": 1, "perms": self.perms, "etags": self.gh.dump_etags()}
-        text = json.dumps(out, separators=(",", ":"))
-        while len(text) > CACHE_BYTES and out["etags"]:
-            out["etags"] = out["etags"][len(out["etags"]) // 2 + 1:]  # the older half goes first
-            text = json.dumps(out, separators=(",", ":"))
-        if len(text) > CACHE_BYTES:
-            return
-        tmp = self.cache_path() + ".tmp"
-        try:
-            with open(tmp, "w") as f:
-                f.write(text)
-            os.replace(tmp, self.cache_path())
-        except OSError as e:
-            log(f"saving {CACHE_FILE}: {e}")
 
     # sessions ------------------------------------------------------------------------------
     def session_lines(self):
@@ -1012,7 +858,7 @@ class Worker:
             t["total"] += 1
             t["running"] += status == "Running"
             t["sessions"].append({k: v for k, v in {
-                "id": sid, "key": s.get("key") or s.get("card"), "profile": self.profile_of(sid) or "default",
+                "id": sid, "key": s.get("key"), "profile": self.profile_of(sid) or "default",
                 "since": s.get("created"), "status": status or None}.items() if v})
         return out
 
@@ -1214,7 +1060,7 @@ class Worker:
                 left = self.item_sessions(it)  # another session on the item takes its place
                 it["session"] = left[0]["session"] if left else None
                 it["updatedAt"] = stamp()
-                if it.get("state") not in flow.ENDED:
+                if it.get("state") not in ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
                                wake=False)

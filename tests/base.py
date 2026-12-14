@@ -1,5 +1,5 @@
-"""A Build desk worker with a fake host and a fake GitHub, and the steps of a decision as the
-page and the orchestrator take them."""
+"""A Build desk worker with a fake host and a fake GitHub, and the steps the page and the
+orchestrator take."""
 import io
 import json
 import os
@@ -13,38 +13,31 @@ from desk_core import commands
 from desk_core.config import Config
 from desk_core.store import Store
 from desk_core.worker import Worker
-from tests.helpers import REPO, FakeGh, sha
+from tests.helpers import REPO, FakeGh
 
 BRANCH = "build/w1-add-a-thing"
 
 
-def issue_of(n, state="open", title=None):
-    return {"number": n, "title": title or f"Issue {n}", "state": state, "user": {"login": "grace"},
-            "html_url": f"https://github.com/{REPO}/issues/{n}"}
-
-
 def ask(header, question, *options, rec=None, multi=False):
-    """A question of a question card: options are labels or {"label", "description"}."""
+    """A question of a card's form: options are labels or {"label", "description"}."""
     return {"header": header, "question": question, "options": [o if isinstance(o, dict) else {"label": o} for o in options],
             **({"rec": rec} if rec else {}), **({"multi": True} if multi else {})}
 
 
 def answers(*each):
-    """Submit's params: per question a label, a list of labels, or {"other": text} (and "picks")."""
+    """An answer's form part: per question a label, a list of labels, or {"other": text} (and "picks")."""
     return {"answers": {f"q{i}": a if isinstance(a, dict) else {"picks": [a] if isinstance(a, str) else list(a)}
                         for i, a in enumerate(each, 1)}}
 
 
-PLAN_Q = ask("Plan", "Approve the plan?", {"label": "Approve plan", "description": "Build it as planned."}, "Send back",
-             rec="Approve plan")
+CONTEXT = {"about": "A change the maintainer asked for, built in a session.", "origin": "Your message"}
 
 
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.gh = FakeGh({f"repos/{REPO}": {"default_branch": "main", "permissions": {"admin": True}},
-                          f"repos/{REPO}/issues/7": issue_of(7, title="Add a thing")})
+        self.gh = FakeGh()
         self.w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.tmp.name + "/d.json"))
         self.w.cfg = Config({"maintainer": "alice", "group": DESK.group})
         self.calls = []
@@ -60,8 +53,7 @@ class Case(unittest.TestCase):
             return {}
         self.w.call = call
         self.w.orch = self.w.make_orch()
-        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO, "permission": "admin"}]
-        self.w.store.data["watch"] = [REPO]
+        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO}]
         self.w.aoe_dir = Path(self.tmp.name) / "aoe"
         self.w.disk_free_gb = lambda: 500.0
         # the aoe CLI, for sessions in another profile: {profile: [aoe list --json rows]}
@@ -97,13 +89,18 @@ class Case(unittest.TestCase):
     def item(self, key="w1"):
         return self.w.store.items[key]
 
-    def click(self, action, key="w1", **kw):
+    def answer(self, key="w1", **kw):
+        """The maintainer's answer from the page: {button?, answers?, text?} on the open card."""
         it = self.item(key)
         self.w.msgs.pop(key, None)
-        seen = {"updatedAt": it.get("updatedAt"), "head7": ((it.get("card") or {}).get("head") or "")[:7]}
-        self.w.decide({"key": key, "action": action, "origin": "dashboard", "reason": kw.pop("note", ""),
-                       "seen": seen, **kw})
+        self.w.answer({"key": key, "origin": "dashboard", "card": (it.get("card") or {}).get("n"), **kw})
         return self.w.msgs.get(key, ("",))[0]
+
+    def message(self, text, key=None, origin="dashboard"):
+        where = key or "_"
+        self.w.msgs.pop(where, None)
+        self.w.message({"text": text, "origin": origin, **({"key": key} if key else {})})
+        return self.w.msgs.get(where, ("",))[0]
 
     def events(self):
         return self.w.orch.take()
@@ -119,20 +116,18 @@ class Case(unittest.TestCase):
         return path
 
     # the steps up to a running work session ---------------------------------------------
-    def start_card(self, **kw):
-        out = self.run_("card.put", kind="start", repo=REPO, issue=7, body="Start #7?", slug="add-a-thing", **kw)
+    def work_item(self, **kw):
+        out = self.run_("item.put", **{"title": "Add a thing", "repo": REPO, "issue": 7, **CONTEXT, **kw})
         self.assertTrue(out.get("ok"), out)
-        return out
+        return out["key"]
 
-    def started(self, sid="S1", profile=None, tool="claude", sandbox=True):
-        """w1 started: Start clicked, taken, planned and attached as session sid (sandboxed, in the
-        plugin's own profile unless another is named)."""
-        self.start_card()
-        self.assertEqual(self.click("start"), "")
-        self.run_("decision.take", key="w1")
-        plan = self.run_("work.start", key="w1")
-        self.assertTrue(plan.get("pending"), plan)
-        row = {"id": sid, "title": "w1: Add a thing", "tool": tool}
+    def started(self, sid="S1", profile=None, tool="claude", sandbox=True, key=None):
+        """w1 with a work session sid planned and attached (sandboxed, in the plugin's own profile
+        unless another is named)."""
+        key = key or self.work_item()
+        plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing")
+        self.assertTrue(plan.get("ok"), plan)
+        row = {"id": sid, "title": f"{key}: Add a thing", "tool": tool}
         if profile:
             self.aoe.setdefault(profile, []).append({**row, "profile": profile, "state": "live"})
         else:
@@ -141,6 +136,3 @@ class Case(unittest.TestCase):
                                              **({"profile": profile} if profile else {}), "tool": tool})
         self.assertTrue(out.get("ok"), out)
         return plan, out
-
-    def branch_at(self, c):
-        self.gh[f"repos/{REPO}/branches/{BRANCH}"] = {"commit": {"sha": sha(c)}}

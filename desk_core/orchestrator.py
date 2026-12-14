@@ -1,8 +1,8 @@
 """The orchestrator: one terminal aoe session that decides what the desk shows and which
 sessions to start (docs/framework.md "What the core owns"). It pulls the desk with the commands in
 commands.py; the desk creates the session with the aoe CLI, types short lines into it
-(sessions.message.send) and keeps its events until it reads them. The plugin is a relay plus
-guardrails.
+(sessions.message.send) and keeps its events until it reads them. The orchestrator acts with its
+own gh, git and aoe; the desk relays and keeps the record.
 
 Host calls and the aoe CLI go through injected functions, so it runs in tests without a host.
 """
@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin
-from .facts import iso, ts
+from .times import iso, ts
 from .rpc import HostError, log
 
 TITLE = "Orchestrator"  # the session title when neither the desk nor the setting names one
@@ -24,14 +24,11 @@ FAILS_TO_BLOCK = 2  # creates or sessions that fail in a row before the desk wai
 # messages never come closer than this: a status read just after a send can still say Idle
 NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
 # Every turn re-reads the whole session, so events wait and go in one message at most every
-# BATCH; a decision, an intake and an urgent event go at once. The environment variable is for
+# BATCH; an answer, a message and an urgent event go at once. The environment variable is for
 # test rigs only; the desk has no setting for it.
 BATCH = timedelta(seconds=float(os.environ.get("DESK_BATCH", "300")))
-URGENT = ("decided", "intake")
-# a note about GitHub's quota, not the item: dropped once the desk's reads work again
-QUOTA_NOTE = re.compile(r"rate.?limit|quota|api limit|throttl|\b(403|429)\b", re.I)
+URGENT = ("answer", "message")
 NOTE_WORDS = 10
-BODY_MAX = 2000  # kept at most; longer is cut at a line
 # sessions.message.send refusals that mean the agent shows a prompt only the maintainer answers
 PROMPTED = ("agent_folder_not_trusted", "agent_bypass_not_accepted", "agent_waiting", "agent_blocked",
             "input_line_busy")
@@ -47,15 +44,6 @@ def now():
 def clip(s, n):
     s = "" if s is None else str(s)
     return s if len(s) <= n else s[: n - 1] + "…"
-
-
-def cut_at_line(text, n):
-    """text cut to at most n characters, at the last line break before n when there is one."""
-    if len(text) <= n:
-        return text
-    head = text[:n]
-    at = head.rfind("\n")
-    return (head[:at] if at > 0 else head).rstrip()
 
 
 RULE_REF = re.compile(r"^\s*(?:\(?(?:per\s+)?(?:rule|step)\s*#?\d+[a-z]?\)?\s*[:.,;\-]*\s*)+", re.I)
@@ -90,23 +78,17 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-\[\]]{0,119}$")
 
 
 def start_options(st):
-    """The optional fields of a start's suggested `aoe add`, checked for shape only (aoe checks
-    that they exist): ({tool, sandbox} present and well formed, problems). "agent" is an older
-    name for "tool"."""
+    """The optional fields of a plan's suggested `aoe add`, checked for shape only (aoe checks
+    that they exist): ({tool, sandbox} present and well formed, problems)."""
     opts, bad = {}, []
     if isinstance(st.get("sandbox"), bool):
         opts["sandbox"] = st["sandbox"]
-    for k in ("tool", "agent"):
-        v = st.get(k)
-        if v is None or v == "":
-            continue
+    v = st.get("tool")
+    if v not in (None, ""):
         if isinstance(v, str) and ID.match(v.strip()):
-            opts[k] = v.strip()
+            opts["tool"] = v.strip()
         else:
-            bad.append(f"{k} {str(v)[:60]!r} is not an id")
-    if "agent" in opts:
-        opts.setdefault("tool", opts.pop("agent"))
-    opts.pop("agent", None)
+            bad.append(f"tool {str(v)[:60]!r} is not an id")
     return opts, bad
 
 
@@ -133,47 +115,43 @@ def command(cfg, desk, name, params="{}"):
 
 RULES = """\
 How the desk works:
-- Messages: the desk types one-line messages into this session. Each turn re-reads this whole session, so the desk batches them: "Desk: 3 events, 1 decision" comes at most once every 5 minutes and names the counts, and "Desk refresh HH:MM" (about every 15 minutes, in the same window) asks you to look for new work and check the desk. Handle every waiting event in the one turn: run {P}.events once and work through all of it. A decision from the maintainer's click, new work typed on the page and an urgent event (a session's question) wake you at once. When the maintainer types to you directly, answer them, then carry on.
-- Repositories: {P}.state lists the maintainer's registered aoe projects ("projects"), each with its GitHub repository and the maintainer's permission there. Set the repositories the desk reads with {P}.view.set {{"watch": [...]}}, following the desk instructions; the desk reads GitHub only for them and keeps the list until you send a new one.
-- GitHub quota: the desk, you, the sessions and every other tool on the maintainer's account share one GitHub limit of 5,000 requests an hour. Run gh for what you need, one item at a time, never a loop over every PR or issue of a repository. When a note says the desk stopped its reads for the quota, do not read GitHub to make up for it.
-- Items: an item is any job the desk follows: the desk's own kind of work, or one-off work you take on (a release, a CI rerun, a dependency update, research). Make one with {P}.item.put {{"title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?}} (no key), or by writing a card with no key; the repository need not be watched. {P}.item.put {{"key", ...}} changes its fields, its "stage" or its "note". An item may hold several PRs (a change split in parts, a stack): list them with {P}.item.put {{"key", "prs": [{{"pr"?: number, "branch"?, "base"?, "repo"?}}]}}, each with a number or a branch; it adds them and fills in what an entry lacks, and the first stays the one the item was made for. A card that acts on a PR names it with "pr" (a number or a branch) when the item has several, and its guards check that one. The stage is any short label you choose ("building", "releasing", "waiting on CI"); the page shows it, the desk instructions may suggest labels, and nothing checks an order. When its PRs merge or close, it ends (done or dropped) on its own, once every one has. An item with no open PR and no open card that is over (research written up, a CI rerun that passed) ends with {P}.item.end {{"key", "as": "done" or "dropped", "why"}}: its sessions are listed for purge.
-- Cards: an item has at most one open card, what the maintainer answers or does now. Write a card with {P}.card.put {{"key", "kind", "body", ...}} (with no key it creates the item). Every word a card says is yours: the page shows only the item's link and title, its stage, the head a decision is bound to, the card's state (Queued, Working, Failed with the guard's own words verbatim), the item's context, your "body" (Markdown and the HTML below; about 600 characters show and the rest folds under "more", unless it has folds of its own), the questions, the task's steps, the media pick, the shown text a decision posts, and the buttons the card's kind offers now ("rec" names the one you recommend; it is filled and first). Code writes no facts, summaries or advice on a card: what you know from {P}.state and gh reaches the maintainer only through your body, written in the desk instructions' "## Card style". A card waits in Needs you until the maintainer clicks; {P}.card.drop {{"key"}} withdraws one that no longer applies. Set the Needs you order with {P}.view.set {{"order": [keys, most urgent first]}}.
-- Question cards: kind "question" is a form for what is the maintainer's to decide: 1 to 4 "questions" [{{"header": at most 12 characters, "question", "options": 2 to 4 [{{"label", "description"?: one line on what it means}}], "rec"?: the label you recommend (shown first), "multi"?: true to let them pick several}}], an optional "body" above them, "session"?: the session the answers go to (one of the item's), "from"?: the result file it answers, "media"? as on any card. Every question also takes an "Other" answer in their own words, and the card has one note. Nothing is recorded until they press Submit, which needs an answer to every question. Group the related questions about one item into one card (push or not, and who pushes, are one card with two questions); never several cards, or one question whose options mix two decisions. A Submit records the answers and the note, and that is all it does: with a session named ("session", or "from" a session's result file), its one step {P}.session.answer writes every question with its answer, and the note, verbatim, into that session; with none, the decision has no steps and is yours to act on ({P}.decision.take gives "answers"). Nothing reaches GitHub from a question card.
-- Task cards: kind "task" is something only the maintainer can do (approve a sign-in on their phone, run a login, push from their own machine). "body" says what to do; "steps"?: up to 12 [{{"text"?, "command"?}}], each command shown in a block they can copy. The buttons are Done and Can't do it, each with an optional note; the click relays like a question's answer (to "session" when named). Tasks show under "Your tasks", apart from Needs you. Do not dress a task as a question.
-- Updates: results and progress are not cards. Post them to the item's feed with {P}.item.update {{"key", "text"}}: one short plain line (at most 300 characters), shown on the item, newest first, the last 30 kept. Use it for what finished, what was found and what is next; never write a card only to report something, and never add a status line to a card's body.
-- One-off jobs: work outside the guarded GitHub effects (each card kind that posts, merges or closes, below) is done by a session after the maintainer answers a question card, the way the desk instructions say. Ask first, start or brief the session from the answer, and keep the item's stage current.
-- Decisions: a click posts nothing. It records the maintainer's decision on the card ("decided", shown as Queued), and you are told at once; {P}.events lists them under "decisions". The maintainer can Undo while it is decided ("undone" event). For each: (1) {P}.decision.take {{"key"}}: it turns "working" and answers with the action, the choice, their "note", the shown text, the head and the "steps", one guarded command per effect, in order. (2) Re-check what the decision depends on with gh. If it no longer holds, run {P}.decision.fail {{"key", "why"}}. (3) With no note, carry out what the card showed, unchanged: leave the texts out of the commands. With a note, the note is their instruction: apply it and nothing more, keeping the posting style, and pass the changed text; the result shows it in full. (4) Run each step with "dry": true first, then without. Each command re-checks what it guards and refuses anything the decision did not ask for; a refusal fails the card with its reason, and then nothing is left to do. The last step closes the card with what was done. A decision left "working" by an earlier session of yours: take it with "resume": true, see in "effects" what was done, and finish it. Never post, push to another branch, merge or close any other way.
-- Sessions: you choose how each session starts, from the desk instructions: its aoe profile, sandbox or not, the harness (`aoe add --tool`, any tool aoe offers) and its flags, the model, the worktree, any `aoe add` flag. You may use a mix, one harness to build and another for a second review. A start step answers with what the desk owns: the item, the project, the branch and base, the "brief" and the "attach"; its "suggestion" is only an example `aoe add`, so build your own line. Run it (it prints the session id), then {P}.session.attach with the plan's "attach", the id, "profile" (the aoe profile you started it in; leave it out for the plugin's own), "sandbox" (true when you passed -s) and "tool" (its harness). The desk refuses when aoe lists no such session in that profile. It puts the brief in the session's own aoe artifact folder and answers with the lines for that session, each with its profile's -p: "send" (points the session at its brief), "status" (aoe's status of it), "capture" (its pane), "purge", and "results" (the files it writes there). Use those lines, or the session's "profile" in {P}.state, for every later aoe command about it. Before the send, wait until "status" shows it Idle; if it stays Starting or Waiting, read its pane with "capture" and answer the harness's startup prompt in its tmux pane (`tmux ls | grep <first 8 of id>`, then `tmux send-keys -t <name> ...`). Run the "send" and check with capture that it arrived. The desk reads a session only through aoe's status and the files it writes, whatever its harness: each result file the session writes (new or rewritten) is a session_file event naming the item, the session, the file and its path; aoe's Idle alone never means it is done, so Idle, Waiting, Stopped and Error come as session_status events. Waiting: answer the prompt in its pane. Stopped or Error: the session's `aoe send` revives a stopped one; if it cannot go on, say so on the item's card.
-- Several sessions on one item: when the desk instructions call for it (a second review on another harness, say), start another session and attach it with the item's key, its own "role" and "tool"; with no "brief" you brief it yourself, and the attach names its folder and result files. A card answers one session's file: pass "session" to {P}.card.put when the item has several. Every tracked session counts toward the session cap, whatever its profile or harness.
-- Taking on sessions: {P}.session.attach also tracks a live aoe session you did not start from a start plan, in any profile and with any harness: {{"session", "profile"?, "tool"?, "sandbox"?, and "key" for an item or "title" for a new one}}, with no brief; it may be the item's first session. It refuses your own session, a session another item holds, and one aoe does not list in that profile. It answers with the session's "folder", its "results" file names and a "send" line telling it where they go; tell it its job yourself. From then on the desk follows it as its own (status, capture, result files, purge when done) and it counts toward the cap.
-- Harnesses: how work is spread across harnesses (the credits the maintainer has on each) is the desk instructions' call, in "## Sessions"; the desk sets no limit per harness. {P}.state "byTool" lists the tracked sessions by tool: how many are running now and in all, and each one's profile, start time and status. Before choosing a harness you may check its remaining usage with whatever that harness's CLI offers.
-- Removing sessions: purge, never only trash. Each sandboxed session is a container that builds in its own layer (several GB), and a trashed session keeps it. When a session is done with, run its "purge" line (`aoe -p <its profile> remove --purge --delete-worktree <id>`), then {P}.session.forget {{"session": "<id>"}}. {P}.state "purge" lists sessions someone moved to aoe's trash, each with a purge event: purge each in your next turn with its "run" command. A session counts toward the session cap until it is purged; {P}.state gives "sessionsCounted" and "sessionCap" (from the desk instructions), and a start refuses at the cap. A start also refuses below {floor} GB free on aoe's volume ({P}.state "disk") and while the GitHub quota is low.
-- Page text is short and plain. Each card "note": at most 10 words, a plain fact. No urgency or framing you were not asked for. Never restate what the card already shows (its title, stage, state or context). Never cite rule or step numbers. Longer text is cut at the limit.
-- The desk instructions are your document: you keep them. To change them, run {P}.instructions.put {{"text": the full new text, "why": one line}}; it is saved at once, and the page's History records it with your why; the maintainer can restore any earlier version. The page shows them read-only; its "Change with the orchestrator" button opens this session, so the maintainer asks for changes by typing to you here (or in a card note). Change them when asked, and on your own when you learn a lasting preference. Keep the document current, short and well structured: ## headings, short bullets; change only what was asked; merge or drop stale rules; stay under 32 KB. A rules_changed event means the maintainer restored an earlier version on the page: it carries the text in use now; follow it and do not undo it. No rule you write lets anything post without the maintainer's click.
-- Missing features: when the maintainer asks for something the desk cannot do because the plugin lacks it (not something the desk instructions can cover), say so plainly and point them to request it at {issues}, with a short drafted issue they can paste (a title and a few lines: what they wanted and why). Never post it yourself.
+- You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md and skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards on the page, brings you the maintainer's answers and messages, tracks the sessions and keeps the record.
+- What needs the maintainer's OK first, and how to post, is in the desk instructions. When they do not say, ask on a card first. Post only what the maintainer approved, as they approved it.
+- Messages: the desk types one-line messages into this session, batched: "Desk: 2 answers, 1 message, 3 events" comes at most once every 5 minutes, and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work and check the desk. An answer, a message from the page and an urgent event (a session's question) wake you at once. Handle everything waiting in one turn: run {P}.events once and work through all of it. When the maintainer types to you in this session, answer them here, then carry on.
+- GitHub quota: you, the sessions and every other tool on the maintainer's account share one GitHub limit of 5,000 requests an hour. Run gh for what you need, one item at a time, never a loop over every PR or issue of a repository.
+- Items: an item is any job the desk follows (the desk's own kind of work, a release, a CI rerun, a dependency update, research). {P}.item.put {{"title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "note"?, "about", "origin", "now"}} makes one (no key); with "key" it changes any of them. The stage is any short label you choose ("building", "waiting on CI"); the desk instructions may suggest some, and nothing checks an order. When the work is over, {P}.item.end {{"key", "as": "done" or "dropped", "why"}} ends it (an open card is withdrawn) and lists its sessions for purge. An item that ended goes 14 days after.
+- Cards: an item has at most one open card: what the maintainer answers now. {P}.card.put {{"key", "body", "questions"? or "buttons"?, "rec"?, "session"?, "media"?, "stage"?, "note"?}} writes it whole and replaces an open one; with no key it creates the item (send its "title" and context too). The page shows the item's link, title, stage and context, then your "body" (Markdown and the HTML below), then either the questions (1 to 4 [{{"header": at most 12 characters, "question", "options": 2 to 4 [{{"label", "description"?}}], "rec"?: the label you recommend, shown first, "multi"?: true to let them pick several}}], each also taking an Other answer in their words), or 1 to 4 plain "buttons" you name ("rec": the label you recommend, shown first and filled), or neither; and always a reply box for their own words. Code attaches no meaning to an option or a button: each means what your body says it does. A task (something only the maintainer can do: sign in, push from their machine) is a card whose buttons are ["Done", "Can't do it"]. "session" names one of the item's sessions the answer also goes to (written into its folder, with one line pointing it there); "media" shows files from the card's session's folder: [{{"file", "caption", "link"?}}], at most 4. {P}.card.drop {{"key"}} withdraws a card that no longer applies. Set the Needs you order with {P}.view.set {{"order": [keys, most urgent first]}}. Group the related questions about one item into one card; never several cards for one item.
+- Answers: {P}.events lists them under "answers": the item, the card's number, the button pressed or each question's picks and Other text, the maintainer's own words ("text", their instruction, verbatim), and whether it reached the card's session ("relayed", or "relay" with why not). Reading it closes the card; until then the maintainer can Undo. Carry it out yourself with gh, git and aoe, as the answer and the desk instructions say. First re-check what it depends on (the PR's head and state, its CI, whether the issue or branch is still as the card showed): if it moved since the card, do not act on it; write a new card and ask again. Then report what you did on the item's feed with {P}.item.update {{"key", "card": its number, "text"}}: the card's record keeps it with what the card showed and what was answered.
+- Messages from the page: the maintainer can type to you from the page, about one item ("key") or the whole desk. They come in {P}.events "messages", wake you at once, and show in that item's feed or the desk's. Answer on the same feed ({P}.item.update {{"key", "text"}}, or {{"text"}} with no key for the desk's feed), then do what they asked. New work is a message: make its item, write its context, and ask on a card what you need to know before you start.
+- Updates: progress and results go on the item's feed with {P}.item.update {{"key", "text"}} (at most 1000 characters, Markdown; a few lines at most), shown under the card, oldest first, the last 30 kept. Never write a card only to report something.
+- Sessions: you choose how each session starts, from the desk instructions: its aoe profile, sandbox or not, the harness (`aoe add --tool`, any tool aoe offers) and its flags, the model, any `aoe add` flag. {P}.session.plan {{"key", "role"?, "repo"? or "project"?, "branch"?, "base"?, "title"?, "brief"?: what this session needs from you beyond the role's brief}} answers with what the desk owns: the project, the branch and base, the "brief" file and the "attach"; its "suggestion" is only an example `aoe add`, so build your own line. It refuses while the desk is paused, at the session cap, below {floor} GB free on aoe's volume ({P}.state "disk") and while the GitHub quota is low. Run your `aoe add` (it prints the session id), then {P}.session.attach with the plan's "attach", "session": the id, "profile" (the aoe profile you started it in; leave it out for the plugin's own), "sandbox" (true when you passed -s) and "tool" (its harness). It puts the brief in the session's aoe artifact folder and answers with the lines for that session, each with its profile's -p: "send" (points it at its brief), "status", "capture" (its pane), "purge", and "results" (the files it writes there). Use those lines for every later aoe command about it. Before the send, wait until "status" shows it Idle; if it stays Starting or Waiting, read its pane with "capture" and answer the harness's startup prompt in its tmux pane. Each result file the session writes (new or rewritten) is a session_file event naming the item, the session, the file and its path; aoe's Idle alone never means it is done, so Idle, Waiting, Stopped and Error come as session_status events. To tell a session something, use its "send" line or write a file in its folder; an answer on a card that names the session is written there for you.
+- Several sessions on one item: start another session and attach it with the item's key, its own "role" and "tool" (a second review on another harness, say); a card names the one its answer goes to with "session".
+- Taking on sessions: {P}.session.attach also tracks a live aoe session you did not start from a plan, in any profile and with any harness: {{"session", "profile"?, "tool"?, "sandbox"?, and "key" for an item or "title" for a new one}}, with no brief. It refuses your own session, a session another item holds, and one aoe does not list in that profile, and answers with the session's "folder", its "results" file names and a "send" line telling it where they go; tell it its job yourself.
+- Harnesses: how work spreads across harnesses (the credits the maintainer has on each) is the desk instructions' call; the desk sets no limit per harness. {P}.state "byTool" lists the tracked sessions by tool: how many are running now and in all, and each one's profile, start and status.
+- Removing sessions: purge, never only trash. A sandboxed session is a container of several GB, and a trashed one keeps it. When a session is done with, run its "purge" line (`aoe -p <its profile> remove --purge --delete-worktree <id>`), then {P}.session.forget {{"session": "<id>"}}. {P}.state "purge" lists sessions someone moved to aoe's trash, each with a purge event: purge each in your next turn. A session counts toward the session cap until it is purged; {P}.state gives "sessionsCounted" and "sessionCap" (from the desk instructions).
+- Page text is short and plain. An item's "note": at most 10 words, a plain fact shown on its row. No urgency or framing you were not asked for. Never cite rule or step numbers.
+- The desk instructions are your document: you keep them. To change them, run {P}.instructions.put {{"text": the full new text, "why": one line}}; it is saved at once, and the page's History records it with your why; the maintainer can restore any earlier version. The page shows them read-only; its "Change with the orchestrator" button opens this session, and the maintainer asks for changes by typing to you, here or from the page. Change them when asked, and on your own when you learn a lasting preference. Keep the document current, short and well structured: ## headings, short bullets; change only what was asked; merge or drop stale rules; stay under 32 KB. A rules_changed event means the maintainer restored an earlier version on the page: it carries the text in use now; follow it and do not undo it.
+- Missing features: when the maintainer asks for something the desk cannot do because the plugin lacks it, say so plainly and point them to request it at {issues}, with a short drafted issue they can paste. Never post it yourself.
 - Memory: keep what a new orchestrator session must know (the maintainer's preferences, open threads) with {P}.view.set {{"memory": "..."}}, at most 4 KB. It is handed to a new session in its brief only if this one dies or the maintainer changes its settings.
 
 Commands: run them as `aoe {p}plugin call {id} <name> --params '<json>'`; each answers at once in JSON, with "ok" false and the reason when it refuses.
 - {P}.brief {{}}: this brief, written to a file.
-- {P}.events {{}}: what happened since you last asked (sessions, the maintainer's clicks, decisions, new work, notes); reading them clears them.
-- {P}.state {{}}: the whole desk (projects, watched repositories, items with their stage, state, card and facts, sessions); items that ended are only counted ("hidden": {{"done": 12}}); {{"states": ["done"]}} lists those instead; {{"key"}} gives one item in full. An item that ended goes 14 days after it closed.
-- {P}.view.set {{"watch", "order", "memory"}}: any of them.
-- {P}.item.put {{"title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "note"?}}: a new item; with "key", changes it.
-- {P}.item.update {{"key", "text"}}: one line on the item's feed of updates.
-- {P}.item.end {{"key", "as", "why"}}: ends an item with no open PR and no open card.
-- {P}.card.put {{"key", "kind", "body", "note"?, "rec"?, "stage"?, ...}}: writes the item's card (kinds "question" and "task" above; the desk's kinds below say what else each takes); {{"key", "note"}} or {{"key", "body"}} alone changes the open card's note or body.
-- {P}.card.drop {{"key"}}: withdraws the open card.
-- {P}.decision.take {{"key", "resume"?}}; {P}.decision.fail {{"key", "why"}}.
-- {P}.session.attach {{the plan's "attach", "session": "<id>", "profile"?, "sandbox"?, "tool"?}}, or {{"key" or "title", "role"?, "session", "profile"?, "sandbox"?, "tool"?}} for a session you take on;
-- {P}.session.answer {{"key", "text"?, "dry"?}}: the step of a question card's Submit and a task's Done or Can't do it; {P}.session.forget {{"session": "<id>"}} after you purged it.
-- {P}.github.read {{}}: reads every watched repository now.
+- {P}.events {{}}: what happened since you last asked: "answers", "messages", "events" (sessions, purges, instructions restored) and "notes"; reading them clears them.
+- {P}.state {{}}: the whole desk (projects, items with their stage, state and card, sessions, the desk's feed); items that ended are only counted ("hidden": {{"done": 12}}); {{"states": ["done"]}} lists those instead; {{"key"}} gives one item in full, with its feed and its cards' records.
+- {P}.view.set {{"order"?, "memory"?}}.
+- {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "note"?, "about"?, "origin"?, "now"?}}.
+- {P}.item.update {{"key"?, "card"?, "text"}}: a line on the item's feed (with no key, the desk's).
+- {P}.item.end {{"key", "as", "why"}}.
+- {P}.card.put {{"key"?, "body", "questions"? or "buttons"?, "rec"?, "session"?, "media"?, "stage"?, "note"?}}; {P}.card.drop {{"key"}}.
+- {P}.session.plan {{"key", "role"?, "repo"? or "project"?, "branch"?, "base"?, "title"?, "brief"?, "tool"?, "sandbox"?}} ("tool" and "sandbox" only shape the suggestion).
+- {P}.session.attach {{the plan's "attach", "session": "<id>", "profile"?, "sandbox"?, "tool"?}}, or {{"key" or "title", "role"?, "session", "profile"?, "sandbox"?, "tool"?}} for a session you take on; {P}.session.forget {{"session": "<id>"}} after you purged it.
 - {P}.instructions.put {{"text", "why"}}.
 """
 
 SETUP = """\
-The desk is not set up yet: it has no instructions, so it watches nothing and starts no sessions. Your first job is to set it up with the maintainer, here in this session (the page's "Set up with the orchestrator" button opens it).
+The desk is not set up yet: it has no instructions, so it starts no sessions. Your first job is to set it up with the maintainer, here in this session (the page's "Set up with the orchestrator" button opens it).
 
-Until they agree to the instructions: run no GitHub searches or reads, start no sessions and set no watch list. Starts and {P}.github.read refuse until instructions are saved. You may run {P}.state to see their registered aoe projects, each with its GitHub repository and their permission there.
+Until they agree to the instructions: run no GitHub searches, start no sessions and change nothing on GitHub. {P}.session.plan refuses until instructions are saved. You may run {P}.state to see their registered aoe projects, each with its GitHub repository.
 
 Greet them in one short line, then ask these plain questions one at a time, waiting for each answer before the next. Offer choices from what you know (the projects in {P}.state) and accept "you decide" or "skip":
 {questions}
@@ -183,24 +161,26 @@ Then propose the instructions as one markdown document: an intro line, then shor
 
 Show it and ask whether to save it, and change it until they agree.
 
-Once they agree, and only then: run {P}.instructions.put {{"text": the document, "why": "Set up with the maintainer"}} and {P}.view.set {{"watch": ["owner/repo", ...]}}. The desk then reads GitHub and sends you the full brief with these instructions; follow it from there.
+Once they agree, and only then: run {P}.instructions.put {{"text": the document, "why": "Set up with the maintainer"}}. The desk then sends you the full brief with these instructions; follow it from there.
 
 When the maintainer asks for something the desk cannot do because the plugin lacks it, say so plainly and point them to request it at {issues}, with a short drafted issue they can paste. Never post it yourself.
 
 Commands while setting up: run them as `aoe {p}plugin call {id} <name> --params '<json>'`.
 - {P}.state {{}}: the projects and what the desk knows.
+- {P}.events {{}}: messages the maintainer typed on the page.
+- {P}.item.update {{"text"}}: an answer on the desk's feed, for a message from the page.
 - {P}.instructions.put {{"text": "...", "why": "one line"}}: saves the instructions.
-- {P}.view.set {{"watch": [...], "memory": "..."}}: the repositories to read, and what a new session of yours must know.
+- {P}.view.set {{"memory": "..."}}: what a new session of yours must know.
 - {P}.brief {{}}: this brief, written to a file."""
 
 
 # both desks' orchestrators: the item's context and the HTML a card may carry
 CARD_WRITING = """\
 Writing cards so they can be answered from the page alone:
-- Context first: every item has a context the page shows at the top of each of its cards, open, above your body: "about" (what the work is and why, in plain words, 2 to 4 sentences), "origin" (where it came from: the maintainer's New work text, an issue, a PR, a session handed over, a Start card; as "text" or {{"text", "url"}}, with its link) and "now" (what has happened so far and what the session is doing at this moment, a line or two; the page adds each session's aoe status and the last three updates). Write them with {P}.item.put {{"key", "about", "origin", "now"}} or with the card.put itself; a card.put on an item without "about" or "origin" is refused until you write them. Keep "now" current whenever the work moves (a push, a CI result, an answer relayed), and "about" when the work changes.
-- A card is the context block plus the ask: the body says what to decide and what the maintainer needs for it, and never makes them open a session, a log or another card to answer. Explain or link every term, PR, issue, branch or file the body or the questions use (on first use: "#41, the parser split"); say what each option does. The context carries the background, so the body need not repeat it.
-- HTML: a body, the context, an option's text and a shown text may mix Markdown with these tags: details, summary, table, thead, tbody, tr, th, td (colspan, rowspan), kbd, mark, code, pre, sub, sup, br, hr, strong, em, ul, ol, li, p, blockquote, h3, h4, and a callout <div class="callout" data-tone="info|warn|danger"> (or <aside data-tone>). Anything else is removed (style, class, id, scripts, forms, images: an image shows as its alt text), and links show their target but do not open. Put evidence, logs, long tables and diffs under <details><summary>what is inside, with a count</summary>...</details>; a body with folds shows whole, one without folds is cut at about 600 characters under "more". Use one callout for the one thing that needs attention, at most. Keep markup light: plain sentences first, a table only for rows that compare.
-- Drafted GitHub text (a PR body, a reply, an issue, a comment) may use <details> folds too, since GitHub renders them; the card shows the shown text as it will post."""
+- Context first: every item has a context the page shows at the top of each of its cards, open, above your body: "about" (what the work is and why, in plain words, 2 to 4 sentences), "origin" (where it came from: the maintainer's message, an issue, a PR, a session handed over; as "text" or {{"text", "url"}}, with its link) and "now" (what has happened so far and what the session is doing at this moment, a line or two; the page adds each session's aoe status). Write them with {P}.item.put before the item's first card (or with the card.put itself). Keep "now" current whenever the work moves (a push, a CI result, an answer carried out), and "about" when the work changes.
+- A card is the context block plus the ask: the body says what to decide and what the maintainer needs for it, and never makes them open a session, a log or another card to answer. Explain or link every term, PR, issue, branch or file the body or the questions use (on first use: "#41, the parser split"); say what each option or button does. The context carries the background, so the body need not repeat it.
+- HTML: a body, the context, an option's description and a feed line may mix Markdown with these tags: details, summary, table, thead, tbody, tr, th, td (colspan, rowspan), kbd, mark, code, pre, sub, sup, br, hr, strong, em, ul, ol, li, p, blockquote, h3, h4, and a callout <div class="callout" data-tone="info|warn|danger"> (or <aside data-tone>). Anything else is removed (style, class, id, scripts, forms, images: an image shows as its alt text), and links show their target but do not open. Put evidence, logs, long tables and diffs under <details><summary>what is inside, with a count</summary>...</details>; a body with folds shows whole, one without folds is cut at about 600 characters under "more". Use one callout for the one thing that needs attention, at most. Keep markup light: plain sentences first, a table only for rows that compare.
+- Text you will post (a PR body, a review, a reply, an issue, a comment): show it on the card under a fold, the way it will post (GitHub renders them too), and post it unchanged unless the answer changes it."""
 
 
 def fill(text, cfg, desk):
@@ -212,7 +192,7 @@ def fill(text, cfg, desk):
 def brief_text(cfg, desk, memory):
     me = cfg["maintainer"] or "(gh is not signed in)"
     who = f"You are the {desk.title.lower()} orchestrator for the GitHub user {me}."
-    shell = ("You run in a terminal session on the maintainer's machine with a shell, gh and the aoe CLI. "
+    shell = ("You run in a terminal session on the maintainer's machine with a shell, gh, git and the aoe CLI. "
              + (f"Your aoe profile is {cfg['profile']}: pass `-p {cfg['profile']}` to every desk command, or you reach "
                 "another profile's desk. " if cfg.get("profile") else "Your aoe profile is the default one: pass no -p "
                 "to desk commands. ")
@@ -220,21 +200,15 @@ def brief_text(cfg, desk, memory):
     if not cfg["desk_instructions"].strip():
         q, _, holds = desk.setup.partition("\n---\n")
         setup = SETUP.replace("{questions}", q.strip()).replace("{holds}", holds.strip())
-        return (f"{who}\n\n{shell}Never post to GitHub, push or merge yourself.\n\n{fill(setup, cfg, desk)}\n\n"
+        return (f"{who}\n\n{shell}\n\n{fill(setup, cfg, desk)}\n\n"
                 f"Memory from your previous session:\n{memory or '(none)'}\n")
     return (
-        f"{who} You carry out what they decide on the page and keep the desk current.\n\n{shell}"
-        "There is no checkout of any repository here (the sessions you start read and change the code). Read "
-        "GitHub only through gh, read-only, with the repository named explicitly. Never post to GitHub, push or "
-        "merge yourself, and never tell a session to do what only a decision may.\n\n"
-        + (f"{fill(desk.rules, cfg, desk)}\n\n" if desk.own_rules else
-           f"{fill(RULES, cfg, desk)}\n{fill(desk.rules, cfg, desk)}\n\n{fill(desk.commands_help, cfg, desk)}\n\n")
-        + f"{fill(CARD_WRITING, cfg, desk)}\n\n" +
+        f"{who} You ask them in plain words on the page, carry out what they answer, and keep the desk current.\n\n"
+        f"{shell}\n\n{fill(RULES, cfg, desk)}\n{fill(desk.rules, cfg, desk)}\n\n{fill(CARD_WRITING, cfg, desk)}\n\n"
         f"Desk instructions from {cfg['maintainer'] or 'the maintainer'} (they win over anything above):\n"
         f"{cfg['desk_instructions']}\n\n"
         f"Memory from your previous session:\n{memory or '(none)'}\n\n"
-        f"Start now: run {command(cfg, desk, 'state')} and {command(cfg, desk, 'events')}, set what the desk "
-        "watches if nothing is watched, then carry on as above.\n")
+        f"Start now: run {command(cfg, desk, 'state')} and {command(cfg, desk, 'events')}, then carry on as above.\n")
 
 
 # ---- state -------------------------------------------------------------------------------
@@ -254,13 +228,14 @@ def empty_state():
 
 
 def headline(evs):
-    """The waiting events in counts: '3 events, 1 decision'."""
+    """The waiting events in counts: '2 answers, 1 message, 3 events'."""
     def n(count, one):
         return f"{count} {one}{'' if count == 1 else 's'}"
-    decisions = sum(1 for e in evs if e.get("type") == "decided")
-    other = len(evs) - decisions
-    return ", ".join([*([n(other, "event")] if other else []), *([n(decisions, "decision")] if decisions else [])]) \
-        or "nothing new"
+    by = {t: sum(1 for e in evs if e.get("type") == t) for t in URGENT}
+    other = len(evs) - sum(by.values())
+    return ", ".join([*([n(by["answer"], "answer")] if by["answer"] else []),
+                      *([n(by["message"], "message")] if by["message"] else []),
+                      *([n(other, "event")] if other else [])]) or "nothing new"
 
 
 class Orchestrator:
@@ -294,18 +269,14 @@ class Orchestrator:
         maintainer), wakes it at once. wake=False: it is read with the next events and asks for
         no message of its own (a set aside, an undo, a closed session)."""
         ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else {})}
-        evs = [e for e in self.st["events"] if not (e.get("type") == ev.get("type") and e.get("key") == ev.get("key")
-                                                    and e.get("type") == "bring_back")]
-        self.st["events"] = (evs + [ev])[-MAX_EVENTS:]
+        self.st["events"] = (self.st["events"] + [ev])[-MAX_EVENTS:]
         if wake:
             self.wake()
 
     def take(self):
         """The events and notes, cleared: the events command."""
         evs = [{k: v for k, v in e.items() if k not in ("told", "now")} for e in self.st["events"]]
-        out = {"events": [e for e in evs if e.get("type") != "decided"],
-               "decisions": [e for e in evs if e.get("type") == "decided"],
-               "notes": list(self.st["notes"])}
+        out = {"events": evs, "notes": list(self.st["notes"])}
         self.st["events"], self.st["notes"] = [], []
         return out
 

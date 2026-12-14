@@ -1,0 +1,1035 @@
+{
+ "factCards": {},
+ "focus": "acme/widgets#i6942",
+ "instructions": "# Desk instructions\n\n## What to watch\n\n- Only `acme/widgets`.\n- Leave PRs whose head branch starts with `build/` alone: no review card, no merge card, no stale nudge, unless I ask for one. The Build desk opens and owns them through merge.\n\n## Sessions\n\n- At most three review sessions at a time, review and issue sessions together; the orchestrator does not count. A session counts until it is purged.\n- Before starting a review, check free space with `df -h /System/Volumes/Data`; start none below 40 GB free.\n- When a review session is done with (carded and no Ask or redraft pending, replaced, or ",
+ "items": {
+  "acme/widgets#5058": {
+   "asOf": "2026-12-13T14:26:14Z",
+   "author": "contributor4",
+   "blocked": "",
+   "body": "Approve at `1d2061d`. The merge of main changes no line of the PR's own diff; only hunk context differs where main's #6085 landed beside it.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._",
+   "checks": {
+    "failing": [
+     "Report self-merge guard failure: cancelled",
+     "Cargo Test (macos): cancelled",
+     "Nix Build: cancelled",
+     "Cargo Test (linux, ${{ matrix.leg }}): cancelled",
+     "Clippy: cancelled",
+     "Self-merge guard: cancelled"
+    ],
+    "pending": [],
+    "state": "failing"
+   },
+   "createdAt": "2026-12-13T14:26:14Z",
+   "decision": {
+    "action": "approve",
+    "at": "2026-12-13T15:03:20Z",
+    "effects": [
+     {
+      "at": "2026-12-13T15:03:43Z",
+      "effect": "review",
+      "line": "Posted an approval at 1d2061d (review 6320528342)",
+      "ok": true,
+      "text": "Approve at `1d2061d`. The merge of main changes no line of the PR's own diff; only hunk context differs where main's #6085 landed beside it.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._"
+     }
+    ],
+    "head": "1d2061da6a9ccb5a9c544b13d6726963d3971dd3",
+    "shown": {
+     "body": "Approve at `1d2061d`. The merge of main changes no line of the PR's own diff; only hunk context differs where main's #6085 landed beside it.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._",
+     "inline": []
+    },
+    "takenAt": "2026-12-13T15:03:29Z",
+    "version": "2026-12-13T14:26:14.191Z",
+    "was": "open"
+   },
+   "dismissOnly": false,
+   "doneAt": "2026-12-13T15:03:43Z",
+   "draftVerdict": "APPROVE",
+   "findings": [],
+   "fit": "fits",
+   "fitNote": "Core lifecycle bug fix (#5054) that keeps runtime ownership decisions in the Daemon path and fails closed, matching CONTEXT.md and the Daemon/Client direction. Scope is large for a fix (+10.4k/-1.0k across runtime, tmux, ACP and plugin areas); reviewer7's note that the pane inventory and operator recovery are separable still stands, but no reviewer holds the PR on it.",
+   "head": "1d2061da6a9ccb5a9c544b13d6726963d3971dd3",
+   "head7": "1d2061d",
+   "impact": "When tmux cannot confirm which pane belongs to a launch, or the pane still shows a shell at the readiness deadline, Start/Restart/view switches now refuse with `launch_indeterminate` and keep the running agent, container and conversation instead of killing the pane or starting fresh. Restart on a split or linked agent window is refused with `non_exclusive_pane` and leaves the row untouched. Switching a session to Terminal while a live pane without a launch receipt exists returns 409 (main returned 200 and adopted the pane). Local `aoe session restart` whose finalization keeps failing now print",
+   "inline": [],
+   "key": "acme/widgets#5058",
+   "kind": "pr",
+   "levels": "",
+   "num": "5058",
+   "qa": [
+    {
+     "a": "Posted an approval at c247e0f (review 6313754416).",
+     "at": "2026-12-12T15:37:16Z",
+     "done": {
+      "action": "approve_over",
+      "at": "2026-12-12T15:37:14Z"
+     },
+     "q": ""
+    },
+    {
+     "a": "Dismissed reviewer7's review. Posted an approval at 26284e3 (review 6319179398).",
+     "at": "2026-12-13T10:07:30Z",
+     "done": {
+      "action": "approve_over",
+      "at": "2026-12-13T10:06:12Z",
+      "head": "26284e3ecf27a960a7624a5b08ec774709918652"
+     },
+     "q": ""
+    }
+   ],
+   "rec": "approve",
+   "recNote": "Merge of main only; PR patch identical",
+   "repo": "acme/widgets",
+   "result": "Posted an approval at 1d2061d (review 6320528342).",
+   "stale": [],
+   "state": "done",
+   "title": "fix(session): preserve runtimes on indeterminate probes",
+   "updatedAt": "2026-12-13T15:03:43.632Z",
+   "url": "https://github.com/acme/widgets/pull/5058",
+   "verdict": "APPROVE",
+   "waitOn": "review",
+   "what": "Preserve agent runtimes and refuse launches when tmux ownership probes are indeterminate"
+  },
+  "acme/widgets#6813": {
+   "asOf": "2026-12-13T17:29:34Z",
+   "author": "contributor1",
+   "blocked": "reviewer1's change request",
+   "body": "Request changes at 81a6179.\n\nThe 7f65798 point is fixed for bulk Clear. The Daemon records removed IDs under the submission lock (`src/server/session_service.rs:2595`), and a late POST for one gets `{\"cleared\":true}` without requeueing (`src/server/api/queue.rs:92`). The route test holds the replay until after DELETE and its retry.\n\nP2, inline at `web/src/hooks/useAcpSession.ts:427`: single-row removal keeps the same hole. A replay times out, the user removes that row with X, and `queue_remove` deletes the original row without recording an outcome. No second DELETE follows because the POST nev",
+   "checks": {
+    "failing": [
+     "Tessl Verify: cancelled"
+    ],
+    "pending": [
+     "MSRV",
+     "Clippy",
+     "Cargo Test (linux, bare-core)",
+     "Bundle Analysis",
+     "Vitest",
+     "Cargo Test (linux, core-rest)"
+    ],
+    "state": "failing"
+   },
+   "createdAt": "2026-12-13T17:29:34Z",
+   "decision": null,
+   "dismissOnly": false,
+   "draftVerdict": "REQUEST_CHANGES",
+   "findings": [
+    "P2: web/src/hooks/useAcpSession.ts:427 with src/server/session_service.rs:2506: a replay POST for row a is held (slow network or proxy) while the original a is on the Daemon; the user removes a with X, DELETE /queue/a deletes it without recording QueueOutcome::Cleared; the replay hits its 15 s deadline, returns unconfirmed, and because a is in entry.removed no second DELETE is sent; the held POST then lands, recreates a, and the drain delivers it to the Agent. On main the replay had no deadline and line 433 re-deleted after the reply, so this is a regression from the d2e74db timeout, the same "
+   ],
+   "fit": "fits",
+   "fitNote": "Fixes #6722 inside the Daemon-owns-queue direction (#2734, ADR 0004): both Clients send the selected IDs and the Daemon decides the outcome. The new cleared-ID history extends the existing delivered-ID history rather than adding a parallel mechanism, and restart persistence stays with #6814 as reviewer1 agreed. No new settings or user surface beyond the relabelled Clear button.",
+   "head": "81a617997cb93c40d6abc6a93191c0a6a3cf83c4",
+   "head7": "81a6179",
+   "impact": "Dashboard Clear removes only the rows shown (button reads Clear shown, Clear N shown when collapsed, or Clear all); TUI Ctrl+X clears the rows counted in its strip. DELETE /api/sessions/{id}/queue now requires an {ids} body and clients probe HEAD for AoE-Queue-Clear-Scope: ids. New in 81a6179: a late POST /queue for a row removed by Clear returns 200 {\"id\":...,\"cleared\":true} instead of recreating it; the Daemon keeps the last 100 cleared IDs per Session in memory (lost on restart, persistence deferred to #6814). Replays get a 15 s plus upload-size deadline, so a stalled replay no longer block",
+   "inline": [
+    {
+     "line": 427,
+     "path": "web/src/hooks/useAcpSession.ts",
+     "text": "P2: after X on this row, a timed-out replay sends no second DELETE. `queue_remove` deletes the original row without recording an outcome, so the late replay recreates it and it drains to the Agent. Before the deadline, line 433 re-deleted after the reply. Record `QueueOutcome::Cleared` in `remove_queued_prompt` when a row is removed.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._"
+    }
+   ],
+   "key": "acme/widgets#6813",
+   "kind": "pr",
+   "levels": "P2x1",
+   "num": "6813",
+   "qa": [
+    {
+     "a": "Posted an approval at 560580c (review 6319185653).",
+     "at": "2026-12-13T10:09:11Z",
+     "done": {
+      "action": "approve",
+      "at": "2026-12-13T10:08:08Z",
+      "head": "560580cbf497b4d9ac2283690fd33dcce7314baa"
+     },
+     "q": ""
+    },
+    {
+     "a": "Posted an approval at d2e74db (review 6320284744).",
+     "at": "2026-12-13T14:09:36Z",
+     "done": {
+      "action": "approve",
+      "at": "2026-12-13T14:08:45Z",
+      "head": "d2e74db443e32e363ea9817acbcca3cf3ac57922"
+     },
+     "q": ""
+    },
+    {
+     "a": "Posted an approval at 7f65798 (review 6320531602).",
+     "at": "2026-12-13T15:04:27Z",
+     "done": {
+      "action": "approve",
+      "at": "2026-12-13T15:03:26Z",
+      "head": "7f657987293e55a51a7267c11accab89fc29233c"
+     },
+     "q": ""
+    }
+   ],
+   "rec": "request_changes",
+   "recNote": "Jerome's Clear path fixed; same late-replay hole remains on single-row removal.",
+   "repo": "acme/widgets",
+   "stale": [
+    {
+     "head7": "7f65798",
+     "login": "reviewer1",
+     "message": "Fixed in 81a6179. The Daemon records IDs removed by Clear under the submission lock (`src/server/session_service.rs:2595`), and a late POST for one returns `{\"cleared\":true}` without requeueing (`src/server/api/queue.rs:92`). Bounded refresh is kept. The regression at `src/server/api/queue.rs:560` holds the replay until after DELETE and its retry.\n\n_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._",
+     "reviewId": 6320889234,
+     "why": "He asked that a timed-out replay not let Clear succeed and later recreate the row; 81a6179 records cleared IDs on the Daemon (session_service.rs:2595) and answers the late POST with cleared (queue.rs:92), with the held-replay regression at queue.rs:560."
+    }
+   ],
+   "state": "open",
+   "title": "fix(acp): scope queue clears to selected prompt ids",
+   "updatedAt": "2026-12-13T17:29:35.626Z",
+   "url": "https://github.com/acme/widgets/pull/6813",
+   "verdict": "REQUEST_CHANGES",
+   "waitOn": "review",
+   "what": "Scopes queue Clear to selected prompt IDs; Daemon now remembers cleared IDs"
+  },
+  "acme/widgets#6921": {
+   "asOf": "2026-12-13T10:41:12Z",
+   "author": "contributor2",
+   "blocked": "",
+   "body": "`Playwright (mocked)` fails at `cb278ac` on both new cases in `web/tests/acp-plugin-prompt-focus.spec.ts:59` (\"a refused Deny returns focus to Deny\", \"an Allow on a closed prompt moves focus to the card\"): `toBeFocused()` fails at line 78 after the error shows, on the first run and the retry. Fix before merge; the approval stands otherwise.\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._",
+   "checks": {
+    "failing": [
+     "Playwright (mocked): failure",
+     "Tessl Verify: cancelled"
+    ],
+    "pending": [],
+    "state": "failing"
+   },
+   "createdAt": "2026-12-13T10:41:12Z",
+   "decision": {
+    "action": "set_aside"
+   },
+   "dismissOnly": false,
+   "draftVerdict": "COMMENT",
+   "findings": [],
+   "fit": "fits",
+   "fitNote": "Extends the plugin host API, in line with moving agent behaviour into plugins (#5308, #5289). The Daemon owns prompt state and the web Client answers through a Daemon endpoint, which matches #2734 and ADR 0004. The interdiff adds no surface; it only hardens races.",
+   "head": "cb278aca14e6d90af39926a42a4f6a59a784ad34",
+   "head7": "cb278ac",
+   "impact": "Whole PR: a plugin's MCP tool can call mcp.call.confirm and show an Allow/Deny card in the calling session's structured view; the session shows Waiting and the call gets accepted, denied, timed_out, cancelled or unavailable. What changes in the interdiff: a prompt for a session archived or trashed after confirm's checks is withdrawn before it shows, and the call ends unavailable. A call withdrawn during setup ends cancelled right away, not timed_out at the deadline. An answer that arrives after expiry while waiting for the lock is now refused (404). After a failed keyboard answer, focus goes b",
+   "inline": [],
+   "key": "acme/widgets#6921",
+   "kind": "pr",
+   "levels": "",
+   "num": "6921",
+   "qa": [
+    {
+     "a": "Posted an approval at 18209a8 (review 6316688076).",
+     "at": "2026-12-13T01:07:27Z",
+     "done": {
+      "action": "approve",
+      "at": "2026-12-13T01:06:03Z",
+      "head": "18209a82e0106cdd4724540f5e35b01321c824f3"
+     },
+     "q": ""
+    },
+    {
+     "a": "Posted an approval at cb278ac (review 6319184964).",
+     "at": "2026-12-13T10:09:00Z",
+     "done": {
+      "action": "approve",
+      "at": "2026-12-13T10:07:51Z",
+      "head": "cb278aca14e6d90af39926a42a4f6a59a784ad34"
+     },
+     "q": ""
+    },
+    {
+     "a": "No, not just CI. 1) Playwright (mocked) fails on reviewer8's own two new focus tests: a real failure, so reviewer8 must push a fix (that push dismisses your approval; I'll re-card it). 2) It needs web and acp approvals from reviewer6 or reviewer1 (reviewer8 is the author). 3) It's stacked on #6767 (reviewer8), which has your approval at its head but waits on the same web/acp owners. Nothing here needs a comment from you.",
+     "at": "2026-12-13T11:02:02Z",
+     "q": "Is it just vi that needs to be done"
+    }
+   ],
+   "rec": "comment",
+   "recNote": "Interdiff sound: consistent lock order, safe detached publish; one optional test gap",
+   "repo": "acme/widgets",
+   "result": null,
+   "setAsideAt": "2026-12-13T11:05:52Z",
+   "stale": [],
+   "state": "set_aside",
+   "title": "feat(mcp): let plugin tools ask the calling session's user",
+   "updatedAt": "2026-12-13T11:05:52.033Z",
+   "url": "https://github.com/acme/widgets/pull/6921",
+   "verdict": "COMMENT",
+   "waitOn": "review",
+   "what": "Plugin MCP tools ask the calling session's user to allow something, via a transcript card"
+  },
+  "acme/widgets#ci": {
+   "createdAt": "2026-12-13T17:27:01.114Z",
+   "decision": {
+    "action": "ci_approve",
+    "at": "2026-12-13T17:23:25Z",
+    "effects": [
+     {
+      "at": "2026-12-13T17:27:01Z",
+      "effect": "runs",
+      "line": "#6814 approved 3 runs at ca688ed: CI, Tests, verify-lockfile\n#6782 approved 3 runs at fdad936: CI, Tests, verify-lockfile\n#6535 approved 3 runs at 3daaacb: CI, Tests, verify-lockfile\n#6813 approved 3 runs at 81a6179: CI, Tests, verify-lockfile",
+      "ok": true
+     }
+    ],
+    "head": null,
+    "picks": [
+     "6814",
+     "6782",
+     "6535",
+     "6813"
+    ],
+    "shown": {
+     "items": [
+      {
+       "head": "ca688ed3afd906bc8b08df4e5f3992737c83a1a4",
+       "num": "6814"
+      },
+      {
+       "head": "fdad936089b7e2e88abc8a53017e0204a679f403",
+       "num": "6782"
+      },
+      {
+       "head": "3daaacb42a515f1a6e66fa79650a70628f0a6406",
+       "num": "6535"
+      },
+      {
+       "head": "81a617997cb93c40d6abc6a93191c0a6a3cf83c4",
+       "num": "6813"
+      }
+     ]
+    },
+    "takenAt": "2026-12-13T17:24:05Z",
+    "version": "2026-12-13T17:21:53.138Z",
+    "was": "open"
+   },
+   "doneAt": "2026-12-13T17:27:01Z",
+   "items": [
+    {
+     "approved": false,
+     "author": "reviewer2",
+     "first": false,
+     "head": "ca688ed3afd906bc8b08df4e5f3992737c83a1a4",
+     "head7": "ca688ed",
+     "note": "",
+     "num": "6814",
+     "risk": "",
+     "since": "2026-12-13T15:18:28Z",
+     "title": "fix(acp): make prompt retries idempotent",
+     "url": "https://github.com/acme/widgets/pull/6814"
+    },
+    {
+     "approved": false,
+     "author": "reviewer5",
+     "first": false,
+     "head": "fdad936089b7e2e88abc8a53017e0204a679f403",
+     "head7": "fdad936",
+     "note": "",
+     "num": "6782",
+     "risk": "",
+     "since": "2026-12-13T15:25:38Z",
+     "title": "fix(web): keep focus on MCP toggle with same-named native server",
+     "url": "https://github.com/acme/widgets/pull/6782"
+    },
+    {
+     "approved": false,
+     "author": "reviewer9",
+     "first": false,
+     "head": "3daaacb42a515f1a6e66fa79650a70628f0a6406",
+     "head7": "3daaacb",
+     "note": "",
+     "num": "6535",
+     "risk": "",
+     "since": "2026-12-13T16:12:22Z",
+     "title": "fix(tui): open live send after a request error",
+     "url": "https://github.com/acme/widgets/pull/6535"
+    },
+    {
+     "approved": false,
+     "author": "reviewer2",
+     "first": false,
+     "head": "81a617997cb93c40d6abc6a93191c0a6a3cf83c4",
+     "head7": "81a6179",
+     "note": "",
+     "num": "6813",
+     "risk": "",
+     "since": "2026-12-13T17:14:45Z",
+     "title": "fix(acp): scope queue clears to selected prompt ids",
+     "url": "https://github.com/acme/widgets/pull/6813"
+    }
+   ],
+   "key": "acme/widgets#ci",
+   "kind": "ci",
+   "num": "0",
+   "rec": "ci_approve",
+   "repo": "acme/widgets",
+   "result": "#6814 approved 3 runs at ca688ed: CI, Tests, verify-lockfile\n#6782 approved 3 runs at fdad936: CI, Tests, verify-lockfile\n#6535 approved 3 runs at 3daaacb: CI, Tests, verify-lockfile\n#6813 approved 3 runs at 81a6179: CI, Tests, verify-lockfile.",
+   "state": "done",
+   "title": "Fork CI waiting for approval",
+   "updatedAt": "2026-12-13T17:27:01.114Z"
+  },
+  "acme/widgets#i6741": {
+   "asOf": "2026-12-13T13:59:57Z",
+   "author": "contributor5",
+   "body": "Cause: occasional slow GitHub-hosted runners on fork legs, not a cold build that always overruns. Fork PRs, #6723 included, run on `ubuntu-latest` without the kache remote (`.github/workflows/tests.yml:71`). Healthy fork legs finish in 7 to 22 min; 5 of 98 recent fork jobs hit the 40m cap (`tests.yml:72`) mid-build at about a fifth of normal compile speed. In-repo RunsOn legs: 0 of 284.\n\nFix: `timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 40 }}` at `tests.yml:72`.\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and de",
+   "checked": "Issue and comments; tests.yml and the kache action at origin/main; job and step timings via read-only gh api for #6723, tonight's five fork PRs and about 380 recent Cargo Test (linux) jobs; logs of one slow and one normal fork job. No builds.",
+   "createdAt": "2026-12-13T13:59:57Z",
+   "decision": {
+    "action": "issue_reply",
+    "at": "2026-12-13T14:25:10Z",
+    "effects": [
+     {
+      "at": "2026-12-13T14:26:58Z",
+      "effect": "comment",
+      "line": "Posted the reply on #6741",
+      "ok": true,
+      "text": "Cause: occasional slow GitHub-hosted runners on fork legs, not a cold build that always overruns. Fork PRs, #6723 included, run on `ubuntu-latest` without the kache remote (`.github/workflows/tests.yml:71`). Healthy fork legs finish in 7 to 22 min; 5 of 98 recent fork jobs hit the 40m cap (`tests.yml:72`) mid-build at about a fifth of normal compile speed. In-repo RunsOn legs: 0 of 284.\n\nFix: `timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 40 }}` at `tests.yml:72`.\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and de"
+     }
+    ],
+    "head": null,
+    "shown": {
+     "body": "Cause: occasional slow GitHub-hosted runners on fork legs, not a cold build that always overruns. Fork PRs, #6723 included, run on `ubuntu-latest` without the kache remote (`.github/workflows/tests.yml:71`). Healthy fork legs finish in 7 to 22 min; 5 of 98 recent fork jobs hit the 40m cap (`tests.yml:72`) mid-build at about a fifth of normal compile speed. In-repo RunsOn legs: 0 of 284.\n\nFix: `timeout-minutes: ${{ github.event.pull_request.head.repo.fork && 60 || 40 }}` at `tests.yml:72`.\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and de"
+    },
+    "takenAt": "2026-12-13T14:26:29Z",
+    "version": "2026-12-13T14:10:09.578Z",
+    "was": "open"
+   },
+   "doneAt": "2026-12-13T14:26:58Z",
+   "findings": [
+    "#6723 is a fork PR (reviewer8), like #6685, #6914, #6682, #6813, #6866. Fork legs run on ubuntu-latest (.github/workflows/tests.yml:71) under timeout-minutes: 40 (tests.yml:72); the annotation reads 'exceeded the maximum execution time of 40m0s', while the job's wall clock shows 45m.",
+    "Forks get no kache remote and no GitHub cache: the role is empty for fork and github-hosted runs (.github/actions/kache/action.yml:27-30) and github-cache is \"false\" (action.yml:51). Every fork leg builds cold.",
+    "Cold fork builds normally fit: fork 'Build tests' steps take 5 to 13 min, and successful fork legs take 7 to 22 min in total. The brief's hypothesis (fork legs always run out of time) does not hold.",
+    "5 of 98 sampled fork Cargo Test (linux) jobs hit the cap, on every leg (web-e2e, core-rest, bare-core). 0 of 284 in-repo RunsOn jobs did.",
+    "Job 150693261618 (bare-core, fork): the same 467 crates and the same ubuntu-26.04 image 20261129.15.1 as normal job run 49018763254, but deps took 13 min against 2.5, with 10 to 13 min stalls on the last crates; it finished building at 37m43s and was cancelled in tests. A degraded hosted runner, not the diff.",
+    "The logs of the other cancelled jobs are gone (BlobNotFound), so their stall is inferred from step timings only: 'Build tests' never completed after 40+ min."
+   ],
+   "fit": "fits",
+   "fitNote": "Fork contributors are a large share of PRs (98 of about 380 sampled jobs), and every stalled leg costs a maintainer rerun and blocks review. A per-fork timeout is a one-line CI change and leaves the in-repo RunsOn path, the one that matters for merge queue cost, unchanged.",
+   "key": "acme/widgets#i6741",
+   "kind": "issue",
+   "num": "6741",
+   "opened": "2026-12-08T17:12:03Z",
+   "options": "1) Reply with the cause and the fork-only timeout bump to 60 at tests.yml:72. Cost: one line; a stalled fork job burns up to 20 more free hosted minutes; very slow runners (5x on web-e2e) still need a rerun. 2) Reply proposing a GitHub-cache seed for forks (kache github-cache, written by a hosted job on main). Cost: a new main job, the 10 GB repo cache limit, and eviction, for a 5% problem; cold builds already fit. 3) Close into #6347 as rerun noise. Cost: loses the fork-only evidence and leaves the reruns.",
+   "qa": [],
+   "rec": "issue_reply",
+   "recNote": "Cause is runner variance; a fork-only 60m cap rescues most stalls cheaply.",
+   "related": "#6347 (no flake budget, reruns as routine) is the umbrella. #6680 is the same symptom on Cargo Test (macos) at its 15m cap. #6155 (8c791cb994) moved GitHub-hosted jobs off the kache remote, but forks had none before that either. No open PR changes the Linux timeout.",
+   "repo": "acme/widgets",
+   "result": "Posted the reply on #6741.",
+   "state": "done",
+   "title": "CI: Cargo Test (linux, web-e2e) cancelled at the 45m timeout with no step output",
+   "type": "bug",
+   "updatedAt": "2026-12-13T14:26:58.136Z",
+   "url": "https://github.com/acme/widgets/issues/6741",
+   "what": "Fork Cargo Test (linux) legs cancelled at the job timeout with no step output"
+  },
+  "acme/widgets#i6942": {
+   "asOf": "2026-12-13T17:24:44Z",
+   "author": "contributor3",
+   "body": "Hold for #6822: if a font pick sets only `--font-mono`, this row stays Geist Sans and the current 390px/360px switches hold.\n\nCompose alone can't meet the first criterion. With JetBrains Mono and the joystick on, \"Typing in terminal\" needs about 140px; at 320px it gets about 113px even with Compose icon-only. Without #6822 the fix also needs a shorter label below about 350px. @someone, measuring the row works but adds JS layout to a bar that is CSS only today; please wait for #6822.\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decision",
+   "checked": "Issue and comments; #6780 review threads; #6822, #6803, #6697; TerminalTypingBar.tsx, ArrowJoystick.tsx, index.css, terminalFonts.ts, terminal-typing-bar.spec.ts, coverage matrix, terminal guide at origin/main cdfea2d8dc. Widths computed from source and JetBrains Mono's 0.6em advance; nothing rendered, no build.",
+   "createdAt": "2026-12-13T17:24:44Z",
+   "decision": null,
+   "findings": [
+    "No open PR addresses it; #6780 (merged 2026-12-13) added the switch, and reviewer1's P3 on web/src/components/TerminalTypingBar.tsx:52 is the source of this issue.",
+    "The breakpoints are fixed viewport widths: max-[390px] with the joystick, max-[360px] without (TerminalTypingBar.tsx:51-53). Tailwind 4 compiles these to width < 390px, so at 390px Compose keeps its word, matching the issue's 117px figure.",
+    "The row's labels use the body font (index.css:284), and since #6803 --font-sans is var(--aoe-app-font, \"Geist Sans\") (index.css:227), so any picker font, JetBrains Mono included, sets the row's text.",
+    "Real, read from source: JetBrains Mono advances 0.6em, so \"Typing in terminal\" at 13px needs about 140px, \"Reply in terminal\" at 14px about 143px, against about 117px (open) and about 131px (closed) at 390px with the joystick and a worded Compose. The open row clips from 390px to about 413px; the closed Reply label to about 402px.",
+    "Criterion 1 is unreachable by moving Compose's switch alone: icon-only Compose with the joystick leaves about 113px for \"Typing in terminal\" at 320px, so mono clips below about 350px whatever Compose does. It needs a shorter label, smaller text, or accepted truncation there.",
+    "Joystick off is fine in mono: about 143px for the open label at 360px with a worded Compose, and wide margins below 360px."
+   ],
+   "fit": "fits",
+   "fitNote": "A clipped primary control label on common phone widths (390 to 412px) is a real mobile polish bug. The cheaper and broader fix is the font split in #6822, which also covers other rows tuned to the default font that this issue scopes out. Measuring layout in JS would add runtime work to a component that is pure CSS today.",
+   "key": "acme/widgets#i6942",
+   "kind": "issue",
+   "num": "6942",
+   "opened": "2026-12-13T14:56:36Z",
+   "options": "1) Reply holding it for #6822 (recommended): no code in the bar; costs a decision on #6822, which also fixes every other default-font-tuned row. 2) READY_FOR_AGENT as filed, amended: measure the row (ResizeObserver) to drop Compose's word when the label wouldn't fit, plus a shorter open label or accepted ellipsis below about 350px with the joystick, a mocked Playwright JetBrains Mono case at 390px, and a qualified matrix note; costs JS layout logic and more spec rows, and keeps monospace UI. 3) Narrow: qualify the matrix note to the default font and accept the ellipsis; costs one line, leaves ",
+   "qa": [],
+   "rec": "issue_reply",
+   "recNote": "#6822's font split fixes this row with no bar change; criterion 1 is unreachable otherwise.",
+   "related": "#6780 (merged, introduced the switch; review thread is the origin). #6697 (closed, original truncation issue; CodeRabbit's duplicate flag is wrong, it predates the font). #6822 (open, would moot this). #6803 (merged, made the picked font dashboard-wide). No open PR.",
+   "repo": "acme/widgets",
+   "state": "open",
+   "title": "fix(web): fit the phone typing row's label beside Compose with JetBrains Mono",
+   "type": "bug",
+   "updatedAt": "2026-12-13T17:24:44.568Z",
+   "url": "https://github.com/acme/widgets/issues/6942",
+   "what": "Phone typing row label clips beside Compose when the dashboard font is JetBrains Mono"
+  },
+  "acme/widgets#m5942": {
+   "admin": {
+    "bypasses": "the merge queue's final CI run (GitHub reports nothing else blocking)",
+    "why": "GitHub reports this PR clean (your and reviewer1's approvals at the head, every required check's newest run green); the desk counts cancelled duplicate runs as failed and refuses a normal merge card."
+   },
+   "approved": [
+    {
+     "at": "f2cc88f",
+     "atHead": true,
+     "by": "reviewer1"
+    },
+    {
+     "at": "f2cc88f",
+     "atHead": true,
+     "by": "alice"
+    }
+   ],
+   "asOf": "2026-12-13T13:19:41Z",
+   "author": "contributor3",
+   "base": "main",
+   "checks": {
+    "failing": [
+     "Bundle Analysis",
+     "Cargo Test (linux, ${{ matrix.leg }})",
+     "Cargo Test (macos)",
+     "Change gate",
+     "Clippy",
+     "Daemon Client (Windows MSVC)"
+    ],
+    "pending": [],
+    "required": "failed",
+    "state": "failure"
+   },
+   "createdAt": "2026-12-13T13:19:41Z",
+   "decision": {
+    "action": "merge_admin",
+    "at": "2026-12-13T13:19:56Z",
+    "effects": [
+     {
+      "at": "2026-12-13T13:21:58Z",
+      "effect": "admin",
+      "line": "Admin merged (squash) at f2cc88f, bypassing the merge queue's final CI run (GitHub reports nothing else blocking): GitHub reports this PR clean (your and reviewer1's approvals at the head, every required check's newest run green); the desk counts cancelled duplicate runs as failed and refuses a normal merge card.",
+      "ok": true
+     }
+    ],
+    "head": "f2cc88f0a65bc6bfed5e75b90744c46774b2e950",
+    "shown": {
+     "admin": {
+      "bypasses": "the merge queue's final CI run (GitHub reports nothing else blocking)",
+      "why": "GitHub reports this PR clean (your and reviewer1's approvals at the head, every required check's newest run green); the desk counts cancelled duplicate runs as failed and refuses a normal merge card."
+     }
+    },
+    "takenAt": "2026-12-13T13:20:52Z",
+    "version": "2026-12-13T13:19:41.338Z",
+    "was": "open"
+   },
+   "dismissed": [],
+   "doneAt": "2026-12-13T13:21:58Z",
+   "head": "f2cc88f0a65bc6bfed5e75b90744c46774b2e950",
+   "head7": "f2cc88f",
+   "itemClosedAt": "2026-12-13T13:24:09Z",
+   "key": "acme/widgets#m5942",
+   "kind": "merge",
+   "methods": [
+    "squash"
+   ],
+   "missing": [
+    "required checks not passed: Cargo Test (macos) (failed), Clippy (failed), Docs (failed), Nix Eval (failed), Playwright (live) (failed), Playwright (mocked) (failed), Quick checks (failed), Self-merge guard (failed), Supply Chain (failed), Vitest (failed), Website Build (failed)"
+   ],
+   "num": "5942",
+   "offer": [
+    "merge_admin"
+   ],
+   "queue": true,
+   "ready": false,
+   "rec": "merge_admin",
+   "repo": "acme/widgets",
+   "result": "Admin merged (squash) at f2cc88f, bypassing the merge queue's final CI run (GitHub reports nothing else blocking): GitHub reports this PR clean (your and reviewer1's approvals at the head, every required check's newest run green); the desk counts cancelled duplicate runs as failed and refuses a normal merge card.",
+   "state": "done",
+   "title": "feat(tui): sandbox image pull line with progress, hide, cancel and lasting outcomes",
+   "updatedAt": "2026-12-13T13:21:58.124Z",
+   "url": "https://github.com/acme/widgets/pull/5942"
+  },
+  "acme/widgets#s6371": {
+   "asOf": "2026-12-13T10:58:23Z",
+   "author": "contributor6",
+   "body": "@someone rebase\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._",
+   "checks": {
+    "failing": [],
+    "pending": [],
+    "state": "green"
+   },
+   "createdAt": "2026-12-13T10:58:23Z",
+   "decision": {
+    "action": "stale_nudge",
+    "at": "2026-12-13T11:01:37Z",
+    "effects": [
+     {
+      "at": "2026-12-13T11:02:43Z",
+      "effect": "comment",
+      "line": "Posted the nudge on #6371 at df88018",
+      "ok": true,
+      "text": "@someone rebase\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._"
+     }
+    ],
+    "head": "df8801831570b0ed93614d1eae443f3c62116ef7",
+    "shown": {
+     "body": "@someone rebase\n\n_Note: this comment was drafted by Claude Opus 5.5 via back-and-forth with @someone. The reasoning and decisions are his; the prose is Claude's._"
+    },
+    "takenAt": "2026-12-13T11:02:38Z",
+    "version": "2026-12-13T10:58:23.074Z",
+    "was": "open"
+   },
+   "doneAt": "2026-12-13T11:02:43Z",
+   "findings": [],
+   "head": "df8801831570b0ed93614d1eae443f3c62116ef7",
+   "head7": "df88018",
+   "key": "acme/widgets#s6371",
+   "kind": "stale",
+   "num": "6371",
+   "qa": [],
+   "rec": "stale_nudge",
+   "recNote": "a rebase comment is the only step needed from us",
+   "repo": "acme/widgets",
+   "result": "Posted the nudge on #6371 at df88018.",
+   "stage": "nudge",
+   "stageNote": "Dependabot rebases on request; nothing else moves it.",
+   "state": "done",
+   "title": "chore(deps): bump @someone/sdk from 1.9.0 to 2.4.0 in /acp-worker/test-shim",
+   "updatedAt": "2026-12-13T11:02:43.975Z",
+   "url": "https://github.com/acme/widgets/pull/6371",
+   "waitingSince": "2026-12-13T01:07:32Z",
+   "what": "Dependabot PR blocked: Self-merge guard never ran: the base predates that workflow"
+  }
+ },
+ "listFolds": {
+  "done": true,
+  "wait": true
+ },
+ "nextId": 1,
+ "orch": {
+  "briefed": false,
+  "events": [],
+  "gen": 10,
+  "memory": "Reviews for the acme maintainer.",
+  "notes": [
+   "The review desk's last orchestrator session d3b8730ed9d941b5 belongs to the old Review desk plugin; the maintainer removes it at the cutover. Leave it alone and do not purge it."
+  ],
+  "old": [],
+  "order": [
+   "acme/widgets#6921"
+  ],
+  "session": null,
+  "status": "starting",
+  "view": {
+   "at": "2026-12-13T17:41:09Z",
+   "cards": {
+    "acme/widgets#5058": {
+     "body": "- **Author:** reviewer1 (fork).\n- **Impact:** when tmux cannot confirm which pane belongs to a launch, Start preserves the runtime and refuses instead of guessing (#5054).\n- **Since your approval at `ce8402a`:** only a merge of main (#6085, #6930, #6933, #5942, #6375). I compared the PR's own diff at both heads: identical, apart from hunk context next to #6085's test.\n- **Verdict:** re-approve.\n- **CI:** fork runs may need approving at `1d2061d`; the new code is main's, already merged.",
+     "bodyFor": "[\"1d2061da6a9ccb5a9c544b13d6726963d3971dd3\", \"open\", \"APPROVE\", \"approve\", null, null, [], []]",
+     "note": "Merge of main dismissed your approval",
+     "rec": "approve",
+     "section": "needs_you"
+    },
+    "acme/widgets#6813": {
+     "body": "- **Author:** reviewer2 (fork).\n- **Impact:** dashboard Clear removes only the rows shown; DELETE /queue now takes an `{ids}` body. New: a late replay POST for a cleared row gets `cleared: true` instead of recreating it.\n- **Since your approval at `7f65798`:** reviewer1's point is fixed for bulk Clear, with a route test.\n- **Finding (P2):** removing a single row with \u00d7 leaves the same hole: a timed-out replay later recreates the row and it reaches the agent. Fix: record the removal as cleared in `remove_queued_prompt`.\n- **Verdict:** request changes. **CI:** runs approved after a CLEAR che",
+     "bodyFor": "[\"81a617997cb93c40d6abc6a93191c0a6a3cf83c4\", \"open\", \"REQUEST_CHANGES\", \"request_changes\", null, null, [], []]",
+     "note": "Bulk Clear fixed; single-row X has the same hole",
+     "rec": "request_changes",
+     "section": "needs_you"
+    },
+    "acme/widgets#6921": {
+     "body": "- **Author:** reviewer8.\n- **Don't post.** `Playwright (mocked)` fails at `cb278ac` on reviewer8's two new focus cases; reviewer8 sees that on the PR. Kept only so you know your approval sits on a red head; it can't merge until a fix lands (which dismisses the approval).\n- **Merge:** also needs `web` and `acp` approvals, and #6767 first.",
+     "bodyFor": "[\"cb278aca14e6d90af39926a42a4f6a59a784ad34\", \"open\", \"COMMENT\", \"comment\", null, \"failing\", [\"Playwright (mocked): failure\", \"Tessl Verify: cancelled\"], []]",
+     "note": "Don't post: CI failure is visible to the author",
+     "rec": "decline",
+     "section": "needs_you"
+    },
+    "acme/widgets#ci": {
+     "note": "Checks: #6535 changes no workflow, build or lockfile",
+     "section": "needs_you"
+    },
+    "acme/widgets#i6741": {
+     "body": "- **Author:** reviewer6.\n- **Ask:** post this reply with the cause and fix? You asked I card questions; this replaces my chat question about the fork CI timeouts.\n- **Cause:** fork legs run on `ubuntu-latest` with no build cache; 5 of 98 recent fork jobs hit the 40-minute cap on slow runners (0 of 284 in-repo jobs). Healthy fork legs take 7 to 22 min.\n- **Fix in the reply:** a fork-only 60-minute timeout at `tests.yml:72`. A cache for forks was weighed and costs more than it saves.\n- **Related:** #6347 (flake budget), #6680 (macOS at its 15m cap).",
+     "bodyFor": "[null, \"open\", null, \"issue_reply\", null, null, [], []]",
+     "note": "Cause found; one-line fix proposed",
+     "section": "needs_you"
+    },
+    "acme/widgets#i6942": {
+     "body": "- **Author:** reviewer4.\n- **Ask:** post the reply holding this for #6822 (separate interface and terminal fonts)? reviewer3 offered at 15:33 to take it by measuring the row; the reply now asks reviewer3 to wait. Also: re-run web-e2e for reviewer3 on #6914, #6883 and #6915 (timeouts and the purge flake)? Answer in a note.\n- **Problem:** with JetBrains Mono, 'Typing in terminal' clips beside Compose on 390 to 412px phones.\n- **Finding:** an icon-only Compose can't fix it alone; a mono-only font pick (#6822) keeps this row in Geist so the current switches hold.",
+     "bodyFor": "[null, \"open\", null, \"issue_reply\", null, null, [], []]",
+     "note": "reviewer3 offered a fix; reply asks to wait",
+     "section": "needs_you"
+    },
+    "acme/widgets#m5942": {
+     "body": "- **Author:** reviewer4.\n- **PR:** feat(tui): sandbox image pull line with progress, hide, cancel and lasting outcomes.\n- **State:** your and reviewer1's approvals at `f2cc88f` cover every team; GitHub reports it clean.\n- **Admin merge** only because of the desk's check misread. Queuing it on GitHub instead keeps the final CI run.",
+     "bodyFor": "[\"f2cc88f0a65bc6bfed5e75b90744c46774b2e950\", \"open\", null, \"merge_admin\", null, \"failure\", [\"Bundle Analysis\", \"Cargo Test (linux, ${{ matrix.leg }})\", \"Cargo Test (macos)\", \"Change gate\", \"Clippy\", \"Daemon Client (Windows MSVC)\", \"Docs\", \"Lint (web)\", \"MSRV\", \"Nix Build\", \"Nix Build Web\", \"Nix Changes\", \"Nix Eval\", \"Playwright (live)\", \"Playwright (mocked)\", \"Quick checks\", \"Report self-merge guard failure\", \"Self-merge guard\", \"Supply Chain\", \"Vitest\", \"Website Build\", \"macOS gate\"], []]",
+     "note": "Clean on GitHub; desk misreads checks",
+     "section": "needs_you"
+    },
+    "acme/widgets#s6371": {
+     "body": "- **Author:** dependabot.\n- **PR:** chore(deps): bump @someone/sdk from 1.9.0 to 2.4.0 in /acp-worker/test-shim.\n- **Blocked:** Self-merge guard never ran: the base predates that workflow.\n- **Rec:** post `@someone rebase`; your approval at df88018 will need redoing after the rebase; then it can merge.",
+     "bodyFor": "[\"df8801831570b0ed93614d1eae443f3c62116ef7\", \"open\", null, \"stale_nudge\", null, null, [], []]",
+     "note": "@someone rebase",
+     "rec": "stale_nudge",
+     "section": "needs_you"
+    }
+   }
+  }
+ },
+ "paused": "2026-12-13T17:45:11Z",
+ "recent": [
+  "acme/widgets#6867",
+  "acme/widgets#m6941",
+  "acme/widgets#6535",
+  "acme/widgets#ci",
+  "acme/widgets#6874",
+  "acme/widgets#i6942"
+ ],
+ "rulesHistory": [
+  {
+   "at": "2026-12-13T13:59:12Z",
+   "by": "orchestrator",
+   "diff": "@@ -50,3 +50,3 @@\n \n-- Anything you need from me (a choice, an OK to act) goes on a card in Needs you, as its first bullet; never leave it only in chat.\n+- Anything you need from me (a choice, an OK to act) goes on a card in Needs you, as the bullet right after the Author line; never leave it only in chat.\n - Never card or draft a comment whose point is only that CI failed: authors see red checks. Note a failure on the card body for the maintainer instead.",
+   "id": 16,
+   "kind": "orchestrator",
+   "text": "# Desk instructions\n\n## What to watch\n\n- Only `acme/widgets`.\n- Leave PRs whose head branch starts with `build/` alone: no review card, no merge card, no stale nudge, unless I ask for one. The Build desk opens and owns them through merge.\n\n## Sessions\n\n- At most three review sessions at a time, review and issue sessions together; the orchestrator does not count. A session counts until it is purged.\n- Before starting a review, check free space with `df -h /System/Volumes/Data`; start none below 40 GB free.\n- When a review session is done with (carded and no Ask or redraft pending, replaced, or dead), purge it: `aoe rm --purge <id> -p personal`. Purge trashed desk review sessions still listed too.\n- Archived and snoozed sessions do not count.\n\n## Who is an insider\n\n- reviewer7, reviewer6, reviewer1, reviewer8, reviewer4.\n- Maintainers and anyone with write access.\n- Everyone else is an outsider.\n\n## PRs: when to card one\n\n1. Only I can unblock it: my change request stands and the head moved.\n2. A person's change request sits on an older head, and the author says it is addressed.\n3. It changes what users see or do (UI, CLI, docs, settings or config), and I have not reviewed it at any head. One product-fit look per PR.\n4. Nobody has reviewed it, and it is requested from me or over a day old.\n\nOrder: 1, 2, issues, 3, 4, oldest first within each. One look per head.\n\nSkip:\n\n- drafts, bots and my own PRs;\n- PRs two maintainers approve at the head;\n- PRs with a change request at the current head, unless case 3.\n\nA product-fit look that finds a fit and nothing P2 or worse, on a PR others already review: hide the card with the note \"fits; left to its reviewers\".\n\nOn reviewer1's PRs, re-verify every finding against his replies and the current head before drafting.\n\n## Issues\n\n- Only issues opened after 2026-12-10T12:30:00Z, never from bots, never mine.\n- Look when:\n  - an outsider opened it and no insider answered;\n  - it mentions me or is assigned to me;\n  - it has the `needs-triage` label.\n- A new comment after my last one counts only on an issue the desk carded before.\n\n## Card bodies\n\n- Anything you need from me (a choice, an OK to act) goes on a card in Needs you, as the bullet right after the Author line; never leave it only in chat.\n- Never card or draft a comment whose point is only that CI failed: authors see red checks. Note a failure on the card body for the maintainer instead.\n\n- Every card body states the PR's or issue's author in its first line (e.g. \"**Author:** reviewer4\"), and names the author of any other PR it mentions.\n\n## Merges\n\n- In widgets the maintainer merges other people's PRs: a merge card may go on any PR there that every CODEOWNERS team it needs has approved, with its required checks green, no open change request, and not a draft. In other repositories, merge cards only for his own PRs.\n- Recommend Approve and queue (rec \"approve_queue\") on an approve card when the maintainer's approval is the last thing the PR needs: every other CODEOWNERS team covered, required checks green at the head, no conflict, no change request. Approve stays available on the card; say in the body that Approve alone is the option if he wants to hold the merge.\n- Prefer the merge queue. Otherwise recommend an admin merge only when the queue cannot take the PR for a reason unrelated to the change (for example a stale Supply Chain failure on a PR that touches no Cargo or deny files), and say on the card which rule it bypasses.\n- In widgets, an admin merge may be recommended when the only block is a missing required CODEOWNERS approval and the PR has enough approvals to be safe (my judgment: who approved, what the diff touches, a desk review with nothing P2 or worse). Required checks green, no conflict, no change request. On every such card body, say plainly which CODEOWNERS team's approval is missing and who has approved.\n- Recommend Hold when:\n  - an OS-sensitive change has no green check on every OS it touches;\n  - a review at this head was dismissed.\n- OS-sensitive means it touches `src/process/`, `src/tmux/`, `src/git/`, `src/containers/`, `src/sandbox/`, filesystem paths or shell spawning. It needs \"Cargo Test (macos)\" green.\n- Tessl Verify never blocks a merge.\n\n## Fork CI\n\n- Before recommending I approve any fork PR's runs, have a subagent read its full diff (source and tests, not only file names) for code that is harmful or unexpected when built or tested in CI. Recommend approval only for PRs it clears, at the head it read.\n- Risky files (workflows, build scripts, manifests, lockfiles) get a closer read on top.\n\n## Stuck PRs, anyone's\n\n- A non-draft PR with no activity for 7+ days that is blocked: a merge conflict, a change request on an older head, approvals dismissed with no review at the current head, or failing CI.\n- Card it in Watching with what blocks it and who should act next.\n- Draft a nudge to that person: the author for a conflict or a fix, the reviewer for a re-review.\n- Put it in Needs you only when I am the one who should act.\n\n## Stale outside PRs\n\n- A change request or failing check waiting on the author for 7+ days: start a stale look to draft a nudge.\n- 7+ quiet days after the nudge: draft a close note.\n\n## Card style\n\n- At most 4 short lines.\n- Labeled bullets when there are several facts: What, Impact, Fit, Verdict, Approvals, Checks, Stale.\n- Never repeat the title or the buttons.\n- Lead with what decides it.\n- Plain words, no GitHub jargon.\n\n## Notes and summaries\n\n- Short plain facts.\n- Never cite rule numbers.\n- No urgency unless a deadline is real and stated.\n\n## Posting style, for every draft\n\n- Lead with the decision.\n- No greetings, thanks or praise.\n- No em dashes or double hyphens as separators.\n- Never the words \"exactly\" or \"honestly\".\n- Reviews under 150 words, comments under 100, counting the footer.\n- The attribution footer goes last and names the model that drafted it.\n\n## Review method (brief for every PR review session)\n\n- Run the /rpr skill on the PR. Build and test only what the diff touches: web-only PRs run the web checks with no cargo; docs-only PRs build nothing; Rust PRs run targeted tests plus fmt and clippy with CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, never the whole workspace.\n- Delete the /tmp worktree and cargo target dir before writing the result files.\n- Findings use P1, P2, P3 severities, each with file:line evidence and a concrete failure scenario.\n- Read every existing reviewer's latest review and the author's replies; re-verify each finding against them and the current head. On reviewer1's PRs, drop what does not hold before drafting.\n- An author's \"fixed\" reply is never verification.\n- The draft has:\n  1. The code verdict and the head sha reviewed: APPROVE only when no P2 or worse remains, otherwise REQUEST_CHANGES, or COMMENT.\n  2. User impact: what someone using aoe will notice (TUI, web dashboard, CLI, defaults, new settings, changed behaviour, performance, new prompts or friction), stated concretely.\n  3. Product fit: does it fit aoe's direction, \"building blocks for a software factory\" (a solo builder on core; CityHall, where one engineer preconfigures sessions for non-technical collaborators; a personal factory on your own machine; users growing into autonomy gradually)? Does it add a feature we may not want, extra surface, or UX degradation even when the code is sound?\n  4. The review body, under 150 words, following the posting style.\n  5. Inline comments as path, line, text, only on lines inside the diff.\n  6. Stale reviews: for every person whose latest review is CHANGES_REQUESTED on a commit older than the head, list each blocking point and whether it is fixed in the source at the head (file:line, fixing commit), verified in code. Before calling one stale, read everything that reviewer wrote after it: later reviews (COMMENTED ones too), inline replies and PR comments; a point restated against a newer head is not stale. If all points are fixed, draft a dismissal under 100 words that names the fixing commit per point and ends \"Re-request if anything still stands.\" before the footer.\n- Start every review and issue session sandboxed: pass `-s` to `aoe add` (the profile's sandbox default is off for now; see widgets#6892).\n- Review sessions never post to GitHub, merge, approve workflow runs or push to the PR branch.\n\n## Issue triage method (brief for every issue session)\n\n- Read the issue and every comment. Search open and closed issues and PRs for duplicates or work in flight.\n- Check the claim against main: for a bug, find the code path and reproduce it when cheap (same 12 GB limits); for a feature request, find what exists and what the change would touch. Read CONTEXT.md, docs/adr/ and the epics it touches (#2734 Daemon and Clients; #5308 and #5289 agents moving to plugins).\n- The draft has: the recommendation (REPLY, READY_FOR_AGENT, CLOSE or NO_REPLY) and the time the issue was read; type (bug, feature request, question, other); what they ask in two or three plain sentences; what was checked, each point with file:line or an issue or PR number, saying what was reproduced and what was only read; related issues and PRs; product fit as above; two or three options with their cost and a recommendation; the drafted reply for the recommended option.\n- Reply under 100 words counting the footer; a decline or disagreement gets as many words as the argument needs. READY_FOR_AGENT states the accepted scope so an agent can pick it up. NO_REPLY says why none is needed.\n- Issue sessions never post, edit labels, open a PR or push.\n\n## Footers\n\n- Review: \"_Note: this review was drafted by Claude Opus 5.5 via back-and-forth with @alice. The reasoning and decisions are his; the prose is Claude's._\" (name the model actually drafting it).\n- Comment, dismissal and stale nudge: the same line with \"review\" replaced by \"comment\" or \"dismissal\".\n\n## Keeping the pool moving\n\n- When the maintainer is away (evenings, overnight), keep all review slots full on every refresh so he finds a desk of actionable cards when he logs in; his goal is to clear the PR backlog as far as feasible.\n\n\n- The goal is to clear or settle every open PR in widgets over time. When nothing on the desk needs the maintainer and a session slot is free, pick up the next open PR that can move: a re-review where a push dismissed his approval, a stale change request (his or another's), a PR blocked only on a CODEOWNERS approval that may qualify for an admin merge, a nudge to an author whose PR has waited on them for days, then Dependabot. One or two at a time, within the session limit; oldest first within each kind.\n",
+   "why": "Keep the Author line first"
+  }
+ ],
+ "sessions": {},
+ "skips": [
+  {
+   "kind": "pr",
+   "num": 6569,
+   "reason": "Your own PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6616,
+   "reason": "Your own PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6837,
+   "reason": "Your own PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6858,
+   "reason": "Your own PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6869,
+   "reason": "Your own PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 5368,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 5373,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 5383,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 5493,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 5593,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6090,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6708,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6838,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6875,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6371,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6373,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6378,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6381,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6382,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6383,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6385,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6396,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6514,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6581,
+   "reason": "Bot PR",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6813,
+   "reason": "Change request at current head",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6892,
+   "reason": "Your own issue",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6868,
+   "reason": "Your own issue",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6863,
+   "reason": "Your own issue",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6855,
+   "reason": "Your own issue",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6880,
+   "reason": "Opened by a bot",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6889,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6888,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6887,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6872,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6871,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6870,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6865,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6854,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6842,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6828,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6827,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6826,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6825,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6824,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6822,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6819,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6894,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6895,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6896,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6897,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6898,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "pr",
+   "num": 6899,
+   "reason": "Draft",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6903,
+   "reason": "Insider issue, no mention or triage label",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6905,
+   "reason": "insider issue, already labelled P2",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6923,
+   "reason": "reviewer4's own follow-up list from #6789 reviews; nothing asked of\u2026",
+   "repo": "acme/widgets"
+  },
+  {
+   "kind": "issue",
+   "num": 6927,
+   "reason": "bot-filed flaky-test tracker (P2, labelled); nothing asked of you",
+   "repo": "acme/widgets"
+  }
+ ],
+ "status": {
+  "github": null,
+  "lastPass": "2026-12-13T17:36:55Z",
+  "readErrors": []
+ },
+ "trashed": {},
+ "version": 1,
+ "watch": [
+  "acme/widgets"
+ ]
+}

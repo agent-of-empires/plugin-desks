@@ -1,16 +1,7 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
-orchestrator takes on (any profile, any tool, no brief) as its first, a question card that relays
-a pick and its note to the session it names, the cap counting taken-on sessions, the sessions by
-tool, and stores from before all this loading as they were."""
-import io
-import json
-
-from desk_core import flow
-from desk_core.config import Config
-from desk_core.store import Store
-from desk_core.worker import Worker
-from desks.build import DESK
-from tests.base import Case, REPO, ask
+orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
+the session it names, the cap counting taken-on sessions, and the sessions by tool."""
+from tests.base import CONTEXT, Case, REPO, ask, answers
 
 QS = [ask("Release", "Cut 1.29 now?", {"label": "Go ahead", "description": "Cut the release now."}, "Wait", rec="Go ahead")]
 
@@ -20,8 +11,7 @@ class Items(Case):
         out = self.run_("item.put", title="Look into the flaky e2e run", stage="researching")
         self.assertTrue(out["ok"], out)
         it = self.item(out["key"])
-        self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo"), it["job"], it["by"]),
-                         ("w1", "researching", "active", None, True, "orchestrator"))
+        self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo")), ("w1", "researching", "active", None))
         out = self.run_("item.put", key="w1", stage="waiting on CI", link="https://example.com/run/9", note="run 9")
         self.assertTrue(out["ok"], out)
         self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on CI", "https://example.com/run/9"))
@@ -37,15 +27,15 @@ class Items(Case):
     def test_a_repository_need_not_be_watched_and_a_card_with_no_key_makes_the_item(self):
         out = self.run_("item.put", title="Bump serde", repo="other/lib", stage="updating")
         self.assertTrue(out["ok"], out)
-        out = self.run_("card.put", kind="question", title="Cut 1.29?", body="Changelog is ready.", questions=QS)
+        out = self.run_("card.put", title="Cut 1.29?", repo="other/repo", body="Changelog is ready.", questions=QS, **CONTEXT)
         self.assertTrue(out["ok"], out)
         it = self.item(out["key"])
-        self.assertEqual((it["title"], it["state"], it["card"]["kind"]), ("Cut 1.29?", "open", "question"))
+        self.assertEqual((it["title"], it["state"], it["repo"], it["card"]["n"]), ("Cut 1.29?", "open", "other/repo", 1))
         self.assertEqual([o.get("rec", False) for o in it["card"]["questions"][0]["options"]], [True, False])
 
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
-        self.assertEqual(self.item()["stage"], "idea")
+        self.assertEqual(self.item()["stage"], "new")
         self.assertTrue(self.run_("item.put", key="w1", stage="build")["ok"])
         self.assertTrue(self.run_("item.put", key="w1", stage="idea")["ok"])  # backwards is fine
         self.assertEqual(self.item()["stage"], "idea")
@@ -83,7 +73,7 @@ class Adopt(Case):
         out = self.adopt(title="Rerun CI on main", sandbox=True)
         self.assertTrue(out["ok"], out)
         it = self.item(out["key"])
-        self.assertEqual((it["title"], it["session"], it["job"]), ("Rerun CI on main", "A1", True))
+        self.assertEqual((it["title"], it["session"]), ("Rerun CI on main", "A1"))
         self.assertEqual(out["folder"], "/aoe/artifacts")
 
     def test_refused_only_for_the_own_session_one_another_item_holds_or_one_aoe_does_not_list(self):
@@ -101,11 +91,8 @@ class Adopt(Case):
         for i in (1, 2, 3):
             self.assertTrue(self.adopt(sid=f"A{i}", title=f"job {i}")["ok"])
         self.assertEqual(self.w.counted_sessions(), 3)
-        out = self.run_("card.put", kind="start", repo=REPO, issue=7, body="Start #7?")
-        key = out["key"]
-        self.click("start", key=key)
-        self.run_("decision.take", key=key)
-        out = self.run_("work.start", key=key)
+        key = self.work_item()
+        out = self.run_("session.plan", key=key, role="work")
         self.assertFalse(out["ok"])
         self.assertIn("session limit, 3 sessions count toward the cap of 3", out["error"])
 
@@ -122,46 +109,6 @@ class Adopt(Case):
         self.assertTrue(a1["since"])
 
 
-class OldData(Case):
-    def test_old_plan_decision_and_demo_cards_and_stages_load_as_question_cards(self):
-        src = {"items": {
-            "w1": {"key": "w1", "title": "a", "repo": REPO, "stage": "plan", "state": "open", "session": "S1",
-                   "card": {"kind": "plan", "body": "Two files.", "rec": "approve_plan", "source": {"file": "plan"}},
-                   "history": [], "updatedAt": "1"},
-            "w2": {"key": "w2", "title": "b", "repo": REPO, "stage": "demo", "state": "decided", "session": "S2",
-                   "card": {"kind": "demo", "body": "It works."}, "history": [], "updatedAt": "1",
-                   "decision": {"action": "demo_ok", "note": "", "card": {"kind": "demo", "body": "It works."}}},
-            "w3": {"key": "w3", "title": "c", "repo": REPO, "stage": "build", "state": "open", "session": "S3",
-                   "card": {"kind": "decision", "body": "Where?", "rec": "pick",
-                            "choices": [{"id": "menu", "label": "Menu", "pick": True}, {"id": "page", "label": "Page"}]},
-                   "history": [], "updatedAt": "1"},
-            "w4": {"key": "w4", "title": "d", "repo": REPO, "stage": "plan", "state": "decided", "session": "S4",
-                   "card": {"kind": "plan", "body": "b"}, "history": [], "updatedAt": "1",
-                   "decision": {"action": "drop", "note": ""}},
-            "w5": {"key": "w5", "title": "e", "repo": REPO, "stage": "review", "state": "active", "pr": 41,
-                   "history": [{"kind": "plan", "label": "Approve plan"}], "updatedAt": "1"}},
-            "instructions": "## Sessions\n- Keep at most 3 work sessions at a time."}
-        path = self.tmp.name + "/old.json"
-        with open(path, "w") as f:
-            json.dump(src, f)
-        w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(path))
-        w.cfg = Config({"maintainer": "alice", "group": DESK.group})
-        its = w.store.items
-        self.assertEqual(set(its), {"w1", "w2", "w3", "w4", "w5"})  # nothing dropped
-        self.assertEqual([its[k]["stage"] for k in sorted(its)], ["plan", "demo", "build", "plan", "review"])
-        c1 = its["w1"]["card"]
-        self.assertEqual((c1["kind"], c1["was"], c1["rec"], c1["session"]), ("question", "plan", "submit", "S1"))
-        (q,) = c1["questions"]
-        self.assertEqual((q["header"], [(o["label"], o.get("rec", False)) for o in q["options"]]),
-                         ("Plan", [("Approve plan", True), ("Send back", False)]))
-        self.assertEqual([a["action"] for a in flow.buttons(DESK, its["w1"])], ["submit", "drop"])
-        d2 = its["w2"]["decision"]
-        self.assertEqual((d2["action"], d2["answers"][0]["picks"], d2["card"]["kind"]), ("submit", ["Looks right"], "question"))
-        self.assertEqual(DESK.plans["submit"](d2), ["answer"])  # it still answers the session
-        self.assertEqual([o["label"] for o in its["w3"]["card"]["questions"][0]["options"]], ["Menu", "Page", "None of these"])
-        self.assertEqual(its["w3"]["card"]["questions"][0]["text"], "Where?")
-        self.assertEqual(its["w4"]["decision"]["action"], "drop")  # a Drop stays a Drop
-        self.assertEqual(its["w5"]["history"], [{"kind": "plan", "label": "Approve plan"}])
-        w.save()
-        w2 = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(path))  # upgrading again changes nothing
-        self.assertEqual(w2.store.items, its)
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

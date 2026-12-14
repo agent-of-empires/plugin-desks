@@ -21,7 +21,7 @@ def page_href(desk):
 
 
 def needs_you(items, order):
-    return [it for it in ordered(items, order) if it.get("state") in ("open", "failed")]
+    return [it for it in ordered(items, order) if it.get("state") == "open"]
 
 
 def link_value(key):
@@ -56,11 +56,9 @@ def need_text(n):
 
 
 def row(desk, it, multi=False, named=False):
-    """An item: "#N" (or "repo#N" when the rows span repos) or its key; its card's kind as one
-    quiet word (after its desk's name when several desks are on); the orchestrator's note in the
-    tooltip."""
-    k = desk.kind((it.get("card") or {}).get("kind"))
-    kind = k.label if k else ""
+    """An item: "#N" (or "repo#N" when the rows span repos) or its key; its stage as one quiet
+    word (after its desk's name when several desks are on); the orchestrator's note in the tooltip."""
+    kind = " ".join(str(it.get("stage") or "").split())[:40]
     full = " ".join(str(it.get("title") or kind).split())
     tip = f"{full}: {it['note']}" if it.get("note") else full
     where = (str(it.get("repo") or "").split("/")[-1]) if multi else ""
@@ -71,7 +69,7 @@ def row(desk, it, multi=False, named=False):
         kind = f"{desk.title.removesuffix(' desk')} · {kind}" if kind else desk.title
     num = it.get("num")
     t = " ".join(str(it.get("title") or "").split())
-    ref = f"{where} {it['ref']}".strip() if it.get("ref") else f"{where}#{num}" if num else it["key"]
+    ref = f"{where}#{num}" if num else it["key"]
     return {"prefix": ref, "label": at_word(CC_PREFIX.sub("", t) or t or kind, TITLE_MAX),
             "value": kind, "value_tone": QUIET, "href": link(desk, it["key"]), "tooltip": one_line(tip, 300)}
 
@@ -94,7 +92,7 @@ def pause_action(paused, desk="*", every=False):
                 "tooltip": (f"Paused since {at}. " if at else "Paused. ") + f"Resume orchestrator messages and new sessions{what}"}
     return {"kind": "action", "label": "Pause all" if every else "Pause", "method": "desk.pause",
             "params": {"paused": True, "desk": desk},
-            "tooltip": f"Stop orchestrator messages and new sessions{what}; decisions still work"}
+            "tooltip": f"Stop orchestrator messages and new sessions{what}; your answers wait for Resume"}
 
 
 def status_note(s, who, name=""):

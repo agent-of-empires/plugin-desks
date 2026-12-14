@@ -80,8 +80,8 @@ class SetUp(Desk):
         self.assertIn("ask these plain questions one at a time", text)
         self.assertIn("Once they agree, and only then", text)
         self.assertNotIn("How the desk works", text)
-        for name in ("build.card.put", "build.github.read"):
-            self.assertIn("not set up yet", commands.run(self.w, name, {"repo": REPO, "kind": "start", "body": "x"})["error"])
+        for name in ("build.card.put", "build.session.plan"):
+            self.assertIn("not set up yet", commands.run(self.w, name, {"repo": REPO, "key": "w1", "body": "x"})["error"])
         # the instructions saved: the full brief goes out once its turn ends
         self.status("Idle")
         self.calls.clear()
@@ -102,10 +102,8 @@ class SetUp(Desk):
 
     def test_the_brief_leaves_card_text_and_style_to_the_orchestrator(self):
         text = O.brief_text(self.w.cfg, DESK, "")
-        self.assertIn("Every word a card says is yours", text)
-        self.assertIn("Code writes no facts, summaries or advice on a card", text)
-        self.assertIn("With no note, carry out what the card showed, unchanged", text)
-        self.assertIn("the note is their instruction", text)
+        self.assertIn("Code attaches no meaning to an option or a button", text)
+        self.assertIn("the maintainer's own words (\"text\", their instruction, verbatim)", text)
         for gone in ("footer", "_Note:", "hon" + "estly", "exa" + "ctly", "{P}", "{p}", "{{"):
             self.assertNotIn(gone, text, gone)
 
@@ -271,21 +269,20 @@ class Messages(Desk):
         self.w.tick()
         self.assertEqual(len(self.sent()), 1)  # told about everything already
 
-    def test_a_decision_wakes_it_at_once_and_takes_the_waiting_events_along(self):
+    def test_an_answer_or_a_message_wakes_it_at_once_and_takes_the_waiting_events_along(self):
         self.started()
         self.clock.tick(minutes=1)
-        self.w.orch.event({"type": "undone", "key": f"{REPO}#1"}, wake=False)
-        self.w.orch.event({"type": "review_status", "status": "Idle", "session": "S1"})
+        self.w.orch.event({"type": "session_status", "status": "Idle", "session": "S1"})
         self.assertEqual(self.sent(), [])
-        self.w.orch.event({"type": "decided", "key": f"{REPO}#3", "action": "approve"})
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
         (msg,) = self.sent()
-        self.assertEqual(msg, f"Desk: 2 events, 1 decision. {EV}")
-        # another decision while it works waits for it to be idle, then goes at once
-        self.w.orch.event({"type": "decided", "key": f"{REPO}#4", "action": "merge"})
+        self.assertEqual(msg, f"Desk: 1 answer, 1 event. {EV}")
+        # a message while it works waits for it to be idle, then goes at once
+        self.w.orch.event({"type": "message", "key": "w4", "text": "Use the other branch."})
         self.assertEqual(len(self.sent()), 1)
         self.clock.tick(seconds=31)
         self.status("Idle")
-        self.assertEqual(self.sent()[-1], f"Desk: 2 events, 2 decisions. {EV}")
+        self.assertEqual(self.sent()[-1], f"Desk: 1 answer, 1 message, 1 event. {EV}")
         self.assertNotIn("now", json.dumps(self.w.orch.take()))
 
     def test_an_urgent_notice_wakes_it_at_once(self):
@@ -400,23 +397,23 @@ class Commands(Desk):
         with open(out["file"]) as f:
             text = f.read()
         for needle in ("GitHub user alice", "pass `-p work` to every desk command", "PRs requesting alice",
-                       "Alice wants short notes.", "How the Build desk works", "build.work.start", "build.view.set",
+                       "Alice wants short notes.", "How the Build desk works", "build.session.plan", "build.view.set",
                        "aoe -p work plugin call dev.njbrake.desks build.events --params '{}'"):
             self.assertIn(needle, text)
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))
         self.assertTrue(self.o["briefed"])
 
-    def test_events_are_read_once_with_notes_and_decisions_apart(self):
-        self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"}, wake=False)
-        self.w.orch.event({"type": "decided", "key": f"{REPO}#5", "action": "merge"}, wake=False)
-        self.w.orch.note("GitHub read failed: acme/widgets: 502")
+    def test_events_are_read_once_with_notes_and_messages_apart(self):
+        self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
+        self.w.orch.event({"type": "message", "text": "Look at the flaky test."}, wake=False)
+        self.w.orch.note("aoe -p work list: daemon down")
         out = commands.run(self.w, "build.events", {})
-        self.assertEqual([e["type"] for e in out["events"]], ["set_aside"])
-        self.assertEqual([e["type"] for e in out["decisions"]], ["decided"])
-        self.assertEqual(out["notes"], ["GitHub read failed: acme/widgets: 502"])
+        self.assertEqual([e["type"] for e in out["events"]], ["session_status"])
+        self.assertEqual([m["text"] for m in out["messages"]], ["Look at the flaky test."])
+        self.assertEqual(out["notes"], ["aoe -p work list: daemon down"])
         again = commands.run(self.w, "build.events", {})
-        self.assertEqual((again["events"], again["decisions"], again["notes"]), ([], [], []))
+        self.assertEqual((again["events"], again["messages"], again["answers"], again["notes"]), ([], [], [], []))
         self.assertNotIn("instructions", again)
 
     def test_view_set_order_and_memory(self):
@@ -430,12 +427,11 @@ class Commands(Desk):
         self.assertFalse(commands.run(self.w, "build.view.set", {"order": "x"})["ok"])
 
     def test_state_says_what_it_needs_to_decide(self):
-        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO, "permission": "admin"}]
-        self.w.store.data["watch"] = [REPO]
-        self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"}, wake=False)
+        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO}]
+        self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
         st = commands.run(self.w, "build.state", {})
-        self.assertEqual((st["projects"][0]["repo"], st["watch"], st["pending"]), (REPO, [REPO], 1))
-        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge"):
+        self.assertEqual((st["projects"][0]["repo"], st["pending"]), (REPO, 1))
+        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge", "feed"):
             self.assertIn(k, st)
 
 

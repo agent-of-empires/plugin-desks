@@ -1,12 +1,12 @@
 """Sessions the orchestrator started its own way: in any aoe profile, with any harness, and
 several on one item. The desk reads each through its recorded profile and aoe's status."""
 import desk_core.worker as W
-from desk_core.desk import Refused
-from tests.base import PLAN_Q, Case, answers, ask, issue_of
-from tests.helpers import REPO
+from desk_core.errors import CommandError
+from tests.base import Case, answers, ask
 
 
 QS = [ask("Keep", "Keep it?", "Yes", "No")]
+PLAN_Q = ask("Plan", "Approve the plan?", "Approve plan", "Send back", rec="Approve plan")
 
 
 class OtherProfile(Case):
@@ -25,10 +25,7 @@ class OtherProfile(Case):
                          ("aoe", "codex", "aoe -p aoe remove --purge --delete-worktree S1"))
 
     def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
-        self.start_card()
-        self.click("start")
-        self.run_("decision.take", key="w1")
-        attach = self.run_("work.start", key="w1")["plan"]["attach"]
+        attach = self.run_("session.plan", key=self.work_item(), role="work")["plan"]["attach"]
         self.listed.append({"id": "S1", "title": "t", "tool": "claude", "status": "Running"})  # in the plugin's profile
         out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "nope"})
         self.assertIn("aoe has no profile 'nope'", out["error"])
@@ -45,14 +42,13 @@ class OtherProfile(Case):
     def test_relays_and_purge_use_the_stored_profile(self):
         self.started(profile="aoe")
         self.write_file("plan", {"summary": "s", "plan": "p"})
-        self.run_("card.put", key="w1", kind="question", body="b", **{"from": "plan"}, questions=[PLAN_Q])
-        self.click("submit", **answers("Approve plan"))
-        self.run_("decision.take", key="w1")
-        out = self.run_("session.answer", key="w1")
-        self.assertTrue(out["ok"], out)
+        self.run_("card.put", key="w1", body="b", session="S1", questions=[PLAN_Q])
+        self.answer(**answers("Approve plan"))
+        (a,) = self.run_("events")["answers"]
+        self.assertTrue(a["relayed"].endswith("answers/1-card-1.md"), a)
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S1"])
-        self.assertIn("/aoe/artifacts/answers/1-submit.md", send[4])
+        self.assertIn("/aoe/artifacts/answers/1-card-1.md", send[4])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "S1"])
         self.w.end(self.item(), "dropped", "Dropped.")
         (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
@@ -109,17 +105,14 @@ class OtherProfile(Case):
                                                "files": {}}  # the plugin's own profile
         self.w.store.data["trashed"]["S3"] = {"key": "w8", "profile": "other"}
         self.assertEqual(self.w.counted_sessions(), 3)
-        self.gh[f"repos/{REPO}/issues/8"] = issue_of(8)
-        out = self.run_("card.put", kind="start", repo=REPO, issue=8, body="Start #8?")
-        key = out["key"]
-        self.click("start", key=key)
-        self.run_("decision.take", key=key)
-        self.assertIn("session limit, 3 sessions count toward the cap of 3", self.run_("work.start", key=key)["error"])
+        key = self.work_item(title="Another")
+        self.assertIn("session limit, 3 sessions count toward the cap of 3",
+                      self.run_("session.plan", key=key, role="work")["error"])
         del self.w.store.data["trashed"]["S3"]
         floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
         try:
             self.w.disk_free_gb = lambda: 12.0
-            with self.assertRaises(Refused) as e:
+            with self.assertRaises(CommandError) as e:
                 self.w.session_guard()
         finally:
             W.DISK_FLOOR_GB = floor
@@ -128,10 +121,7 @@ class OtherProfile(Case):
 
 class Harnesses(Case):
     def test_an_attach_records_the_tool_aoe_lists_and_refuses_another(self):
-        self.start_card()
-        self.click("start")
-        self.run_("decision.take", key="w1")
-        attach = self.run_("work.start", key="w1")["plan"]["attach"]
+        attach = self.run_("session.plan", key=self.work_item(), role="work")["plan"]["attach"]
         self.aoe["aoe"] = [{"id": "S1", "title": "t", "tool": "opencode", "profile": "aoe", "state": "live"}]
         out = self.run_("session.attach", **{**attach, "session": "S1", "profile": "aoe", "tool": "claude"})
         self.assertIn("aoe lists session S1 with tool opencode, not claude", out["error"])
@@ -172,18 +162,16 @@ class Harnesses(Case):
         self.w.watch_files()
         (ev,) = self.w.orch.take()["events"]
         self.assertEqual((ev["type"], ev["session"], ev["file"]), ("session_file", "S2", "question"))
-        out = self.run_("card.put", key="w1", kind="question", body="Keep it?", session="S2", **{"from": "question"},
-                        questions=QS)
+        out = self.run_("card.put", key="w1", body="Keep it?", session="S2", questions=QS)
         self.assertTrue(out["ok"], out)
-        self.assertEqual(self.item()["card"]["source"]["session"], "S2")
-        self.click("submit", **answers("Yes"))
-        self.run_("decision.take", key="w1")
-        self.assertTrue(self.run_("session.answer", key="w1")["ok"])
+        self.assertEqual(self.item()["card"]["session"], "S2")
+        self.answer(**answers("Yes"))
+        self.assertIn("relayed", self.run_("events")["answers"][0])
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S2"])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] in ("S1", "S2")])
         # a card answers a file of a session on the item
-        self.assertIn("is not a session of w1", self.run_("card.put", key="w1", kind="question", body="b", session="S9",
+        self.assertIn("is not a session of w1", self.run_("card.put", key="w1", body="b", session="S9",
                                                                 questions=QS)["error"])
         # the work's end purges both, each in its own profile
         self.w.end(self.item(), "dropped", "Dropped.")

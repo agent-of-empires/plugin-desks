@@ -5,25 +5,22 @@ desk asks.
 
 Which desks are on: one bool setting per desk ("Build desk on", key desk_build), on unless set
 off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse, and
-its page says how to turn it on. desks.json records which old plugin folders were imported."""
+its page says how to turn it on."""
 import contextlib
 import json
 import os
 import queue
-import shutil
 import sys
 import threading
 from pathlib import Path
 
 from . import slots
 from .config import PLUGIN_ID, aoe_app_dir
-from .facts import iso
 from .gh import Gh
 from .rpc import NAME, HostError, Transport, log
 from .store import data_dir
-from .worker import PAGE_ACTIONS, StateLock, Worker, now
+from .worker import PAGE_ACTIONS, StateLock, Worker
 
-CHOICE_FILE = "desks.json"  # the import record
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
 
@@ -57,14 +54,8 @@ def as_desk(did):
         NAME[0] = before
 
 
-def legacy_root():
-    """Where other plugins keep their data, for importing a desk's old plugin folder."""
-    env = os.environ.get("DESK_LEGACY_DIR")
-    return Path(env) if env else Path.home() / ".agent-of-empires" / "plugin-data"
-
-
 class Host:
-    def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None, legacy=None):
+    def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
         self.registry = dict(registry)  # desk id -> Desk, in the page's order
         self.by_prefix = {d.prefix: d for d in self.registry.values()}
@@ -80,32 +71,13 @@ class Host:
         self.gh = gh or Gh()
         self.gh.waiting = self.lock.released
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
-        self.legacy = Path(legacy) if legacy else legacy_root()
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {did: True for did in self.registry}  # each desk's setting; on by default
-        self.choice = {"v": 1, "imported": {}}
         self.slot_sent = {}
         self.off_counts = {}  # desk id -> (mtime, sessions holding disk) for desks that are off
 
     # which desks are on --------------------------------------------------------------------
-    def choice_path(self):
-        return self.root / CHOICE_FILE
-
-    def load_choice(self):
-        try:
-            d = json.loads(self.choice_path().read_text())
-        except (OSError, ValueError):
-            return
-        if isinstance(d, dict):
-            self.choice["imported"] = d.get("imported") if isinstance(d.get("imported"), dict) else {}
-
-    def save_choice(self):
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.choice_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.choice, indent=1))
-        os.replace(tmp, self.choice_path())
-
     def read_settings(self):
         """Each desk's on setting. Unset is on (the manifest's default); a read that fails keeps
         what was read before."""
@@ -138,7 +110,7 @@ class Host:
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
-                w = (self.registry[did].worker or Worker)(self.registry[did], host=self)
+                w = Worker(self.registry[did], host=self)
                 self.workers[did] = w
                 with as_desk(did):
                     w.start()
@@ -147,34 +119,6 @@ class Host:
                 else:
                     w.refresh(force=True)
         self.push_home()
-
-    def import_legacy(self):
-        """A desk's data from the plugin it used to be (its Desk.imports), once, before it first
-        starts here. The old folder stays as it was."""
-        for did, desk in self.registry.items():
-            if did in self.choice["imported"] or (self.root / did / "desk.json").exists():
-                continue
-            for old in desk.imports:
-                src = self.legacy / old
-                if not (src / "desk.json").is_file():
-                    continue
-                dst = self.root / did
-                try:
-                    shutil.copytree(src, dst, dirs_exist_ok=True)
-                    store = json.loads((dst / "desk.json").read_text())
-                    if desk.convert:  # an old store of another shape: the desk's own conversion
-                        store = desk.convert(store, old)
-                    # its orchestrator was briefed with the old plugin's commands: brief it again
-                    if isinstance(store.get("orch"), dict):
-                        store["orch"]["briefed"] = False
-                    (dst / "desk.json").write_text(json.dumps(store, indent=1))
-                except (OSError, ValueError) as e:
-                    log(f"{did}: importing {src} failed: {e}")
-                    break
-                self.choice["imported"][did] = {"from": str(src), "at": iso(now())}
-                log(f"{did}: imported {src}")
-                self.save_choice()
-                break
 
     # host limits shared by every desk ----------------------------------------------------
     def disk_sessions(self):
@@ -345,8 +289,6 @@ class Host:
             self.each(lambda w: w.start(), "start")
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        self.load_choice()
-        self.import_legacy()
         self.read_settings()
         self.apply()
 

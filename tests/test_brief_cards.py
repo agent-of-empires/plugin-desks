@@ -1,30 +1,54 @@
-"""The orchestrators' briefs and the Build desk's starter instructions name each card added
-for several PRs, stacks and GitHub chores, and the command that ends an item."""
+"""The orchestrators' briefs, the starters and the session briefs: one card kind written whole,
+answers carried out with the orchestrator's own tools after a re-check, page messages, the item's
+context and card HTML, and nothing about the guarded effects the desks had before."""
 from tests.base import Case
+
+# the commands and words of the removed effects: no brief may name them
+GONE = ("post.pr", "post.reply", "pr.ready", "merge.admin", "decision.take", "work.start", "session.answer",
+        "github.read", "watch.set", "post.stack", "issue.file", "pr.labels", "review.request", "review.dismiss",
+        '"kind"', '"prs"', "dry run", "dryRun", "Merge stack", "New work box")
+BANNED = ("hon" + "estly", "exa" + "ctly", "\u2014")
 
 
 class Briefs(Case):
-    def test_the_briefs_and_the_starter_name_each_new_card(self):
+    def texts(self):
         from desk_core import orchestrator as O
-        from desks.build import prompts
-        from desks.review import DESK as REVIEW
+        from desks.build import prompts as B
+        from desks.review import DESK as REVIEW, prompts as R
         self.w.cfg["desk_instructions"] = "Rules."
-        build = O.brief_text(self.w.cfg, self.w.desk, "")
-        for want in ('"prs"', "build.item.end", "Open stack", "Merge stack", "build.post.stack", "build.merge.stack",
-                     "new_issue", "comment", "labels", "rerequest", "dismiss", "build.issue.file", "build.pr.labels",
-                     "build.review.request", "build.review.dismiss", "takes it off and puts it back"):
-            self.assertIn(want, build, want)
-        review = O.brief_text(self.w.cfg, REVIEW, "")
-        for want in ("new_issue", '"kind": "labels"', "review.item.end", "review.issue.comment", '"prs"'):
-            self.assertIn(want, review, want)
-        for want in ("## Stacks", "## GitHub", "Merge stack card", "item.end"):
-            self.assertIn(want, prompts.STARTER, want)
-        work = prompts.WORK
-        self.assertIn("gh stack submit", work)
-        self.assertIn('"stack": [', work)
-        for text in (build, review, prompts.STARTER, work):
-            for gone in ("hon" + "estly", "exa" + "ctly", "—"):
-                self.assertNotIn(gone, text)
+        full = {d.id: O.brief_text(self.w.cfg, d, "") for d in (self.w.desk, REVIEW)}
+        self.w.cfg["desk_instructions"] = ""
+        setup = {d.id: O.brief_text(self.w.cfg, d, "") for d in (self.w.desk, REVIEW)}
+        return full, setup, {"build.starter": B.STARTER, "build.work": B.WORK, "review.starter": R.STARTER,
+                             "review.session": R.REVIEW}
+
+    def test_the_brief_says_to_act_with_its_own_tools_after_a_re_check_and_report_on_the_feed(self):
+        full, _, _ = self.texts()
+        for did, text in full.items():
+            for want in ("You act with your own tools: gh, git and the aoe CLI", "What needs the maintainer's OK first, and "
+                         "how to post, is in the desk instructions", "Post only what the maintainer approved",
+                         "First re-check what it depends on", "write a new card and ask again",
+                         f'{did}.item.update {{"key", "card": its number, "text"}}', "Code attaches no meaning to an option",
+                         '["Done", "Can\'t do it"]', "New work is a message", f"{did}.events"):
+                self.assertIn(want, text, (did, want))
+
+    def test_the_starters_hold_the_defaults_the_guards_enforced_as_instructions(self):
+        _, setup, other = self.texts()
+        for name in ("build.starter", "review.starter"):
+            text = other[name]
+            self.assertIn("## Asking first", text)
+            self.assertIn("Post only what the maintainer approved on a card, as they approved it", text)
+            self.assertIn("only after their answer on a card", text)
+            self.assertIn("if the head moved since the card", text.replace("if either moved", "if the head moved"))
+        for did, text in setup.items():
+            self.assertIn('"## Asking first" section', text, did)
+            self.assertIn("Start from this document", text, did)
+
+    def test_no_brief_names_a_removed_effect(self):
+        full, setup, other = self.texts()
+        for name, text in [*full.items(), *(("setup " + k, v) for k, v in setup.items()), *other.items()]:
+            for gone in GONE + BANNED:
+                self.assertNotIn(gone, text, (name, gone))
 
 
 class CardWriting(Case):
@@ -35,12 +59,9 @@ class CardWriting(Case):
         self.w.cfg["desk_instructions"] = "Rules."
         for desk, cmd in ((self.w.desk, "build.item.put"), (REVIEW, "review.item.put")):
             text = O.brief_text(self.w.cfg, desk, "")
-            for want in (cmd, '"about"', '"origin"', '"now"', "refused until you write them", "Keep \"now\" current",
-                         "answered from the page alone", "<details><summary>", 'class="callout"', "kbd", "colspan",
-                         "GitHub renders them", "one callout"):
+            for want in (cmd, '"about"', '"origin"', '"now"', "Keep \"now\" current", "answered from the page alone",
+                         "<details><summary>", 'class="callout"', "kbd", "colspan", "GitHub renders them", "one callout"):
                 self.assertIn(want, text, (desk.id, want))
-            for gone in ("hon" + "estly", "exa" + "ctly", "\u2014"):
-                self.assertNotIn(gone, text)
         self.assertIn("its origin is its author and link", O.brief_text(self.w.cfg, REVIEW, ""))
         self.assertIn("context (about, origin, now) is written before its first card", prompts.STARTER)
         self.assertIn("<details>", prompts.WORK)

@@ -63,8 +63,8 @@ class CardVersions(unittest.TestCase):
 
 
 class NothingToWatch(unittest.TestCase):
-    """No registered project, or none whose GitHub repo gh can read: one line on the page and
-    the home pane, and no orchestrator session that could only watch nothing."""
+    """No registered project: one line on the page and the home pane, and no orchestrator
+    session that could only watch nothing."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -102,17 +102,10 @@ class NothingToWatch(unittest.TestCase):
         (page,) = [p for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")]
         self.assertEqual(page["payload"]["ctx"]["noProjects"], "No registered projects in this aoe profile")
 
-    def test_projects_whose_repo_gh_cannot_read(self):
-        self.projects = [{"name": "widgets", "path": "/p"}]  # gh says nothing about acme/widgets
-        self.w.list_projects()
-        self.assertIn("your gh login can read", self.w.no_projects)
-        self.w.orch.refresh()
-        self.assertEqual(self.creates(), [])
-
-    def test_a_readable_project_starts_the_orchestrator(self):
+    def test_a_registered_project_starts_the_orchestrator(self):
         self.projects = [{"name": "widgets", "path": "/p"}]
-        self.gh["repos/acme/widgets"] = {"permissions": {"admin": True}}
         self.w.list_projects()
+        self.assertEqual(self.w.projects, [{"name": "widgets", "path": "/p", "repo": "acme/widgets"}])
         self.assertIsNone(self.w.no_projects)
         self.w.orch.refresh()
         self.assertEqual(len(self.creates()), 1)
@@ -134,7 +127,7 @@ class Blocked(unittest.TestCase):
         self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(0, "ID: S9", ""))
         self.w.orch = self.w.make_orch()
         self.w.projects_read = True
-        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO, "permission": "admin"}]
+        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO}]
         self.w.store.data["orch"].update({"blocked": {"code": "create_failed", "reason": "x", "hint": ""},
                                           "status": "blocked", "reason": "x", "fails": 2})
 
@@ -182,7 +175,7 @@ class Settings(unittest.TestCase):
         self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(0, f"ID: O{len(self.spawned)}", ""))
         self.w.orch = self.w.make_orch()
         self.w.projects_read = True
-        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO, "permission": "admin"}]
+        self.w.projects = [{"name": "widgets", "path": "/p", "repo": REPO}]
 
     def tearDown(self):
         self.tmp.cleanup()

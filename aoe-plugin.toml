@@ -3,13 +3,13 @@ name = "Desks"
 version = "0.1.0"
 api_version = 35
 aoe_version = ">=1.27.0, <2.0.0"
-description = "Desks for GitHub work, each with its own orchestrator terminal session and a page of cards to decide on. The Build desk takes your ideas and issues to merged pull requests through sandboxed work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. Nothing starts and nothing reaches GitHub but a work session's push to its own branch without your click."
+description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
 
 # runtime.worker: run the worker at all.
 # session.read: sessions.list, status and lifecycle events, projects.list, page bridge plugins.uiState.
 # session.message: type short messages into the orchestrator's and the work sessions' terminals
 #   (sessions.message.send).
-# process.spawn, net: run gh against GitHub's API, git remote get-url to find each registered
+# process.spawn, net: run gh (who is signed in, the quota left), git remote get-url to find each registered
 #   project's repository, and the aoe CLI to create the orchestrator's terminal session.
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.
@@ -34,15 +34,14 @@ command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py and each desk's effects and
-# commands of its own: desks/build/__init__.py, desks/review/__init__.py).
+# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk.
 [[provider_calls]]
 name = "build.brief"
 timeout_ms = 10000
 
 [[provider_calls]]
 name = "build.events"
-timeout_ms = 10000
+timeout_ms = 30000
 
 [[provider_calls]]
 name = "build.state"
@@ -53,10 +52,6 @@ name = "build.view.set"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "build.card.put"
-timeout_ms = 60000
-
-[[provider_calls]]
 name = "build.item.put"
 timeout_ms = 10000
 
@@ -65,15 +60,19 @@ name = "build.item.update"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "build.item.end"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "build.card.put"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "build.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "build.decision.take"
-timeout_ms = 10000
-
-[[provider_calls]]
-name = "build.decision.fail"
+name = "build.session.plan"
 timeout_ms = 10000
 
 [[provider_calls]]
@@ -85,80 +84,8 @@ name = "build.session.forget"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "build.github.read"
-timeout_ms = 10000
-
-[[provider_calls]]
 name = "build.instructions.put"
 timeout_ms = 10000
-
-[[provider_calls]]
-name = "build.work.start"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.session.answer"
-timeout_ms = 30000
-
-[[provider_calls]]
-name = "build.post.pr"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.post.reply"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.pr.ready"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.merge"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.merge.admin"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.work.drop"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.merge.ready"
-timeout_ms = 30000
-
-[[provider_calls]]
-name = "build.item.end"
-timeout_ms = 30000
-
-[[provider_calls]]
-name = "build.post.stack"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.merge.stack"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.issue.file"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.issue.comment"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.pr.labels"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.review.request"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "build.review.dismiss"
-timeout_ms = 60000
 
 [[provider_calls]]
 name = "review.brief"
@@ -166,7 +93,7 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.events"
-timeout_ms = 10000
+timeout_ms = 30000
 
 [[provider_calls]]
 name = "review.state"
@@ -175,14 +102,6 @@ timeout_ms = 10000
 [[provider_calls]]
 name = "review.view.set"
 timeout_ms = 10000
-
-[[provider_calls]]
-name = "review.review.start"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.card.put"
-timeout_ms = 60000
 
 [[provider_calls]]
 name = "review.item.put"
@@ -194,35 +113,19 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.item.end"
-timeout_ms = 30000
+timeout_ms = 10000
 
 [[provider_calls]]
-name = "review.issue.file"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.issue.comment"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.pr.labels"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.session.answer"
-timeout_ms = 30000
+name = "review.card.put"
+timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "review.card.fail"
+name = "review.session.plan"
 timeout_ms = 10000
-
-[[provider_calls]]
-name = "review.card.revive"
-timeout_ms = 30000
 
 [[provider_calls]]
 name = "review.session.attach"
@@ -233,52 +136,8 @@ name = "review.session.forget"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "review.github.read"
-timeout_ms = 60000
-
-[[provider_calls]]
 name = "review.instructions.put"
 timeout_ms = 10000
-
-[[provider_calls]]
-name = "review.decision.take"
-timeout_ms = 10000
-
-[[provider_calls]]
-name = "review.decision.fail"
-timeout_ms = 10000
-
-[[provider_calls]]
-name = "review.post.review"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.post.dismiss"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.post.comment"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.post.close"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.merge"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.merge.admin"
-timeout_ms = 60000
-
-[[provider_calls]]
-name = "review.merge.ready"
-timeout_ms = 30000
-
-[[provider_calls]]
-name = "review.runs.approve"
-timeout_ms = 60000
 
 # A page per desk, the same entry opened on that desk; a page's state is capped at 64 KiB per
 # page id, so each desk's cards get the whole cap.
@@ -317,12 +176,12 @@ default = true
 [[settings]]
 key = "desk_review"
 label = "Review desk on"
-description = "The PRs and issues that need you, each with a review session's draft; only what you click posts. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
+description = "The PRs and issues that need you, each with a review session's draft; nothing posts without your answer. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
 type = "bool"
 default = true
 
 # Settings for the orchestrators' own terminal sessions only, one per desk that is on; work
-# sessions take theirs from the orchestrator's start steps. The manifest has no setting groups,
+# sessions take theirs from the orchestrator's own aoe add. The manifest has no setting groups,
 # so these share the "Orchestrator" label prefix. All optional: blank keeps the desks' defaults.
 # A change replaces each running orchestrator when it is next idle. Each orchestrator is titled
 # by its desk (Build orchestrator). The maintainer is the login gh is signed in as, and the desk
