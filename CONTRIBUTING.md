@@ -14,9 +14,12 @@ and leave to the starter instructions what they already say.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe with the Build desk on and the Review desk set off in the plugin's
-settings: checks the off desk's page and commands, then takes one issue from a message on the
-Build desk's page to a merged PR, checking what would have reached GitHub.
+Runs the page on a real aoe, first with the Build desk on and the Review desk set off in the
+plugin's settings: checks the off desk's page and commands, then takes one issue from a message
+in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
+its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
+orchestrator through a prompt, a removal, a refused folder and a restart. Every check is on
+what would have reached GitHub.
 
 ```sh
 cd page-src && npm ci
@@ -35,9 +38,11 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 - Registers a git project for `acme/widgets` with a `main` branch, so a work session's
   `aoe add -w build/... -b` makes a real worktree.
 - Puts a fake `gh` (`scripts/e2e/fake_gh.py`) first on the worker's PATH. It serves
-  `acme/widgets` with two open issues (`scripts/e2e/fixture.py`), reports any `build/`
-  branch as pushed, approves a PR as soon as it is opened, merges at the matching head, and
-  logs every write to `gh-writes.jsonl`. Nothing reaches GitHub.
+  `acme/widgets` (`scripts/e2e/fixture.py`): the Build desk's two open issues; for the Review
+  desk, contributors' PRs at fixed heads, two fork runs held for approval and an issue
+  labelled question. It reports any `build/` branch as pushed, approves a PR as soon as it is
+  opened, keeps a review or comment on its PR or issue, approves a held run, merges at the
+  matching head, and logs every write to `gh-writes.jsonl`. Nothing reaches GitHub.
 - Puts a stand-in `claude` on PATH. In the Build orchestrator's folder it runs
   `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
   types and works through `aoe plugin call`, the fake gh and the aoe CLI. It sets the desk up
@@ -47,12 +52,20 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   plan's `aoe add` for real, the PR opened with `gh api` (its body following the reply), the
   merge with `gh pr merge --match-head-commit`, each reported on the item's feed. It stands in
   for the work session by writing its `plan.json` and `pr.json`, and purges a finished session
-  as the purge event says. Elsewhere `claude`
-  only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
+  as the purge event says. In the Review orchestrator's folder it runs
+  `scripts/e2e/fake_review.py`, which uses the same terminal and follows the Review desk's
+  rules. It lists the open PRs with gh and starts a real review session for each one to review
+  (`review.session.plan`, `aoe add`, attach), writing the session's `result.json` from
+  `review-drafts.json`. It writes a card from each result file, carries out each answer after a
+  re-check of the head (a review whose text follows the reply, a merge, the picked runs, the
+  reply), and has the session redraft on Change it. `review-control.json` holds it (it reads
+  no events, so an answer stays Undo-able) or shows Claude's folder-trust prompt. Elsewhere
+  `claude` only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
   the container sandbox, and `DESK_NUDGE_GAP` shortens the pause between two messages to
   the orchestrator.
 - Writes the plugin's settings into aoe's `config.toml` before the daemon starts, as the
-  settings page saves them: `desk_review = false`, so the Review desk is off.
+  settings page saves them: `desk_review = false`, so the Review desk is off until the Review
+  specs turn it on through the settings API.
 - Installs this checkout with `aoe plugin install`.
 
 The desktop project (1440x900) runs the whole flow: the Review desk's page saying it is off
@@ -61,8 +74,21 @@ desk's page a message, Start (a session on a `build/` branch), Approve plan (the
 the session's folder), Open PR with a reply, a message about the item, Merge, then the item
 done with each card's record and its session purged. The iPhone project (Chromium with iPhone
 13 emulation) sends new work as a message with an issue URL, answers Not now with a reply (the
-orchestrator parks it and starts nothing) and sends a message about the item. `E2E_WEBKIT=1`
-adds the iPhone on WebKit where Playwright supports it.
+orchestrator parks it and starts nothing) and sends a message about the item.
+
+Then the Review desk's projects, in order. `review` (desktop) turns the desk on and waits for a
+card per PR from its review session. It then covers: Approve, where a double click posts one
+review with the drafted text, and Request changes; Change it with a reply, where the answer
+lands in the session's folder and its redraft comes back as card 2, then a message on the item
+and Comment; Undo while the orchestrator is held, then a reply that changes the posted text;
+another card staying live and a reload keeping an answer; two answers at once past the page's
+guard; Merge at the shown head; the fork runs as a pick-several question; an issue reply; Pause
+and Resume; instructions saved by command; a review session trashed in aoe and purged with
+its card still answerable. `review-iphone` taps Approve again and again for one review.
+`review-orchestrator` runs last: a trust prompt in the orchestrator's pane, the session
+removed in aoe, a folder `aoe add` refuses (stopped after one retry until the setting is
+cleared), and a plugin restart that keeps the same orchestrator. `E2E_WEBKIT=1` adds both
+phone specs on WebKit where Playwright supports it.
 
 Output, all in `e2e-artifacts/` (gitignored): `videos/` (one per test), `screenshots/`,
 `report/` (HTML), `results/` (raw).

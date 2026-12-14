@@ -18,11 +18,15 @@ export default defineConfig({
   reporter: [["list"], ["html", { outputFolder: "../e2e-artifacts/report", open: "never" }]],
   use: { video: "on", trace: "retain-on-failure" },
   // the Build desk's projects first, with the Review desk off; then the Review desk's, which turn
-  // it on
+  // it on, and its orchestrator's lifecycle last (it restarts the orchestrators)
   projects: [
     { name: "desktop", testMatch: /e2e\/desktop\.spec\.ts$/, use: DESKTOP },
     { name: "iphone", testMatch: /e2e\/phone\.spec\.ts$/, use: IPHONE, dependencies: ["desktop"] },
     ...(webkit ? [{ name: "iphone-webkit", testMatch: /e2e\/phone\.spec\.ts$/, use: devices["iPhone 13"], dependencies: ["iphone"] }] : []),
     { name: "review", testMatch: /e2e\/review\.spec\.ts$/, use: DESKTOP, dependencies: [webkit ? "iphone-webkit" : "iphone"] },
+    { name: "review-iphone", testMatch: /e2e\/review-phone\.spec\.ts$/, use: IPHONE, dependencies: ["review"] },
+    ...(webkit ? [{ name: "review-iphone-webkit", testMatch: /e2e\/review-phone\.spec\.ts$/, use: devices["iPhone 13"], dependencies: ["review-iphone"] }] : []),
+    { name: "review-orchestrator", testMatch: /e2e\/review-orchestrator\.spec\.ts$/, use: DESKTOP,
+      dependencies: [webkit ? "review-iphone-webkit" : "review-iphone"] },
   ],
 });
