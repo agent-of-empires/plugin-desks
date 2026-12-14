@@ -41,8 +41,9 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 - Puts a stand-in `claude` on PATH. In the Build orchestrator's folder it runs
   `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
   types and works through `aoe plugin call`, the fake gh and the aoe CLI. It sets the desk up
-  as soon as it starts, answers each message on its feed (new work becomes an item and a
-  card with Start and Not now), and carries out each answer itself after a re-check: the
+  as soon as it starts, answers each message on its item's feed, turns a line typed to it as
+  `New work: ...` (the specs send it with `aoe send`) into an item and a card with Start and
+  Not now, and carries out each answer itself after a re-check: the
   plan's `aoe add` for real, the PR opened with `gh api` (its body following the reply), the
   merge with `gh pr merge --match-head-commit`, each reported on the item's feed. It stands in
   for the work session by writing its `plan.json` and `pr.json`, and purges a finished session

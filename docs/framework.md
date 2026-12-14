@@ -22,8 +22,8 @@ the home pane its count across desks.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
-holds items, sessions, the desk's feed, the orchestrator's state, the instructions and their
-history (last 50). Growth is bounded: an item that ended goes 14 days after it closed; feeds
+holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
+and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
 events and notes are capped. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes).
@@ -105,11 +105,12 @@ picks and Other text, the reply) and, as it reads it, closes the card into its r
 answer into the card's session (a file in its folder and one line pointing there; `relayed` or
 `relay` with why not) and puts it on the item's feed.
 
-**Messages and feeds.** The page's `message {key?, text}` (at most 2000 characters) goes on the
-item's feed, or the desk's with no key, and wakes the orchestrator with a `message` event naming
-the item. `<prefix>.item.update {key?, card?, text}` is the orchestrator's line (at most 1000
-characters) on the item's feed or, with no key, the desk's; with `card` it is a report on what it
-did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
+**Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
+item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
+is refused, as the page has no desk-wide conversation (new work goes to the orchestrator in its
+session or as a message on an item). `<prefix>.item.update {key, card?, text}` is the
+orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
+`card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
 text, card?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
@@ -126,12 +127,21 @@ yet carried out becomes the item's answer with its event; history entries become
 old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page entry:
-the desk's conversation and message box above the list, the list beside the open card, a home
-pane, the warning banner, the phone layout, Instructions and History. The list groups items as
+the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`), In progress (`answered`, chip Sent, and `active`, subgrouped by stage) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then the item's conversation and message box, then its records.
+
+**The list's layout.** On a desktop (720 px and wider) the list's right edge drags to resize it,
+from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
+double-click goes back to the default width. "Hide the card list" beside Home folds it to a strip
+with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
+64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
+field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
+listCollapsed?}` saves the layout in the worker's store per desk (bounded; null goes back to the
+default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
+Below 720 px the list and the card stay two full-width views and neither control shows.
 
 ## What a desk declares
 
@@ -158,7 +168,7 @@ the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts wha
 maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, msgs}, orch, sessions, desk: {id, title, prefix, stages}, feed,
+noProjects, setup, folds, layout, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `card: {n, body,
@@ -166,7 +176,7 @@ questions?, buttons?, cut?}`, `answer` (while `answered`), `feed` and `history` 
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in
-`ctx.msgs[key]` (`_` for the desk's message box). A deep link names an item by its key with `/`
+`ctx.msgs[key]`. A deep link names an item by its key with `/`
 and `#` written as `~`.
 
 ## The Build desk

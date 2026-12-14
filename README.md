@@ -53,10 +53,13 @@ flowchart LR
   W -- cards, feeds --> P
 ```
 
-**Talk to the orchestrator.** A message box sits at the top of each desk page and on each item.
-A message becomes an urgent event (naming the item, if you sent it from one) and wakes the
-orchestrator at once; it answers on that item's feed or on the desk's conversation at the top of
-the page. New work is just a message: "Fix #7", a link, or a sentence.
+**Talk to the orchestrator.** Ask for new work in the orchestrator's own session (Open
+orchestrator at the top of the page): "Fix #7", a link, or a sentence. Each item has a message
+box too: a message there becomes an urgent event naming the item, wakes the orchestrator at once,
+and it answers on that item's feed.
+
+**The card list.** On a desktop, drag the list's right edge to resize it, or hide it with the
+button beside Home (or `[`); each desk remembers its width and whether it is hidden.
 
 **Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose
 items from before keep their `owner/repo#123` keys): a title, optional links (repository, issue, PR, branch, any URL), a stage label the
@@ -134,10 +137,10 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
 | `build.events` | What happened since the last read: `answers`, `messages`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Reading an answer closes its card and writes it into the card's session. |
-| `build.state` | The desk: projects, items, sessions (`byTool`), the desk's feed, disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
+| `build.state` | The desk: projects, items, sessions (`byTool`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory. |
 | `build.item.put` | Make or change an item: title, links, stage, note, context. |
-| `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record), or with no key on the desk's feed. |
+| `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |

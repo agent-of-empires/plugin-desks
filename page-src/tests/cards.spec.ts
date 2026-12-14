@@ -1,6 +1,6 @@
 // The one card kind and the message boxes, on a desktop and a phone, dark and light: a form, the
 // buttons the orchestrator named, or a reply alone, with a reply box always; what was sent and
-// Undo; the item's conversation and its message box; the desk's conversation and its box; the
+// Undo; the item's conversation and its message box; no desk-wide conversation; the
 // closed cards of a done item. Each checks what the page sent, word for word.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
