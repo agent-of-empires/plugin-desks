@@ -73,7 +73,7 @@ class Rules(unittest.TestCase):
 
     def test_the_brief_says_the_orchestrator_keeps_the_rules(self):
         from desk_core.orchestrator import RULES as BRIEF
-        for needle in ("you keep them", "change only what was asked", "merge or drop stale rules", "under 32 KB",
+        for needle in ("are your document", "change only what was asked", "merge or drop stale rules", "under 32 KB",
                        "rules_changed", "Change with the orchestrator", "{P}.instructions.put"):
             self.assertIn(needle, BRIEF)
 

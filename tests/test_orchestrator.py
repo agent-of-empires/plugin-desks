@@ -103,7 +103,7 @@ class SetUp(Desk):
     def test_the_brief_leaves_card_text_and_style_to_the_orchestrator(self):
         text = O.brief_text(self.w.cfg, DESK, "")
         self.assertIn("Code attaches no meaning to an option or a button", text)
-        self.assertIn("the maintainer's own words (\"text\", their instruction, verbatim)", text)
+        self.assertIn("the maintainer's own words (\"text\", verbatim)", text)
         for gone in ("footer", "_Note:", "hon" + "estly", "exa" + "ctly", "{P}", "{p}", "{{"):
             self.assertNotIn(gone, text, gone)
 

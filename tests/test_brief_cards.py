@@ -26,7 +26,7 @@ class Briefs(Case):
         full, _, _ = self.texts()
         for did, text in full.items():
             for want in ("You act with your own tools: gh, git and the aoe CLI", "What needs the maintainer's OK first, and "
-                         "how to post, is in the desk instructions", "Post only what the maintainer approved",
+                         "how to post, is in the desk instructions", "post only what the maintainer approved",
                          "First re-check what it depends on", "write a new card and ask again",
                          f'{did}.item.update {{"key", "card": its number, "text"}}', "Code attaches no meaning to an option",
                          '["Done", "Can\'t do it"]', "New work is a message", f"{did}.events"):
