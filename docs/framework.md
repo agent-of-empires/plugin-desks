@@ -68,7 +68,11 @@ no brief, for an item or a new one (role `job`, files `question` and `result`); 
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
-status changes are `session_status` events. Limits on every plan: the session cap the
+status changes are `session_status` events. Every role also has the posting files
+(`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
+orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), what it posted once an
+answer approved it. The desk puts each new link from `posted.json` on the item's feed, as a
+report on the latest answered card relayed to that session. Limits on every plan: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
 profile; `<prefix>.state` lists them by tool (`byTool`). A trashed session is a purge event;
@@ -105,7 +109,11 @@ or the reply alone; with neither, the reply. It is kept on the item (`answered`)
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
 picks and Other text, the reply) and, as it reads it, closes the card into its record, writes the
 answer into the card's session (a file in its folder and one line pointing there; `relayed` or
-`relay` with why not) and puts it on the item's feed.
+`relay` with why not) and puts it on the item's feed. The relayed answer ends with the posting
+rule (`card.POST_RULE`): what the answer approves that the session drafted, the session posts
+itself, as approved and with the maintainer's edits, after checking the PR's head and state
+have not moved (else it posts nothing and asks with `question.json`), then writes `posted.json`.
+Nothing posts without an answer on a card.
 
 **Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
 item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
@@ -183,11 +191,13 @@ and `#` written as `~`.
 
 ## The Build desk
 
-`desks/build/`, prefix `build`. Role `work` (files plan, question urgent, demo, pr, done; its
-brief tells the session to push only to its own `build/` branch and post nothing), role `review`
+`desks/build/`, prefix `build`. Role `work` (files plan, question urgent, demo, pr, done, and the posting files; its
+brief tells the session to push only to its own `build/` branch and to post only what an answer
+approved, itself, never merging or closing), role `review`
 for a second look, role `job` for a session taken on. Its rules: plan a work session with
-`build.session.plan`, read its result files, ask on cards, and carry out answers itself (open
-the PR, reply, merge) as the instructions allow. Its starter instructions hold the defaults:
+`build.session.plan`, read its result files, ask on cards; the session opens the PR and posts its
+replies once the answer approves them, and the orchestrator merges, closes and reruns as the
+instructions allow. Its starter instructions hold the defaults:
 post only what was approved, as approved; merge, close, push to others' branches or post only
 after an answer; check the head and state first.
 

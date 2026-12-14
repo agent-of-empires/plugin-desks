@@ -15,6 +15,9 @@ CHANGES = [
     (3, """\
 - The desk page has no desk-wide conversation any more. Messages from the page are about one item ("key"): answer on its feed.
 - New work reaches you here in your session or as a message on an item. {P}.item.update needs a "key" now; {P}.state no longer lists a desk feed.""", None),
+    (4, """\
+- Sessions post what they drafted themselves: an answer relayed to a card's session now tells it to post what was approved (with the maintainer's edits) after re-checking the PR's head, and to write posted.json; the desk puts its links on the item's feed. You merge, close and rerun as before. Nothing posts without the maintainer's answer on a card.
+- Any session may write reply.json or replies.json (drafted replies); each is a session_file event that wakes you at once.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

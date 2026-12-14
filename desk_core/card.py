@@ -200,7 +200,13 @@ def session_text(card, a):
                      + (f"\n  Their own answer, verbatim: {x['other']}" if x.get("other") else ""))
     if a.get("text"):
         lines.append(f"Their reply, verbatim (it is their instruction):\n{a['text']}")
+    lines.append(POST_RULE)
     return "\n\n".join(lines)
+
+
+# the end of every answer relayed into a session: the session posts what it drafted, once approved
+POST_RULE = """\
+If this answer approves something you drafted to post (a PR, a reply, a comment, a review), post it yourself now with your own gh: as they approved it, with their edits, and nothing they did not approve. First check that the PR's head and state are still what the card showed; if either moved, post nothing and write question.json saying what changed. Then write posted.json: {"posted": [{"what": "PR #12 reply to @login", "url": "the link GitHub gave"}]}. If the answer approves nothing to post, post nothing."""
 
 
 def record(card, closed, at, answer=None, taken=None):

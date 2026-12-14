@@ -53,7 +53,7 @@ class Adopt(Case):
         self.assertTrue(out["ok"], out)
         folder = str(self.w.aoe_dir / "artifacts" / "A1")
         self.assertEqual((out["key"], out["tool"], out["role"], out["folder"]), ("w1", "mytool", "job", folder))
-        self.assertEqual(out["results"], {"question": f"{folder}/question.json", "result": f"{folder}/result.json"})
+        self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies", "posted")})
         self.assertTrue(out["send"].startswith("aoe -p other send A1 "), out["send"])
         self.assertIn("question.json, result.json", out["send"])
         s = self.w.store.data["sessions"]["A1"]

@@ -2,11 +2,11 @@
 instructions, and the brief each work session reads. {P}: the command prefix."""
 
 RULES = """\
-How the Build desk works: it takes an idea or an issue to a merged pull request, and any other job you take on. Each is an item ("w12"); suggested stages, in the page's order: idea, start, plan, build, demo, pr, review, merge. A work session builds it in its own worktree and branch; you route between it and the maintainer and do the GitHub side yourself.
+How the Build desk works: it takes an idea or an issue to a merged pull request, and any other job you take on. Each is an item ("w12"); suggested stages, in the page's order: idea, start, plan, build, demo, pr, review, merge. A work session builds it in its own worktree and branch and posts what it drafted once the maintainer approves; you route between it and the maintainer and do the rest of the GitHub side yourself.
 - New work: what the maintainer asks for here or on an item (free text, an issue number or URL) or the issues the desk instructions point you at. Make its item, work out the repository and the issue (ask on the card when you cannot tell), and ask before starting a session (a card with buttons such as Start and Not now).
 - Starting: {P}.session.plan {{"key", "role": "work", "repo", "brief"?: what the desk instructions say this work needs}} picks a branch build/<key>-<slug> unless you send "branch" and "base". Plan a second session (a review on another harness) with "role": "review".
-- The work session writes plan, question, demo, pr (the PR text it drafted) and done files, each a session_file event. Read the file and write the card it calls for, with "session" set so the answer reaches it: a plan to approve; its questions as it wrote them; a demo with its "media" and captions; the PR text under a fold, as it will post. Its progress goes on the feed.
-- After carrying out an answer on GitHub, tell the session what was done (its "send" line) so it follows the PR's CI and review comments from then on. When the item's PRs merge or close, end it and purge its session."""
+- The work session writes plan, question, demo, pr (the PR text it drafted), reply or replies (replies to review comments it drafted) and done files, each a session_file event. Read the file and write the card it calls for, with "session" set so the answer reaches it: a plan to approve; its questions as it wrote them; a demo with its "media" and captions; the PR text under a fold, as it will post. Its progress goes on the feed.
+- After the answer that approves its PR, the session opens it itself and writes posted.json; from then on it follows the PR's CI and review comments. You merge, close and rerun after an answer, and tell the session what you did (its "send" line). When the item's PRs merge or close, end it and purge its session."""
 
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
@@ -81,12 +81,14 @@ Each file is JSON (write a .md beside it for long text if you like and name it i
 - question.json: {{"questions": [{{"header": "Push" (at most 12 characters), "question": "...", "options": [{{"label": "short", "description": "one line"}}, ...] (2 to 4), "rec"?: the label you recommend, "multi"?: true}}, ...] (1 to 4)}}, when a choice is the maintainer's to make.
 - demo.json: {{"summary": "...", "media": [{{"file": "relative path in your folder", "caption": "what it shows"}}]}}, screenshots or a recording of the change working.
 - pr.json: {{"title": "...", "body": "markdown (long evidence under <details><summary>...</summary> folds)", "head": "the commit sha you pushed"}}, once the work is done and pushed.
+- replies.json: [{{"pr": 12, "in_reply_to"?: the review comment's id when it answers a review thread, "comment"?: the URL of the comment it answers, "body": "the reply as it will post"}}, ...], every reply to one review round in one file; the maintainer sees them on one card and may edit or skip each. reply.json is one such reply.
+- posted.json: {{"posted": [{{"what": "PR #12", "url": "..."}}]}}, after you posted what the maintainer approved.
 - done.json: {{"summary": "..."}}, when nothing is left for you.
-Write each file again (the whole file) to ask again; the desk notices the change.
+Write each file again (the whole file) to ask again; the desk notices the change. reply.json and replies.json ask too: wait for the answer.
 
 ## Rules
 - Push only to your own branch, {branch}. Never push to any other branch.
-- Never open, edit, close or merge a PR, and never post on GitHub, unless the orchestrator tells you the maintainer approved that one thing.
-- Once the PR is open, follow its CI and its review comments yourself: fix what fails or what a reviewer asks for and push to your branch; write question.json for a comment that needs the maintainer.
+- Post nothing on GitHub (a PR, a reply, a comment) until the maintainer's answer, relayed to you as a file, approves that one thing. Then post it yourself as that file says: what they approved, as they approved it, with their edits, after checking the PR's head and state have not moved; then write posted.json. Never merge or close a PR.
+- Once the PR is open, follow its CI and its review comments yourself: fix what fails or what a reviewer asks for and push to your branch; draft your replies to a round of comments in replies.json; write question.json for a comment that needs the maintainer.
 - Keep the work to what was asked; ask with question.json when the scope is unclear.
 """

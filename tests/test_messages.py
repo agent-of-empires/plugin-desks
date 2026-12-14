@@ -57,5 +57,5 @@ class Messages(Case):
             brief = f.read()
         self.assertIn("New work reaches you here in your session or as a message on an item", brief)
         self.assertNotIn("the desk's feed", brief)
-        (note,) = changes.since(2, "build")
+        note = changes.since(2, "build")[0]
         self.assertIn("no desk-wide conversation", note["text"])

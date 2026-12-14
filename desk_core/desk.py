@@ -20,6 +20,18 @@ class Role:
     brief: str = ""
     branch: str = ""  # a new branch's name when the plan names none: {key} and {slug}
 
+    @property
+    def watched(self):
+        """Its own files, then the ones every session may write (POSTING)."""
+        mine = {f.name for f in self.files}
+        return [*self.files, *(f for f in POSTING if f.name not in mine)]
+
+
+# files any session may write, whatever its role: a reply it drafted (reply.json), a review round's
+# replies (replies.json, one card for them all), each waking the orchestrator at once; and what it
+# posted once the maintainer's answer approved it (posted.json), whose links the desk puts on the feed
+POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("posted")]
+
 
 # a session the orchestrator puts on any job (taken on, or started for one-off work): a question
 # for the maintainer, and its result when it is done

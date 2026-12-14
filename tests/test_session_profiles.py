@@ -148,7 +148,7 @@ class Harnesses(Case):
         out = self.run_("session.attach", key="w1", role="review", session="S2", profile="aoe", sandbox=True)
         self.assertTrue(out["ok"], out)
         self.assertEqual((out["tool"], sorted(out["results"]), out["folder"]),
-                         ("codex", ["question", "review"], "/aoe/artifacts"))
+                         ("codex", ["posted", "question", "replies", "reply", "review"], "/aoe/artifacts"))
         self.assertIn("tell it its job on w1", out["note"])
         self.assertIn("review.json, question.json", out["send"])  # where its result files go
         it = self.item()

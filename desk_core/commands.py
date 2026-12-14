@@ -394,7 +394,7 @@ def session_plan(w, p):
     text = role.brief.format(
         title=w.desk.title, maintainer=w.maintainer or "the maintainer", key=item["key"], item=item.get("title") or "",
         repo=repo or "", branch=branch or "", base=base or "", folder=folder,
-        files=", ".join(f.name + ".json" for f in role.files),
+        files=", ".join(f.name + ".json" for f in role.watched),
         extra=f"\nFrom the orchestrator:\n{extra}\n" if extra else "") if role.brief else extra
     title = clip(str(p.get("title") or f"{item['key']}: {item.get('title') or branch or role.name}"), 80)
     plan = w.start_plan(item, role.name, title, project, text, f"{role.name}-{item['key']}", branch, base, opts)
@@ -463,8 +463,8 @@ def attach(w, p):
         item["session"] = sid
     item["updatedAt"] = w.stamp()
     inside = "/aoe/artifacts" if sandbox else str(d)
-    results = {f.name: str(d / f"{f.name}.json") for f in role.files}
-    files = ", ".join(f.name + ".json" for f in role.files)
+    results = {f.name: str(d / f"{f.name}.json") for f in role.watched}
+    files = ", ".join(f.name + ".json" for f in role.watched)
     if slug:
         say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
         return {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),

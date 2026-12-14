@@ -40,6 +40,7 @@ RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = ("need", "wait", "done")
 MESSAGE_MAX = 2000  # a message typed on the page
+POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
@@ -783,7 +784,7 @@ class Worker:
             folder = self.session_dir(sid)
             if not role or folder is None or s.get("state") != "running":
                 continue
-            for f in role.files:
+            for f in role.watched:
                 path = folder / f"{f.name}.json"
                 try:
                     at = os.path.getmtime(path)
@@ -792,8 +793,37 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name,
-                            "path": str(path)}, urgent=f.urgent)
+                ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
+                if f.name == "posted":
+                    ev["posted"] = self.posted(sid, s, path)
+                self.event(ev, urgent=f.urgent)
+
+    def posted(self, sid, s, path):
+        """What a session posted once the maintainer approved it (posted.json): each link not seen
+        before goes on its item's feed, as a report on the latest answered card relayed to it."""
+        try:
+            got = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return []
+        rows = got.get("posted") if isinstance(got, dict) else got
+        new, seen = [], s.setdefault("posted", [])
+        for r in rows if isinstance(rows, list) else []:
+            url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
+            if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
+                continue
+            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
+            seen.append(url)
+        del seen[:-POSTED_KEEP]
+        it = self.store.items.get(s.get("key") or "")
+        if new and it:
+            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
+            rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
+            at = iso(now())
+            if rec:
+                rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": line}][-commands.REPORTS_MAX:]
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
+            it["lastFeed"] = at
+        return new
 
     def session_status(self, sid, status, row=None):
         s = self.store.data["sessions"].get(sid)

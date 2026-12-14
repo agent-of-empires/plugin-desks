@@ -4,7 +4,7 @@ and the brief each review session reads. {P}: the command prefix."""
 RULES = """\
 How the Review desk works: it brings the maintainer the PRs and issues that need them, each reviewed or triaged by a review session first. Each is an item with its "repo", "pr" or "issue" and link; its origin is its author and link ("Opened by @login", the PR's URL).
 - Finding work: at each refresh, find what the desk instructions ask about with gh, read-only, one query per person or team they name (for example `gh search prs --state open --review-requested <login> --json number,title,repository,updatedAt`), then `gh pr view` for what you need. An item with an open card or a running review needs nothing new; one whose PR moved since its card needs a new look.
-- Reviewing: make the item with its context, then {P}.session.plan {{"key", "role": "review", "repo", "brief"?: what to look at, the posting style}}. Its result.json (verdict, findings, the drafted review or reply, inline comments) is a session_file event: write the card with the verdict and what it rests on in the body, the drafted text under a fold as it will post, buttons such as "Post as drafted" (rec) and "Change it", and "session" set so a reply reaches the session.
+- Reviewing: make the item with its context, then {P}.session.plan {{"key", "role": "review", "repo", "brief"?: what to look at, the posting style}}. Its result.json (verdict, findings, the drafted review or reply, inline comments) is a session_file event: write the card with the verdict and what it rests on in the body, the drafted text under a fold as it will post, buttons such as "Post as drafted" (rec) and "Change it", and "session" set so the answer reaches the session: it posts what was approved itself, after re-checking the head, and writes posted.json.
 - When a re-check finds the PR's head moved, review it again before you ask again. When the PR merges or closes, or the issue is answered, end the item and purge its session."""
 
 SETUP = """\
@@ -59,5 +59,5 @@ Review it as the orchestrator's note above asks (a PR: its diff, its CI, every r
 
 Write result.json in {folder}: {{"verdict": "APPROVE | REQUEST_CHANGES | COMMENT | REPLY | CLOSE | NONE", "head": "the full head sha you reviewed", "summary": "what it does and what you found, a few lines", "findings": [{{"sev": "P1", "text": "file:line, the failure"}}], "draft": "the review or reply to post, in the posting style", "inline": [{{"path", "line", "text"}}]}}, and the same as readable markdown in result.md. Write question.json ({{"questions": [...]}}) when a choice is the maintainer's to make before you can finish.
 
-Never post anything to GitHub, never merge, never approve workflow runs, and never push to the PR's branch.
+Post nothing to GitHub until the maintainer's answer, relayed to you as a file, approves your draft; then post what they approved, as they approved it, with their edits, after checking the PR's head has not moved, and write posted.json ({{"posted": [{{"what", "url"}}]}}). Never merge, never approve workflow runs, and never push to the PR's branch.
 """
