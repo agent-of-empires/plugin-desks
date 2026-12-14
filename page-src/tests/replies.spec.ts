@@ -59,3 +59,11 @@ test("the record of an earlier round shows how many replies it held", async ({ p
   await expect(rec.locator("[data-record-replies]")).toHaveText("· 2 replies");
   await expect(rec.locator("[data-record-answer]")).toHaveText("You answered: Post all");
 });
+
+test("the header shows the PR's line from the desk's watch", async ({ page }) => {
+  const { frame } = await open(page, { payload: "replies", link: "w20" });
+  const line = card(frame).locator("[data-watch]");
+  await expect(line).toHaveText("PR #6858: open · CI failing · 1 approval · 1 change request");
+  await expect(line).toHaveAttribute("data-watch", "attention");
+  await expect(card(frame).locator("[data-watch]")).toHaveCount(1);
+});

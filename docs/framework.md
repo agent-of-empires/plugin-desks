@@ -26,7 +26,7 @@ holds items, sessions, the orchestrator's state, the instructions and their hist
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
 events and notes are capped. Its own GitHub reads are who is signed in and the quota left,
-every refresh (about 15 minutes).
+every refresh (about 15 minutes), and the GitHub watch below.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
@@ -80,6 +80,22 @@ the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.
+
+**The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
+with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
+floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
+read is the PR, its reviews, its review comments, its conversation (since the watch began) and its
+head's check runs and commit status, each a conditional request with the last answer's ETag, so a
+PR where nothing changed costs no quota. The first read of a PR only records where it stands
+(`item.watch`); after that, what is new becomes one `github` event `{key, repo, pr, session?, new:
+[{what: review | review_comment | comment | ci | merged | closed | reopened, by?, state?, id?,
+path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
+login are left out: the sessions post as them. A CI entry comes when the head's checks settle on
+success or failure (a failure names the failed checks). A merge, a close, a CI failure and a
+change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
+PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
+turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, at,
+error?}`, which the card's header shows in a line.
 
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
@@ -187,7 +203,7 @@ The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx
 noProjects, setup, folds, layout, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
-{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `card: {n, body,
+{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line), `card: {n, body,
 questions?, buttons?, replies?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an

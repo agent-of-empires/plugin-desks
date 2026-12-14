@@ -259,6 +259,7 @@ export const FULL: Record<string, Item> = {
     key: "w20", title: "Answer the review on #6858", num: 6858, repo: R, url: `${URL}/pull/6858`, stage: "review", state: "open",
     updatedAt: "2026-12-10T13:58:30Z", session: "sess-w20",
     context: { about: "The plugin index cache PR got a review round.", origin: "PR #6858", now: "The session drafted a reply to each comment." },
+    watch: { pr: 6858, state: "open", ci: "failure", approved: 1, changes: 1, at: "2026-12-10T13:58:00Z" },
     card: {
       n: 4, body: "The session drafted **3 replies** to the review on #6858. Post them all, or edit or skip any first.",
       buttons: [{ label: "Post all", rec: true }, { label: "Hold" }],

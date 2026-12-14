@@ -28,6 +28,7 @@ import {
   STATE_WORD,
   titleOf,
   unanswered,
+  watchLine,
   when,
 } from "../model";
 import type { CardReply, FormQuestion, HistoryRecord, Item, MediaItem } from "../types";
@@ -77,6 +78,18 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
           </OpenSession>
         )}
       </p>
+      {watchLine(c.watch) && (
+        <p
+          data-watch={c.watch?.ci === "failure" || (c.watch?.changes ?? 0) > 0 ? "attention" : c.watch?.state}
+          title={c.watch?.error ? `The last read failed: ${c.watch.error}` : c.watch?.at ? `Read ${when(c.watch.at)}` : undefined}
+          className={clsx(
+            "m-0 mt-1 text-[13px]",
+            c.watch?.ci === "failure" || (c.watch?.changes ?? 0) > 0 ? "text-status-error-text" : "text-text-secondary",
+          )}
+        >
+          {watchLine(c.watch)}
+        </p>
+      )}
       {s.result && ["done", "dropped", "active"].includes(st) && (
         <p data-result className="m-0 mt-2 text-[13px] whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
           {s.result}

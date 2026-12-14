@@ -121,6 +121,18 @@ export interface ItemContext {
   sessions?: { id: string; role?: string; status?: string }[];
 }
 
+/** The desk's last read of the item's PR (the GitHub watch). */
+export interface PrWatch {
+  pr: number;
+  state: "open" | "closed" | "merged";
+  ci?: "success" | "failure" | "pending" | "none";
+  approved?: number;
+  changes?: number;
+  at?: string;
+  /** the last read failed: why */
+  error?: string;
+}
+
 /** An item: the summary fields, and in a full item its context, card, answer, feed and history. */
 export interface Item {
   key: string;
@@ -141,6 +153,8 @@ export interface Item {
   /** when the feed last grew (the summary), so a cached full item is known stale */
   lastFeed?: string;
   context?: ItemContext;
+  /** the PR's state from the desk's last read (full item only) */
+  watch?: PrWatch;
   answer?: Answer;
   feed?: FeedEntry[];
   history?: HistoryRecord[];

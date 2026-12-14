@@ -17,7 +17,8 @@ CHANGES = [
 - New work reaches you here in your session or as a message on an item. {P}.item.update needs a "key" now; {P}.state no longer lists a desk feed.""", None),
     (4, """\
 - Sessions post what they drafted themselves: an answer relayed to a card's session now tells it to post what was approved (with the maintainer's edits) after re-checking the PR's head, and to write posted.json; the desk puts its links on the item's feed. You merge, close and rerun as before. Nothing posts without the maintainer's answer on a card.
-- Any session may write reply.json or replies.json (drafted replies); each is a session_file event that wakes you at once. Show a whole round on one card: {P}.card.put with "replies": true and "session" (buttons such as "Post all" and "Hold"); the page shows each reply editable or skippable, and the answer's "replies" lists what they changed. The relayed answer carries every final text to the session.""", None),
+- Any session may write reply.json or replies.json (drafted replies); each is a session_file event that wakes you at once. Show a whole round on one card: {P}.card.put with "replies": true and "session" (buttons such as "Post all" and "Hold"); the page shows each reply editable or skippable, and the answer's "replies" lists what they changed. The relayed answer carries every final text to the session.
+- github events: the desk reads each live item's PR ("repo" and "pr" on the item) about every 5 minutes and tells you what is new: reviews, review comments (with their "id"), PR comments, a CI conclusion, a merge or a close; the maintainer's own posts (and the sessions') are left out. A merge, a close, a CI failure and a change request wake you at once. Pass what the session must act on to it; you need not poll a PR the desk watches.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

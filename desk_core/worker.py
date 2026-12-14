@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, media, rules
+from . import commands, media, rules, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -490,14 +490,6 @@ class Worker:
         try:
             self.cfg["maintainer"] = (self.gh.get("user") or {}).get("login") or ""
         except GhError as e:
-            log(f"gh api user: {e}")
-
-    def identify(self):
-        if self.cfg["maintainer"]:
-            return
-        try:
-            self.cfg["maintainer"] = (self.gh.get("user") or {}).get("login") or ""
-        except GhError as e:
             log(f"gh api user: {short_reason(e)}")
 
     def git_remote(self, path, name):
@@ -769,6 +761,7 @@ class Worker:
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
         self.watch_files()
+        watch.tick(self)
         self.orch.ensure()
         self.orch.nudge()
         self.save()
@@ -824,20 +817,6 @@ class Worker:
             add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
             it["lastFeed"] = at
         return new
-
-    def session_status(self, sid, status, row=None):
-        s = self.store.data["sessions"].get(sid)
-        if not s or s.get("lastStatus") == status:
-            return
-        s["lastStatus"] = status
-        if status not in ("Idle", "Waiting", "Stopped", "Error"):
-            return
-        self.watch_files()  # a file written just before the Idle comes first
-        ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
-        if status == "Error":
-            ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        self.event(ev, wake=status != "Idle")
-        self.save()
 
     def session_status(self, sid, status, row=None):
         s = self.store.data["sessions"].get(sid)

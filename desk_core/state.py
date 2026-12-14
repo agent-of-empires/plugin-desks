@@ -4,6 +4,7 @@ kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."
 import json
 
 from .card import summary as answer_line
+from .watch import line as watch_line
 
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
@@ -76,6 +77,9 @@ def full(it, sessions=None):
                        **{k: c[k] for k in ("questions", "buttons", "replies") if c.get(k)}}
     if it.get("answer"):
         out["answer"] = it["answer"]
+    pr = watch_line(it)
+    if pr:
+        out["watch"] = pr
     out["feed"] = list(it.get("feed") or [])[-30:]
     out["history"] = [record(h) for h in (it.get("history") or [])][-HISTORY_SHOWN:]
     return out

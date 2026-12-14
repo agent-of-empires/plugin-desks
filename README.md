@@ -125,7 +125,7 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `process.spawn` | Run `gh` (who is signed in, the quota left), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`. |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -216,8 +216,18 @@ listings, long files in parts) and to read the brief once.
   item may have several sessions, each with its own role and tool. `session.attach` with no plan
   takes on any live aoe session in any profile. Each result file a session writes is an event;
   aoe's Idle alone never means it is done.
-- **Acting**: the orchestrator carries out your answers itself with `gh`, `git` and `aoe`, after
-  re-checking what each depends on, and reports on the item's feed.
+- **Acting**: a session posts what it drafted (its PR, its replies, a review) itself once your
+  answer approves it, after re-checking the PR's head, and writes `posted.json`; the desk puts
+  the links on the item's feed. The orchestrator carries out the rest of your answers (a merge,
+  a close, a rerun) with `gh`, `git` and `aoe`, after re-checking what each depends on, and
+  reports on the item's feed. Nothing posts without your answer on a card.
+- **Replies on one card**: a session writes every reply of a review round in `replies.json`;
+  the card shows each one where it goes, editable, with Skip, and Post all sends only what you
+  changed.
+- **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
+  requests (no quota while nothing changed) and tells the orchestrator about new reviews,
+  comments, a CI result, a merge or a close; a failure, a change request, a merge or a close
+  wakes it at once. The card's header shows the PR's line (state, CI, reviews).
 
 ## Limits
 

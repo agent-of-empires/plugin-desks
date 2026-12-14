@@ -28,6 +28,7 @@ import {
   refOf,
   replyLink,
   replyWhere,
+  watchLine,
   resolveSel,
   selOf,
   stageLabel,
@@ -413,5 +414,16 @@ describe("a review round's replies on one card", () => {
     const s = edit(BUILD, 2, { body: "x" });
     const next = { ...card, card: { ...card.card!, n: 4 } };
     expect(answerParams(next, {}, "", "Post all", s.edits)).toEqual({ params: { key: "w9", card: 4, button: "Post all" } });
+  });
+});
+
+describe("the PR's line from the desk's watch", () => {
+  it("says the state, CI while open, and the reviews", () => {
+    expect(watchLine(undefined)).toBe("");
+    expect(watchLine({ pr: 12, state: "open", ci: "failure", approved: 1, changes: 2 })).toBe(
+      "PR #12: open · CI failing · 1 approval · 2 change requests",
+    );
+    expect(watchLine({ pr: 12, state: "open", ci: "none" })).toBe("PR #12: open");
+    expect(watchLine({ pr: 12, state: "merged", ci: "success", approved: 2 })).toBe("PR #12: merged · 2 approvals");
   });
 });

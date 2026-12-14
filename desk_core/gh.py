@@ -1,6 +1,7 @@
-"""The desk's own GitHub reads, through the gh CLI: who is signed in, and how much of the hourly
-quota is left (`rate`), which the session floor reads. The desk writes nothing to GitHub; the
-orchestrator and its sessions use gh themselves."""
+"""The desk's own GitHub reads, through the gh CLI: who is signed in, how much of the hourly
+quota is left (`rate`), which the session floor reads, and the watch on each item's PR, whose
+conditional reads (`get_cached`) cost no quota while nothing changed. The desk writes nothing to
+GitHub; the orchestrator and its sessions use gh themselves."""
 import json
 import os
 import re
@@ -55,9 +56,22 @@ class Gh:
         return r.returncode, r.stdout, r.stderr
 
     def get(self, path):
+        return self.get_cached(path)[1]
+
+    def get_cached(self, path, etag=None):
+        """A conditional read: (status, body, etag). With the etag of an earlier answer, GitHub answers
+        304 and no body when nothing changed, and a 304 does not count against the quota."""
         with self.waiting():
-            code, out, err = self.executor(["api", "-i", path])
+            code, out, err = self.executor(["api", "-i", *(["-H", f"If-None-Match: {etag}"] if etag else []), path])
         status, headers, body = parse_http(out)
+        self.note_rate(headers)
+        if status == 304:
+            return 304, None, headers.get("etag") or etag
+        if status is None or status >= 400 or code:
+            raise GhError((err or body or "").strip()[:400] or f"gh exit {code}", status)
+        return status, json.loads(body) if body.strip() else None, headers.get("etag")
+
+    def note_rate(self, headers):
         if headers.get("x-ratelimit-resource", "core") == "core" and "x-ratelimit-remaining" in headers:
             try:
                 self.rate = {"remaining": int(headers["x-ratelimit-remaining"]),
@@ -65,9 +79,6 @@ class Gh:
                              "reset": int(headers.get("x-ratelimit-reset") or 0)}
             except ValueError:
                 pass
-        if status is None or status >= 400 or code:
-            raise GhError((err or body or "").strip()[:400] or f"gh exit {code}", status)
-        return json.loads(body) if body.strip() else None
 
     def read_rate(self):
         """The core quota now (rate_limit itself is not counted against it)."""

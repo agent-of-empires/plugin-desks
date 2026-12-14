@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, ReplyEdit, RulesVersion } from "./types";
+import type { CardReply, DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -233,6 +233,18 @@ export function replyLink(it: Item, r: CardReply) {
   if (r.commentUrl?.startsWith("https://")) return r.commentUrl;
   if (r.inReplyTo && it.repo) return `https://github.com/${it.repo}/pull/${r.pr}#discussion_r${r.inReplyTo}`;
   return "";
+}
+
+const CI_WORD: Record<string, string> = { success: "CI passing", failure: "CI failing", pending: "CI running" };
+
+/** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request". */
+export function watchLine(w: PrWatch | undefined): string {
+  if (!w || !w.pr) return "";
+  const parts = [`PR #${w.pr}: ${w.state}`];
+  if (w.state === "open" && w.ci && CI_WORD[w.ci]) parts.push(CI_WORD[w.ci]);
+  if (w.approved) parts.push(w.approved === 1 ? "1 approval" : `${w.approved} approvals`);
+  if (w.changes) parts.push(w.changes === 1 ? "1 change request" : `${w.changes} change requests`);
+  return parts.join(" · ");
 }
 
 /** A question's answer as typed so far. */
