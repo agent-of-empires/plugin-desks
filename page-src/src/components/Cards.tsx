@@ -2,7 +2,7 @@
 // card's choices, shown texts, media and checklist, then the buttons the payload lists. Every
 // word here is the payload's: nothing is a desk's own.
 import clsx from "clsx";
-import { CircleAlert, File as FileIcon, Image as ImageIcon, Info, MessageSquarePlus, TriangleAlert, Video } from "lucide-react";
+import { ChevronRight, CircleAlert, File as FileIcon, Image as ImageIcon, Info, MessageSquarePlus, TriangleAlert, Video } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   answerOf,
@@ -42,7 +42,8 @@ import type { CardAction, FormQuestion, HistoryEntry, InlineComment, Item, Media
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { Actions, RowActions } from "./Actions";
-import { Markdown } from "./Markdown";
+import { hasFolds } from "../sanitize";
+import { type Folds, Markdown } from "./Markdown";
 import { NoteSheet } from "./NoteSheet";
 import { OpenSession } from "./OpenSession";
 import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
@@ -135,8 +136,13 @@ function Related({ d, s }: { d: Desk; s: Item }) {
   );
 }
 
-/** The orchestrator's markdown, cut at a line past BODY_SHOWN with the rest under "more".
- *  Before it writes one, a card says so. */
+/** Where folds in a body keep their open state while the page is open. */
+function foldsOf(d: Desk, id: string): Folds {
+  return { id, open: d.s.open, set: (key, open) => d.dispatch({ type: "toggle", key, open }) };
+}
+
+/** The orchestrator's markdown and HTML, cut at a line past BODY_SHOWN with the rest under
+ *  "more", unless it has folds of its own: then it shows whole. Before it writes one, a card says so. */
 function Body({ d, k, text, card }: { d: Desk; k: string; text: string; card: boolean }) {
   if (!text.trim())
     return card ? (
@@ -144,12 +150,12 @@ function Body({ d, k, text, card }: { d: Desk; k: string; text: string; card: bo
         No note yet
       </p>
     ) : null;
-  const [shown, rest] = cutAtLine(text, BODY_SHOWN);
+  const [shown, rest] = hasFolds(text) ? [text, ""] : cutAtLine(text, BODY_SHOWN);
   const key = `${k}:more`;
   const more = !!d.s.open[key];
   return (
     <div data-body className="card-brief mt-3 text-sm select-text">
-      <Markdown text={more || !rest ? text : shown} />
+      <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
       {rest && (
         <button
           type="button"
@@ -198,7 +204,7 @@ function StatusPanel({ st }: { st: CardStatus }) {
 }
 
 /** The card's options, side by side, the orchestrator's pick marked. */
-function Choices({ c }: { c: Item }) {
+function Choices({ d, c }: { d: Desk; c: Item }) {
   const l = arr(c.card?.choices);
   if (!l.length) return null;
   return (
@@ -221,7 +227,7 @@ function Choices({ c }: { c: Item }) {
             </p>
             {x.text && (
               <div className="mt-1 text-text-primary">
-                <Markdown text={x.text} />
+                <Markdown text={x.text} folds={foldsOf(d, `${c.key}:choice:${x.id}`)} />
               </div>
             )}
           </li>
@@ -442,6 +448,83 @@ function Prs({ c }: { c: Item }) {
   );
 }
 
+const ROLE: Record<string, string> = { work: "Work session", review: "Review session", job: "Session" };
+
+/** The item's context at the top of every card: what the work is, where it came from, and what
+ *  is happening now (the orchestrator's line, each session's aoe status, the last updates).
+ *  Open unless the maintainer folded it on this item. */
+function Context({ d, c }: { d: Desk; c: Item }) {
+  const x = c.context;
+  if (!x || !(x.about || x.origin || x.now)) return null;
+  const key = `${c.key}:context-folded`;
+  const open = !d.s.open[key];
+  const recent = arr(c.updates).slice(-3).reverse();
+  const sessions = arr(x.sessions);
+  const row = "flex gap-3 max-sm:flex-col max-sm:gap-0.5";
+  const dt = "w-14 flex-none pt-px text-xs font-medium text-text-secondary";
+  return (
+    <section aria-label="Context" data-context className="mt-3 rounded-lg border border-surface-700 bg-surface-850 px-3">
+      <details
+        open={open}
+        onToggle={(e) => {
+          const o = e.currentTarget.open;
+          if (o !== open) d.dispatch({ type: "toggle", key, open: !o });
+        }}
+      >
+        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
+          <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
+          Context
+        </summary>
+        <dl className="m-0 grid min-w-0 gap-2.5 pb-3 text-[13px]">
+          {x.about && (
+            <div data-ctx="about" className={row}>
+              <dt className={dt}>About</dt>
+              <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
+                <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
+              </dd>
+            </div>
+          )}
+          {x.origin && (
+            <div data-ctx="origin" className={row}>
+              <dt className={dt}>From</dt>
+              <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
+                <Markdown text={x.origin} />
+                {x.originUrl && <ShortLink url={x.originUrl} className="mt-0.5 tap:min-h-11" />}
+              </dd>
+            </div>
+          )}
+          {(x.now || sessions.length > 0 || recent.length > 0) && (
+            <div data-ctx="now" className={row}>
+              <dt className={dt}>Now</dt>
+              <dd className="m-0 min-w-0 flex-1 space-y-1 text-text-primary select-text">
+                {x.now && <Markdown text={x.now} />}
+                {sessions.map((s) => (
+                  <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
+                    {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
+                    {s.status ? `: ${s.status}` : ""}
+                  </p>
+                ))}
+                {recent.length > 0 && (
+                  <ol aria-label="Latest updates" className="m-0 list-none space-y-0.5 p-0">
+                    {recent.map((u, i) => (
+                      <li key={i} data-ctx-update className="flex gap-2 max-sm:flex-col max-sm:gap-0">
+                        <time dateTime={u.at} className="flex-none text-xs text-text-muted tabular-nums">
+                          {when(u.at)}
+                        </time>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{u.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </details>
+    </section>
+  );
+}
+
 /** The orchestrator's updates on the item, newest first. */
 function Updates({ c }: { c: Item }) {
   const l = arr(c.updates).slice().reverse();
@@ -483,7 +566,7 @@ function InlineList({ l }: { l: InlineComment[] }) {
 }
 
 /** The texts a click posts, verbatim: plain as written, markdown rendered, inline comments listed. */
-function ShownTexts({ c }: { c: Item }) {
+function ShownTexts({ d, c }: { d: Desk; c: Item }) {
   const l = arr(c.card?.shown).filter((x) => (Array.isArray(x.text) ? x.text.length : x.text));
   if (!l.length) return null;
   return (
@@ -499,7 +582,7 @@ function ShownTexts({ c }: { c: Item }) {
                 {x.text}
               </pre>
             ) : (
-              <Markdown text={x.text} />
+              <Markdown text={x.text} folds={foldsOf(d, `${c.key}:shown:${x.field}`)} />
             )}
           </div>
         </section>
@@ -923,6 +1006,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
         )}
         <Head d={d} s={s} c={c} row={row} />
         <Related d={d} s={s} />
+        {F && <Context d={d} c={F} />}
         {c.idea && (
           <section aria-label="What you asked for" className="mt-3 rounded-r-lg border-l-2 border-accent-500 bg-surface-850 px-4 py-2 text-[13px]">
             <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">What you asked for</h4>
@@ -931,10 +1015,10 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
         )}
         {F && <Targets c={F} />}
         {F && <Body d={d} k={s.key} text={F.card?.body || ""} card={!!F.card} />}
-        {F && <Choices c={F} />}
+        {F && <Choices d={d} c={F} />}
         {F && !NEED_STATES.includes(s.state || "open") && <Answered c={F} />}
         {F && <Steps c={F} />}
-        {F && <ShownTexts c={F} />}
+        {F && <ShownTexts d={d} c={F} />}
         <Media key={s.key} d={d} k={s.key} />
         {waiting && <Skeleton />}
         {a.pre}

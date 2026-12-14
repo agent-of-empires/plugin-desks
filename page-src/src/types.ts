@@ -87,6 +87,19 @@ export interface ItemPr {
   draft?: boolean;
 }
 
+/** The item's context, written by the orchestrator, at the top of each of its cards. */
+export interface ItemContext {
+  /** what the work is and why (markdown and the page's HTML) */
+  about?: string;
+  /** where it came from */
+  origin?: string;
+  originUrl?: string;
+  /** what has happened and what the session does now */
+  now?: string;
+  /** the item's sessions and their aoe status */
+  sessions?: { id: string; role?: string; status?: string }[];
+}
+
 /** One line of an item's feed of updates. */
 export interface Update {
   at: string;
@@ -195,6 +208,8 @@ export interface Item {
   decision?: Decision;
   /** the intake text, on an item the maintainer added */
   idea?: string;
+  /** the item's context (the full item only) */
+  context?: ItemContext;
   /** the item's pull requests, when it has more than one (the full item only) */
   prs?: ItemPr[];
   /** the orchestrator's updates, oldest first (the full item only) */

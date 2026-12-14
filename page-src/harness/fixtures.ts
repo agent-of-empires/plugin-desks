@@ -296,6 +296,81 @@ export const FULL: Record<string, Item> = {
     ],
     history: [],
   },
+  w17: {
+    key: "w17", title: "Cache the plugin index", num: 90, repo: R, url: `${URL}/pull/90`, stage: "review", state: "open",
+    updatedAt: "2026-12-10T13:58:00Z", session: "sess-w17", rec: "submit", head7: "3c4d5e6",
+    context: {
+      about: "`aoe plugin update` reads the whole plugin index on every run, about 4 s on a slow link. This caches it for an hour, so an update you repeat starts at once.",
+      origin: "Your New work: \"plugin update is slow, cache the index\"",
+      now: "The work session pushed the cache and is waiting on CI; one test is <mark>flaky</mark>.",
+      sessions: [{ id: "sess-w17", role: "work", status: "Waiting" }],
+    },
+    updates: [
+      { at: "2026-12-10T13:20:00Z", text: "Plan approved: cache under ~/.cache/aoe, one hour." },
+      { at: "2026-12-10T13:40:00Z", text: "Pushed the cache; 212 tests pass." },
+      { at: "2026-12-10T13:55:00Z", text: "CI: test_update_twice failed once, passed on rerun." },
+      { at: "2026-12-10T13:57:00Z", text: "Asked whether to retry the flaky test or skip it." },
+    ],
+    card: {
+      kind: "question", n: 2,
+      body: [
+        '<div class="callout" data-tone="warn">',
+        "",
+        "**`test_update_twice` failed once on CI** and passed on rerun; the cache is not the cause.",
+        "",
+        "</div>",
+        "",
+        "Press <kbd>r</kbd> in the session to rerun it.",
+        "",
+        "<details><summary>CI runs, 3 jobs</summary>",
+        "",
+        "<table><thead><tr><th>Job</th><th>Result</th><th>Time</th><th>Runner</th><th>Note</th></tr></thead>",
+        "<tbody><tr><td>test (ubuntu)</td><td>failed, then passed</td><td>4m 12s</td><td>ubuntu-24.04-arm</td><td>timeout waiting on the index lock</td></tr>",
+        '<tr><td>test (macos)</td><td>passed</td><td>6m 03s</td><td>macos-15</td><td rowspan="2">no change</td></tr>',
+        "<tr><td>lint</td><td>passed</td><td>0m 48s</td><td>ubuntu-24.04</td></tr></tbody></table>",
+        "",
+        "</details>",
+        "",
+        "<details><summary>The failing log, 6 lines</summary>",
+        "",
+        "```",
+        "test_update_twice ... FAILED",
+        "  index.lock held by pid 4121",
+        "```",
+        "",
+        "</details>",
+      ].join("\n"),
+      questions: [
+        {
+          id: "q1", header: "Flaky test", text: "What should the session do about test_update_twice?",
+          options: [
+            { label: "Retry on CI", text: "Mark it flaky and retry once; it passed on rerun.", rec: true },
+            { label: "Fix the lock", text: "Find why the index lock is held between runs." },
+          ],
+        },
+      ],
+      actions: [{ action: "submit", label: "Submit", tone: "go", note: "optional", group: "decide" }, ...DROP],
+    },
+    history: [],
+  },
+  w18: {
+    key: "w18", title: "Bump serde", num: 91, repo: R, url: `${URL}/pull/91`, stage: "merge", state: "open",
+    updatedAt: "2026-12-10T13:59:00Z", rec: "merge", head7: "4d5e6f7",
+    context: { about: "A dependency bump <b onclick=\"x()\">from a bot</b>.", origin: "<script>alert(1)</script>Opened by @dependabot", originUrl: `${URL}/pull/91` },
+    card: {
+      kind: "merge", n: 1,
+      body: [
+        "The PR description says:",
+        "",
+        '<div style="position:fixed;inset:0;z-index:9999;background:red" class="callout overlay" onclick="parent.postMessage(1,\'*\')">Covered</div>',
+        '<button type="button">Merge now</button><form><input value="x"><select><option>a</option></select></form>',
+        '<kbd role="button" tabindex="0">Approve</kbd><img src="https://evil.example/x.png" onerror="alert(2)" alt="tracker"><svg><a href="javascript:alert(3)">svg link</a></svg>',
+        '<iframe src="https://evil.example"></iframe><style>[data-actions]{display:none}</style>',
+      ].join("\n"),
+      actions: [{ action: "merge", label: "Merge", tone: "go", note: "optional", group: "decide" }],
+    },
+    history: [],
+  },
   w12: {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "dropped", state: "dropped", result: "Dropped: out of scope.",
     updatedAt: "2026-12-10T08:00:00Z", closedAt: "2026-12-10T08:00:00Z", history: [],
@@ -319,6 +394,8 @@ const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state
   "setAsideAt", "closedAt", "sessionGone", "by", "head7", "rec", "decision", "lastUpdate"] as const;
 /** The desk with a question form (w13) and a task (w14) beside the rest. */
 export const FORM_ORDER = ["w13", ...ORDER.slice(0, 7), "w14", ...ORDER.slice(7)];
+/** The desk with an HTML body and its context (w17) and a hostile one (w18). */
+export const HTML_ORDER = ["w17", "w18", ...ORDER];
 /** The desk with an item of several PRs (w15) and a stack to open (w16). */
 export const PRS_ORDER = ["w15", "w16", ...ORDER];
 
@@ -360,12 +437,13 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake" | "forms" | "prs";
+export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "nointake" | "forms" | "prs" | "html";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
   if (name === "forms") return deskPayload(null, 1, "idle", FORM_ORDER);
   if (name === "prs") return deskPayload(null, 1, "idle", PRS_ORDER);
+  if (name === "html") return deskPayload(null, 1, "idle", HTML_ORDER);
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w6", "w7", "w9", "w8", "w10", "w11", "w12"]);
   if (name === "empty") return deskPayload(null, 1, "idle", []);
@@ -408,6 +486,8 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "task", payload: "forms", link: "w14" },
   { name: "updates", payload: "forms", link: "w9" },
   { name: "several-prs", payload: "prs", link: "w15" },
+  { name: "html-body", payload: "html", link: "w17" },
+  { name: "hostile-body", payload: "html", link: "w18" },
   { name: "stack", payload: "prs", link: "w16" },
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },

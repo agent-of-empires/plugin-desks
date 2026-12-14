@@ -200,13 +200,143 @@ label:has(> input[type="checkbox"]),
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* Nothing in a body can stack above the card's controls (Markdown.tsx allows no style or class). */
+.draft-md {
+  position: relative;
+  isolation: isolate;
+}
+.draft-md h1,
+.draft-md h2,
+.draft-md h5,
+.draft-md h6 {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.draft-md del {
+  color: var(--color-text-secondary);
+}
+/* A wide table scrolls in its own box, never the page. */
+.draft-md .md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 .draft-md table {
   border-collapse: collapse;
+  font-size: 0.8125rem;
 }
 .draft-md th,
 .draft-md td {
   border: 1px solid var(--color-surface-700);
-  padding: 0.125rem 0.5rem;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+  max-width: 28rem;
+}
+.draft-md th {
+  background: var(--color-surface-850);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* a cell keeps room for a few words, so a wide table scrolls rather than crushing its columns */
+.draft-md td {
+  min-width: 6.5rem;
+}
+.draft-md kbd {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  border: 1px solid var(--color-surface-600);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.3rem;
+  background: var(--color-surface-850);
+}
+.draft-md mark {
+  background: color-mix(in srgb, var(--color-status-warning) 28%, transparent);
+  color: var(--color-text-primary);
+  border-radius: 2px;
+  padding: 0 0.125rem;
+}
+.draft-md sub,
+.draft-md sup {
+  font-size: 0.75em;
+}
+.draft-md hr {
+  border: 0;
+  border-top: 1px solid var(--color-surface-700);
+}
+.draft-md strong {
+  font-weight: 600;
+}
+/* A fold: a clear marker that turns when open, its summary a 44px target on touch. */
+.draft-md details {
+  border: 1px solid var(--color-surface-700);
+  border-radius: 8px;
+  padding: 0 0.75rem;
+}
+.draft-md details[open] {
+  padding-bottom: 0.5rem;
+}
+.draft-md details > :not(summary) {
+  margin-top: 0.5rem;
+}
+.draft-md summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  border-radius: 6px;
+}
+.draft-md summary::-webkit-details-marker {
+  display: none;
+}
+.draft-md summary::before {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid var(--color-text-secondary);
+  border-bottom: 1.5px solid var(--color-text-secondary);
+  transform: rotate(-45deg);
+  margin: 0 0.15rem;
+}
+.draft-md details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.draft-md summary:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-850);
+}
+.draft-md summary:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 2px;
+}
+@media (pointer: coarse), (max-width: 639px) {
+  .draft-md summary {
+    min-height: 2.75rem;
+  }
+}
+/* A callout: the one thing that needs attention, its tone carried by the edge and a tint. */
+.draft-md [data-callout] {
+  --tone: var(--color-accent-500);
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  border-radius: 0 8px 8px 0;
+  padding: 0.5rem 0.75rem;
+}
+.draft-md [data-callout] > * + * {
+  margin-top: 0.375rem;
+}
+.draft-md [data-callout="warn"] {
+  --tone: var(--color-status-warning);
+}
+.draft-md [data-callout="danger"] {
+  --tone: var(--color-status-error);
 }
 
 /* A combined action's two labels (Cards.tsx): the full one, except as the lead of a phone's

@@ -1,0 +1,125 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it } from "vitest";
+import { Markdown, type Folds } from "./components/Markdown";
+import { hasFolds } from "./sanitize";
+
+const html = (text: string) => render(<Markdown text={text} />).container.querySelector(".draft-md")!;
+// every element the body may hold: the allowlist, Markdown's own and the page's inert stand-ins
+const SAFE = new Set([
+  "DIV", "SPAN", "DETAILS", "SUMMARY", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "KBD", "MARK", "CODE", "PRE",
+  "SUB", "SUP", "BR", "HR", "STRONG", "EM", "UL", "OL", "LI", "P", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "DEL",
+]);
+const ATTRS = new Set(["colspan", "rowspan", "open", "class", "title", "role", "data-callout"]);
+
+function clean(root: Element) {
+  for (const el of root.querySelectorAll("*")) {
+    expect(SAFE.has(el.tagName), el.outerHTML).toBe(true);
+    for (const a of el.getAttributeNames()) expect(ATTRS.has(a), `${a} on ${el.outerHTML}`).toBe(true);
+    const cls = el.getAttribute("class");
+    if (cls !== null) expect(["md-link", "md-table"]).toContain(cls);
+  }
+}
+
+describe("the body sanitizer", () => {
+  it("drops script, style, handlers, javascript: links, forms, svg and media", () => {
+    const root = html(
+      [
+        "Before",
+        '<script>parent.postMessage({method: "action"}, "*")</script>',
+        "<style>.actions{display:none}</style>",
+        '<p onclick="alert(1)" style="position:fixed;top:0" id="x" class="actions">styled</p>',
+        '<img src="x" onerror="alert(2)" alt="pic">',
+        '<a href="javascript:alert(3)" onmouseover="alert(4)">link</a>',
+        '<form action="/api"><input name="a" value="b"><button type="submit">Merge</button><select><option>x</option></select><textarea>t</textarea></form>',
+        '<svg onload="alert(5)"><circle r="9"/><foreignObject><button>in svg</button></foreignObject></svg>',
+        '<iframe src="https://evil.example"></iframe><object data="x"></object><embed src="y">',
+        '<meta http-equiv="refresh" content="0;url=https://evil.example"><link rel="stylesheet" href="z"><base href="https://evil.example/">',
+        "<!-- a comment -->",
+        "After",
+      ].join("\n\n"),
+    );
+    clean(root);
+    const text = root.textContent!;
+    for (const gone of ["postMessage", "display:none", "Merge", "in svg", "alert", "<"]) expect(text).not.toContain(gone);
+    expect(text).toContain("Before");
+    expect(text).toContain("styled");
+    expect(text).toContain("After");
+    expect(root.querySelector("span[title]")?.getAttribute("title")).toBe("x");
+    expect(root.querySelector(".md-link")?.hasAttribute("title")).toBe(false);
+    expect(root.querySelectorAll("button, input, select, textarea, form, a, img, svg, iframe")).toHaveLength(0);
+  });
+
+  it("an absolutely placed div and a fake button of allowed tags stay plain text in the flow", () => {
+    const root = html(
+      '<div style="position:absolute;inset:0;z-index:99" class="callout overlay" data-tone="danger" data-action="merge" tabindex="0" role="button">' +
+        '<kbd role="button" tabindex="0" aria-label="Merge">Merge</kbd> <mark onclick="x()">Approve</mark></div>\n\n' +
+        '<div class="overlay">not a callout</div>',
+    );
+    clean(root);
+    const note = root.querySelector("[data-callout]")!;
+    expect(note.getAttribute("data-callout")).toBe("danger");
+    expect(note.getAttribute("role")).toBe("note");
+    expect(root.querySelectorAll("[data-callout]")).toHaveLength(1);
+    expect(root.querySelectorAll('[role="button"], [tabindex], [style], [aria-label]')).toHaveLength(0);
+    expect(root.textContent).toContain("not a callout");
+  });
+
+  it("renders every allowed tag, Markdown mixed in freely", () => {
+    const root = html(
+      [
+        "**Ship it?** The `ci` job is <mark>flaky</mark>; press <kbd>Ctrl</kbd>+<kbd>C</kbd>. H<sub>2</sub>O, x<sup>2</sup>.",
+        '<div class="callout" data-tone="warn">\n\nThe **one** thing.\n\n</div>',
+        '<aside data-tone="danger">Stop</aside>',
+        "<details><summary>Logs, 40 lines</summary>\n\n```\nerror: boom\n```\n\n</details>",
+        '<table><thead><tr><th colspan="2">Job</th></tr></thead><tbody><tr><td rowspan="2">a</td><td>b</td></tr></tbody></table>',
+        "<h3>Three</h3><h4>Four</h4><hr><blockquote>q</blockquote><ul><li>u</li></ul><ol><li>o</li></ol><pre>p</pre><p>line<br>two</p>",
+        "- [x] done\n- [ ] not yet",
+        "| a | b |\n|---|---|\n| 1 | 2 |",
+        '<div class="callout" data-tone="nope">fallback</div>',
+      ].join("\n\n"),
+    );
+    clean(root);
+    for (const sel of ["mark", "kbd", "sub", "sup", "strong", "code", "details", "summary", "h3", "h4", "hr", "blockquote", "ul", "ol", "pre", "br"])
+      expect(root.querySelector(sel), sel).not.toBeNull();
+    expect(root.querySelector('[data-callout="warn"] strong')?.textContent).toBe("one");
+    expect(root.querySelector('[data-callout="danger"]')?.textContent).toBe("Stop");
+    expect(root.querySelectorAll('[data-callout="info"]')).toHaveLength(1);
+    expect(root.querySelector("th")?.getAttribute("colspan")).toBe("2");
+    expect(root.querySelector("td")?.getAttribute("rowspan")).toBe("2");
+    expect(root.querySelectorAll(".md-table table")).toHaveLength(2);
+    expect(root.querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(root.textContent).toContain("☑ done");
+    expect(root.textContent).toContain("☐ not yet");
+  });
+
+  it("a fold keeps its open state in the store, its markup's open as the default", () => {
+    function Host() {
+      const [open, setOpen] = useState<Record<string, boolean>>({});
+      const folds: Folds = { id: "w1:body", open, set: (k, o) => setOpen((s) => ({ ...s, [k]: o })) };
+      return (
+        <>
+          <Markdown text={"<details><summary>A</summary>a</details>\n\n<details open><summary>B</summary>b</details>"} folds={folds} />
+          <output>{JSON.stringify(open)}</output>
+        </>
+      );
+    }
+    const { container } = render(<Host />);
+    const [a, b] = [...container.querySelectorAll("details")];
+    expect([a.open, b.open]).toEqual([false, true]);
+    act(() => {
+      a.open = true;
+      fireEvent(a, new Event("toggle"));
+      b.open = false;
+      fireEvent(b, new Event("toggle"));
+    });
+    expect(JSON.parse(container.querySelector("output")!.textContent!)).toEqual({ "w1:body:fold:0": true, "w1:body:fold:1": true });
+    expect([a.open, b.open]).toEqual([true, false]);
+  });
+
+  it("knows a body with folds", () => {
+    expect(hasFolds("x\n<details open>")).toBe(true);
+    expect(hasFolds("<DETAILS>")).toBe(true);
+    expect(hasFolds("the details are")).toBe(false);
+  });
+});

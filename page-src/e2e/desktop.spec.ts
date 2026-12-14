@@ -46,6 +46,10 @@ test("an issue number becomes a merged PR: Start, Approve plan, Open PR with a n
   const started = await until(KEY, (it) => it.card?.kind === "start", "a Start card");
   expect(started.stage).toBe("start");
   await openItem(frame);
+  // its context, above the ask: the orchestrator's about and now, the origin from the New work text
+  const context = frame.getByRole("main", { name: "Card" }).getByRole("region", { name: "Context" });
+  await expect(context).toContainText("The maintainer asked for: 7");
+  await expect(context).toContainText("Your New work: 7");
   await shot(page, "desktop-1-start");
 
   // Start: a real aoe session on its own build/ branch, its plan back as a Plan card
