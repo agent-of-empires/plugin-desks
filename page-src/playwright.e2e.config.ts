@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // The end-to-end run against a real aoe (scripts/e2e/rig.sh): `npm run e2e`. One rig, shared
-// state, so one worker and a fixed order; each scenario has its own issue in the fixture.
+// state, so one worker and a fixed order; each scenario has its own issue or PR in the fixture.
 // Videos, screenshots and the HTML report go to ../e2e-artifacts (gitignored).
 const webkit = !!process.env.E2E_WEBKIT;
+const DESKTOP = { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } };
+const IPHONE = { ...devices["iPhone 13"], browserName: "chromium" as const };
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
@@ -15,9 +17,12 @@ export default defineConfig({
   outputDir: "../e2e-artifacts/results",
   reporter: [["list"], ["html", { outputFolder: "../e2e-artifacts/report", open: "never" }]],
   use: { video: "on", trace: "retain-on-failure" },
+  // the Build desk's projects first, with the Review desk off; then the Review desk's, which turn
+  // it on
   projects: [
-    { name: "desktop", testMatch: /desktop\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "iphone", testMatch: /phone\.spec\.ts/, use: { ...devices["iPhone 13"], browserName: "chromium" }, dependencies: ["desktop"] },
-    ...(webkit ? [{ name: "iphone-webkit", testMatch: /phone\.spec\.ts/, use: { ...devices["iPhone 13"] }, dependencies: ["iphone"] }] : []),
+    { name: "desktop", testMatch: /e2e\/desktop\.spec\.ts$/, use: DESKTOP },
+    { name: "iphone", testMatch: /e2e\/phone\.spec\.ts$/, use: IPHONE, dependencies: ["desktop"] },
+    ...(webkit ? [{ name: "iphone-webkit", testMatch: /e2e\/phone\.spec\.ts$/, use: devices["iPhone 13"], dependencies: ["iphone"] }] : []),
+    { name: "review", testMatch: /e2e\/review\.spec\.ts$/, use: DESKTOP, dependencies: [webkit ? "iphone-webkit" : "iphone"] },
   ],
 });
