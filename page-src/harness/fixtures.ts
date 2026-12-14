@@ -255,6 +255,26 @@ export const FULL: Record<string, Item> = {
     feed: [],
     history: [],
   },
+  w20: {
+    key: "w20", title: "Answer the review on #6858", num: 6858, repo: R, url: `${URL}/pull/6858`, stage: "review", state: "open",
+    updatedAt: "2026-12-10T13:58:30Z", session: "sess-w20",
+    context: { about: "The plugin index cache PR got a review round.", origin: "PR #6858", now: "The session drafted a reply to each comment." },
+    card: {
+      n: 4, body: "The session drafted **3 replies** to the review on #6858. Post them all, or edit or skip any first.",
+      buttons: [{ label: "Post all", rec: true }, { label: "Hold" }],
+      replies: [
+        { i: 1, pr: 6858, inReplyTo: 555, path: "src/index.rs", line: 42, body: "Fixed in abc1234: the cache now keys on the profile." },
+        { i: 2, pr: 6858, commentUrl: `${URL}/pull/6858#issuecomment-9`, body: "Good catch. The TTL is now a setting, default 15 minutes." },
+        { i: 3, pr: 6858, body: "Rebased on main; CI is green." },
+      ],
+    },
+    feed: [],
+    history: [
+      { n: 3, at: "2026-12-10T11:00:00Z", body: "Two replies to the first round.", replies: 2, buttons: [{ label: "Post all", rec: true }],
+        answer: { at: "2026-12-10T11:05:00Z", button: "Post all", summary: "Post all; replies: 1 edited" }, closed: "answered",
+        closedAt: "2026-12-10T11:06:00Z", reports: [{ at: "2026-12-10T11:10:00Z", text: "Posted: [reply](https://github.com/acme/widgets/pull/6858#discussion_r1)" }] },
+    ],
+  },
   w12: {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "done", state: "dropped", result: "Dropped: out of scope.",
     updatedAt: "2026-12-10T08:00:00Z", closedAt: "2026-12-10T08:00:00Z", feed: [], history: [],
@@ -320,11 +340,12 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "html";
+export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "html" | "replies";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
   if (name === "html") return deskPayload(null, 1, "idle", HTML_ORDER);
+  if (name === "replies") return deskPayload(null, 1, "idle", ["w20", ...ORDER]);
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w4", "w5", "w8", "w9", "w10", "w11", "w12"]);
   if (name === "empty") {
@@ -359,6 +380,7 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "done-history", payload: "desk", link: "w11" },
   { name: "html-body", payload: "html", link: "w17" },
   { name: "hostile-body", payload: "html", link: "w18" },
+  { name: "replies", payload: "replies", link: "w20" },
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },
   { name: "setup", payload: "setup", link: null },

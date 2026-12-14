@@ -98,18 +98,24 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
+folder. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+`replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
+commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
+review round is one card; the body may then be empty. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
 item.
 
-**Answers.** The page's `answer {key, card, button?, answers?, text?}`: with questions, every
+**Answers.** The page's `answer {key, card, button?, answers?, replies?, text?}`: with questions, every
 question answered, or the reply alone (answered questions go along); with buttons, one pressed,
-or the reply alone; with neither, the reply. It is kept on the item (`answered`) with an urgent
+or the reply alone; with neither, the reply. On a replies card, `replies: [{i, body} | {i, skip: true}]` lists
+only the replies the maintainer edited or skipped (an emptied one is refused); the rest post as
+drafted. It is kept on the item (`answered`) with an urgent
 `answer` event; `undo` takes it back, and its event, until the orchestrator reads it.
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
-picks and Other text, the reply) and, as it reads it, closes the card into its record, writes the
+picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, writes the
 answer into the card's session (a file in its folder and one line pointing there; `relayed` or
-`relay` with why not) and puts it on the item's feed. The relayed answer ends with the posting
+`relay` with why not) and puts it on the item's feed. For a replies card it lists every reply with
+the text to post, marked as drafted, edited or skipped. The relayed answer ends with the posting
 rule (`card.POST_RULE`): what the answer approves that the session drafted, the session posts
 itself, as approved and with the maintainer's edits, after checking the PR's head and state
 have not moved (else it posts nothing and asks with `question.json`), then writes `posted.json`.
@@ -124,8 +130,8 @@ orchestrator's line (at most 1000 characters) on the item's feed, refused with n
 text, card?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
-session?, answer?: {at, button?, answers?, text?}, takenAt?, closed, closedAt, reports: [{at,
-text}]}`, `closed` one of answered, replaced, withdrawn, ended, set aside.
+session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
+reports: [{at, text}]}` (the page gets a record's replies as their count), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
 **The origin guard.** `answer`, `undo`, `message`, Pause, Restore, Retry and Fresh orchestrator are accepted only
 with the host-set origin `dashboard`.
@@ -182,7 +188,8 @@ noProjects, setup, folds, layout, msgs}, orch, sessions, desk: {id, title, prefi
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `card: {n, body,
-questions?, buttons?, cut?}`, `answer` (while `answered`), `feed` and `history` (records, the
+questions?, buttons?, replies?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in

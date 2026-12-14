@@ -337,6 +337,14 @@ def put_card(w, p):
         if sid not in {s["session"] for s in w.item_sessions(item)}:
             raise CommandError(f"session: {sid} is not a session of {item['key']}; attach it first")
         c["session"] = sid
+    if p.get("replies") not in (None, False):
+        if p["replies"] is not True:
+            raise CommandError('replies: true, to show the session\'s replies.json on the card')
+        if not c.get("session"):
+            raise CommandError('replies: name the "session" whose replies.json the card shows')
+        if c.get("questions"):
+            raise CommandError('replies: send buttons with them (such as ["Post all", "Hold"]) or none, not questions')
+        c["replies"] = cards.replies(w.session_dir(c["session"]))
     if "media" in p:
         c["media"], warnings = cards.media(w.session_dir(c.get("session") or item.get("session")), p["media"])
     old = item.get("card")

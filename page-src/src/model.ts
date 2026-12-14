@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, RulesVersion } from "./types";
+import type { CardReply, DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -193,6 +193,48 @@ export const draftKey = (it: Item) => `${it.key}@${it.card?.n ?? 0}`;
 /** Where a message box's text is kept: the item's, or the desk's with no key. */
 export const msgKey = (key?: string) => `msg:${key || ""}`;
 
+/** A drafted reply as the maintainer left it so far: edited text (undefined: as drafted), skipped. */
+export interface ReplyDraft {
+  body?: string;
+  skip?: boolean;
+}
+export type ReplyDrafts = Record<string, Record<number, ReplyDraft>>;
+
+/** The card's reply edits to send: only the replies changed or skipped; a msg when one is left empty. */
+export function replyEdits(it: Item, edits: ReplyDrafts): { list: ReplyEdit[] } | { msg: string } {
+  const mine = edits[draftKey(it)] || {};
+  const list: ReplyEdit[] = [];
+  for (const r of arr(it.card?.replies)) {
+    const e = mine[r.i];
+    if (!e) continue;
+    if (e.skip) list.push({ i: r.i, skip: true });
+    else if (e.body !== undefined) {
+      const b = e.body.trim();
+      if (!b) return { msg: `Reply ${r.i} is empty: write it, or skip it.` };
+      if (b !== r.body) list.push({ i: r.i, body: b });
+    }
+  }
+  return { list };
+}
+
+/** A drafted reply's place, in words: "PR #12 · review thread · src/a.py:10". */
+export function replyWhere(r: CardReply) {
+  return [
+    `PR #${r.pr}`,
+    r.inReplyTo ? "review thread" : "comment on the PR",
+    r.path ? `${r.path}${r.line ? `:${r.line}` : ""}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The link to what a reply answers: the comment's own link, or its review thread on the PR. */
+export function replyLink(it: Item, r: CardReply) {
+  if (r.commentUrl?.startsWith("https://")) return r.commentUrl;
+  if (r.inReplyTo && it.repo) return `https://github.com/${it.repo}/pull/${r.pr}#discussion_r${r.inReplyTo}`;
+  return "";
+}
+
 /** A question's answer as typed so far. */
 export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, dk: string, qid: string): FormAnswer =>
   forms[dk]?.[qid] || { picks: [], other: "" };
@@ -229,6 +271,7 @@ export function answerParams(
   forms: Record<string, Record<string, FormAnswer>>,
   reply: string,
   button?: string,
+  edits: ReplyDrafts = {},
 ): { params: Record<string, unknown> } | { msg: string } {
   const c = it.card;
   if (!c) return { msg: "There is no card to answer now." };
@@ -252,6 +295,11 @@ export function answerParams(
     params.button = button;
   } else if (!text) return { msg: "Write your reply first." };
   if (text) params.text = text;
+  if (arr(c.replies).length) {
+    const r = replyEdits(it, edits);
+    if ("msg" in r) return r;
+    if (r.list.length) params.replies = r.list;
+  }
   return { params };
 }
 
@@ -302,6 +350,8 @@ export interface DeskState {
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
+  /** a card's drafted replies as edited, per draftKey, by reply number */
+  edits: ReplyDrafts;
   /** folds opened on a card: `<key>:<fold>` */
   open: Record<string, boolean>;
   cur: string;
@@ -331,6 +381,7 @@ export const initialState: DeskState = {
   msgs: {},
   drafts: {},
   forms: {},
+  edits: {},
   open: {},
   cur: "",
   idx: 0,
@@ -382,6 +433,7 @@ export type Action =
   | { type: "page"; page: "desk" | "instructions" }
   | { type: "draft"; key: string; text: string }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
+  | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
   | { type: "msg"; key: string; text: string | null }
   | { type: "busy"; key: string; busy: Busy | null };
@@ -505,6 +557,12 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return { ...s, drafts: a.text ? { ...s.drafts, [a.key]: a.text } : without(s.drafts, a.key) };
     case "form":
       return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
+    case "reply": {
+      const mine = { ...(s.edits[a.key] || {}) };
+      if (a.value && (a.value.skip || a.value.body !== undefined)) mine[a.i] = a.value;
+      else delete mine[a.i];
+      return { ...s, edits: { ...s.edits, [a.key]: mine } };
+    }
     case "toggle":
       return { ...s, open: a.open ? { ...s.open, [a.key]: true } : without(s.open, a.key) };
     case "msg":

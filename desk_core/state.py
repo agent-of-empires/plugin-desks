@@ -53,6 +53,8 @@ def context(it, sessions=None):
 def record(h):
     """A closed card's record for the page: its answer in a line."""
     out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "closed", "closedAt") if h.get(k)}
+    if h.get("replies"):
+        out["replies"] = len(h["replies"])
     a = h.get("answer")
     if a:
         out["answer"] = {**{k: a[k] for k in ("at", "button", "text") if a.get(k)},
@@ -71,7 +73,7 @@ def full(it, sessions=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons") if c.get(k)}}
+                       **{k: c[k] for k in ("questions", "buttons", "replies") if c.get(k)}}
     if it.get("answer"):
         out["answer"] = it["answer"]
     out["feed"] = list(it.get("feed") or [])[-30:]
@@ -125,6 +127,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     f = payload["focus"]
     if f and size(payload) > limit:
         shrink(f)
+    if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
+        f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
+        f["card"]["cut"] = True
     if f and f.get("card") and size(payload) > limit:
         f["card"]["body"] = clip(f["card"]["body"], 1500)
         f["card"]["cut"] = True

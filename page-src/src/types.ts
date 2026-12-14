@@ -39,6 +39,27 @@ export interface CardButton {
   rec?: boolean;
 }
 
+/** A reply the card's session drafted (its replies.json): where it goes and the text as it will post. */
+export interface CardReply {
+  i: number;
+  pr: number;
+  /** the review comment whose thread it answers */
+  inReplyTo?: number;
+  /** the comment it answers: its id, or its link */
+  comment?: number;
+  commentUrl?: string;
+  path?: string;
+  line?: number;
+  body: string;
+}
+
+/** The maintainer's change to one drafted reply: a new text, or skip it. */
+export interface ReplyEdit {
+  i: number;
+  body?: string;
+  skip?: boolean;
+}
+
 /** The item's card. A summary carries only n. */
 export interface Card {
   n: number;
@@ -46,6 +67,8 @@ export interface Card {
   body?: string;
   questions?: FormQuestion[];
   buttons?: CardButton[];
+  /** a review round's drafted replies, each editable or skippable */
+  replies?: CardReply[];
   /** cut to fit the page: no answer can be sent from it */
   cut?: boolean;
 }
@@ -57,6 +80,8 @@ export interface Answer {
   button?: string;
   text?: string;
   answers?: { id: string; header: string; question: string; picks: string[]; other?: string }[];
+  /** the replies they edited or skipped */
+  replies?: ReplyEdit[];
 }
 
 /** One line of a conversation: the maintainer's message or the orchestrator's reply. */
@@ -75,6 +100,8 @@ export interface HistoryRecord {
   body?: string;
   questions?: FormQuestion[];
   buttons?: CardButton[];
+  /** how many drafted replies it showed */
+  replies?: number;
   answer?: { at?: string; button?: string; summary?: string; text?: string };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;

@@ -26,6 +26,8 @@ import {
   offOf,
   reducer,
   refOf,
+  replyLink,
+  replyWhere,
   resolveSel,
   selOf,
   stageLabel,
@@ -33,7 +35,7 @@ import {
   unanswered,
   type DeskState,
 } from "./model";
-import type { FormAnswer, Payload } from "./types";
+import type { FormAnswer, Item, Payload } from "./types";
 
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
@@ -356,5 +358,60 @@ describe("fixtures", () => {
     expect(summary(FULL.w1).card).toEqual({ n: 2 });
     expect(s).not.toHaveProperty("history");
     expect(s).not.toHaveProperty("feed");
+  });
+});
+
+describe("a review round's replies on one card", () => {
+  const card: Item = {
+    key: "w9",
+    repo: "acme/widgets",
+    state: "open",
+    card: {
+      n: 3,
+      body: "Three replies.",
+      buttons: [{ label: "Post all", rec: true }, { label: "Hold" }],
+      replies: [
+        { i: 1, pr: 12, inReplyTo: 555, path: "src/a.py", line: 10, body: "Fixed in abc." },
+        { i: 2, pr: 12, commentUrl: "https://github.com/acme/widgets/pull/12#issuecomment-9", body: "Done." },
+        { i: 3, pr: 12, body: "Rebased." },
+      ],
+    },
+  };
+  const edit = (s: DeskState, i: number, value: { body?: string; skip?: boolean } | null) =>
+    reducer(s, { type: "reply", key: draftKey(card), i, value });
+
+  it("sends only the replies changed or skipped with the button", () => {
+    let s = edit(BUILD, 1, { body: "Fixed in abc." }); // typed back to the draft: not a change
+    s = edit(s, 2, { body: "  Done, thanks.  " });
+    s = edit(s, 3, { skip: true });
+    expect(answerParams(card, {}, "", "Post all", s.edits)).toEqual({
+      params: { key: "w9", card: 3, button: "Post all", replies: [{ i: 2, body: "Done, thanks." }, { i: 3, skip: true }] },
+    });
+    s = edit(s, 3, null);
+    expect(answerParams(card, {}, "", "Post all", s.edits)).toEqual({
+      params: { key: "w9", card: 3, button: "Post all", replies: [{ i: 2, body: "Done, thanks." }] },
+    });
+    expect(answerParams(card, {}, "", "Post all")).toEqual({ params: { key: "w9", card: 3, button: "Post all" } });
+  });
+
+  it("refuses a reply left empty unless it is skipped", () => {
+    const s = edit(BUILD, 2, { body: "  " });
+    expect(answerParams(card, {}, "", "Post all", s.edits)).toEqual({ msg: "Reply 2 is empty: write it, or skip it." });
+    expect("params" in answerParams(card, {}, "", "Post all", edit(s, 2, { body: " ", skip: true }).edits)).toBe(true);
+  });
+
+  it("says where each reply goes and links what it answers", () => {
+    const [a, b, c] = card.card!.replies!;
+    expect(replyWhere(a)).toBe("PR #12 · review thread · src/a.py:10");
+    expect(replyWhere(c)).toBe("PR #12 · comment on the PR");
+    expect(replyLink(card, a)).toBe("https://github.com/acme/widgets/pull/12#discussion_r555");
+    expect(replyLink(card, b)).toBe("https://github.com/acme/widgets/pull/12#issuecomment-9");
+    expect(replyLink(card, c)).toBe("");
+  });
+
+  it("keeps edits per card: a new card starts from its drafts", () => {
+    const s = edit(BUILD, 2, { body: "x" });
+    const next = { ...card, card: { ...card.card!, n: 4 } };
+    expect(answerParams(next, {}, "", "Post all", s.edits)).toEqual({ params: { key: "w9", card: 4, button: "Post all" } });
   });
 });

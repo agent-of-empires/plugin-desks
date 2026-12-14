@@ -215,7 +215,7 @@ class Worker:
             return None
         c = it["card"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
-               **{k: a[k] for k in ("button", "answers", "text") if a.get(k)}}
+               **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
         sid = c.get("session")
         if sid:
             out["session"] = sid

@@ -20,6 +20,9 @@ import {
   msgOf,
   posterOf,
   refOf,
+  replyEdits,
+  replyLink,
+  replyWhere,
   shownImage,
   stageLabel,
   STATE_WORD,
@@ -27,7 +30,7 @@ import {
   unanswered,
   when,
 } from "../model";
-import type { FormQuestion, HistoryRecord, Item, MediaItem } from "../types";
+import type { CardReply, FormQuestion, HistoryRecord, Item, MediaItem } from "../types";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { lift } from "../usePhone";
@@ -339,6 +342,81 @@ function Media({ d, k }: { d: Desk; k: string }) {
 const FIELD =
   "block min-h-16 w-full resize-y rounded-lg border border-surface-700 bg-surface-850 px-3 py-2 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base";
 
+/** A review round's drafted replies: each one's place and link, its text in a box to edit, and Skip.
+ *  What is sent is only what changed; the rest posts as drafted. */
+function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
+  const dk = draftKey(c);
+  const rs = arr(c.card?.replies);
+  const mine = d.s.edits[dk] || {};
+  const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
+  const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  return (
+    <section aria-label="Drafted replies" data-replies className="grid gap-2">
+      <h4 className="m-0 text-xs font-medium text-text-secondary">
+        {rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
+        {changed > 0 && <span data-replies-changed> · {changed} changed</span>}
+      </h4>
+      <ol className="m-0 grid list-none gap-2 p-0">
+        {rs.map((r) => {
+          const e = mine[r.i] || {};
+          const link = replyLink(c, r);
+          const edited = e.body !== undefined && e.body.trim() !== r.body;
+          return (
+            <li
+              key={r.i}
+              data-reply-item={r.i}
+              data-skipped={e.skip || undefined}
+              className={clsx("rounded-lg border px-3 py-2", e.skip ? "border-surface-700 opacity-60" : "border-surface-700 bg-surface-850")}
+            >
+              <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
+                <span className="font-medium text-text-primary">Reply {r.i}</span>
+                <span data-reply-where>{replyWhere(r)}</span>
+                {link && <ShortLink url={link} label="what it answers" />}
+                {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
+                <span className="ml-auto flex items-center gap-2">
+                  {edited && !e.skip && (
+                    <button
+                      type="button"
+                      data-reply-reset={r.i}
+                      disabled={off}
+                      onClick={() => set(r, null)}
+                      className="cursor-pointer text-xs underline-offset-2 hover:text-text-primary hover:underline tap:min-h-11"
+                    >
+                      Use the draft
+                    </button>
+                  )}
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs tap:min-h-11">
+                    <input
+                      type="checkbox"
+                      data-reply-skip={r.i}
+                      checked={!!e.skip}
+                      disabled={off}
+                      onChange={(ev) => set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null)}
+                      className="size-4 accent-brand-500"
+                    />
+                    Skip
+                  </label>
+                </span>
+              </p>
+              <textarea
+                value={e.body ?? r.body}
+                rows={Math.min(8, Math.max(2, (e.body ?? r.body).split("\n").length))}
+                maxLength={4000}
+                disabled={off || !!e.skip}
+                onFocus={lift}
+                onChange={(ev) => set(r, { body: ev.target.value })}
+                aria-label={`Reply ${r.i}: ${replyWhere(r)}`}
+                data-reply-body={r.i}
+                className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]")}
+              />
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 /** The open card's ask: the form and Submit, the named buttons, or Send; a reply box always.
  *  Ctrl+Enter presses the filled button (App.tsx). */
 function Ask({ d, c }: { d: Desk; c: Item }) {
@@ -352,8 +430,10 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
   const off = !!busy || ro || !st.connected;
   const arming = useArming(d, k);
   const quiet = !off && arming ? "quiet" : false;
-  const ok = "params" in answerParams(c, st.forms, reply);
+  const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits);
   const left = qs.length ? unanswered(c, st.forms) : [];
+  const edits = replyEdits(c, st.edits);
+  const repliesOk = !("msg" in edits);
   const btn = (label: string, main: boolean, id: string, button?: string, enabled = true) => (
     <Button
       key={id}
@@ -372,6 +452,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
   const only = !qs.length && !bs.length;
   return (
     <section aria-label="Your answer" data-ask className="mt-4 grid max-w-2xl gap-3">
+      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} />}
       {qs.length > 0 && (
         <div data-form className="grid gap-5">
           {qs.map((q) => (
@@ -394,8 +475,13 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
         {qs.length > 0
           ? btn("Submit", true, "submit", undefined, ok)
           : bs.length
-            ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label))
+            ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk))
             : btn("Send", true, "submit", undefined, ok)}
+        {"msg" in edits && !off && (
+          <p data-replies-left className="m-0 text-[13px] text-text-secondary">
+            {edits.msg}
+          </p>
+        )}
         {left.length > 0 && !reply.trim() && !off && (
           <p data-form-left className="m-0 text-[13px] text-text-secondary">
             {qs.length > 1 ? `Answer each question or write a reply: ${left.join(", ")} left.` : "Pick an answer or write a reply."}
@@ -439,6 +525,15 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
               </ul>
             </>
           )}
+          {arr(a.replies).length > 0 && (
+            <ul data-sent-replies className="m-0 mt-1 list-none space-y-0.5 p-0">
+              {arr(a.replies).map((x) => (
+                <li key={x.i} data-sent-reply={x.i} className="text-text-primary [overflow-wrap:anywhere]">
+                  Reply {x.i}: {x.skip ? "skipped" : "edited"}
+                </li>
+              ))}
+            </ul>
+          )}
           {a.text && (
             <p data-sent-text className="m-0 mt-1 whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
               Your words: {a.text}
@@ -480,6 +575,7 @@ function Record({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
       <p className="m-0 flex flex-wrap items-baseline gap-x-1.5 text-text-secondary">
         <span className="font-medium text-text-primary">Card {h.n}</span>
         {h.closed && <span>· {CLOSED[h.closed] || h.closed}</span>}
+        {h.replies ? <span data-record-replies>· {h.replies === 1 ? "1 reply" : `${h.replies} replies`}</span> : null}
         {(h.closedAt || h.at) && <span className="text-xs text-text-muted">{when(h.closedAt || h.at)}</span>}
       </p>
       {(h.body?.trim() || qs.length > 0) && (

@@ -191,7 +191,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const it = fullOf(state, key);
       if (!it || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button);
+      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button, state.edits);
       if ("msg" in r) {
         dispatch({ type: "msg", key, text: r.msg });
         return;

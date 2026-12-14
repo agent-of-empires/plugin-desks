@@ -3,6 +3,7 @@
 1 to 4, each pick-one or pick-several, every one with an Other answer) or plain buttons it names,
 or neither; the page always adds a reply box. Code checks the shape only and attaches no meaning
 to any option or button: an answer goes to the orchestrator as it was given."""
+import json
 import re
 
 from .errors import CommandError
@@ -12,6 +13,8 @@ QUESTIONS, OPTIONS, BUTTONS = (1, 4), (2, 4), (1, 4)
 HEADER_MAX, TEXT_MAX, LABEL_MAX, DESC_MAX, BUTTON_MAX = 12, 300, 60, 200, 40
 REPLY_MAX = 4000  # the maintainer's own words on an answer
 MEDIA_PICK = 4
+# a session's drafted replies on one card (replies.json): how many, each one's text, all of them
+REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
 OTHER = "Other"
 
 
@@ -128,9 +131,94 @@ def shape(p):
         card["buttons"] = buttons(p["buttons"], p.get("rec"))
     elif p.get("rec") is not None:
         raise CommandError("rec: the label of one of the card's buttons")
-    if not body and not card.get("questions"):
+    if not body and not card.get("questions") and not p.get("replies"):
         raise CommandError("body: what the maintainer is asked, or questions")
     return card
+
+
+def _pos(v, what, i):
+    try:
+        n = int(str(v).lstrip("#"))
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        raise CommandError(f"replies[{i}].{what}: a number")
+    return n
+
+
+def replies(folder):
+    """The session's drafted replies as the card keeps them: replies.json (a list, or {"replies": [...]}),
+    else reply.json (one reply). Each {pr, in_reply_to?: a review comment's id (a reply in its thread),
+    comment?: the comment it answers (an id or its URL), path?, line?, body}."""
+    if folder is None:
+        raise CommandError("replies: the card's session has no folder the desk can read")
+    path = folder / "replies.json"
+    if not path.is_file():
+        path = folder / "reply.json"
+    if not path.is_file():
+        raise CommandError("replies: the session wrote no replies.json (or reply.json) in its folder")
+    try:
+        got = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        raise CommandError(f"replies: {path.name} is not JSON ({str(e)[:120]}); ask the session to write it again") from None
+    if isinstance(got, dict):
+        got = got["replies"] if isinstance(got.get("replies"), list) else [got]
+    if not isinstance(got, list) or not 1 <= len(got) <= REPLIES_MAX:
+        raise CommandError(f"replies: {path.name} holds 1 to {REPLIES_MAX} replies; put the rest on a later card")
+    out, total = [], 0
+    for i, r in enumerate(got, 1):
+        if not isinstance(r, dict):
+            raise CommandError(f"replies[{i}]: an object with \"pr\" and \"body\"")
+        body = str(r.get("body") or "").strip()
+        if not body or len(body) > REPLY_BODY_MAX:
+            raise CommandError(f"replies[{i}].body: the reply as it will post, 1 to {REPLY_BODY_MAX} characters")
+        total += len(body)
+        x = {"i": i, "pr": _pos(r.get("pr"), "pr", i)}
+        if r.get("in_reply_to") not in (None, ""):
+            x["inReplyTo"] = _pos(r["in_reply_to"], "in_reply_to", i)
+        c = r.get("comment")
+        if c not in (None, ""):
+            c = str(c).strip()
+            if re.fullmatch(r"https://[^\s]{1,500}", c):
+                x["commentUrl"] = c
+            else:
+                x["comment"] = _pos(c, "comment", i)
+        if r.get("path"):
+            x["path"] = one_line(r["path"], 200, f"replies[{i}].path")
+            if r.get("line") not in (None, ""):
+                x["line"] = _pos(r["line"], "line", i)
+        out.append({**x, "body": body})
+    if total > REPLIES_TOTAL:
+        raise CommandError(f"replies: {total} characters in all, at most {REPLIES_TOTAL}; put fewer on one card")
+    return out
+
+
+def replies_answer(card, got):
+    """The maintainer's changes to a replies card: [{i, body}] edited, [{i, skip: true}] skipped; the
+    rest post as drafted. (None, why) when one is not on the card or left empty."""
+    if got is None:
+        return [], None
+    by_i = {r["i"]: r for r in card.get("replies") or []}
+    if not isinstance(got, list) or not by_i:
+        return None, "Nothing sent: the replies changed since you opened the card; reload the page."
+    out = {}
+    for e in got:
+        i = e.get("i") if isinstance(e, dict) else None
+        if i not in by_i or isinstance(i, bool):
+            return None, "Nothing sent: a reply is not on the card; reload the page."
+        if e.get("skip") is True:
+            out[i] = {"i": i, "skip": True}
+            continue
+        b = str(e.get("body") or "").strip()
+        if not b:
+            return None, f"Reply {i} is empty: write it, or skip it."
+        if len(b) > REPLY_BODY_MAX:
+            return None, f"Reply {i}: at most {REPLY_BODY_MAX} characters ({len(b)} written)."
+        if b != by_i[i]["body"]:
+            out[i] = {"i": i, "body": b}
+        else:
+            out.pop(i, None)
+    return [out[i] for i in sorted(out)], None
 
 
 def answer_of(card, p):
@@ -147,6 +235,11 @@ def answer_of(card, p):
             return None, "Press one of the card's buttons, or write a reply."
         if b:
             out["button"] = b
+    edits, why = replies_answer(card, p.get("replies"))
+    if why:
+        return None, why
+    if edits:
+        out["replies"] = edits
     got = p.get("answers") if isinstance(p.get("answers"), dict) else {}
     answers = []
     for q in card.get("questions") or []:
@@ -178,6 +271,11 @@ def summary(a):
     for x in a.get("answers") or []:
         got = x.get("picks", []) + ([f"Other: {x['other']}"] if x.get("other") else [])
         parts.append(f"{x['header']}: {', '.join(got)}")
+    edits = a.get("replies") or []
+    if edits:
+        skipped = sum(1 for e in edits if e.get("skip"))
+        parts.append("replies: " + ", ".join(x for x in (f"{len(edits) - skipped} edited" if len(edits) > skipped else "",
+                                                          f"{skipped} skipped" if skipped else "") if x))
     if a.get("text") and not parts:
         parts.append("Reply: " + " ".join(a["text"].split()))
     s = "; ".join(parts)
@@ -200,8 +298,39 @@ def session_text(card, a):
                      + (f"\n  Their own answer, verbatim: {x['other']}" if x.get("other") else ""))
     if a.get("text"):
         lines.append(f"Their reply, verbatim (it is their instruction):\n{a['text']}")
+    if card.get("replies"):
+        lines.append(replies_text(card["replies"], a.get("replies") or []))
     lines.append(POST_RULE)
     return "\n\n".join(lines)
+
+
+def target(r):
+    """Where a drafted reply goes, in words: "PR #12, in the review thread of comment 55 (src/a.py:10)"."""
+    where = f"PR #{r['pr']}"
+    if r.get("inReplyTo"):
+        where += f", in the review thread of comment {r['inReplyTo']}"
+    else:
+        where += ", as a comment on the PR"
+    if r.get("comment") or r.get("commentUrl"):
+        where += f", answering {r.get('commentUrl') or 'comment ' + str(r['comment'])}"
+    if r.get("path"):
+        where += f" ({r['path']}{':' + str(r['line']) if r.get('line') else ''})"
+    return where
+
+
+def replies_text(rs, edits):
+    """The card's replies as the maintainer left them, each with the text to post."""
+    by_i = {e["i"]: e for e in edits}
+    out = ["The replies on the card, as the maintainer left them (if the answer approves posting, post each one "
+           "marked to post with the text given here, and none marked skipped):"]
+    for r in rs:
+        e = by_i.get(r["i"]) or {}
+        if e.get("skip"):
+            out.append(f"--- Reply {r['i']}: {target(r)}: SKIPPED by the maintainer; do not post it.")
+            continue
+        how = "edited by the maintainer; post this text" if e.get("body") else "as you drafted it"
+        out.append(f"--- Reply {r['i']}: {target(r)}: {how}:\n{e.get('body') or r['body']}\n--- end of reply {r['i']}")
+    return "\n\n".join(out)
 
 
 # the end of every answer relayed into a session: the session posts what it drafted, once approved
@@ -213,6 +342,6 @@ def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
     and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
-            **{k: card[k] for k in ("questions", "buttons", "session") if card.get(k)},
+            **{k: card[k] for k in ("questions", "buttons", "session", "replies") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
             "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}
