@@ -171,6 +171,14 @@ class Record(Case):
         (shown,) = page["focus"]["history"]
         self.assertIn("Start", shown["answer"]["summary"])
 
+    def test_a_report_on_a_card_still_open_reaches_its_record(self):
+        key = self.run_("card.put", title="t", body="Wait for CI?", buttons=["Wait"], **CONTEXT)["key"]
+        self.assertTrue(self.run_("item.update", key=key, card=1, text="CI is still running.")["ok"])
+        self.answer(key, button="Wait")
+        self.run_("events")
+        (rec,) = self.item(key)["history"]
+        self.assertEqual([r["text"] for r in rec["reports"]], ["CI is still running."])
+
     def test_an_end_closes_an_open_card_and_records_ended(self):
         key = self.run_("card.put", title="t", body="Still wanted?", buttons=["Yes"], **CONTEXT)["key"]
         self.assertTrue(self.run_("item.end", key=key, **{"as": "dropped"}, why="Not wanted.")["ok"])

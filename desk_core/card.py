@@ -205,8 +205,8 @@ def session_text(card, a):
 
 def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
-    and (filled later) what the orchestrator reported doing."""
+    and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
             **{k: card[k] for k in ("questions", "buttons", "session") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
-            "closed": closed, "closedAt": at, "reports": []}
+            "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}

@@ -303,10 +303,11 @@ def update_item(w, p):
     if p.get("card") is not None:
         n = num_of(p["card"], "card")
         rec = next((h for h in item.get("history") or [] if h.get("n") == n), None)
-        if rec is None and (item.get("card") or {}).get("n") != n:
+        if rec is None and (item.get("card") or {}).get("n") == n:
+            rec = item["card"]  # still open: its record takes the reports when it closes
+        if rec is None:
             raise CommandError(f"card: {item['key']} has no card {n}")
-        if rec is not None:
-            rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
+        rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
     add_feed(item.setdefault("feed", []), {"at": at, "by": "orch", "text": text, **({"card": n} if n else {})})
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
     return {"ok": True, "key": item["key"], "feed": len(item["feed"])}
