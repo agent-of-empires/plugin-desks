@@ -14,6 +14,7 @@ the session would (plan.json, pr.json).
   fake_claude.py <state dir> <checkout> [claude's own arguments]
 
 Everything it reads goes to <state>/orch-events.jsonl and every command to <state>/orchestrator.log.
+scripts/e2e/fake_review.py, the Review desk's stand-in, runs on this file's terminal and helpers.
 """
 import json
 import os
@@ -46,15 +47,16 @@ Build desk instructions for the e2e rig.
 """
 seen = []
 busy = False
+LOG, EVENTS = "orchestrator.log", "orch-events.jsonl"  # fake_review.py writes its own
 
 
 def log(*a):
-    with open(os.path.join(STATE, "orchestrator.log"), "a") as f:
+    with open(os.path.join(STATE, LOG), "a") as f:
         f.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
 
 
 def record(kind, obj):
-    with open(os.path.join(STATE, "orch-events.jsonl"), "a") as f:
+    with open(os.path.join(STATE, EVENTS), "a") as f:
         f.write(json.dumps({"t": time.time(), "as": kind, **obj}) + "\n")
 
 
@@ -71,6 +73,14 @@ def box():
     busy = False
     show()
     sys.stdout.write("────────\n\n────────\n  ? for shortcuts\n\033[3A❯ ")
+    sys.stdout.flush()
+
+
+def trust():
+    """Claude's folder-trust dialog: aoe reads the session as Waiting until it goes."""
+    show()
+    sys.stdout.write(" Do you trust the files in this folder?\n\n Is this a project you created or one you trust?\n\n"
+                     " ❯ 1. Yes, I trust this folder\n   2. No, exit\n")
     sys.stdout.flush()
 
 
@@ -288,11 +298,19 @@ def merge(key, n, it):
 
 
 # ---- the terminal ------------------------------------------------------------------------
-def main():
+def main(turn=turn, control=None):
+    """The terminal: each line typed is a turn. control: a state file whose "trust_prompt" shows
+    Claude's folder-trust dialog until cleared."""
     global busy
     log("started", " ".join(sys.argv[3:]), os.getcwd())
+    trusting = None
     box()
     while True:
+        if control:
+            want = bool(load(control).get("trust_prompt"))
+            if want != trusting:
+                trusting = want
+                trust() if want else box()
         if not select.select([sys.stdin], [], [], 0.5)[0]:
             continue
         line = sys.stdin.readline()

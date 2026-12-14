@@ -6,12 +6,15 @@ State lives in the rig directory given by $E2E_STATE (the wrapper the rig writes
   gh-calls.jsonl   every invocation (argv, time)
   gh-reads.jsonl   every GET answered: path, status (200, or 304 for an If-None-Match that
                    still matches), time
-  gh-writes.jsonl  every write: a PR opened (with its title and body), a PR closed, a merge
+  gh-writes.jsonl  every write: a PR opened (with its title and body), a PR closed, a review, a
+                   comment, a fork run approved, a merge
 
 It answers as GitHub would: any build/ branch exists, at a head derived from its name (the
 work session's push); a PR opened from one is listed open, and the reviewer approves it at its
-head at once; a merge closes it with merged_at. The desk itself only reads user and rate_limit;
-the fake orchestrator makes the writes.
+head at once; a merge closes it with merged_at. The Review desk's PRs are in the fixture from the
+start, at fixed heads; a review or a comment is kept on its PR or issue, and an approved fork run
+leaves action_required. The desk itself only reads user and rate_limit; the fake orchestrators
+make the writes.
 """
 import fcntl
 import hashlib
@@ -89,8 +92,15 @@ def read(data, p):
         return r["info"]
     if re.fullmatch(r"issues/\d+", rest):
         return r["issues"].get(rest.split("/")[1]) or not_found(p)
+    if rest == "issues":
+        want = {x for x in (query.get("labels") or "").split(",") if x}
+        return [x for x in r["issues"].values() if query.get("state", "open") in ("all", x["state"])
+                and want <= {lb["name"] for lb in x.get("labels") or []}]
     if re.fullmatch(r"issues/\d+/comments", rest):
-        return []
+        return (r.get("comments") or {}).get(rest.split("/")[1]) or []
+    if rest == "actions/runs":
+        runs = [x for x in (r.get("runs") or {}).values() if not query.get("status") or x["status"] == query["status"]]
+        return {"total_count": len(runs), "workflow_runs": runs}
     if rest.startswith("branches/"):
         branch = rest[len("branches/"):]
         if branch != "main" and not branch.startswith("build/"):
@@ -153,6 +163,33 @@ def write(method, p, body):
             if pr["state"] == "closed":
                 pr["closed_at"] = now()
             out = {k: v for k, v in pr.items() if k != "reviews"}
+        elif method == "POST" and re.fullmatch(r"pulls/\d+/reviews", rest):
+            pr = data["repos"][repo]["pulls"].get(rest.split("/")[1]) or not_found(p)
+            if pr["state"] != "open":
+                fail(f"gh: Unprocessable Entity: pull request #{pr['number']} is closed (HTTP 422)")
+            out = {"id": len(pr["reviews"]) + 900 + pr["number"] * 10, "user": {"login": data["me"], "type": "User"},
+                   "state": {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}.get((body or {}).get("event"), "COMMENTED"),
+                   "body": (body or {}).get("body") or "", "commit_id": (body or {}).get("commit_id") or pr["head"]["sha"],
+                   "submitted_at": now()}
+            pr["reviews"].append(out)
+        elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rest):
+            n = rest.split("/")[1]
+            r = data["repos"][repo]
+            if n not in r["issues"] and n not in r["pulls"]:
+                not_found(p)
+            out = {"id": 5000 + sum(len(v) for v in r["comments"].values()), "user": {"login": data["me"], "type": "User"},
+                   "body": (body or {}).get("body") or "", "created_at": now()}
+            r["comments"].setdefault(n, []).append(out)
+        elif method == "PATCH" and re.fullmatch(r"issues/\d+", rest):
+            iss = data["repos"][repo]["issues"].get(rest.split("/")[1]) or not_found(p)
+            iss.update({k: v for k, v in (body or {}).items() if k in ("state", "state_reason", "title", "body")})
+            out = iss
+        elif method == "POST" and re.fullmatch(r"actions/runs/\d+/approve", rest):
+            run = (data["repos"][repo].get("runs") or {}).get(rest.split("/")[2]) or not_found(p)
+            if run["status"] != "action_required":
+                fail(f"gh: run {run['id']} is not waiting for approval (HTTP 403)")
+            run["status"] = "queued"
+            out = {}
         else:
             fail(f"fake gh: no write {method} {p}")
         append("gh-writes.jsonl", {"t": time.time(), "at": now(), "method": method, "path": p, "body": body})

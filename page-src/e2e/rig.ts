@@ -1,7 +1,7 @@
 // Helpers for the end-to-end specs: the rig's state files (scripts/e2e) and the real dashboard.
-import { expect, type FrameLocator, type Page } from "@playwright/test";
+import { expect, type Frame, type FrameLocator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 export const RIG = process.env.E2E_RIG || `${process.env.TMPDIR || "/tmp"}/bdesk-e2e`;
 export const STATE = `${RIG}/state`;
@@ -9,11 +9,15 @@ export const PLUGIN = "dev.njbrake.desks";
 export const REPO = "acme/widgets";
 export const ART = "../e2e-artifacts";
 
-const STORE = `${RIG}/home/.agent-of-empires/plugin-data/${PLUGIN}/build/desk.json`;
+export type DeskId = "build" | "review";
+const STORE = (desk: DeskId) => `${RIG}/home/.agent-of-empires/plugin-data/${PLUGIN}/${desk}/desk.json`;
 
 export type Write = { t: number; at: string; method: string; path: string; body: Record<string, unknown> | null };
 export type Item = {
   key: string;
+  title?: string;
+  num?: number;
+  issue?: number;
   stage?: string;
   state?: string;
   result?: string;
@@ -39,30 +43,53 @@ export function rigSh(line: string): string {
 }
 
 /** The host's sessions, as `aoe list --json` in the rig's environment reports them. */
-export function hostSessions(): { id: string; title: string }[] {
+export function hostSessions(): { id: string; title: string; state?: string }[] {
   return JSON.parse(rigSh("aoe list --json"));
 }
 
-export function store(): {
+/** Every GitHub write to one PR or issue number. */
+export const writesFor = (n: number | string) =>
+  writes().filter((w) => new RegExp(`/(pulls|issues)/${n}(/|$)`).test(w.path));
+
+/** The reviews posted on a PR. */
+export const reviewsOf = (n: number) => writesFor(n).filter((w) => w.method === "POST" && w.path.endsWith(`/pulls/${n}/reviews`));
+
+export type Orch = { session?: string | null; status?: string; gen?: number; fails?: number };
+
+export function store(desk: DeskId = "build"): {
   items: Record<string, Item>;
   sessions: Record<string, { key?: string; role?: string }>;
-  orch: { session?: string | null };
+  trashed?: Record<string, unknown>;
+  orch: Orch;
+  paused?: string | null;
   listLayout?: { listWidth?: number; listCollapsed?: boolean };
   instructions?: string | null;
 } {
-  return JSON.parse(readFileSync(STORE, "utf8"));
+  return JSON.parse(readFileSync(STORE(desk), "utf8"));
+}
+
+/** A desk command, as the orchestrator runs it: `aoe plugin call` in the rig's environment. */
+export function deskCall(name: string, params: Record<string, unknown> = {}): { ok: boolean; [k: string]: unknown } {
+  return JSON.parse(execFileSync("sh", ["-c", `eval "$(sh ../scripts/e2e/rig.sh env)"; aoe plugin call ${PLUGIN} ${name} --params "$1"`, "sh",
+    JSON.stringify(params)], { encoding: "utf8" }));
+}
+
+/** The fake Review orchestrator (scripts/e2e/fake_review.py): hold reads no events, so an answer
+ *  stays Undo-able; trust_prompt shows Claude's folder-trust dialog until cleared. */
+export function reviewAgent(control: { hold?: boolean; trust_prompt?: boolean }) {
+  writeFileSync(`${STATE}/review-control.json`, JSON.stringify(control));
 }
 
 /** A line typed to the orchestrator in its own session (aoe send), as the maintainer asks for new work. */
-export function tellOrchestrator(text: string) {
-  const sid = store().orch.session;
+export function tellOrchestrator(text: string, desk: DeskId = "build") {
+  const sid = store(desk).orch.session;
   expect(sid, "the orchestrator has a session").toBeTruthy();
   rigSh(`aoe send ${sid} '${text.replace(/'/g, "'\\''")}'`);
 }
 
-export function item(key: string): Item | undefined {
+export function item(key: string, desk: DeskId = "build"): Item | undefined {
   try {
-    return store().items[key];
+    return store(desk).items[key];
   } catch {
     return undefined; // the worker has not written its store yet
   }
@@ -97,17 +124,116 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   const origin = await signIn(page);
   await page.goto(`${origin}/plugins/${PLUGIN}/${desk}${link ? `?link=${link}` : ""}`);
   const frame = page.frameLocator(`iframe[title="${desk === "build" ? "Build desk" : "Review desk"}"]`);
-  await expect(frame.locator('nav[aria-label="Cards"], main').first()).toBeVisible({ timeout: 30_000 });
+  // the list or the card: on a phone a deep link shows the card alone
+  await expect(frame.locator('nav[aria-label="Cards"], main').filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
   return { frame, errors };
 }
 
 /** Wait for an item to match, reading the worker's store. */
-export async function until(key: string, pred: (it: Item) => boolean, what: string, timeout = 120_000) {
+export async function until(key: string, pred: (it: Item) => boolean, what: string, timeout = 120_000, desk: DeskId = "build") {
   await expect.poll(() => {
-    const it = item(key);
+    const it = item(key, desk);
     return !!it && pred(it);
   }, { message: `${key}: ${what}`, timeout, intervals: [500, 1000, 2000] }).toBe(true);
-  return item(key)!;
+  return item(key, desk)!;
+}
+
+/** The Review desk's item for a PR (or an issue) number. */
+export function reviewItem(n: number): Item | undefined {
+  try {
+    return Object.values(store("review").items).find((it) => it.pr === n || it.issue === n || it.num === n);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The desk page's own frame, for code that runs inside it. */
+export async function deskFrame(page: Page): Promise<Frame> {
+  const own = (f: Frame) => f.url().includes(`/api/plugins/${PLUGIN}/pages/`);
+  await expect.poll(() => page.frames().some(own)).toBe(true);
+  return page.frames().find(own)!;
+}
+
+/**
+ * Click a button of the open card and time, inside the page, how long until the pressed button
+ * shows that it is pending: it spins (aria-busy), or the next state replaced it. A button that
+ * only greys out does not count: the maintainer cannot tell which press is on its way.
+ * Milliseconds. Waits first for a card that just changed to arm its buttons.
+ */
+export async function clickAndTimePending(page: Page, name: string, opts: { double?: boolean; taps?: number } = {}) {
+  const f = await deskFrame(page);
+  return f.evaluate(
+    async ({ name, n }) => {
+      const find = () =>
+        [...document.querySelectorAll("[data-actions] button")].find(
+          (b) => (b.getAttribute("aria-label") || b.textContent || "").trim() === name,
+        ) as HTMLButtonElement | undefined;
+      const pending = (b: HTMLButtonElement) => !b.isConnected || b.getAttribute("aria-busy") === "true";
+      const until = Date.now() + 5000;
+      let btn = find();
+      while ((!btn || pending(btn) || btn.disabled) && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 50));
+        btn = find();
+      }
+      if (!btn) throw new Error(`no button ${name}`);
+      if (pending(btn) || btn.disabled) throw new Error(`${name} is pending or off before the click`);
+      const b = btn;
+      const t0 = performance.now();
+      const done = new Promise<number>((resolve) => {
+        const mo = new MutationObserver(() => {
+          if (pending(b)) {
+            mo.disconnect();
+            resolve(performance.now() - t0);
+          }
+        });
+        mo.observe(document.body, { subtree: true, childList: true, attributes: true });
+        setTimeout(() => resolve(Infinity), 3000);
+      });
+      for (let i = 0; i < n; i++) b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      return done;
+    },
+    { name, n: opts.taps || (opts.double ? 2 : 1) },
+  );
+}
+
+/** A page action sent straight to the dashboard API from the signed-in page, the way the page's
+ *  bridge does, past the page's own guard against a second click. */
+export async function postAction(page: Page, method: string, params: Record<string, unknown>) {
+  return page.evaluate(
+    async ({ plugin, params, method }) => {
+      const r = await fetch(`/api/plugins/${plugin}/action`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ method, params }),
+      });
+      return { status: r.status, body: await r.text() };
+    },
+    { plugin: PLUGIN, params, method },
+  );
+}
+
+/** Save plugin settings as the dashboard's settings page does (PATCH /api/settings, after a
+ *  fresh passphrase); aoe then sends the worker plugin.settings.changed. "" clears a value. */
+export async function setSettings(page: Page, values: Record<string, unknown>) {
+  const passphrase = readFileSync(`${RIG}/passphrase`, "utf8").trim();
+  const r = await page.evaluate(
+    async ({ plugin, values, passphrase }) => {
+      const e = await fetch("/api/login/elevate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passphrase }),
+      });
+      if (!e.ok) return { status: e.status, body: await e.text() };
+      const r = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ [`plugin:${plugin}`]: values }),
+      });
+      return { status: r.status, body: await r.text() };
+    },
+    { plugin: PLUGIN, values, passphrase },
+  );
+  expect(r.status, r.body).toBeLessThan(300);
 }
 
 export async function shot(page: Page, name: string) {
