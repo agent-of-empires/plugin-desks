@@ -10,10 +10,13 @@ with a real `aoe add` and attached (the fake writes the result.json the session 
 for approval get one card asking which to approve, and an issue labelled question gets a drafted
 reply. Each review's result file (a session_file event) becomes a card: the verdict and what it
 rests on, the draft under a fold as it will post, the verdict's button first, Comment and Change
-it. Each answer is carried out after a re-check of the PR's head: a review posted with gh api (its
-text following the reply), Change it redrafted by the session (the desk wrote the answer into its
-folder), a merge with gh pr merge, the picked runs approved, the reply posted; then reported on the
-card's record, the item ended and its session purged.
+it, with "session" set so the answer reaches the session. It stands in for the review session
+too, which the desk relays each answer to: on a verdict button it re-checks the PR's head, posts
+the review itself with gh api (its text following the reply) and writes posted.json, whose link
+the desk reports on the card's record; the orchestrator ends the item on that file. On Change it
+the session redrafts its result.json, the next card. The orchestrator itself merges with gh pr
+merge, approves the picked runs and posts the issue's reply, after the same re-check; each ends
+its item, whose session is then purged.
 
   fake_review.py <state dir> <checkout> [claude's own arguments]
 
@@ -104,6 +107,8 @@ def handle(out):
             desk("review.session.forget", {"session": ev["session"]})
         elif ev.get("type") == "session_file" and ev.get("file") == "result":
             reviewed(ev)
+        elif ev.get("type") == "session_file" and ev.get("file") == "posted" and ev.get("posted"):
+            posted(ev)
     for m in out.get("messages") or []:
         record("message", m)
         desk("review.item.update", {"key": m["key"], "text": f"Noted: {(m.get('text') or '')[:200]}"})
@@ -228,34 +233,48 @@ def carry(a):
     if what == "Change it" or (not what and note):
         return redraft(m, key, n, it, note, a)
     if what in EVENT:
-        return post_review(key, n, it, what, note)
+        return session_posts(key, n, it, what, note, a)
     desk("review.item.update", {"key": key, "card": n, "text": f"Left as it is ({what or 'no button'})."})
 
 
 def report_end(key, n, text, why):
-    desk("review.item.update", {"key": key, "card": n, "text": text})
+    if text:
+        desk("review.item.update", {"key": key, "card": n, "text": text})
     end = desk("review.item.end", {"key": key, "as": "done", "why": why})
     if end.get("ok"):
         handle(events())  # its purge event
 
 
-def post_review(key, n, it, what, note):
-    """Re-check the head the card showed, then post the review as approved, with the reply."""
+def session_posts(key, n, it, what, note, a):
+    """The review session, given the answer the desk relayed (its posting rule): re-check the head
+    the card showed, post the review as approved with the reply, and write posted.json."""
+    if not a.get("relayed"):
+        desk("review.item.update", {"key": key, "card": n, "text": f"Your answer did not reach the session: {a.get('relay')}"})
+        return
     with open(it["result"]) as f:
         res = json.load(f)
+    folder = os.path.dirname(it["result"])
     pr = gh(f"repos/{REPO}/pulls/{it['pr']}") or {}
     if pr.get("state") != "open" or (pr.get("head") or {}).get("sha") != res["head"]:
-        desk("review.item.update", {"key": key, "card": n, "text": "The PR moved since the card; reviewing again."})
+        write_json(os.path.join(folder, "question.json"), {"questions": [{"header": "Head moved", "question": "The PR moved since the card; review it again?",
+                                                                           "options": [{"label": "Review again"}, {"label": "Leave it"}]}]})
         return
     body = res["draft"] + (f"\n\nAdjusted to your reply: {note}" if note else "")
     out = gh("-X", "POST", f"repos/{REPO}/pulls/{it['pr']}/reviews",
              body={"event": EVENT[what], "body": body, "commit_id": res["head"]})
     if not out:
-        desk("review.item.update", {"key": key, "card": n, "text": "GitHub refused the review; nothing posted."})
+        desk("review.item.update", {"key": key, "card": n, "text": "GitHub refused the session's review; nothing posted."})
         return
     adj = ", adjusted to your reply" if note else ""
-    report_end(key, n, f"Posted the {what.lower()} review at {res['head'][:7]}{adj}.",
-               f"Posted a {what.lower()} review on #{it['pr']}{adj}")
+    write_json(os.path.join(folder, "posted.json"), {"posted": [{"what": f"PR #{it['pr']} {what.lower()} review{adj}", "url": out["html_url"]}]})
+
+
+def posted(ev):
+    """The session posted what the answer approved (the desk put its link on the card's record):
+    the item is done."""
+    it = mine()["items"].get(ev.get("key") or "")
+    if it and it.get("session") == ev.get("session"):
+        report_end(ev["key"], None, None, "Posted " + "; ".join(x["what"] for x in ev["posted"]))
 
 
 def redraft(m, key, n, it, note, a):

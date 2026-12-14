@@ -27,7 +27,7 @@ export type Item = {
   card?: { n: number; body?: string; buttons?: { label: string }[]; questions?: { header: string }[] } | null;
   answer?: Record<string, unknown> | null;
   feed?: { by: "you" | "orch"; text: string; card?: number }[];
-  history?: { n: number; closed: string; answer?: { button?: string; text?: string }; reports?: { text: string }[] }[];
+  history?: { n: number; closed: string; session?: string; answer?: { button?: string; text?: string }; reports?: { text: string }[] }[];
 };
 
 /** Every GitHub write the fake gh recorded, oldest first. */

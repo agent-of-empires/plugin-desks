@@ -167,7 +167,9 @@ def write(method, p, body):
             pr = data["repos"][repo]["pulls"].get(rest.split("/")[1]) or not_found(p)
             if pr["state"] != "open":
                 fail(f"gh: Unprocessable Entity: pull request #{pr['number']} is closed (HTTP 422)")
-            out = {"id": len(pr["reviews"]) + 900 + pr["number"] * 10, "user": {"login": data["me"], "type": "User"},
+            rid = len(pr["reviews"]) + 900 + pr["number"] * 10
+            out = {"id": rid, "user": {"login": data["me"], "type": "User"},
+                   "html_url": f"https://github.com/{repo}/pull/{pr['number']}#pullrequestreview-{rid}",
                    "state": {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}.get((body or {}).get("event"), "COMMENTED"),
                    "body": (body or {}).get("body") or "", "commit_id": (body or {}).get("commit_id") or pr["head"]["sha"],
                    "submitted_at": now()}
@@ -177,8 +179,9 @@ def write(method, p, body):
             r = data["repos"][repo]
             if n not in r["issues"] and n not in r["pulls"]:
                 not_found(p)
-            out = {"id": 5000 + sum(len(v) for v in r["comments"].values()), "user": {"login": data["me"], "type": "User"},
-                   "body": (body or {}).get("body") or "", "created_at": now()}
+            cid = 5000 + sum(len(v) for v in r["comments"].values())
+            out = {"id": cid, "user": {"login": data["me"], "type": "User"}, "body": (body or {}).get("body") or "",
+                   "html_url": f"https://github.com/{repo}/issues/{n}#issuecomment-{cid}", "created_at": now()}
             r["comments"].setdefault(n, []).append(out)
         elif method == "PATCH" and re.fullmatch(r"issues/\d+", rest):
             iss = data["repos"][repo]["issues"].get(rest.split("/")[1]) or not_found(p)

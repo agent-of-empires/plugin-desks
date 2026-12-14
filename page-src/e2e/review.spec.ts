@@ -1,8 +1,10 @@
 // End to end on a real aoe, desktop, the Review desk: turned on in the plugin's settings, its
 // orchestrator (scripts/e2e/fake_review.py) finds the open PRs with gh, starts a real review
 // session for each one to review and writes a card from the session's result file. Every answer
-// is then carried out by the orchestrator itself, after a re-check, with gh: the fake gh's write
-// log is the record of what reached GitHub. The desk writes nothing to GitHub.
+// relayed to the card's session: the review session posts what the answer approved itself, after
+// a re-check of the head, and writes posted.json, whose link the desk reports on the card's
+// record; the orchestrator merges, approves runs and posts its own drafts. The fake gh's write log
+// is the record of what reached GitHub. The desk writes nothing to GitHub.
 //
 // What the maintainer sees after a click: the pressed button spins at once and the others go
 // inert; the answer shows as sent, with Undo, until the orchestrator reads it; then the card
@@ -108,11 +110,15 @@ test("approve: the recommended button first and filled, pending at once; a doubl
   expect(posted[0].body).toMatchObject({ event: "APPROVE", body: draft(11), commit_id: expect.stringMatching(/^a0011a0/) });
   expect(readAnswers(key), "one answer for a double click").toHaveLength(1);
   expect(it.history?.at(-1)).toMatchObject({ n: 1, closed: "answered", answer: { button: "Approve" } });
-  expect(it.history?.at(-1)?.reports?.map((r) => r.text)).toEqual(["Posted the approve review at a0011a0."]);
+  // the session posted it and named the link in posted.json: the desk's report on the card
+  expect(it.history?.at(-1)?.reports?.map((r) => r.text)).toEqual([
+    `Posted: [PR #11 approve review](https://github.com/acme/widgets/pull/11#pullrequestreview-1010)`]);
+  expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/posted.json`, "utf8")).toContain("pullrequestreview-1010");
   // the done card, opened again, offers nothing to press
   await onCard(page, 11);
   await expect(actions(frame)).toHaveCount(0);
-  await expect(main(frame)).toContainText("Posted the approve review at a0011a0.");
+  // the page shows a link inert, its target as the tooltip
+  await expect(main(frame).locator('[title="https://github.com/acme/widgets/pull/11#pullrequestreview-1010"]').first()).toHaveText("PR #11 approve review");
   await shot(page, "review-1-done");
 
   // a card whose review asks for changes: that is its filled button, and it posts as such
@@ -201,7 +207,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
   expect(String(posted[0].body!.body)).toBe(`${draft(14)}\n\nAdjusted to your reply: ${REPLY}`);
   expect(it.result).toContain("adjusted to your reply");
   await onCard(page, 14);
-  await expect(main(frame)).toContainText("Posted the approve review at a0014a0, adjusted to your reply.");
+  await expect(main(frame)).toContainText("PR #14 approve review, adjusted to your reply");
   expect(errors).toEqual([]);
 });
 
