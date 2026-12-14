@@ -1,7 +1,7 @@
 // The list beside the open card, the top bar, the warnings and the Instructions view, on a
 // desktop.
 import { expect, test } from "@playwright/test";
-import { FULL } from "../harness/fixtures";
+import { FULL, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, open, opened } from "./harness";
 
 test("the list sits beside the open card", async ({ page }) => {
@@ -121,4 +121,14 @@ test("Instructions: the text, History with a version's change, Restore", async (
   // back to the cards
   await frame.getByRole("button", { name: "Instructions" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
+});
+
+test("warnings: the orchestrator stalled on a usage limit, with Open session", async ({ page }) => {
+  const payload = payloadFor("desk");
+  payload.orch = { ...payload.orch, stall: { kind: "quota", line: "You can't use your Claude subscription with this tool right now.", at: "2026-12-10T13:59:00Z" } };
+  const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
+  const w = frame.getByRole("region", { name: "Warnings" });
+  await expect(w).toContainText("Orchestrator stalled on a usage or billing limit");
+  await w.getByRole("button", { name: "Open session" }).click();
+  await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });

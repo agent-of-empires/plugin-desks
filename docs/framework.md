@@ -97,6 +97,17 @@ PR is read no more; a failed read is logged on the item (`watch.error`) and trie
 turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, at,
 error?}`, which the card's header shows in a line.
 
+**Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
+and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
+<profile>] session capture <id> -n 30 --strip-ansi`) and looks at the last 15 lines that are not
+blank for a refusal of billing, quota or rate (kind `quota`: "can't use your Claude subscription",
+a usage limit, a low credit balance, an API error with 429) or an API error (kind `error`:
+overloaded, 5xx, timeouts, a dropped stream). A new one is a `session_stalled` event `{key,
+session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
+twice, and Running clears it. The orchestrator's own pane is read the same way when its status
+changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
+(`orch.stall {kind, line, at}`), shown as a warning with Open session until it runs again.
+
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what

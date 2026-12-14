@@ -125,7 +125,7 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -224,6 +224,9 @@ listings, long files in parts) and to read the brief once.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed.
+- **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
+  quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
+  page shows a warning with Open session.
 - **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a merge or a close; a failure, a change request, a merge or a close

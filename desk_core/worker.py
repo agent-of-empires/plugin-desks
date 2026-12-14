@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, media, rules, watch
+from . import commands, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -159,6 +159,7 @@ class Worker:
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
+        self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.orch = self.make_orch()
 
     @property
@@ -426,7 +427,7 @@ class Worker:
         elif method == "session.status.changed":
             sid, to = params.get("session_id"), params.get("to")
             if sid and sid == self.store.data["orch"]["session"]:
-                self.orch.on_status(to)
+                self.orch_status(to)
                 self.save()
                 self.push()
             elif sid:
@@ -728,6 +729,9 @@ class Worker:
                "layout": data["listLayout"],
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
+        st = data.get("orchStall")
+        if st and st.get("session") == data["orch"]["session"]:
+            extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
@@ -824,13 +828,60 @@ class Worker:
             return
         s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
+            s.pop("stall", None)  # working again
             return
         self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
         self.event(ev, wake=status != "Idle")
+        if status != "Stopped":
+            self.check_stall(sid)
         self.save()
+
+    def orch_status(self, status):
+        """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane for a stall."""
+        self.orch.on_status(status)
+        if status == self.orch_seen_status:
+            return
+        self.orch_seen_status = status
+        if status in ("Idle", "Waiting", "Error"):
+            self.check_stall(self.store.data["orch"]["session"], orch=True)
+        else:
+            self.store.data["orchStall"] = None
+
+    def check_stall(self, sid, orch=False):
+        """Stall alerts: the bottom of a stopped session's pane, read for a quota or API error. A new one
+        is a session_stalled event that wakes the orchestrator; the orchestrator's own is shown on the
+        page instead, since a stalled orchestrator reads no events."""
+        rec = None if orch else self.store.data["sessions"].get(sid)
+        if not sid or (not orch and rec is None):
+            return
+        prof = (self.cfg.get("profile") or "") if orch else self.profile_of(sid)
+        code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,
+                                        "-n", str(stall.CAPTURE_LINES), "--strip-ansi"], timeout=20)
+        if code != 0:
+            return
+        hit = stall.scan(out)
+        old = (self.store.data.get("orchStall") if orch else rec.get("stall")) or {}
+        if orch and old.get("session") != sid:
+            old = {}
+        if not hit:
+            if orch:
+                self.store.data["orchStall"] = None
+            else:
+                rec.pop("stall", None)
+            return
+        if (old.get("kind"), old.get("line")) == (hit["kind"], hit["line"]):
+            return  # told already
+        at = iso(now())
+        if orch:
+            self.store.data["orchStall"] = {"session": sid, **hit, "at": at}
+            log(f"orchestrator stalled ({hit['kind']}): {hit['line']}")
+            return
+        rec["stall"] = {**hit, "at": at}
+        self.event({"type": "session_stalled", "key": rec.get("key"), "session": sid, "stall": hit["kind"], "line": hit["line"],
+                    "capture": f"aoe {self.spflag(sid)}session capture {sid} -n 40 --strip-ansi"}, urgent=True)
 
     def refresh(self, force):
         """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
@@ -851,6 +902,11 @@ class Worker:
             log(f"gh api rate_limit: {short_reason(e)}")
         self.orch.ensure()
         self.sync_sessions()
+        for sid, s in list(self.store.data["sessions"].items()):  # one that stopped on an error before
+            if s.get("lastStatus") in ("Idle", "Waiting", "Error"):
+                self.check_stall(sid)
+        if self.orch_seen_status in ("Idle", "Waiting", "Error"):
+            self.check_stall(self.store.data["orch"]["session"], orch=True)
         self.prune()
         if not self.setting_up():
             self.orch.refresh()
@@ -1053,7 +1109,7 @@ class Worker:
             if sid in data["sessions"] and s.get("status"):
                 self.session_status(sid, s["status"], s)
             if sid and sid == o["session"] and s.get("status"):
-                self.orch.on_status(s["status"])
+                self.orch_status(s["status"])
         self.forget_gone(sessions, listed_then)
 
     def forget_gone(self, sessions, listed_then):
@@ -1083,7 +1139,7 @@ class Worker:
                                     "sessions": set(self.store.data["sessions"])})
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
         if row and row.get("status"):
-            self.orch.on_status(row["status"])
+            self.orch_status(row["status"])
 
     def gone(self, sid, how, trashed=False):
         """A session left aoe's listing or its trash. A trashed one is kept in "trashed" until

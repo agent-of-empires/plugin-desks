@@ -47,6 +47,22 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 4,
       alert: true,
     });
+  const stall = p?.orch?.stall;
+  if (stall && p?.orch?.session) {
+    const sid = p.orch.session;
+    out.push({
+      key: `stall:${sid}:${stall.line}`,
+      text: stall.kind === "quota" ? "Orchestrator stalled on a usage or billing limit" : "Orchestrator stalled on an error",
+      detail: `Its pane shows: “${stall.line}”. It reads no events until it works again; ${
+        stall.kind === "quota"
+          ? "check the harness's subscription or usage, or wait for the limit to reset, then send it a line."
+          : "open its session and retry the turn."
+      }`,
+      severity: 4,
+      alert: true,
+      action: { label: "Open session", onClick: () => d.openSession(sid) },
+    });
+  }
   const q = p?.status?.github;
   if (q)
     out.push({

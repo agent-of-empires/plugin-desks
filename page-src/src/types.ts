@@ -211,6 +211,8 @@ export interface Orch {
   blocked?: boolean;
   /** Fresh orchestrator: the session hands over, then a new one starts */
   fresh?: { state: "handover" | "starting"; at: string } | null;
+  /** its pane shows a billing, quota or API error it stopped on (stall alerts) */
+  stall?: { kind: "quota" | "error"; line: string; at?: string } | null;
 }
 
 export interface DeskSession {

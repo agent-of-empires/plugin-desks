@@ -60,6 +60,7 @@ class Case(unittest.TestCase):
         self.aoe = {}
         self.aoe_calls = []
         self.aoe_status = {}  # session id -> aoe session show's status
+        self.panes = {}  # session id -> what aoe session capture prints
         self.w.run_aoe = lambda args, timeout=60: Case.fake_aoe(self, args, timeout)
 
     def fake_aoe(self, args, timeout=60):
@@ -70,6 +71,9 @@ class Case(unittest.TestCase):
                                               for n in names) + f"\nTotal: {len(names)} profiles\n", ""
         if args[0] == "-p" and args[1] not in self.aoe:
             return 1, "", f"Error: profile '{args[1]}' does not exist"
+        if "capture" in args:
+            sid = args[args.index("capture") + 1]
+            return (0, self.panes[sid], "") if sid in self.panes else (1, "", "Error: session not found")
         if args[0] == "-p" and args[2:4] == ["list", "--json"]:
             return 0, json.dumps(self.aoe[args[1]]), ""
         if args[0] == "-p" and args[2:4] == ["session", "show"]:
