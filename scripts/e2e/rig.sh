@@ -63,10 +63,26 @@ fetch_aoe() {
 
 down() {
   [ -d "$RIG/home" ] || return 0
-  ( rig_env; aoe serve --stop >/dev/null 2>&1 || true )
+  # the fakes first: an aoe call from one after the daemon stops starts a core-only daemon of its
+  # own, which outlives the stop and would run a second worker in the next rig
   pkill -f "fake_claude.py $STATE" 2>/dev/null || true
   pkill -f "fake_review.py $STATE" 2>/dev/null || true
+  ( rig_env; aoe serve --stop >/dev/null 2>&1 || true )
   [ -S "$RIG/tmux/aoe.sock" ] && ( rig_env; tmux -S "$AOE_TMUX_SOCKET" kill-server 2>/dev/null || true )
+  # anything still running in the rig's environment (such a daemon, its worker, a pane), by the
+  # tmux socket only the rig's processes carry, except this script and its caller (a shell that
+  # ran `eval "$(rig.sh env)"`); Linux only
+  [ -d /proc/self ] || return 0
+  for _ in 1 2 3; do
+    left=$(for p in /proc/[0-9]*; do
+      n=${p#/proc/}
+      if [ "$n" = $$ ] || [ "$n" = "$PPID" ]; then continue; fi
+      if grep -qzx "AOE_TMUX_SOCKET=$RIG/tmux/aoe.sock" "$p/environ" 2>/dev/null; then echo "$n"; fi
+    done)
+    [ -n "$left" ] || return 0
+    kill -9 $left 2>/dev/null || true
+    sleep 1
+  done
   return 0
 }
 
