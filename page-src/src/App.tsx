@@ -121,7 +121,7 @@ export default function App({ store }: { store: DeskStore }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      // Ctrl/Cmd+Enter, from the note box or anywhere on the card, presses the primary button:
+      // Ctrl/Cmd+Enter, from the reply box or anywhere on the card, presses the filled button:
       // whatever the card recommends, never a fixed Approve
       if (
         e.key === "Enter" &&

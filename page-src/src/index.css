@@ -113,8 +113,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* an app shell: the page never scrolls, its panes do. The frame's size is all it follows: an
-     on-screen keyboard resizes aoe's window, which the frame cannot see, so a phone types its
-     note in a sheet at the top (components/NoteSheet.tsx). */
+     on-screen keyboard resizes aoe's window, which the frame cannot see, so a phone's focused
+     field scrolls to the top of its pane (usePhone.ts lift). */
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;

@@ -1,26 +1,23 @@
-// The desk as an external store: bridge pushes, polling, the focus action and decisions all go
+// The desk as an external store: bridge pushes, polling, the focus action and answers all go
 // through dispatch, so side effects follow state changes without React effects.
 import { errText, type Bridge } from "./bridge";
 import {
+  answerParams,
   arr,
-  BRING_BACK,
-  btnId,
-  BUSY,
-  decideParams,
-  entries,
+  draftKey,
   fullOf,
   initialState,
   INSTRUCTIONS,
+  MESSAGE_MAX,
+  msgKey,
   pageEntries,
   reducer,
-  seenOf,
   selOf,
-  UNDO,
   type Action,
   type DeskState,
   type GroupName,
 } from "./model";
-import type { CardAction, Context, Item } from "./types";
+import type { Context, Item } from "./types";
 
 export const POLL_MS = 3000;
 export const NOT_PUBLISHED =
@@ -33,12 +30,12 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
-  /** a card's button, as the payload lists it */
-  decide(key: string, b: CardAction): Promise<void>;
-  /** Undo a queued decision, or Bring back a set aside item */
-  undo(key: string, action: typeof UNDO | typeof BRING_BACK): Promise<void>;
-  /** the New work box: true once the worker took it */
-  intake(text: string): Promise<boolean>;
+  /** answer the item's card: a button's label, or none for Submit and Send */
+  answer(key: string, button?: string): Promise<void>;
+  /** take back an answer the orchestrator has not read yet */
+  undo(key: string): Promise<void>;
+  /** send a message box's text to the orchestrator: about an item, or with no key the desk */
+  message(key?: string): Promise<void>;
   openSession(id: string): void;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
@@ -105,14 +102,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     state = next;
     for (const fn of subs) fn();
     syncFocus();
-    if (Object.values(state.busy).some((b) => b.loading)) queueMicrotask(clearLoaded);
-  };
-
-  // a click made before its full card was here was ignored; once the card is here its button
-  // reads as itself again, for a click on what is now on screen
-  const clearLoaded = () => {
-    for (const [k, b] of Object.entries(state.busy))
-      if (b.loading && fullOf(state, k)) dispatch({ type: "busy", key: k, busy: null });
   };
 
   const poll = async () => {
@@ -128,8 +117,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
-  // a click's effect arrives in a push the page has to read: after one, read quickly until the
-  // item settles (busy cleared and not queued or working), then back to the slow poll
+  // a click's effect arrives in a push the page has to read: after one, read quickly until it
+  // settles, then back to the slow poll
   const FOLLOW = [150, 300, 500, 800, 1200];
   const following = new Set<string>();
   const follow = async (key: string, settled: () => boolean, maxMs = 60_000) => {
@@ -146,28 +135,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       following.delete(key);
     }
   };
-  const cardSettled = (key: string) => () => {
-    if (state.busy[key]) return false;
-    const c = arr(state.payload?.items).find((x) => x.key === key);
-    return !c || !BUSY.includes(c.state || "open");
-  };
+  const summary = (key: string) => arr(state.payload?.items).find((c) => c.key === key) || null;
 
-  // an item, or a row the page made of a skip or a session at work
-  const summary = (key: string) =>
-    arr(state.payload?.items).find((c) => c.key === key) || entries(state.payload).find((e) => e.key === key)?.item || null;
-
-  const send = async (key: string, params: Record<string, unknown>, pressed: string) => {
+  // an answer or Undo: busy until a push shows the item moved on (or the worker refused)
+  const send = async (key: string, method: string, params: Record<string, unknown>, pressed: string) => {
     const c = summary(key);
     dispatch({ type: "busy", key, busy: { state: c?.state, updatedAt: c?.updatedAt, at: Date.now(), action: pressed } });
     try {
-      await act("decide", params);
-      dispatch({ type: "sent", key, action: String(params.action) });
+      await act(method, params);
     } catch (e) {
       dispatch({ type: "busy", key, busy: null });
       dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
       return;
     }
-    follow(key, cardSettled(key));
+    follow(key, () => !state.busy[key]);
   };
 
   return {
@@ -200,50 +181,39 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         clearInterval(timer);
       };
     },
-    async decide(key, b) {
-      const sum = summary(key);
-      if (!sum || (state.busy[key] && !state.busy[key].loading) || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
+    async answer(key, button) {
       const it = fullOf(state, key);
-      // nothing acts unseen: a click before the full card is here is ignored, and its button
-      // says the card is loading
-      if (!it) {
-        dispatch({ type: "busy", key, busy: { state: sum.state, updatedAt: sum.updatedAt, at: Date.now(), action: btnId(b), loading: true } });
-        void catchUp(key);
-        return;
-      }
-      const r = decideParams(it, b, state.notes[key] || "", state.ticks, state.switches[key] || {}, state.forms);
-      if ("msg" in r) {
-        dispatch({ type: "msg", key, text: r.msg });
-        // a note it needs: the note box opens (under the card's buttons)
-        if (r.note) {
-          dispatch({ type: "toggle", key: `${key}:note`, open: true });
-          setTimeout(() => document.querySelector<HTMLTextAreaElement>(`textarea[data-note="${CSS.escape(key)}"]`)?.focus(), 0);
-        }
-        return;
-      }
-      await send(key, { ...r.params }, btnId(b));
-    },
-    async undo(key, action) {
-      const it = fullOf(state, key) || summary(key);
       if (!it || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      await send(key, { key, action, reason: "", seen: seenOf(it) }, action);
-    },
-    async intake(text) {
-      const key = "intake";
-      if (state.busy[key] || isReadOnly(state) || !text.trim()) return false;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now(), action: key } });
-      try {
-        await act("intake", { text });
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return false;
+      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button);
+      if ("msg" in r) {
+        dispatch({ type: "msg", key, text: r.msg });
+        return;
       }
-      follow(key, () => !state.busy[key], 15_000);
-      return true;
+      await send(key, "answer", r.params, button ?? "submit");
+    },
+    async undo(key) {
+      if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      await send(key, "undo", { key }, "undo");
+    },
+    async message(key) {
+      const k = msgKey(key);
+      const text = (state.drafts[k] || "").trim().slice(0, MESSAGE_MAX);
+      if (!text || state.busy[k] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key: k, text: null });
+      dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "message" } });
+      const rev = state.lastRev;
+      try {
+        await act("message", key ? { key, text } : { text });
+      } catch (e) {
+        dispatch({ type: "busy", key: k, busy: null });
+        dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      dispatch({ type: "busy", key: k, busy: null });
+      dispatch({ type: "draft", key: k, text: "" });
+      follow(k, () => state.lastRev !== rev, 15_000);
     },
     async retryOrch() {
       const key = "retry";

@@ -1,20 +1,7 @@
-// What the page knows about the desk, from the payload alone: groups, rows, the selection, the
-// buttons a card offers and the params of a click. No desk's own words live here; they come in
-// payload.desk and on each card.
-import type {
-  CardAction,
-  Decision,
-  DeskOffBody,
-  DeskSession,
-  FormAnswer,
-  Item,
-  MediaItem,
-  Payload,
-  PayloadCtx,
-  RulesVersion,
-  Skip,
-  Tone,
-} from "./types";
+// What the page knows about the desk, from the payload alone: groups, rows, the selection and
+// the params of an answer. No desk's own words live here; they come in payload.desk and on
+// each card.
+import type { DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -23,8 +10,6 @@ export const HOME = "home";
 export const arr = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : []);
 
 export const repoName = (repo?: string) => String(repo || "").split("/").pop() || "";
-export const repos = (p: Payload | null) => arr(p?.ctx?.repos);
-export const multiRepo = (p: Payload | null) => repos(p).length > 1;
 
 /** An item's deep link: its key with "/" and "#" as "~" (desk_core/slots.py link_value), so
  *  "acme/widgets#17" links as "acme~widgets~17" and w12 as itself. */
@@ -87,132 +72,58 @@ export const deskTitle = (p: Payload | null) => p?.desk?.title || "Desk";
 export const stagesOf = (p: Payload | null) => arr(p?.desk?.stages);
 export const stageLabel = (p: Payload | null, id?: string) =>
   (id && stagesOf(p).find((s) => s.id === id)?.label) || id || "";
-export const kindLabel = (p: Payload | null, kind?: string) => (kind && p?.desk?.kinds?.[kind]?.label) || kind || "";
-
-/** Which card of its kind this is on the item: a plan sent back and written again is round 2. */
-export const roundOf = (history: { kind?: string }[] | undefined, kind?: string, upto?: number) =>
-  arr(history).slice(0, upto).filter((h) => h.kind === kind).length + 1;
-
-/** A card kind's label with its round from the second on ("Plan 2"). */
-export const kindRound = (p: Payload | null, kind: string | undefined, round: number) =>
-  `${kindLabel(p, kind)}${round > 1 ? ` ${round}` : ""}`;
-
-/** The header's stage words: the stage once, then the card's kind only when it says something
- *  else ("Build · Decision"); the round goes on whichever names the card. */
-export function stageWords(p: Payload | null, item: Item): { stage: string; kind: string } {
-  const stage = stageLabel(p, item.stage);
-  const k = item.card?.kind;
-  if (!k) return { stage, kind: "" };
-  const kind = kindRound(p, k, roundOf(item.history, k));
-  return kindLabel(p, k) === stage || !stage ? { stage: kind, kind: "" } : { stage, kind };
-}
-
-/** An action id as words, for a decision whose button the payload no longer lists. */
-export const humanize = (a?: string) => {
-  const t = String(a || "").replace(/_/g, " ").trim();
-  return t ? t[0].toUpperCase() + t.slice(1) : "";
-};
-
-/** What a decision did, in the card's own button words when it still lists them. */
-export function did(d: Decision | undefined, actions: CardAction[] = []) {
-  if (!d?.action) return "";
-  const b = actions.find((x) => x.action === d.action && !x.choice) || actions.find((x) => x.action === d.action);
-  const label = d.label || (b && !b.choice ? b.label : humanize(d.action));
-  return d.choice ? `${label}: ${d.choice}` : label;
-}
 
 /** The item's title, or its key when it has none. */
 export const titleOf = (it: Item) => String(it.title || "").trim() || it.key;
 
-/** "widgets#17", "#17", the desk's own word (ref) or the key: how a row names its item. */
+/** "widgets#17", or the key: how a row names its item. */
 export function refOf(it: Item) {
-  if (it.ref) return it.ref;
   if (it.num === undefined || it.num === null || it.num === "") return it.key;
-  const r = repoName(it.repo);
-  return `${r}#${it.num}`;
+  return `${repoName(it.repo)}#${it.num}`;
 }
+
+/** The state in a word, for the card's header. */
+export const STATE_WORD: Record<string, string> = {
+  open: "Needs you",
+  answered: "Sent",
+  active: "In progress",
+  done: "Done",
+  dropped: "Dropped",
+};
 
 // ---- groups --------------------------------------------------------------------------------
 
-export type GroupName = "need" | "task" | "wait" | "done";
+export type GroupName = "need" | "wait" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
-  { name: "task", label: "Your tasks" },
   { name: "wait", label: "In progress" },
   { name: "done", label: "Done" },
 ];
 export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true };
 
-export const NEED_STATES = ["open", "failed"];
 export const ENDED = ["done", "dropped"];
-export const BUSY = ["decided", "working"];
-export const SET_ASIDE = "set_aside";
-
-/** A card only the maintainer can act on (sign in, push from a laptop): Your tasks, not Needs you. */
-export const TASK = "task";
 
 export function groupOf(it: Item): GroupName {
-  if (it.group === "need" || it.group === "task" || it.group === "wait" || it.group === "done") return it.group;
   const st = it.state || "open";
-  if (NEED_STATES.includes(st)) return it.card?.kind === TASK ? "task" : "need";
+  if (st === "open") return "need";
   if (ENDED.includes(st)) return "done";
   return "wait";
 }
 
-/** One row: an item, its group, and in In progress its subgroup (a stage id, or set_aside). A
- *  session at work with no card yet (run) and an item the orchestrator skipped (skip) get rows
- *  too, made into items here. */
+/** One row: an item, its group, and in In progress its stage. */
 export interface Entry {
   key: string;
   group: GroupName;
   sub?: string;
   item: Item;
-  run?: DeskSession;
-  skip?: Skip;
 }
 
-export const runKey = (x: DeskSession) => `run:${x.id}`;
-
-/** Sessions at work whose item has no card on the list yet. */
-export function runsOf(p: Payload | null): DeskSession[] {
-  const live = new Set(arr(p?.items).filter((it) => !ENDED.includes(it.state || "open")).map((it) => it.key));
-  return arr(p?.sessions).filter((x) => x && x.pending && !x.retired && !x.awaitingRemoval && !(x.key && live.has(x.key)));
-}
-
-const runItem = (x: DeskSession): Item => ({
-  key: runKey(x),
-  title: (x.item && !/^#\d+$/.test(x.item) ? x.item : "") || x.title || "Session",
-  repo: x.repo,
-  num: x.num,
-  author: x.author,
-  state: "active",
-  session: x.id,
-  note: `${x.since ? `Started ${clock(x.since)}. ` : ""}No card yet.`,
-  chip: { label: "at work", tone: "warn", spin: true },
-  status: { tone: "info", title: "At work", text: `${x.since ? `Started ${clock(x.since)}. ` : ""}No card yet.` },
-});
-
-const skipItem = (p: Payload | null, k: Skip): Item => ({
-  key: k.key,
-  title: `${p?.desk?.skips?.[k.kind] || humanize(k.kind)} not looked at`,
-  repo: k.repo,
-  num: k.num,
-  url: k.kind === "issue" ? `https://github.com/${k.repo}/issues/${k.num}` : `https://github.com/${k.repo}/pull/${k.num}`,
-  state: "done",
-  note: k.reason || "",
-  chip: { label: "not looked at", tone: "quiet" },
-  status: { tone: "info", title: "Not looked at", text: k.reason || undefined },
-});
-
-/** In progress subgroups in the desk's stage order, then any stage it did not list, set aside last. */
+/** In progress subgroups in the desk's stage order, then any stage it did not list. */
 export function subgroups(p: Payload | null): { id: string; label: string }[] {
-  const wait = arr(p?.items).filter((it) => groupOf(it) === "wait");
-  const used = new Set(wait.map((it) => (it.state === SET_ASIDE ? SET_ASIDE : it.stage || "")));
+  const used = new Set(arr(p?.items).filter((it) => groupOf(it) === "wait").map((it) => it.stage || ""));
   const out = stagesOf(p).filter((s) => used.has(s.id));
   const known = new Set(out.map((s) => s.id));
-  if (runsOf(p).length) used.add("");
-  for (const id of used) if (id !== SET_ASIDE && !known.has(id)) out.push({ id, label: id || "" });
-  if (used.has(SET_ASIDE)) out.push({ id: SET_ASIDE, label: "Set aside" });
+  for (const id of used) if (!known.has(id)) out.push({ id, label: id });
   return out;
 }
 
@@ -224,29 +135,18 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
   for (const { name } of GROUPS) {
     if (folded?.[name]) continue;
     const mine = items.filter((it) => groupOf(it) === name);
-    if (name === "done") {
-      out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
-      for (const k of arr(p?.skips)) if (k && k.key) out.push({ key: k.key, group: name, item: skipItem(p, k), skip: k });
-      continue;
-    }
     if (name !== "wait") {
       out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
       continue;
     }
-    for (const x of runsOf(p)) out.push({ key: runKey(x), group: name, sub: "", item: runItem(x), run: x });
-    for (const sg of subgroups(p)) {
-      for (const item of mine) {
-        const sub = item.state === SET_ASIDE ? SET_ASIDE : item.stage || "";
-        if (sub === sg.id) out.push({ key: item.key, group: name, sub, item });
-      }
-    }
+    for (const sg of subgroups(p))
+      for (const item of mine) if ((item.stage || "") === sg.id) out.push({ key: item.key, group: name, sub: sg.id, item });
   }
   return out;
 }
 
 export interface Groups {
   need: Item[];
-  task: Item[];
   wait: Item[];
   done: Item[];
 }
@@ -254,7 +154,7 @@ export interface Groups {
 export function groups(p: Payload | null): Groups {
   const e = entries(p);
   const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
-  return { need: of("need"), task: of("task"), wait: of("wait"), done: of("done") };
+  return { need: of("need"), wait: of("wait"), done: of("done") };
 }
 
 export interface Sel {
@@ -263,8 +163,8 @@ export interface Sel {
   entry: Entry | null;
 }
 
-/** The shown row. An item picked from Needs you is the queue's: once it leaves Needs you (a
- *  decision moves it on), the item at the same position there is shown. One picked from another
+/** The shown row. An item picked from Needs you is the queue's: once it leaves Needs you (an
+ *  answer moves it on), the item at the same position there is shown. One picked from another
  *  group stays shown wherever it moves. With nothing picked, the first that needs you; with
  *  nothing that needs you, the home. */
 export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = true): Sel {
@@ -281,70 +181,21 @@ export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = t
   return home;
 }
 
-// ---- a card's buttons --------------------------------------------------------------------------
-
-export type Intent = Tone;
-
-/** A button's id: its action, and its choice or variant when it has one. */
-export const btnId = (b: { action: string; choice?: string; variant?: string }) =>
-  b.choice ? `${b.action}:${b.choice}` : b.variant ? `${b.action}~${b.variant}` : b.action;
-
-/** The recommended button: the rec action (for a choice action, the button of the picked
- *  choice), filled and first. null when the card recommends none it offers. */
-export function primaryOf(it: Item | null): CardAction | null {
-  // a card offers buttons only in the states its desk offers them in; queued and ended ones none
-  if (!it || ENDED.includes(it.state || "open") || BUSY.includes(it.state || "open")) return null;
-  const acts = arr(it.card?.actions);
-  const rec = it.rec;
-  if (!rec) return null;
-  const same = acts.filter((a) => a.action === rec && !a.variant);
-  if (!same.length) return null;
-  const picked = arr(it.card?.choices).find((c) => c.pick);
-  return same.find((a) => a.choice && a.choice === picked?.id) || same[0];
-}
-
-/** The card's buttons, the recommended one first. */
-export function ordered(it: Item | null): CardAction[] {
-  const acts = arr(it?.card?.actions);
-  const p = primaryOf(it);
-  return p ? [p, ...acts.filter((a) => a !== p)] : acts;
-}
-
-/** Which version of the card the click came from: the worker refuses it if the card changed. */
-export const seenOf = (it: Item) => ({ updatedAt: it.updatedAt || "", head7: it.head7 || "" });
-
-/** The ticked rows: what the maintainer set, else the card's own `on`. */
-export function tickedOf(it: Item, ticks: Record<string, string[]>): string[] {
-  const all = arr(it.card?.ticks);
-  const set = ticks[it.key];
-  return all.filter((t) => (set ? set.includes(t.id) : !!t.on)).map((t) => t.id);
-}
-
-/** "a", "a and b", "a, b and c". */
-export const names = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
-
-/** A button as the ticks stand: its label filled in ("Approve and dismiss bob's review"), and
- *  whether it shows and acts. */
-export function tickedButton(it: Item, b: CardAction, ticks: Record<string, string[]>): { label: string; show: boolean; ok: boolean } {
-  if (!b.ticks) return { label: b.label, show: true, ok: true };
-  const on = tickedOf(it, ticks);
-  const all = arr(it.card?.ticks);
-  const nm = on.map((id) => all.find((t) => t.id === id)?.name || id);
-  const fill = (t: string) =>
-    t.replace(/\{label\}/g, b.label).replace(/\{names\}/g, names(nm)).replace(/\{n\}/g, String(on.length)).replace(/\{s\}/g, on.length === 1 ? "" : "s");
-  const w = b.ticked || {};
-  if (!on.length) {
-    if (w.hide) return { label: b.label, show: false, ok: false };
-    return { label: w.none ? fill(w.none) : b.label, show: true, ok: b.ticks !== "required" };
-  }
-  return { label: w.some ? fill(w.some) : b.label, show: true, ok: true };
-}
+// ---- an answer -------------------------------------------------------------------------------
 
 export const CUT_MSG = "The card was cut to fit the page; open the session to read it.";
+/** At most this many characters in a message to the orchestrator. */
+export const MESSAGE_MAX = 2000;
+
+/** Where a card's reply and form answers are kept as typed: per item and card, so a new card
+ *  starts empty and Undo finds the answer as it was. */
+export const draftKey = (it: Item) => `${it.key}@${it.card?.n ?? 0}`;
+/** Where a message box's text is kept: the item's, or the desk's with no key. */
+export const msgKey = (key?: string) => `msg:${key || ""}`;
 
 /** A question's answer as typed so far. */
-export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, key: string, qid: string): FormAnswer =>
-  forms[key]?.[qid] || { picks: [], other: "" };
+export const answerOf = (forms: Record<string, Record<string, FormAnswer>>, dk: string, qid: string): FormAnswer =>
+  forms[dk]?.[qid] || { picks: [], other: "" };
 
 /** Whether a question has an answer: a pick, or an Other with words in it. */
 export const answered = (a: FormAnswer) => a.picks.length > 0 || (!!a.otherOn && !!a.other.trim());
@@ -352,19 +203,8 @@ export const answered = (a: FormAnswer) => a.picks.length > 0 || (!!a.otherOn &&
 /** The questions of a card still without an answer, by header. */
 export function unanswered(it: Item, forms: Record<string, Record<string, FormAnswer>>): string[] {
   return arr(it.card?.questions)
-    .filter((q) => !answered(answerOf(forms, it.key, q.id)))
+    .filter((q) => !answered(answerOf(forms, draftKey(it), q.id)))
     .map((q) => q.header);
-}
-
-/** Submit's answers: per question its picks in the card's order, and the Other text when on. */
-export function answersOf(it: Item, forms: Record<string, Record<string, FormAnswer>>) {
-  const out: Record<string, { picks: string[]; other?: string }> = {};
-  for (const q of arr(it.card?.questions)) {
-    const a = answerOf(forms, it.key, q.id);
-    const picks = q.options.map((o) => o.label).filter((l) => a.picks.includes(l));
-    out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
-  }
-  return out;
 }
 
 /** One question's answer after a tap: a single-answer question holds one pick or Other. */
@@ -378,41 +218,48 @@ export function choose(prev: FormAnswer, multi: boolean, label: string | null, o
   return on ? { ...prev, picks: [label], otherOn: false } : { ...prev, picks: [] };
 }
 
-/** The `decide` params for a button, or the message to show instead. */
-export function decideParams(
+/** "a", "a and b", "a, b and c". */
+export const names = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+
+/** The `answer` params for a click (a button's label, or none for Submit and Send), or the
+ *  message to show instead. Questions: each answered one goes, and every one must have an
+ *  answer unless a reply was written. Buttons: the clicked one. Neither: the reply. */
+export function answerParams(
   it: Item,
-  b: CardAction,
-  note: string,
-  ticks: Record<string, string[]>,
-  switches: Record<string, boolean>,
-  forms: Record<string, Record<string, FormAnswer>> = {},
-): { params: Record<string, unknown> } | { msg: string; note?: true } {
-  note = note.trim();
-  if (it.cut || it.card?.cut) return { msg: CUT_MSG };
-  if (b.note === "required" && !note) return { msg: "Write your note first.", note: true };
-  if (b.switch && !switches[b.action]) return { msg: "Turn the switch on first." };
-  const params: Record<string, unknown> = {
-    key: it.key,
-    action: b.action,
-    reason: b.note === "none" ? "" : note,
-    seen: seenOf(it),
-  };
-  if (b.ticks === "required" && !tickedOf(it, ticks).length) return { msg: "Tick one first." };
-  if (b.choice) params.choice = b.choice;
-  if (b.variant) params.variant = b.variant;
-  if (arr(it.card?.ticks).length) params.ticks = tickedOf(it, ticks);
-  if (b.switch) params.switches = { [b.action]: true };
-  if (b.form) {
+  forms: Record<string, Record<string, FormAnswer>>,
+  reply: string,
+  button?: string,
+): { params: Record<string, unknown> } | { msg: string } {
+  const c = it.card;
+  if (!c) return { msg: "There is no card to answer now." };
+  if (c.cut) return { msg: CUT_MSG };
+  const text = reply.trim();
+  const params: Record<string, unknown> = { key: it.key, card: c.n };
+  const qs = arr(c.questions);
+  if (qs.length) {
     const left = unanswered(it, forms);
-    if (left.length) return { msg: `Answer every question first (${names(left)}).` };
-    params.answers = answersOf(it, forms);
-  }
+    if (left.length && !text) return { msg: `Answer every question first (${names(left)}), or write a reply.` };
+    const out: Record<string, { picks: string[]; other?: string }> = {};
+    for (const q of qs) {
+      const a = answerOf(forms, draftKey(it), q.id);
+      if (!answered(a)) continue;
+      const picks = q.options.map((o) => o.label).filter((l) => a.picks.includes(l));
+      out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
+    }
+    if (Object.keys(out).length) params.answers = out;
+  } else if (arr(c.buttons).length) {
+    if (!button || !arr(c.buttons).some((b) => b.label === button)) return { msg: "Pick one of the card's buttons." };
+    params.button = button;
+  } else if (!text) return { msg: "Write your reply first." };
+  if (text) params.text = text;
   return { params };
 }
 
-/** Undo and Bring back: no note, no card fields. */
-export const UNDO = "undo";
-export const BRING_BACK = "bring_back";
+/** The card's buttons, the recommended one first. */
+export const buttonsOf = (it: Item) => {
+  const l = arr(it.card?.buttons);
+  return [...l.filter((b) => b.rec), ...l.filter((b) => !b.rec)];
+};
 
 // ---- UI state ----------------------------------------------------------------------------
 
@@ -420,10 +267,8 @@ export interface Busy {
   state?: string;
   updatedAt?: string;
   at: number;
-  /** the button pressed (btnId): it spins while the others wait */
+  /** the button pressed: it spins while the others wait */
   action?: string;
-  /** pressed before the full card was here: ignored; its button says the card is loading */
-  loading?: boolean;
 }
 
 export interface DeskState {
@@ -439,12 +284,9 @@ export interface DeskState {
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
-  notes: Record<string, string>;
-  /** ticked rows per item */
-  ticks: Record<string, string[]>;
-  /** switches turned on per item, by action */
-  switches: Record<string, Record<string, boolean>>;
-  /** a question card's answers as typed, per item, by question id */
+  /** text typed in a reply box (draftKey) or a message box (msgKey) */
+  drafts: Record<string, string>;
+  /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
   /** folds opened on a card: `<key>:<fold>` */
   open: Record<string, boolean>;
@@ -471,9 +313,7 @@ export const initialState: DeskState = {
   lastRev: -1,
   busy: {},
   msgs: {},
-  notes: {},
-  ticks: {},
-  switches: {},
+  drafts: {},
   forms: {},
   open: {},
   cur: "",
@@ -485,33 +325,26 @@ export const initialState: DeskState = {
   cache: [],
 };
 
-/** A deep link names an item of the page's desk, or its Instructions. */
-function linkTo(s: DeskState, link: string | null | undefined): DeskState {
-  return jump(s, link);
-}
-
-/** How long an item that slid into place after a decision keeps its buttons inert. */
+/** How long an item that slid into place after an answer keeps its buttons inert. */
 export const ARM_MS = 900;
 export const CACHE_MAX = 8;
 
 const summaryOf = (p: Payload | null, key: string) => arr(p?.items).find((c) => c.key === key);
 
 /** The full item for key: the focused one, one the worker sent along, or one from an earlier
- *  push while it has not changed since (its updatedAt and state match the summary). */
+ *  push while it has not changed since (its updatedAt, state and lastFeed match the summary). */
 export function fullOf(s: DeskState, key: string): Item | null {
   const p = s.payload;
   if (!p) return null;
   if (p.focus?.key === key) return p.focus;
   const sum = summaryOf(p, key);
   const fresh = (c?: Item | null) =>
-    c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state && c.lastUpdate === sum.lastUpdate ? c : null;
+    c && sum && c.updatedAt === sum.updatedAt && c.state === sum.state && c.lastFeed === sum.lastFeed ? c : null;
   return fresh(p.details?.[key]) || fresh(s.cache.find((c) => c.key === key));
 }
 
 function remember(cache: Item[], p: Payload): Item[] {
-  const got = [...Object.values(p.details || {}), ...(p.focus ? [p.focus] : [])].filter(
-    (c) => c && c.key && !c.cut && !c.card?.cut,
-  );
+  const got = [...Object.values(p.details || {}), ...(p.focus ? [p.focus] : [])].filter((c) => c && c.key && !c.card?.cut);
   if (!got.length) return cache;
   const keys = new Set(got.map((c) => c.key));
   return [...cache.filter((c) => !keys.has(c.key)), ...got].slice(-CACHE_MAX);
@@ -529,14 +362,11 @@ export type Action =
   | { type: "fold"; group: GroupName; folded: boolean }
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: "desk" | "instructions" }
-  | { type: "note"; key: string; text: string }
-  | { type: "tick"; key: string; value: string[] }
-  | { type: "switch"; key: string; action: string; on: boolean }
+  | { type: "draft"; key: string; text: string }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "toggle"; key: string; open: boolean }
   | { type: "msg"; key: string; text: string | null }
-  | { type: "busy"; key: string; busy: Busy | null }
-  | { type: "sent"; key: string; action: string };
+  | { type: "busy"; key: string; busy: Busy | null };
 
 const without = <T>(o: Record<string, T>, ...keys: string[]) => {
   const x = { ...o };
@@ -560,6 +390,7 @@ function pick(s: DeskState, key: string): DeskState {
   };
 }
 
+/** A deep link names an item of the page's desk, or its Instructions. */
 function jump(s: DeskState, link: string | null | undefined): DeskState {
   if (!link) return s;
   if (link === INSTRUCTIONS) return { ...s, page: "instructions" };
@@ -576,10 +407,10 @@ export function reducer(s: DeskState, a: Action): DeskState {
       const pid = a.ctx.pageId;
       // the page entry the dashboard opened is the desk shown
       const x = { ...s, ctx: { ...s.ctx, ...a.ctx }, ...(pid && pid !== s.desk ? { desk: pid, payload: null, off: null } : {}) };
-      return "link" in a.ctx ? linkTo(x, a.ctx.link) : x;
+      return "link" in a.ctx ? jump(x, a.ctx.link) : x;
     }
     case "link":
-      return linkTo(s, a.link);
+      return jump(s, a.link);
     case "entry": {
       const off = offOf(a.body);
       if (off) return { ...s, off, payload: null, err: "" };
@@ -605,12 +436,11 @@ export function reducer(s: DeskState, a: Action): DeskState {
         const said = (k: string) => (p.ctx?.msgAt?.[k] ?? 0) !== (s.payload?.ctx?.msgAt?.[k] ?? 0);
         for (const [k, b] of Object.entries(busy)) {
           const old = a.now - b.at > 15000;
+          if (k.startsWith("msg:")) continue; // a message box is busy while its call is out
           if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "pause") {
             if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
-          } else if (k === "intake") {
-            if (said(k) || old) delete busy[k];
           } else {
             const c = summaryOf(p, k);
             if (!c || c.state !== b.state || c.updatedAt !== b.updatedAt || said(k) || old) delete busy[k];
@@ -639,12 +469,8 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return s.view === a.view ? s : { ...s, view: a.view };
     case "page":
       return s.page === a.page ? s : { ...s, page: a.page };
-    case "note":
-      return { ...s, notes: { ...s.notes, [a.key]: a.text } };
-    case "tick":
-      return { ...s, ticks: { ...s.ticks, [a.key]: a.value } };
-    case "switch":
-      return { ...s, switches: { ...s.switches, [a.key]: { ...(s.switches[a.key] || {}), [a.action]: a.on } } };
+    case "draft":
+      return { ...s, drafts: a.text ? { ...s.drafts, [a.key]: a.text } : without(s.drafts, a.key) };
     case "form":
       return { ...s, forms: { ...s.forms, [a.key]: { ...(s.forms[a.key] || {}), [a.qid]: a.value } } };
     case "toggle":
@@ -653,26 +479,10 @@ export function reducer(s: DeskState, a: Action): DeskState {
       return { ...s, msgs: a.text === null ? without(s.msgs, a.key) : { ...s.msgs, [a.key]: a.text } };
     case "busy":
       return { ...s, busy: a.busy ? { ...s.busy, [a.key]: a.busy } : without(s.busy, a.key) };
-    case "sent":
-      // a decision takes the note, ticks and switches with it; Undo and Bring back keep them
-      return a.action === UNDO || a.action === BRING_BACK
-        ? s
-        : {
-            ...s,
-            notes: without(s.notes, a.key),
-            ticks: without(s.ticks, a.key),
-            switches: without(s.switches, a.key),
-            forms: without(s.forms, a.key),
-          };
   }
 }
 
 // ---- words about the desk ----------------------------------------------------------------
-
-export function readingLine(r: { repos: number; done: number; requests: number; since: string }) {
-  const rs = `${n(r.repos, "repo")}${r.done && r.done < r.repos ? ` (${r.done} read)` : ""}`;
-  return `Reading GitHub · ${rs} · ${n(r.requests, "request")}, started ${age(r.since)} ago`;
-}
 
 /** A card body's characters shown before its "more" fold. */
 export const BODY_SHOWN = 600;
@@ -684,30 +494,6 @@ export function cutAtLine(text: string, max: number): [string, string] {
   const at = head.lastIndexOf("\n");
   const cut = at > 0 ? at : max;
   return [text.slice(0, cut).trimEnd(), text.slice(cut).trimStart()];
-}
-
-export interface CardStatus {
-  tone: "err" | "warn" | "info";
-  title: string;
-  text?: string;
-}
-
-/** An item's state, and its result or refusal verbatim. null for an open card with none. */
-export function cardStatus(it: Item, actions: CardAction[] = []): CardStatus | null {
-  // a desk that words its states itself sends the line (or none)
-  if (it.status !== undefined || it.group) return it.status ? { ...it.status } : null;
-  const st = it.state || "open";
-  const result = it.result || undefined;
-  const d = did(it.decision, actions);
-  if (st === "decided") return { tone: "info", title: d ? `Queued: ${d}` : "Queued", text: it.decision?.note };
-  if (st === "working") return { tone: "info", title: d ? `Working: ${d}` : "Working", text: result };
-  if (st === "failed") return { tone: "err", title: d ? `Failed: ${d}` : "Failed", text: result };
-  if (st === "done") return { tone: "info", title: "Done", text: result };
-  if (st === "dropped") return { tone: "info", title: "Dropped", text: result };
-  if (st === "set_aside") return { tone: "info", title: "Set aside", text: result };
-  if (st === "active") return { tone: "info", title: "No card now", text: result };
-  if (result) return { tone: "info", title: "Last result", text: result };
-  return null;
 }
 
 export interface DeskStatus {
@@ -725,15 +511,8 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };
-  const r = p.status?.reading;
-  if (r)
-    return {
-      tone: "busy",
-      label: "Reading GitHub",
-      sub: r.repos > 1 ? `${Math.min(r.done + 1, r.repos)} of ${r.repos} repos` : n(r.requests, "request"),
-    };
   const q = p.status?.github;
-  if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `next read ${clock(q.resetAt)}` };
+  if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `resets ${clock(q.resetAt)}` };
   if (o.status === "starting") return { tone: "busy", label: "Starting", sub: "the orchestrator" };
   if (o.status === "thinking") return { tone: "busy", label: "Orchestrator thinking", sub: o.queued ? "more queued" : "" };
   const last = [o.at, p.status?.lastPass].filter(Boolean).sort().pop();
@@ -750,13 +529,10 @@ export function lastChange(v: RulesVersion | undefined, custom: boolean | undefi
 
 export interface HomeData {
   need: Item[];
-  /** the maintainer's tasks */
-  tasks: Item[];
-  /** decided or working: the orchestrator's now */
-  busy: Item[];
-  /** no card now, by stage */
+  /** answered: with the orchestrator */
+  sent: Item[];
+  /** no open card, by stage */
   stages: { id: string; label: string; items: Item[] }[];
-  aside: Item[];
   done: Item[];
   title: string;
   line: string;
@@ -764,38 +540,21 @@ export interface HomeData {
 
 export function homeOf(p: Payload | null): HomeData {
   const g = groups(p);
-  const busy = g.wait.filter((it) => BUSY.includes(it.state || ""));
-  const aside = g.wait.filter((it) => it.state === SET_ASIDE);
-  const rest = g.wait.filter((it) => !busy.includes(it) && !aside.includes(it));
+  const sent = g.wait.filter((it) => it.state === "answered");
+  const rest = g.wait.filter((it) => it.state !== "answered");
   const stages = subgroups(p)
-    .filter((sg) => sg.id !== SET_ASIDE)
     .map((sg) => ({ ...sg, items: rest.filter((it) => (it.stage || "") === sg.id) }))
     .filter((sg) => sg.items.length);
-  const parts = [
-    busy.length ? `${busy.length} with the orchestrator` : "",
-    rest.length ? `${rest.length} in progress` : "",
-    aside.length ? `${aside.length} set aside` : "",
-  ].filter(Boolean);
+  const parts = [sent.length ? `${sent.length} sent to the orchestrator` : "", rest.length ? `${rest.length} in progress` : ""].filter(Boolean);
   const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "Nothing in progress.";
   return {
     need: g.need,
-    tasks: g.task,
-    busy,
+    sent,
     stages,
-    aside,
     done: g.done.slice(0, 5),
     title: g.need.length ? `${n(g.need.length, "card")} need${g.need.length === 1 ? "s" : ""} you.` : "Nothing needs you.",
     line,
   };
-}
-
-/** "GitHub read at 14:05; the next read is at 14:20." */
-export function readLine(p: Payload | null) {
-  const st = p?.status;
-  if (st?.reading) return "Reading GitHub now.";
-  const last = st?.lastPass ? `GitHub read at ${clock(st.lastPass)}` : "GitHub not read yet";
-  if (p?.ctx?.paused) return `${last}; no reads while paused.`;
-  return st?.nextPass ? `${last}; the next read is at ${clock(st.nextPass)}.` : `${last}.`;
 }
 
 /** The worker's message for a key (a refusal), or the page's own. */

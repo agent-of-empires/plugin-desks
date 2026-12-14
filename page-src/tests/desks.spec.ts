@@ -21,7 +21,7 @@ test("each desk's page opens on that desk alone, with no switcher", async ({ pag
   await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
   const list = frame.getByRole("navigation", { name: "Cards" });
   await expect(list.locator(`[data-key="${RP}"]`)).toBeVisible();
-  await expect(list.locator('[data-key="w4"]')).toHaveCount(0);
+  await expect(list.locator('[data-key="w1"]')).toHaveCount(0);
   await list.locator(`[data-key="${RM}"]`).click();
   await expect((await loaded(frame)).getByText(REVIEW_FULL[RM].title!).first()).toBeVisible();
   // every action names the desk it is for
@@ -35,9 +35,9 @@ test("the Build desk's page shows only the Build desk's cards", async ({ page })
   const { frame } = await open(page, { pageId: "build" });
   await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
   const list = frame.getByRole("navigation", { name: "Cards" });
-  await expect(list.locator('[data-key="w4"]')).toBeVisible();
+  await expect(list.locator('[data-key="w1"]')).toBeVisible();
   await expect(list.locator(`[data-key="${RP}"]`)).toHaveCount(0);
-  await expect((await loaded(frame)).getByText(FULL.w4.title!).first()).toBeVisible();
+  await expect((await loaded(frame)).getByText(FULL.w1.title!).first()).toBeVisible();
 });
 
 test("a desk that is off: one line naming its setting, nothing else", async ({ page }) => {

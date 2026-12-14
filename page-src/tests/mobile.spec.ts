@@ -1,6 +1,5 @@
-// The phone layout (390x844): the list is the home, a card is its own view with its buttons in
-// a bar at the bottom and the rest under More, and a note is typed in a sheet at the top of
-// the frame, its field focused by the tap so a phone raises its keyboard.
+// The phone layout (390x844): the list is the home with the desk's conversation on top, a card
+// is its own view with Back, and a field that takes focus lifts clear of the keyboard.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
 import { actions, card, loaded, open, opened, pageFrame } from "./harness";
@@ -12,67 +11,15 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   const nav = frame.getByRole("navigation", { name: "Cards" });
   await expect(nav).toBeVisible();
   await expect(frame.getByRole("main", { name: "Desk home" })).toBeHidden();
+  await expect(nav.getByRole("region", { name: "Desk conversation" })).toBeInViewport();
   await nav.locator('[data-key="w3"]').click();
   const main = await loaded(frame);
-  await expect(main).toBeVisible();
   await expect(nav).toBeHidden();
-  await expect(main.getByText("4 of 10")).toBeVisible();
+  await expect(main.getByText("3 of 10")).toBeVisible();
   await main.getByRole("button", { name: "Next card" }).click();
-  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w5.title!);
+  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w6.title!);
   await main.getByRole("button", { name: "Back to the cards" }).click();
   await expect(nav).toBeVisible();
-});
-
-test("the bar holds the recommended button and More; More holds the rest under headings", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, link: "w1" });
-  const main = await loaded(frame);
-  const bar = main.locator("[data-actions]");
-  const b = (await bar.boundingBox())!;
-  expect(b.y + b.height).toBeLessThanOrEqual(PHONE.height);
-  expect(b.y).toBeGreaterThan(PHONE.height / 2);
-  await expect(bar.locator("[data-lead] button")).toHaveText("Approve plan");
-  await bar.getByRole("button", { name: "More" }).click();
-  const sheet = frame.getByRole("dialog", { name: "More actions" });
-  await expect(sheet.getByRole("heading")).toHaveText(["Send back", "Set aside"]);
-  await expect(sheet.getByRole("button", { name: "Drop" })).toBeVisible();
-  await sheet.getByRole("button", { name: "Cancel" }).click();
-  await expect(sheet).toHaveCount(0);
-});
-
-test("a button that needs a note opens the note sheet at the top, its field focused", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, link: "w1" });
-  const main = await loaded(frame);
-  await main.locator("[data-actions]").getByRole("button", { name: "More" }).click();
-  await frame.getByRole("dialog", { name: "More actions" }).getByRole("button", { name: "Send back with note" }).click();
-  const sheet = frame.getByRole("dialog", { name: /Note · widgets#52 · Send back with note/ });
-  await expect(sheet).toBeVisible();
-  const box = sheet.getByRole("textbox", { name: "Note on widgets#52" });
-  await expect(box).toBeFocused();
-  const r = (await sheet.boundingBox())!;
-  expect(r.y).toBeLessThan(10);
-  expect(r.y + r.height, "clear of a keyboard in the bottom half").toBeLessThan(PHONE.height / 2);
-  const send = sheet.getByRole("button", { name: "Send back with note" });
-  await expect(send).toBeDisabled();
-  await box.fill("Split step 2 in two.");
-  await send.click();
-  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ key: "w1", action: "send_back", reason: "Split step 2 in two." });
-  await expect(frame.locator('[data-note-sheet="open"]')).toHaveCount(0);
-});
-
-test("Add a note keeps the draft on the card; Edit note opens it again", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, link: "w3" });
-  const main = await loaded(frame);
-  await main.getByRole("button", { name: "Add a note" }).click();
-  const box = frame.locator('[data-note-sheet="open"] textarea');
-  await expect(box).toBeFocused();
-  await box.fill("The scroll jumps once on the first refresh.");
-  await frame.locator('[data-note-sheet="open"]').getByRole("button", { name: "Done" }).click();
-  await expect(main.locator("[data-note-text]")).toHaveText("The scroll jumps once on the first refresh.");
-  await main.getByRole("button", { name: "Edit note" }).click();
-  await expect(frame.locator('[data-note-sheet="open"] textarea')).toHaveValue("The scroll jumps once on the first refresh.");
-  await page.keyboard.press("Escape");
-  await main.locator("[data-actions]").getByRole("button", { name: "Looks right" }).click();
-  await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ action: "demo_ok", reason: "The scroll jumps once on the first refresh." });
 });
 
 test("the session button sits in the card's top bar", async ({ page }) => {
@@ -82,22 +29,40 @@ test("the session button sits in the card's top bar", async ({ page }) => {
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
 });
 
-test("New work on a phone", async ({ page }) => {
+test("Enter is a new line on a phone; Send sends", async ({ page }) => {
   const { frame } = await open(page, PHONE);
-  const box = frame.getByRole("textbox", { name: "New work" });
-  await box.fill("Faster startup");
-  await frame.getByRole("region", { name: "New work" }).getByRole("button", { name: "Add" }).click();
-  await expect(frame.getByText("Added w13; the orchestrator writes its card.")).toBeVisible();
-  await expect(frame.locator('nav [data-key="w13"]')).toBeVisible();
+  const box = frame.getByRole("textbox", { name: "Message the orchestrator" });
+  await box.fill("one");
+  await box.press("Enter");
+  await box.pressSequentially("two");
+  expect(await actions(page, "message")).toEqual([]);
+  const send = frame.locator('[data-message=""]').getByRole("button", { name: "Send" });
+  expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await send.click();
+  await expect.poll(() => actions(page, "message")).toEqual([{ text: "one\ntwo" }]);
+});
+
+test("a reply box that takes focus moves to the top of the card, clear of the keyboard", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w2" });
+  const main = await loaded(frame);
+  const box = main.getByRole("textbox", { name: /Reply on/ });
+  await box.click();
+  await expect.poll(async () => (await box.boundingBox())!.y).toBeLessThan(PHONE.height / 3);
+  const msg = main.getByRole("textbox", { name: "Message the orchestrator about this item" });
+  await msg.click();
+  await expect.poll(async () => (await msg.boundingBox())!.y).toBeLessThan(PHONE.height / 3);
 });
 
 test("no sideways scroll on any card", async ({ page }) => {
   const { frame } = await open(page, PHONE);
-  for (const k of ["w1", "w2", "w3", "w4", "w5"]) {
+  await frame.getByRole("region", { name: "Done" }).getByRole("button", { name: /Done/ }).click();
+  for (const k of ["w1", "w2", "w3", "w6", "w7", "w4", "w5", "w8", "w11"]) {
     await frame.locator(`nav [data-key="${k}"]`).click();
     await loaded(frame);
     const w = await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth);
     expect(w, k).toBeLessThanOrEqual(PHONE.width);
+    const box = await card(frame).locator(".scroll-box").evaluate((e) => [e.scrollWidth, e.clientWidth]);
+    expect(box[0], k).toBeLessThanOrEqual(box[1]);
     await card(frame).getByRole("button", { name: "Back to the cards" }).click();
   }
 });

@@ -1,51 +1,28 @@
-// The left pane: the New work box (when the desk takes new work), then the items by group, one
-// compact row each; In progress is split by stage, set aside last. The selected row is a soft
+// The left pane: the desk's conversation with the orchestrator and its message box, then the
+// items by group, one compact row each; In progress is split by stage. The selected row is a soft
 // filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, LoaderCircle } from "lucide-react";
-import { useState } from "react";
-import { arr, GROUPS, HOME, homeOf, msgOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { ChevronRight, House } from "lucide-react";
+import { GROUPS, HOME, homeOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { SetUp } from "./SetUp";
-import { Button, Msg, Note } from "./ui";
+import { Feed, MessageBox } from "./Talk";
+import { Note } from "./ui";
 
-type ChipTone = "warn" | "err" | "quiet" | "plain";
-
-/** The state chip: the desk's own word for it when it sends one; else Queued, Working, Failed,
- *  and Done and Dropped quietly. */
-function chipOf(e: Entry): { label: string; tone: ChipTone; spin?: boolean } | null {
-  if (e.item.chip?.label) return e.item.chip;
-  const st = e.item.state || "open";
-  if (st === "decided") return { label: "Queued", tone: "warn" };
-  if (st === "working") return { label: "Working", tone: "warn", spin: true };
-  if (st === "failed") return { label: "Failed", tone: "err" };
-  if (st === "done") return { label: "Done", tone: "quiet" };
-  if (st === "dropped") return { label: "Dropped", tone: "quiet" };
-  return null;
-}
-
-const TONE: Record<ChipTone, string> = {
-  warn: "border-status-warning/45 text-status-warning",
-  err: "border-status-error/45 text-status-error-text",
-  quiet: "border-surface-600 text-text-muted",
-  plain: "border-surface-600 text-text-secondary",
-};
-
+/** The row's chip: Sent for an answer the orchestrator has not read, and Dropped. */
 function StateChip({ e }: { e: Entry }) {
-  const chip = chipOf(e);
-  if (!chip) return null;
+  const st = e.item.state || "open";
+  if (st !== "answered" && st !== "dropped") return null;
   return (
     <span
-      data-chip={e.item.state || "open"}
-      data-chip-tone={chip.tone}
+      data-chip={st}
       className={clsx(
-        "inline-flex h-[18px] flex-none items-center gap-1 rounded-full border px-1.5 font-mono text-[11px] leading-none",
-        TONE[chip.tone],
+        "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-[11px] leading-none",
+        st === "answered" ? "border-status-warning/45 text-status-warning" : "border-surface-600 text-text-muted",
       )}
     >
-      {chip.spin && <LoaderCircle size={10} className="animate-spin motion-reduce:animate-none" aria-hidden />}
-      {chip.label}
+      {st === "answered" ? "Sent" : "Dropped"}
     </span>
   );
 }
@@ -59,7 +36,7 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
   const stage = stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
-  const note = it.note || (e.group === "done" ? it.status?.text || it.result || "" : "");
+  const note = it.note || (e.group === "done" ? it.result || "" : "");
   return (
     <li>
       <button
@@ -89,11 +66,6 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
             {refOf(it)}
           </b>
           <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(it)}</span>
-          {it.badge && (
-            <span data-badge title={`New: ${it.badge}`} className="size-1.5 flex-none rounded-full bg-accent-500">
-              <span className="sr-only">New: {it.badge}</span>
-            </span>
-          )}
           <StateChip e={e} />
         </span>
         <span className={clsx("mt-0.5 block truncate text-xs", sel ? "text-text-secondary" : "text-text-muted")}>
@@ -116,56 +88,20 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
   );
 }
 
-/** New work: one text the worker makes an item of, at the desk's first stage. */
-export function IntakeBox({ d, className }: { d: Desk; className?: string }) {
+/** The desk's conversation with the orchestrator, the last few lines, and its message box. */
+function DeskTalk({ d }: { d: Desk }) {
   const p = d.s.payload;
-  const schema = p?.desk?.intake;
-  const [text, setText] = useState("");
-  // the keys there were when the text went: a new one means the worker took it
-  const [sent, setSent] = useState<string[] | null>(null);
-  const keys = arr(p?.items).map((x) => x.key);
-  if (sent && keys.some((k) => !sent.includes(k))) {
-    setSent(null);
-    setText("");
-  }
-  if (!schema) return null;
-  const busy = !!d.s.busy.intake;
-  const msg = msgOf(d.s, "intake");
-  const off = d.ro || !d.s.connected || !!p?.ctx?.setup;
-  const add = async () => {
-    const before = keys;
-    if (await d.intake(text.trim())) setSent(before);
-  };
+  const phone = usePhone();
+  if (!p) return null;
   return (
-    <section aria-label={schema.label} data-intake className={clsx("mb-3 rounded-lg border border-surface-700 bg-surface-900 p-2", className)}>
-      <label className="mb-1 block px-0.5 text-xs font-medium text-text-secondary" htmlFor="desk-intake">
-        {schema.label}
-      </label>
-      <textarea
-        id="desk-intake"
-        value={text}
-        rows={2}
-        disabled={off}
-        placeholder={schema.placeholder}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            e.stopPropagation();
-            void add();
-          }
-        }}
-        className="block max-h-40 min-h-14 w-full resize-y rounded-md border border-surface-700 bg-surface-850 px-2.5 py-1.5 text-[13px] text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base"
+    <section aria-label="Desk conversation" data-desk-talk className="mb-3 space-y-2 rounded-lg border border-surface-700 bg-surface-900 p-2">
+      <Feed d={d} l={p.feed} id="desk" shown={phone ? 2 : 3} label="Conversation" />
+      <MessageBox
+        d={d}
+        label="Message the orchestrator"
+        placeholder="Ask for new work, a change, or anything else"
+        refusal={p.ctx?.msgs?.["_"]}
       />
-      <div className="mt-1.5 flex items-center gap-2">
-        <p className="m-0 min-w-0 flex-1 text-xs text-text-secondary" role="status" data-intake-msg>
-          {msg && !/^Could not/.test(msg) ? msg : ""}
-        </p>
-        <Button small main disabled={off || !text.trim()} pending={busy ? "sending" : false} onClick={() => void add()}>
-          Add
-        </Button>
-      </div>
-      {/^Could not/.test(msg) && <Msg className="mt-1 text-xs">{msg}</Msg>}
     </section>
   );
 }
@@ -232,7 +168,7 @@ function Items({ d }: { d: Desk }) {
                 subs.map((sg) => {
                   const l = rows.filter((e) => e.sub === sg.id);
                   if (!l.length) return null;
-                  // rows of no stage (a desk that has one stage, sessions at work) go unheaded
+                  // rows of no stage go unheaded
                   if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
                   return (
                     <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
@@ -261,7 +197,7 @@ function Items({ d }: { d: Desk }) {
 export function ListPane({ d, className }: { d: Desk; className?: string }) {
   return (
     <nav aria-label="Cards" className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
-      <IntakeBox d={d} />
+      <DeskTalk d={d} />
       <Items d={d} />
     </nav>
   );

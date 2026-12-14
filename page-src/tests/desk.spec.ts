@@ -1,6 +1,6 @@
 // Every scene on a desktop and a phone, dark and light: the page fills the frame without
-// scrolling itself, nothing runs off its edge, the card's buttons are in view, and nothing
-// logs an error. SCREENSHOTS=1 writes a picture of each to ../screenshots.
+// scrolling itself, nothing runs off its edge, the card's filled button scrolls into view
+// within the card, and nothing logs an error. SCREENSHOTS=1 writes a picture of each to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { SCENES } from "../harness/fixtures";
@@ -16,7 +16,7 @@ const SIZES = [
 for (const scene of SCENES)
   for (const theme of ["dark", "light"] as const)
     for (const size of SIZES.filter((z) => (theme === "dark" ? z.name !== "1280x744" : z.name === "1280x744")))
-      test(`${scene.name} ${theme} ${size.name}: one screen, buttons in view`, async ({ page }) => {
+      test(`${scene.name} ${theme} ${size.name}: one screen, nothing sideways`, async ({ page }) => {
         const { frame, errors } = await open(page, { payload: scene.payload, link: scene.link, theme, width: size.width, height: size.height });
         const phone = size.width < 720;
         if (scene.link === "instructions") {
@@ -36,9 +36,12 @@ for (const scene of SCENES)
           await expect(main).toBeVisible();
           await expect(main.getByText("Loading the full card…")).toHaveCount(0);
           const prim = main.locator('[data-primary="true"]');
-          if (await prim.count()) await expect(prim.first()).toBeInViewport();
-          // the stage label is the desk's word, from the payload
-          await expect(main.locator("[data-stage]").first()).not.toBeEmpty();
+          if (await prim.count()) {
+            await prim.first().scrollIntoViewIfNeeded();
+            await expect(prim.first()).toBeInViewport();
+            if (phone) expect((await prim.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          }
+          await expect(main.getByRole("heading", { level: 3 })).not.toBeEmpty();
         }
         if (scene.name === "warnings") await expect(frame.getByRole("region", { name: "Warnings" })).toBeVisible();
         const f = pageFrame(page);

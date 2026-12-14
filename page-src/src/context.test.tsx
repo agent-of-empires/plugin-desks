@@ -41,21 +41,18 @@ async function openCard(key: string) {
 }
 
 describe("the item's context", () => {
-  it("sits above the ask, open, with about, origin, now, the session's status and the last three updates", async () => {
+  it("sits above the body and the ask, open, with about, origin, now and the session's status", async () => {
     const { main } = await openCard("w17");
     const ctx = main.getByRole("region", { name: "Context" });
     const body = main.getByText((_, el) => el?.hasAttribute("data-body") ?? false);
     expect(ctx.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(ctx.querySelector("details")!.open).toBe(true);
     expect(ctx.querySelector('[data-ctx="about"]')!.textContent).toContain("caches it for an hour");
-    expect(ctx.querySelector('[data-ctx="origin"]')!.textContent).toContain("Your New work");
+    expect(ctx.querySelector('[data-ctx="origin"]')!.textContent).toContain("Your message");
     expect(ctx.querySelector('[data-ctx="now"] mark')!.textContent).toBe("flaky");
     expect(ctx.querySelector("[data-ctx-session]")!.textContent).toBe("Work session sess-w17: Waiting");
-    expect([...ctx.querySelectorAll("[data-ctx-update] span")].map((x) => x.textContent)).toEqual([
-      "Asked whether to retry the flaky test or skip it.",
-      "CI: test_update_twice failed once, passed on rerun.",
-      "Pushed the cache; 212 tests pass.",
-    ]);
+    const ask = main.getByRole("region", { name: "Your answer" });
+    expect(body.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("folds and stays folded on that item, and its fold in the body keeps its own state", async () => {

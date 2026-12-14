@@ -32,7 +32,7 @@ export type Opts = {
   height?: number;
   readOnly?: boolean;
   data?: { payload: Payload; full: Record<string, Item> };
-  /** more harness fields: focusDelay, decideDelay, details, rules, goneSessions */
+  /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions */
   extra?: Record<string, unknown>;
   /** the page entry the dashboard opened, a desk id; default "build" */
   pageId?: string;

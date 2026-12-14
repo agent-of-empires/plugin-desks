@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { FileText, Info, LoaderCircle, Pause, Play } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { age, deskStatus, deskTitle, readingLine, when } from "../model";
+import { age, deskStatus, deskTitle, when } from "../model";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
 import { Button, Msg, Popover } from "./ui";
@@ -21,7 +21,6 @@ const SHORT: Record<string, string> = {
   "Orchestrator waits": "Waits",
   "GitHub quota used up": "Quota used up",
   "GitHub quota low": "Quota low",
-  "Reading GitHub": "Reading",
 };
 
 /** The top bar, with no visible title (aoe titles the page above it; the heading is for
@@ -37,16 +36,11 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const o = p?.orch;
   const paused = p?.ctx?.paused || null;
   const st = deskStatus(p);
-  const last = p?.status?.lastPass;
-  const reading = p?.status?.reading;
   const gen = [
-    reading ? readingLine(reading) : "",
     o?.gen
       ? `Session ${o.gen}, started ${age(o.genStarted)} ago, ${o.turns || 0} message${o.turns === 1 ? "" : "s"} from the desk`
       : "No orchestrator session yet",
     o?.at ? `Last command ${when(o.at)}` : "",
-    last ? `GitHub read ${when(last)}` : "No GitHub read yet",
-    "Nothing posts without your click.",
   ]
     .filter(Boolean)
     .join(". ");
@@ -121,7 +115,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
             title={
               paused
                 ? `Paused at ${when(paused)}: the orchestrator gets no turns and no session starts. Resume catches up.`
-                : "Pause: no orchestrator turns and no new sessions; your clicks on cards still work"
+                : "Pause: no orchestrator turns and no new sessions; your answers and messages wait"
             }
             aria-label={paused ? "Resume" : "Pause"}
           >
@@ -162,7 +156,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
               </Button>
             </div>
           )}
-          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your clicks on cards still work.</p>}
+          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers and messages wait for it.</p>}
           <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
           {footer}
         </Popover>

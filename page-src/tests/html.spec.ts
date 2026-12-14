@@ -56,9 +56,8 @@ for (const theme of ["dark", "light"] as const)
       );
       expect(fixed).toBe(0);
       // the card's own Merge is the one that takes the click (Playwright refuses a covered target)
-      const bar = size.name === "phone" ? main.locator("[data-actions]") : main;
-      await bar.getByRole("button", { name: "Merge" }).first().click({ timeout: 3000 });
-      await expect.poll(async () => (await actions(page, "decide")).at(-1)).toMatchObject({ key: "w18", action: "merge" });
+      await main.locator("[data-actions]").getByRole("button", { name: "Merge" }).click({ timeout: 3000 });
+      await expect.poll(async () => (await actions(page, "answer")).at(-1)).toEqual({ key: "w18", card: 1, button: "Merge" });
       expect(dialogs).toEqual([]);
       expect(errors).toEqual([]);
     });

@@ -1,10 +1,10 @@
 // The desk home: what the right pane shows when no card is open, and what the page opens to
-// when nothing needs you. What the desk is doing, what the orchestrator carries out, what is in
+// when nothing needs you. What the desk is doing, what was sent to the orchestrator, what is in
 // progress by stage, and what ended lately. Warnings are the page's banner, above it.
 import clsx from "clsx";
 import { ChevronLeft, CircleCheck, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
-import { arr, deskStatus, did, homeOf, readLine, refOf, stageLabel, titleOf } from "../model";
+import { arr, deskStatus, homeOf, refOf, titleOf } from "../model";
 import type { Item } from "../types";
 import type { Desk } from "../useDesk";
 import { SetUp } from "./SetUp";
@@ -45,7 +45,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
   const st = deskStatus(p);
   const open = (key: string) => d.dispatch({ type: "select", key, view: true });
   const calm = !h.need.length;
-  const nothing = !h.tasks.length && !h.busy.length && !h.stages.length && !h.aside.length && !h.done.length;
+  const nothing = !h.sent.length && !h.stages.length && !h.done.length;
   return (
     <main
       aria-label="Desk home"
@@ -74,12 +74,9 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
           <div className="min-w-0 flex-1">
             <h2 className="m-0 text-base font-semibold text-text-primary">{h.title}</h2>
             <p className="m-0 mt-0.5 text-[13px] text-text-secondary">{h.line}</p>
-            <p className="m-0 mt-1 text-xs text-text-muted">
-              <span className="text-text-secondary">
-                {st.label}
-                {st.sub ? `${st.sub.startsWith("since") ? " " : ", "}${st.sub}` : ""}.
-              </span>{" "}
-              {readLine(p)}
+            <p className="m-0 mt-1 text-xs text-text-secondary">
+              {st.label}
+              {st.sub ? `${st.sub.startsWith("since") ? " " : ", "}${st.sub}` : ""}.
             </p>
           </div>
           {!calm && (
@@ -97,23 +94,14 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
           <SetUp d={d} />
         ) : nothing ? (
           <p data-empty className="m-0 px-2 text-[13px] text-text-secondary">
-            {p?.desk?.intake
-              ? "Nothing here yet. Add new work in the box beside the list, or ask the orchestrator in its session."
-              : "Nothing here yet. The orchestrator's cards show up here."}
+            Nothing here yet. Ask the orchestrator for new work in the box beside the list.
           </p>
         ) : (
           <>
-            {h.tasks.length > 0 && (
-              <Group title="Your tasks" count={h.tasks.length}>
-                {h.tasks.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={it.note || ""} />
-                ))}
-              </Group>
-            )}
-            {h.busy.length > 0 && (
-              <Group title="With the orchestrator" count={h.busy.length}>
-                {h.busy.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={`${it.state === "decided" ? "Queued" : "Working"}${did(it.decision) ? `: ${did(it.decision)}` : ""}`} />
+            {h.sent.length > 0 && (
+              <Group title="Sent to the orchestrator" count={h.sent.length}>
+                {h.sent.map((it) => (
+                  <Row key={it.key} d={d} it={it} meta={it.note || "Sent"} />
                 ))}
               </Group>
             )}
@@ -124,13 +112,6 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
                 ))}
               </Group>
             ))}
-            {h.aside.length > 0 && (
-              <Group title="Set aside" count={h.aside.length}>
-                {h.aside.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={stageLabel(p, it.stage)} />
-                ))}
-              </Group>
-            )}
             {h.done.length > 0 && (
               <Group title="Ended lately" count={arr(d.g.done).length}>
                 {h.done.map((it) => (

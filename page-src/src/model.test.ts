@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
-  offOf,
-  selOf,
-  stageWords,
-  cardStatus,
+  answerParams,
+  buttonsOf,
+  choose,
+  CUT_MSG,
   cutAtLine,
-  decideParams,
   deskStatus,
-  did,
+  draftKey,
   entries,
   findEntry,
   fullOf,
@@ -20,90 +19,64 @@ import {
   linkOf,
   mediaName,
   mediaOf,
-  ordered,
-  primaryOf,
+  offOf,
   reducer,
   refOf,
   resolveSel,
+  selOf,
   stageLabel,
   subgroups,
-  tickedOf,
+  unanswered,
   type DeskState,
 } from "./model";
-import type { Item, Payload } from "./types";
+import type { FormAnswer, Payload } from "./types";
 
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
 const withPayload = (p: Payload, s: DeskState = BUILD) => reducer(s, { type: "payload", payload: p, err: "", now: 0 });
 
 describe("groups", () => {
-  it("puts open and failed in Needs you, ended in Done, the rest in In progress", () => {
+  it("puts open in Needs you, answered and active in In progress, ended in Done", () => {
     const g = groups(deskPayload());
-    expect(g.need.map((x) => x.key)).toEqual(["w4", "w1", "w2", "w3", "w5"]);
+    expect(g.need.map((x) => x.key)).toEqual(["w1", "w2", "w3", "w6", "w7"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11", "w12"]);
-    expect(g.wait.map((x) => x.key).sort()).toEqual(["w10", "w6", "w7", "w8", "w9"].sort());
+    expect(g.wait.map((x) => x.key)).toEqual(["w9", "w5", "w8", "w10", "w4"]);
     expect(groupOf({ key: "x" })).toBe("need");
-    expect(groupOf({ key: "x", state: "active" })).toBe("wait");
+    expect(groupOf({ key: "x", state: "answered" })).toBe("wait");
   });
 
-  it("splits In progress by the desk's stage order, set aside last", () => {
+  it("splits In progress by the desk's stage order", () => {
     const p = deskPayload();
-    expect(subgroups(p).map((s) => s.label)).toEqual(["Idea", "Build", "Review", "Set aside"]);
+    expect(subgroups(p).map((s) => s.label)).toEqual(["Idea", "Build", "Review", "Merge"]);
     const wait = entries(p).filter((e) => e.group === "wait");
-    expect(wait.map((e) => `${e.sub}:${e.key}`)).toEqual(["idea:w8", "build:w7", "build:w9", "review:w6", "set_aside:w10"]);
+    expect(wait.map((e) => `${e.sub}:${e.key}`)).toEqual(["idea:w9", "build:w5", "build:w8", "review:w10", "merge:w4"]);
   });
 
   it("puts a stage the desk did not list after the listed ones", () => {
     const p = deskPayload();
     p.items!.push({ key: "w99", title: "x", stage: "mystery", state: "active" });
-    expect(subgroups(p).map((s) => s.id)).toEqual(["idea", "build", "review", "mystery", "set_aside"]);
+    expect(subgroups(p).map((s) => s.id)).toEqual(["idea", "build", "review", "merge", "mystery"]);
   });
 
   it("leaves folded groups out of the visible rows", () => {
     const keys = entries(deskPayload(), { done: true, wait: true }).map((e) => e.key);
-    expect(keys).toEqual(["w4", "w1", "w2", "w3", "w5"]);
+    expect(keys).toEqual(["w1", "w2", "w3", "w6", "w7"]);
   });
 });
 
 describe("names", () => {
   it("names an item by repo and number, else by key", () => {
-    expect(refOf(FULL.w1)).toBe("widgets#52");
-    expect(refOf(FULL.w8)).toBe("w8");
+    expect(refOf(FULL.w2)).toBe("widgets#52");
+    expect(refOf(FULL.w6)).toBe("w6");
   });
   it("takes stage labels from the desk schema", () => {
-    expect(stageLabel(deskPayload(), "pr")).toBe("Open PR");
+    expect(stageLabel(deskPayload(), "plan")).toBe("Plan");
     expect(stageLabel(deskPayload(), "unknown")).toBe("unknown");
   });
-  it("uses the key as the deep link", () => {
+  it("uses the key as the deep link, / and # as ~", () => {
     expect(linkOf("w12")).toBe("w12");
     expect(keyOfLink("w12")).toBe("w12");
-  });
-  it("says what a decision did in the card's button words", () => {
-    expect(did({ action: "merge" }, FULL.w5.card!.actions)).toBe("Add to the merge queue");
-    expect(did({ action: "pick", choice: "Keep JSON" }, FULL.w2.card!.actions)).toBe("Pick: Keep JSON");
-    expect(did({ action: "approve_plan" })).toBe("Approve plan");
-    // the label the worker kept at the click wins over the card's buttons now
-    expect(did({ action: "merge", label: "Merge" }, FULL.w5.card!.actions)).toBe("Merge");
-  });
-});
-
-describe("stageWords", () => {
-  const p = deskPayload();
-  const item = (stage: string, kind?: string, history: { kind: string }[] = []) =>
-    ({ key: "x", stage, state: "open", card: kind ? { kind, n: history.length + 1 } : null, history }) as unknown as Item;
-  it("names the stage once when the card is the stage's own", () => {
-    expect(stageWords(p, item("start", "start"))).toEqual({ stage: "Start", kind: "" });
-    expect(stageWords(p, item("plan", "plan", [{ kind: "start" }]))).toEqual({ stage: "Plan", kind: "" });
-  });
-  it("adds the kind when it differs from the stage", () => {
-    expect(stageWords(p, item("build", "decision", [{ kind: "start" }, { kind: "plan" }]))).toEqual({ stage: "Build", kind: "Decision" });
-  });
-  it("numbers a second card of the same kind, not the item's card count", () => {
-    expect(stageWords(p, item("plan", "plan", [{ kind: "start" }, { kind: "plan" }]))).toEqual({ stage: "Plan 2", kind: "" });
-    expect(stageWords(p, item("build", "decision", [{ kind: "decision" }, { kind: "decision" }]))).toEqual({ stage: "Build", kind: "Decision 3" });
-  });
-  it("names only the stage with no card", () => {
-    expect(stageWords(p, item("idea"))).toEqual({ stage: "Idea", kind: "" });
+    expect(linkOf(RM)).toBe("acme~widgets~m19");
   });
 });
 
@@ -163,78 +136,28 @@ describe("one desk per page", () => {
   });
 });
 
-describe("buttons", () => {
-  it("puts the recommended button first", () => {
-    expect(primaryOf(FULL.w4)?.action).toBe("open_pr");
-    expect(ordered(FULL.w5).map((a) => a.action)).toEqual(["merge", "merge_admin", "drop", "drop_close"]);
-  });
-  it("recommends the picked choice's button", () => {
-    expect(primaryOf(FULL.w2)?.choice).toBe("json");
-  });
-  it("recommends nothing on an item not waiting on you", () => {
-    expect(primaryOf(FULL.w6)).toBeNull();
-    expect(primaryOf({ ...FULL.w1, rec: undefined })).toBeNull();
-  });
-});
-
-describe("decideParams", () => {
-  const act = (it: Item, a: string, choice?: string) => it.card!.actions!.find((x) => x.action === a && (!choice || x.choice === choice))!;
-
-  it("sends the action, the note, the card version seen and the ticks", () => {
-    const r = decideParams(FULL.w1, act(FULL.w1, "approve_plan"), "  ship it  ", {}, {});
-    expect(r).toEqual({
-      params: { key: "w1", action: "approve_plan", reason: "ship it", seen: { updatedAt: FULL.w1.updatedAt, head7: "" }, ticks: ["t1"] },
-    });
-  });
-  it("sends the head the card showed", () => {
-    const r = decideParams(FULL.w3, act(FULL.w3, "demo_ok"), "", {}, {});
-    expect("params" in r && r.params.seen).toEqual({ updatedAt: FULL.w3.updatedAt, head7: "c3d4e5f" });
-  });
-  it("asks for the note a button requires", () => {
-    expect(decideParams(FULL.w1, act(FULL.w1, "send_back"), " ", {}, {})).toEqual({ msg: "Write your note first.", note: true });
-  });
-  it("sends the choice of a choice button", () => {
-    const r = decideParams(FULL.w2, act(FULL.w2, "pick", "toml"), "", {}, {});
-    expect("params" in r && r.params.choice).toBe("toml");
-  });
-  it("holds a switch button until its switch is on, then sends it", () => {
-    const b = act(FULL.w5, "merge_admin");
-    expect(decideParams(FULL.w5, b, "", {}, {})).toEqual({ msg: "Turn the switch on first." });
-    const r = decideParams(FULL.w5, b, "", {}, { merge_admin: true });
-    expect("params" in r && r.params.switches).toEqual({ merge_admin: true });
-  });
-  it("refuses a card cut to fit", () => {
-    const cut = { ...FULL.w1, card: { ...FULL.w1.card!, cut: true } };
-    expect("msg" in decideParams(cut, act(cut, "approve_plan"), "", {}, {})).toBe(true);
-  });
-  it("takes the ticks the maintainer set over the card's", () => {
-    expect(tickedOf(FULL.w1, {})).toEqual(["t1"]);
-    expect(tickedOf(FULL.w1, { w1: ["t2"] })).toEqual(["t2"]);
-  });
-});
-
 describe("selection", () => {
   it("opens on the first that needs you, and the home with nothing", () => {
-    expect(resolveSel(entries(deskPayload()), "", 0).key).toBe("w4");
+    expect(resolveSel(entries(deskPayload()), "", 0).key).toBe("w1");
     expect(resolveSel(entries(payloadFor("quiet")), "", 0).key).toBe("home");
   });
-  it("moves to the next in Needs you when a decision moves the shown one on", () => {
+  it("moves to the next in Needs you when an answer moves the shown one on", () => {
     let s = withPayload(deskPayload());
-    s = reducer(s, { type: "select", key: "w1" });
+    s = reducer(s, { type: "select", key: "w2" });
     const p = deskPayload();
-    p.items = p.items!.map((x) => (x.key === "w1" ? { ...x, state: "decided" as const } : x));
+    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "answered" as const } : x));
     p.ctx!.rev = 2;
     s = withPayload(p, s);
-    expect(s.cur).toBe("w2");
-    expect(s.armed?.key).toBe("w2");
+    expect(s.cur).toBe("w3");
+    expect(s.armed?.key).toBe("w3");
   });
   it("keeps an item picked from In progress wherever it goes", () => {
     let s = withPayload(deskPayload());
-    s = reducer(s, { type: "select", key: "w9" });
+    s = reducer(s, { type: "select", key: "w8" });
     const p = deskPayload();
-    p.items = p.items!.map((x) => (x.key === "w9" ? { ...x, state: "open" as const } : x));
+    p.items = p.items!.map((x) => (x.key === "w8" ? { ...x, state: "open" as const } : x));
     s = withPayload(p, s);
-    expect(s.cur).toBe("w9");
+    expect(s.cur).toBe("w8");
   });
   it("follows a deep link, and Instructions", () => {
     let s = withPayload(deskPayload());
@@ -254,33 +177,90 @@ describe("selection", () => {
 
 describe("fullOf", () => {
   it("uses a cached full item only while its summary has not changed", () => {
-    let s = withPayload(deskPayload("w1"));
-    expect(fullOf(s, "w1")?.card?.body).toContain("three steps");
-    s = withPayload(deskPayload("w2", 2), s);
-    expect(fullOf(s, "w1")?.card?.body).toContain("three steps");
-    const p = deskPayload("w2", 3);
-    p.items = p.items!.map((x) => (x.key === "w1" ? { ...x, updatedAt: "2026-12-10T14:30:00Z" } : x));
+    let s = withPayload(deskPayload("w2"));
+    expect(fullOf(s, "w2")?.card?.body).toContain("three steps");
+    s = withPayload(deskPayload("w1", 2), s);
+    expect(fullOf(s, "w2")?.card?.body).toContain("three steps");
+    const p = deskPayload("w1", 3);
+    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, updatedAt: "2026-12-10T14:30:00Z" } : x));
     s = withPayload(p, s);
-    expect(fullOf(s, "w1")).toBeNull();
+    expect(fullOf(s, "w2")).toBeNull();
   });
-  it("clears a click's busy mark on a refusal", () => {
-    let s = withPayload(deskPayload("w1"));
-    s = reducer(s, { type: "busy", key: "w1", busy: { at: 0, state: "open", updatedAt: FULL.w1.updatedAt, action: "approve_plan" } });
-    const p = deskPayload("w1", 2);
-    p.ctx!.msgs = { w1: "Write your note first." };
-    p.ctx!.msgAt = { w1: 1 };
+  it("a new line in the item's conversation makes the cached item stale", () => {
+    let s = withPayload(deskPayload("w8"));
+    s = withPayload(deskPayload("w1", 2), s);
+    expect(fullOf(s, "w8")?.feed).toHaveLength(4);
+    const p = deskPayload("w1", 3);
+    p.items = p.items!.map((x) => (x.key === "w8" ? { ...x, lastFeed: "2026-12-10T14:30:00Z" } : x));
+    expect(fullOf(withPayload(p, s), "w8")).toBeNull();
+  });
+  it("never keeps a card cut to fit", () => {
+    let s = withPayload(deskPayload("w7"));
+    s = withPayload(deskPayload("w1", 2), s);
+    expect(fullOf(s, "w7")).toBeNull();
+  });
+  it("clears a click's busy mark on a refusal or a move; a message box's waits for its call", () => {
+    let s = withPayload(deskPayload("w2"));
+    s = reducer(s, { type: "busy", key: "w2", busy: { at: 0, state: "open", updatedAt: FULL.w2.updatedAt, action: "Approve plan" } });
+    s = reducer(s, { type: "busy", key: "msg:", busy: { at: 0, action: "message" } });
+    const p = deskPayload("w2", 2);
+    p.ctx!.msgs = { w2: "The card changed since you read it." };
+    p.ctx!.msgAt = { w2: 1 };
     s = withPayload(p, s);
-    expect(s.busy.w1).toBeUndefined();
+    expect(s.busy.w2).toBeUndefined();
+    expect(s.busy["msg:"]).toBeDefined();
+  });
+});
+
+describe("an answer's params", () => {
+  const forms = (key: string, n: number, a: Record<string, FormAnswer>) => ({ [`${key}@${n}`]: a });
+  it("a form: every question answered, picks in the card's order, Other's text", () => {
+    const f = forms("w1", 2, {
+      q1: { picks: ["Push now"], other: "" },
+      q2: { picks: [], other: "  me  ", otherOn: true },
+      q3: { picks: ["e2e", "lint"], other: "" },
+    });
+    expect(answerParams(FULL.w1, f, "")).toEqual({
+      params: { key: "w1", card: 2, answers: { q1: { picks: ["Push now"] }, q2: { picks: [], other: "me" }, q3: { picks: ["lint", "e2e"] } } },
+    });
+  });
+  it("a form with a question left: refused, unless a reply was written; then the answered ones go along", () => {
+    const f = forms("w1", 2, { q1: { picks: ["Not yet"], other: "" } });
+    expect(answerParams(FULL.w1, f, "")).toEqual({ msg: "Answer every question first (Who and Checks), or write a reply." });
+    expect(answerParams(FULL.w1, f, " Wait for the demo. ")).toEqual({
+      params: { key: "w1", card: 2, answers: { q1: { picks: ["Not yet"] } }, text: "Wait for the demo." },
+    });
+    expect(answerParams(FULL.w1, {}, "Later")).toEqual({ params: { key: "w1", card: 2, text: "Later" } });
+  });
+  it("buttons: the clicked one, with the reply when there is one", () => {
+    expect(answerParams(FULL.w2, {}, "", "Approve plan")).toEqual({ params: { key: "w2", card: 1, button: "Approve plan" } });
+    expect(answerParams(FULL.w2, {}, "Split step 2", "Send back")).toEqual({ params: { key: "w2", card: 1, button: "Send back", text: "Split step 2" } });
+    expect(answerParams(FULL.w2, {}, "x")).toEqual({ msg: "Pick one of the card's buttons." });
+  });
+  it("neither: the reply, which it needs", () => {
+    expect(answerParams(FULL.w3, {}, "  ")).toEqual({ msg: "Write your reply first." });
+    expect(answerParams(FULL.w3, {}, "Looks right")).toEqual({ params: { key: "w3", card: 3, text: "Looks right" } });
+  });
+  it("a card cut to fit sends nothing", () => {
+    expect(answerParams(FULL.w7, {}, "x")).toEqual({ msg: CUT_MSG });
+  });
+  it("the recommended button first", () => {
+    expect(buttonsOf(FULL.w2).map((b) => b.label)).toEqual(["Approve plan", "Send back", "Drop"]);
+  });
+  it("a reply and answers are kept per card", () => {
+    expect(draftKey(FULL.w1)).toBe("w1@2");
+    expect(draftKey({ ...FULL.w1, card: { n: 3 } })).toBe("w1@3");
+  });
+  it("one answer for a single question, any for a multi one; an Other with no words is no answer", () => {
+    const none: FormAnswer = { picks: [], other: "" };
+    expect(choose(choose(none, false, "a", true), false, "b", true).picks).toEqual(["b"]);
+    expect(choose(choose(none, true, "a", true), true, "b", true).picks).toEqual(["a", "b"]);
+    expect(choose({ picks: ["a"], other: "" }, false, null, true)).toEqual({ picks: [], other: "", otherOn: true });
+    expect(unanswered(FULL.w1, forms("w1", 2, { q1: { picks: [], other: " ", otherOn: true } }))).toEqual(["Push", "Who", "Checks"]);
   });
 });
 
 describe("words", () => {
-  it("shows a refusal or result verbatim", () => {
-    expect(cardStatus(FULL.w4, FULL.w4.card!.actions)).toEqual({ tone: "err", title: "Failed: Open PR", text: FULL.w4.result });
-    expect(cardStatus(FULL.w6, FULL.w6.card!.actions)?.title).toBe("Queued: Post reply");
-    expect(cardStatus(FULL.w1)).toBeNull();
-    expect(cardStatus(FULL.w8)?.title).toBe("No card now");
-  });
   it("says what the desk is doing", () => {
     expect(deskStatus(null).label).toBe("Connecting");
     expect(deskStatus(payloadFor("warnings")).label).toBe("Stopped");
@@ -290,8 +270,9 @@ describe("words", () => {
   it("sums up the home", () => {
     const h = homeOf(deskPayload());
     expect(h.title).toBe("5 cards need you.");
-    expect(h.busy.map((x) => x.key)).toEqual(["w7", "w6"]);
-    expect(h.stages.map((x) => x.label)).toEqual(["Idea", "Build"]);
+    expect(h.sent.map((x) => x.key)).toEqual(["w5", "w4"]);
+    expect(h.stages.map((x) => x.label)).toEqual(["Idea", "Build", "Review"]);
+    expect(h.line).toBe("2 sent to the orchestrator, 3 in progress.");
     expect(homeOf(payloadFor("empty")).title).toBe("Nothing needs you.");
   });
   it("cuts a long body at a line", () => {
@@ -316,9 +297,12 @@ describe("media", () => {
 });
 
 describe("fixtures", () => {
-  it("cut summaries as state.py does: no body, no actions", () => {
-    const s = summary(FULL.w1);
-    expect(s.card).toEqual({ kind: "plan", n: 1 });
+  it("cut summaries: the card's number only, no feed or history", () => {
+    const s = summary(FULL.w8);
+    expect(s.card).toBeUndefined();
+    expect(s.lastFeed).toBe("2026-12-10T13:55:00Z");
+    expect(summary(FULL.w1).card).toEqual({ n: 2 });
     expect(s).not.toHaveProperty("history");
+    expect(s).not.toHaveProperty("feed");
   });
 });

@@ -1,6 +1,6 @@
 // The warnings that need the maintainer, as the page's banner (components/Warnings.tsx): each
 // shows only while its condition holds, worst first, with no dismiss.
-import { arr, clock } from "./model";
+import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
 export type WarningAction = { label: string; onClick: () => void; pending?: boolean; disabled?: boolean };
@@ -47,19 +47,11 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 4,
       alert: true,
     });
-  for (const e of arr(p?.status?.readErrors))
-    out.push({
-      key: `read:${e.repo}:${e.reason}`,
-      text: `GitHub read failed for ${e.repo}: ${e.reason}`,
-      detail: e.detail || undefined,
-      severity: 3,
-      alert: true,
-    });
   const q = p?.status?.github;
   if (q)
     out.push({
       key: `quota:${q.state}:${q.resetAt}`,
-      text: `GitHub quota ${q.state === "low" ? "low" : "used up"}, next read at ${clock(q.resetAt)}`,
+      text: `GitHub quota ${q.state === "low" ? "low" : "used up"}, resets at ${clock(q.resetAt)}`,
       detail: q.detail || undefined,
       severity: q.state === "low" ? 2 : 3,
     });

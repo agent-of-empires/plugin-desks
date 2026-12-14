@@ -10,10 +10,11 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { Intent } from "../model";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
 // and 44px phone tap targets.
+type Intent = "go" | "stop" | "say";
+
 /** Filled primary buttons by intent; each fill takes the theme's text colour for it, so the
  *  label meets WCAG AA on any theme aoe pushes. */
 const FILL: Record<Intent, string> = {

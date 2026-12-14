@@ -61,84 +61,77 @@ function syncRules() {
   };
 }
 
-// the worker's page handlers (desk_core/worker.py decide, intake; flow.why_not), cut down
+// the worker's page handlers (answer, undo, message), cut down
 function say(key, text) {
   const p = D.payload;
   p.ctx.msgs = { ...(p.ctx.msgs || {}), [key]: text };
   p.ctx.msgAt = { ...(p.ctx.msgAt || {}), [key]: Date.now() / 1000 };
 }
+const SUMMARY = ["state", "note", "result", "lastFeed"];
 function setItem(key, change) {
   const p = D.payload;
   const at = new Date().toISOString();
   D.full[key] = { ...D.full[key], ...change, updatedAt: at };
-  p.items = p.items.map((x) => (x.key === key ? { ...x, ...change, updatedAt: at } : x));
-  for (const x of p.items) for (const f of Object.keys(change)) if (x.key === key && change[f] === undefined) delete x[f];
+  for (const f of Object.keys(change)) if (change[f] === undefined) delete D.full[key][f];
+  p.items = p.items.map((x) => {
+    if (x.key !== key) return x;
+    const y = { ...x, updatedAt: at };
+    for (const f of SUMMARY) if (f in change) change[f] === undefined ? delete y[f] : (y[f] = change[f]);
+    return y;
+  });
   if (p.focus && p.focus.key === key) p.focus = structuredClone(D.full[key]);
 }
-function decide(q) {
+function answer(q) {
   const p = D.payload;
   const it = D.full[q.key];
   const apply = () => {
+    const c = it && it.card;
+    const text = String(q.text || "").trim();
+    const qs = (c && c.questions) || [];
+    const bs = (c && c.buttons) || [];
+    const has = (x) => q.answers && q.answers[x.id] && ((q.answers[x.id].picks || []).length || q.answers[x.id].other);
     if (!it) say(q.key, "That item is gone.");
-    else if (q.action === "undo") {
-      if (it.state !== "decided") say(q.key, "Nothing to undo.");
-      else setItem(q.key, { state: "open", decision: undefined });
-    } else if (q.action === "bring_back") {
-      if (it.state !== "set_aside") say(q.key, "Nothing to bring back.");
-      else setItem(q.key, { state: it.card ? "open" : "active", setAsideAt: undefined });
-    } else {
-      const b = (it.card?.actions || []).find((x) => x.action === q.action && (!x.choice || x.choice === q.choice));
-      const seen = q.seen || {};
-      if (!["open", "failed"].includes(it.state)) say(q.key, "Nothing done: there is no card to decide on now.");
-      else if (!b) say(q.key, `Nothing done: this card offers no ${q.action} button now; reload the page.`);
-      else if (seen.updatedAt !== (it.updatedAt || "") || seen.head7 !== (it.head7 || ""))
-        say(q.key, "The card changed since you read it; read it again before you click.");
-      else if (b.note === "required" && !String(q.reason || "").trim()) say(q.key, "Write your note first.");
-      else if (b.switch && !(q.switches || {})[q.action]) say(q.key, "Nothing done: turn the switch on first.");
-      else if (it.card.cut) say(q.key, "Nothing done: the card was cut to fit the page; open the session to read it.");
-      else if ((H.asideActions || ["not_now"]).includes(q.action))
-        setItem(q.key, { state: "set_aside", setAsideAt: new Date().toISOString() });
-      else {
-        const ch = (it.card.choices || []).find((c) => c.id === q.choice);
-        // a form's answers in a line, as question.summary words them
-        const qs = it.card.questions || [];
-        const ans = q.answers
-          ? qs.map((x) => `${x.header}: ${[...(q.answers[x.id]?.picks || []), ...(q.answers[x.id]?.other ? [`Other: ${q.answers[x.id].other}`] : [])].join(", ")}`).join("; ")
-          : "";
-        if (b.form && qs.some((x) => !(q.answers?.[x.id]?.picks?.length || q.answers?.[x.id]?.other))) say(q.key, "Answer every question first.");
-        else
-          setItem(q.key, {
-            state: "decided",
-            result: undefined,
-            decision: {
-              action: q.action,
-              at: new Date().toISOString(),
-              ...(q.reason ? { note: q.reason } : {}),
-              ...(ch ? { choice: ch.label } : {}),
-              ...(ans ? { label: "Answered", choice: ans } : {}),
-            },
-          });
-      }
-    }
+    else if (it.state !== "open" || !c) say(q.key, "Nothing done: there is no card to answer now.");
+    else if (q.card !== c.n) say(q.key, "The card changed since you read it; read it again.");
+    else if (c.cut) say(q.key, "Nothing done: the card was cut to fit the page; open the session to read it.");
+    else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
+    else if (bs.length && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
+    else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
+    else
+      setItem(q.key, {
+        state: "answered",
+        answer: {
+          n: c.n,
+          at: new Date().toISOString(),
+          ...(q.button ? { button: q.button } : {}),
+          ...(text ? { text } : {}),
+          ...(qs.length
+            ? { answers: qs.filter(has).map((x) => ({ id: x.id, header: x.header, question: x.text, picks: q.answers[x.id].picks || [], ...(q.answers[x.id].other ? { other: q.answers[x.id].other } : {}) })) }
+            : {}),
+        },
+      });
     p.ctx.rev += 1;
   };
-  if (H.decideDelay) setTimeout(apply, H.decideDelay);
+  if (H.answerDelay) setTimeout(apply, H.answerDelay);
   else apply();
 }
-function intake(q) {
+function undo(q) {
+  const it = D.full[q.key];
+  if (!it || it.state !== "answered") say(q.key, "Nothing to undo.");
+  else setItem(q.key, { state: "open", answer: undefined });
+  D.payload.ctx.rev += 1;
+}
+function message(q) {
   const p = D.payload;
   const text = String(q.text || "").trim();
-  if (!text) say("intake", "Write what to work on first.");
+  const k = q.key || "_";
+  if (!text) say(k, "Write a message first.");
+  else if (text.length > 2000) say(k, "That message is too long.");
+  else if (q.key && !D.full[q.key]) say(k, "That item is gone.");
   else {
-    const key = "w" + (Math.max(0, ...p.items.map((x) => Number(x.key.slice(1)) || 0)) + 1);
-    const first = text.split(/\s+/).join(" ");
-    const it = { key, title: first.slice(0, 120), idea: text, stage: "idea", state: "active", by: "you", updatedAt: new Date().toISOString(), history: [] };
-    D.full[key] = it;
-    const ended = p.items.findIndex((x) => ["done", "dropped"].includes(x.state));
-    const sum = { key, title: it.title, stage: "idea", state: "active", by: "you", updatedAt: it.updatedAt };
-    if (ended < 0) p.items.push(sum);
-    else p.items.splice(ended, 0, sum);
-    say("intake", `Added ${key}; the orchestrator writes its card.`);
+    const e = { at: new Date().toISOString(), by: "you", text };
+    if (q.key) setItem(q.key, { feed: [...(D.full[q.key].feed || []), e].slice(-30), lastFeed: e.at });
+    else p.feed = [...(p.feed || []), e].slice(-30);
   }
   p.ctx.rev += 1;
 }
@@ -173,7 +166,7 @@ function onRequest({ data: m }) {
           if ((H.media || {})[k]) p.media = H.media[k];
           else delete p.media;
           if (H.details) {
-            const order = (p.items || []).filter((c) => ["open", "failed", "decided", "working"].includes(c.state)).map((c) => c.key);
+            const order = (p.items || []).filter((c) => ["open", "answered"].includes(c.state)).map((c) => c.key);
             const i = order.indexOf(k);
             p.details = Object.fromEntries(
               [order[i + 1], order[i - 1]].filter((x) => x && D.full[x]).map((x) => [x, D.full[x]]),
@@ -189,8 +182,9 @@ function onRequest({ data: m }) {
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
       }
-      if (m.params.method === "decide" && p) decide(m.params.params);
-      if (m.params.method === "intake" && p) intake(m.params.params);
+      if (m.params.method === "answer" && p) answer(m.params.params);
+      if (m.params.method === "undo" && p) undo(m.params.params);
+      if (m.params.method === "message" && p) message(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
         p.ctx.rev += 1;
