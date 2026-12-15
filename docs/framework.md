@@ -70,8 +70,8 @@ list in that profile. The result files a session's role declares are watched in 
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
 status changes are `session_status` events. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
-orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), what it posted once an
-answer approved it. The desk puts each new link from `posted.json` on the item's feed, as a
+orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
+session writes one, the desk puts each new link from it on the item's feed, as a
 report on the latest answered card relayed to that session. Limits on every plan: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
@@ -135,18 +135,16 @@ item.
 **Answers.** The page's `answer {key, card, button?, answers?, replies?, text?}`: with questions, every
 question answered, or the reply alone (answered questions go along); with buttons, one pressed,
 or the reply alone; with neither, the reply. On a replies card, `replies: [{i, body} | {i, skip: true}]` lists
-only the replies the maintainer edited or skipped (an emptied one is refused); the rest post as
+only the replies the maintainer edited or skipped (an emptied one is refused); the rest stay as
 drafted. It is kept on the item (`answered`) with an urgent
 `answer` event; `undo` takes it back, and its event, until the orchestrator reads it.
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
 picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, writes the
 answer into the card's session (a file in its folder and one line pointing there; `relayed` or
-`relay` with why not) and puts it on the item's feed. For a replies card it lists every reply with
-the text to post, marked as drafted, edited or skipped. The relayed answer ends with the posting
-rule (`card.POST_RULE`): what the answer approves that the session drafted, the session posts
-itself, as approved and with the maintainer's edits, after checking the PR's head and state
-have not moved (else it posts nothing and asks with `question.json`), then writes `posted.json`.
-Nothing posts without an answer on a card.
+`relay` with why not) and puts it on the item's feed. For a replies card it lists every reply
+as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
+answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
+optional.
 
 **Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
 item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
@@ -226,22 +224,21 @@ and `#` written as `~`.
 ## The Build desk
 
 `desks/build/`, prefix `build`. Role `work` (files plan, question urgent, demo, pr, done, and the posting files; its
-brief tells the session to push only to its own `build/` branch and to post only what an answer
-approved, itself, never merging or closing), role `review`
+brief says to push only to its own branch, and that the orchestrator tells it who posts, pushes, or merges), role `review`
 for a second look, role `job` for a session taken on. Its rules: plan a work session with
-`build.session.plan`, read its result files, ask on cards; the session opens the PR and posts its
-replies once the answer approves them, and the orchestrator merges, closes and reruns as the
-instructions allow. Its starter instructions hold the defaults:
-post only what was approved, as approved; merge, close, push to others' branches or post only
-after an answer; check the head and state first.
+`build.session.plan`, read its result files, ask on cards. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, pushes, or merges is the
+desk instructions. `posted.json` is an optional result file. Its starter instructions suggest
+who acts, and that line can be edited or deleted; they also suggest post only what was
+approved, as approved; merge, close, push to others' branches or post only after an answer;
+check the head and state first.
 
 ## The Review desk
 
 `desks/review/`, prefix `review`, item keys `j12` (items from before keep `owner/repo#123`). Role
 `review` (files result, question urgent; its brief asks for the verdict, findings and the drafted
-review or reply, and to post nothing). Its rules: find the PRs and issues the instructions name
+review or reply, and does not say who posts). Its rules: find the PRs and issues the instructions name
 with `gh`, start a review session, show the verdict and the draft (under a fold, as it would
-post) on a card, and post, nudge, close, merge or approve fork CI runs only after the answer and
-a re-check of the head. Its conversion turns the cards of the earlier Review desk (review
+post) on a card. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, nudges, closes, merges, or approves fork CI is the desk
+instructions. Its conversion turns the cards of the earlier Review desk (review
 verdicts, stale nudges, issue replies, merges, fork CI) into the one kind, their drafted text
 and inline comments under folds.

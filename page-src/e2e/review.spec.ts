@@ -1,9 +1,10 @@
 // End to end on a real aoe, desktop, the Review desk: turned on in the plugin's settings, its
 // orchestrator (scripts/e2e/fake_review.py) finds the open PRs with gh, starts a real review
 // session for each one to review and writes a card from the session's result file. Every answer
-// relayed to the card's session: the review session posts what the answer approved itself, after
-// a re-check of the head, and writes posted.json, whose link the desk reports on the card's
-// record; the orchestrator merges, approves runs and posts its own drafts. The fake gh's write log
+// relayed to the card's session. The relay has no posting rule. This fake chooses to post what
+// the answer approved, after a re-check of the head, and writes posted.json, whose link the desk
+// reports on the card's record; the orchestrator merges, approves runs and posts its own drafts.
+// The fake gh's write log
 // is the record of what reached GitHub. The desk writes nothing to GitHub.
 //
 // What the maintainer sees after a click: the pressed button spins at once and the others go

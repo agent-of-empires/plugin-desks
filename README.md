@@ -17,9 +17,10 @@ There are two desks:
   **Review orchestrator** starts **review sessions**, whose drafts it shows you on cards.
 
 The desk itself writes nothing to GitHub. What needs your answer first, and how anything is
-posted, is in each desk's instructions; the starter instructions say: post only what you
-approved, as you approved it, and merge, close, push to anyone else's branch or post anything
-only after your answer. You change those lines like any other.
+posted, is in each desk's instructions. The starter suggests a Who acts line (the orchestrator
+posts, pushes, and merges; sessions do not) and you can edit or delete it. It also suggests:
+post only what you approved, as you approved it, and merge, close, push to anyone else's branch
+or post anything only after your answer. You change those lines like any other.
 
 ## Desks
 
@@ -175,8 +176,9 @@ any of the last 50 versions can be restored. They hold, among what you tell it:
 - `Keep at most N work sessions at a time.`: the desk reads the cap from this line and refuses a
   start at it.
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
-  defaults: post only what you approved, as you approved it; merge, close, push to someone
-  else's branch or post anything only after your answer; check the head and state before acting.
+  defaults include a Who acts line you can edit or delete, then: post only what you approved,
+  as you approved it; merge, close, push to someone else's branch or post anything only after
+  your answer; check the head and state before acting.
 - How sessions start (profile, sandbox, harness, model) and how work spreads across the
   harnesses you have credits on, under `## Sessions`.
 - When a plan or a demo is needed, how PR text, reviews and replies read (the desk adds no
@@ -217,11 +219,11 @@ listings, long files in parts) and to read the brief once.
   item may have several sessions, each with its own role and tool. `session.attach` with no plan
   takes on any live aoe session in any profile. Each result file a session writes is an event;
   aoe's Idle alone never means it is done.
-- **Acting**: a session posts what it drafted (its PR, its replies, a review) itself once your
-  answer approves it, after re-checking the PR's head, and writes `posted.json`; the desk puts
-  the links on the item's feed. The orchestrator carries out the rest of your answers (a merge,
-  a close, a rerun) with `gh`, `git` and `aoe`, after re-checking what each depends on, and
-  reports on the item's feed. Nothing posts without your answer on a card.
+- **Acting**: a relayed answer is what you decided. It does not say who posts, pushes, or
+  merges. Your desk instructions do. The orchestrator carries answers out as those instructions
+  say, with `gh`, `git` and `aoe`, after re-checking what each depends on, and reports on the
+  item's feed. `posted.json` is optional: when a session writes one, the desk adds its new
+  links to the item.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed.
@@ -232,6 +234,18 @@ listings, long files in parts) and to read the brief once.
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a merge or a close; a failure, a change request, a merge or a close
   wakes it at once. The card's header shows the PR's line (state, CI, reviews).
+
+## Trust
+
+The plugin enforces nothing about who posts, pushes, or merges. A relayed answer does not say.
+Your desk instructions decide, and you can edit or delete them.
+
+The orchestrator uses `gh`, `git`, and `aoe` on your machine, as your instructions tell it to.
+A session works in its worktree. A sandbox session may still hold git and gh credentials and
+can push. The plugin does not take those credentials and does not block `git push` or `gh`.
+
+`posted.json` is optional. When a session writes one, new links are added to the item. Nothing
+requires the file.
 
 ## Limits
 

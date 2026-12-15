@@ -11,9 +11,10 @@ for approval get one card asking which to approve, and an issue labelled questio
 reply. Each review's result file (a session_file event) becomes a card: the verdict and what it
 rests on, the draft under a fold as it will post, the verdict's button first, Comment and Change
 it, with "session" set so the answer reaches the session. It stands in for the review session
-too, which the desk relays each answer to: on a verdict button it re-checks the PR's head, posts
-the review itself with gh api (its text following the reply) and writes posted.json, whose link
-the desk reports on the card's record; the orchestrator ends the item on that file. On Change it
+too. The desk relays each answer and does not say who posts. This fake chooses, on a verdict
+button, to re-check the PR's head, post the review itself with gh api (its text following the
+reply) and write posted.json, whose link the desk reports on the card's record; the orchestrator
+ends the item on that file. On Change it
 the session redrafts its result.json, the next card. The orchestrator itself merges with gh pr
 merge, approves the picked runs and posts the issue's reply, after the same re-check; each ends
 its item, whose session is then purged.
@@ -246,8 +247,8 @@ def report_end(key, n, text, why):
 
 
 def session_posts(key, n, it, what, note, a):
-    """The review session, given the answer the desk relayed (its posting rule): re-check the head
-    the card showed, post the review as approved with the reply, and write posted.json."""
+    """This fake, standing in for the review session: re-check the head the card showed, post the
+    review as approved with the reply, and write posted.json. The relay did not tell it to."""
     if not a.get("relayed"):
         desk("review.item.update", {"key": key, "card": n, "text": f"Your answer did not reach the session: {a.get('relay')}"})
         return

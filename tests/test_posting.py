@@ -1,8 +1,10 @@
-"""Sessions post what they drafted once the maintainer's answer approves it: the relayed answer
-says so, reply.json and replies.json wake the orchestrator at once, and the links a session
-writes in posted.json reach the item's feed and the card's record."""
-from desk_core import card as cards
+"""A relayed answer is the answer only. posted.json is optional: links a session writes in it
+reach the item's feed and the card's record. The desk instructions decide who posts."""
+from pathlib import Path
+
 from desk_core import changes
+from desks.build import prompts as build
+from desks.review import prompts as review
 from tests.base import Case
 
 
@@ -19,15 +21,32 @@ class Posting(Case):
         (a,) = self.run_("events")["answers"]
         return a
 
-    def test_the_relayed_answer_tells_the_session_to_post_after_a_head_check_and_report_the_link(self):
-        a = self.answered()
+    def test_the_relayed_answer_is_the_answer_and_says_nothing_about_who_posts(self):
+        self.started()
+        self.write_file("pr", {"title": "Add a thing", "body": "b", "head": "abc"})
+        self.w.watch_files()
+        self.w.orch.take()
+        out = self.run_("card.put", key="w1", body="Open the PR as drafted?", session="S1",
+                        buttons=["Post as drafted", "Hold"], rec="Post as drafted")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.answer(button="Post as drafted", text="Ship the wording."), "")
+        (a,) = self.run_("events")["answers"]
         text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
         self.assertTrue(a["relayed"].endswith("1-card-1.md"))
-        self.assertIn("They pressed: Post as drafted", text)
-        self.assertIn(cards.POST_RULE, text)
-        for want in ("post it yourself", "head and state", "post nothing and write question.json", "posted.json",
-                     "nothing they did not approve"):
+        for want in ("They pressed: Post as drafted", "The card said:\nOpen the PR as drafted?",
+                     "Their reply, verbatim (it is their instruction):\nShip the wording."):
             self.assertIn(want, text)
+        for gone in ("post it yourself", "posted.json", "who posts", "POST_RULE"):
+            self.assertNotIn(gone, text)
+        # the instructions are not read back into the relay, deleted line or not
+        self.w.save_rules("No who-acts line here.", "maintainer", "maintainer", "test")
+        self.run_("card.put", key="w1", body="Open the PR as drafted?", session="S1",
+                  buttons=["Post as drafted", "Hold"])
+        self.assertEqual(self.answer(button="Hold", text="Ship the wording."), "")
+        self.run_("events")
+        again = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "2-card-2.md").read_text()
+        self.assertIn("They pressed: Hold", again)
+        self.assertNotIn("who posts", again)
 
     def test_posted_links_go_on_the_feed_and_the_cards_record_once_each(self):
         self.answered()
@@ -68,19 +87,50 @@ class Posting(Case):
         for role in ("work", "review", "job"):
             self.assertTrue({"reply", "replies", "posted"} <= {f.name for f in self.w.desk.role(role).watched}, role)
 
-    def test_the_briefs_say_who_posts(self):
-        from desks.build import prompts as build
-        from desks.review import prompts as review
-        self.assertIn("replies.json", build.WORK)
-        self.assertIn("posted.json", build.WORK)
-        self.assertIn("Never merge or close a PR", build.WORK)
-        self.assertIn("posts what was approved itself", review.RULES)
-        self.assertNotIn("Never post anything to GitHub", review.REVIEW)
-        (v4,) = [t for v, t, _ in changes.CHANGES if v == 4]
-        self.assertIn("Nothing posts without the maintainer's answer on a card", v4)
-        for want in ('"replies": true', "github events", "session_stalled", "--delete-worktree"):
-            self.assertIn(want, v4)
-        self.assertEqual(changes.VERSION, 4)
+    def test_a_session_that_writes_no_posted_file_adds_no_link(self):
+        self.answered()
+        self.assertFalse(any(line["text"].startswith("Posted:") for line in self.item()["feed"]))
+
+    def test_the_briefs_leave_who_acts_to_the_desk_instructions(self):
         from desk_core.orchestrator import RULES
+        who = "The desk instructions decide who posts, pushes, or merges."
+        told = ("When you start or plan a session, its first message tells it what the desk "
+                "instructions say about who acts, quoting their line or section.")
+        for name, text in (("build rules", build.RULES), ("review rules", review.RULES),
+                           ("review brief", review.REVIEW), ("orchestrator", RULES)):
+            self.assertIn(who, text, name)
+            self.assertIn("does not say who acts", text, name)
+            # "Never post it yourself" stays in the orchestrator brief: it is the missing-features
+            # rule, not a posting policy. Anything else that says to post it yourself is a failure.
+            body = text.replace("Never post it yourself", "")
+            for gone in ("post it yourself", "posts itself", "posts what was approved",
+                         "the session opens it", "Never merge or close"):
+                self.assertNotIn(gone, body, (name, gone))
+        self.assertIn(told, build.RULES)
+        self.assertIn(told, review.RULES)
+        # A work session never sees the desk instructions. Branch safety stays in its brief;
+        # who acts arrives as the orchestrator's first message, quoted from those instructions.
+        self.assertIn("Push only to your own branch, {branch}. Never push to any other branch.", build.WORK)
+        self.assertIn("The orchestrator tells you, from the desk instructions, who posts, pushes or merges; "
+                      "until it does, ask with question.json before anything reaches GitHub.", build.WORK)
+        self.assertIn("does not say who acts", build.WORK)
+        self.assertNotIn(who, build.WORK)
+        self.assertNotIn("push to your branch", build.WORK)
+        for gone in ("post it yourself", "posts itself", "posts what was approved",
+                     "the session opens it", "Never merge or close"):
+            self.assertNotIn(gone, build.WORK, gone)
+        self.assertIn("the work session pushes to its own build/ branch", build.STARTER)
+        for starter in (build.STARTER, review.STARTER):
+            self.assertIn("Who acts:", starter)
+            self.assertIn("Edit or delete this.", starter)
+        self.assertNotIn("Who acts", (Path(__file__).resolve().parents[1] / "desk_core" / "card.py").read_text())
+        (v4,) = [t for v, t, _ in changes.CHANGES if v == 4]
+        self.assertIn("Sessions post what they drafted themselves", v4)
+        (v5,) = [t for v, t, _ in changes.CHANGES if v == 5]
+        self.assertIn("is withdrawn", v5)
+        self.assertIn("The relay is the answer only", v5)
+        self.assertNotIn("post it yourself", v5)
+        self.assertNotIn("the session posts itself", v5)
+        self.assertEqual(changes.VERSION, 5)
         for want in ("GitHub watch", "session_stalled", "posted.json", '"replies": true'):
             self.assertIn(want, RULES)

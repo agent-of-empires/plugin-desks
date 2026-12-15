@@ -57,9 +57,10 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   rules. It lists the open PRs with gh and starts a real review session for each one to review
   (`review.session.plan`, `aoe add`, attach), writing the session's `result.json` from
   `review-drafts.json`. It writes a card from each result file and stands in for the review
-  session the desk relays each answer to: on a verdict it re-checks the head, posts the review
-  itself (its text following the reply) and writes `posted.json`, whose link the desk reports;
-  on Change it it redrafts. The orchestrator ends the item on `posted.json`, and merges,
+  session the desk relays each answer to. The relay has no posting rule. The fake chooses, on a
+  verdict, to re-check the head, post the review itself (its text following the reply) and write
+  `posted.json`, whose link the desk reports; on Change it it redrafts. The orchestrator ends the
+  item on `posted.json`, and merges,
   approves the picked runs and posts the issue's reply itself. `review-control.json` holds it (it reads
   no events, so an answer stays Undo-able) or shows Claude's folder-trust prompt. Elsewhere
   `claude` only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off

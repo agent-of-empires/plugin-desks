@@ -300,7 +300,6 @@ def session_text(card, a):
         lines.append(f"Their reply, verbatim (it is their instruction):\n{a['text']}")
     if card.get("replies"):
         lines.append(replies_text(card["replies"], a.get("replies") or []))
-    lines.append(POST_RULE)
     return "\n\n".join(lines)
 
 
@@ -319,23 +318,17 @@ def target(r):
 
 
 def replies_text(rs, edits):
-    """The card's replies as the maintainer left them, each with the text to post."""
+    """The card's replies as the maintainer left them: each text, edited or skipped. Not who posts it."""
     by_i = {e["i"]: e for e in edits}
-    out = ["The replies on the card, as the maintainer left them (if the answer approves posting, post each one "
-           "marked to post with the text given here, and none marked skipped):"]
+    out = ["The replies on the card, as the maintainer left them:"]
     for r in rs:
         e = by_i.get(r["i"]) or {}
         if e.get("skip"):
-            out.append(f"--- Reply {r['i']}: {target(r)}: SKIPPED by the maintainer; do not post it.")
+            out.append(f"--- Reply {r['i']}: {target(r)}: skipped by the maintainer.")
             continue
-        how = "edited by the maintainer; post this text" if e.get("body") else "as you drafted it"
+        how = "edited by the maintainer" if e.get("body") else "as drafted"
         out.append(f"--- Reply {r['i']}: {target(r)}: {how}:\n{e.get('body') or r['body']}\n--- end of reply {r['i']}")
     return "\n\n".join(out)
-
-
-# the end of every answer relayed into a session: the session posts what it drafted, once approved
-POST_RULE = """\
-If this answer approves something you drafted to post (a PR, a reply, a comment, a review), post it yourself now with your own gh: as they approved it, with their edits, and nothing they did not approve. First check that the PR's head and state are still what the card showed; if either moved, post nothing and write question.json saying what changed. Then write posted.json: {"posted": [{"what": "PR #12 reply to @login", "url": "the link GitHub gave"}]}. If the answer approves nothing to post, post nothing."""
 
 
 def record(card, closed, at, answer=None, taken=None):

@@ -796,8 +796,8 @@ class Worker:
                 self.event(ev, urgent=f.urgent)
 
     def posted(self, sid, s, path):
-        """What a session posted once the maintainer approved it (posted.json): each link not seen
-        before goes on its item's feed, as a report on the latest answered card relayed to it."""
+        """Links from an optional posted.json: each new one goes on its item's feed, as a report
+        on the latest answered card relayed to that session."""
         try:
             got = json.loads(path.read_text())
         except (OSError, ValueError):
