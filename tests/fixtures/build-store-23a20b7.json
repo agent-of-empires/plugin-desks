@@ -1,0 +1,205 @@
+{
+ "aside": false,
+ "feed": [],
+ "focus": null,
+ "instructions": "Desk instructions.\n\n## Sessions\n- Keep at most 4 work sessions at a time.\n\n## Asking first\n- Merge only after an answer.\n- Rerun a failed CI job once.\n",
+ "items": {
+  "w1": {
+   "about": "A change the maintainer asked for, built in a session.",
+   "branch": "build/w1-add-a-thing",
+   "card": {
+    "at": "2026-12-15T19:51:48Z",
+    "body": "Approve the plan?",
+    "buttons": [
+     {
+      "label": "Approve"
+     },
+     {
+      "label": "Hold"
+     }
+    ],
+    "n": 1,
+    "session": "S1"
+   },
+   "createdAt": "2026-12-15T19:51:48Z",
+   "feed": [],
+   "history": [],
+   "issue": 7,
+   "key": "w1",
+   "num": 7,
+   "origin": "Your message",
+   "repo": "acme/widgets",
+   "result": null,
+   "session": "S1",
+   "stage": "plan",
+   "state": "open",
+   "title": "Add a thing",
+   "updatedAt": "2026-12-15T19:51:48.374Z",
+   "url": "https://github.com/acme/widgets/issues/7"
+  },
+  "w2": {
+   "about": "A change the maintainer asked for, built in a session.",
+   "answer": {
+    "at": "2026-12-15T19:51:48Z",
+    "button": "Merge",
+    "n": 1,
+    "text": "Squash it."
+   },
+   "branch": "build/w2-add-a-thing",
+   "card": {
+    "at": "2026-12-15T19:51:48Z",
+    "body": "Merge it?",
+    "buttons": [
+     {
+      "label": "Merge"
+     },
+     {
+      "label": "Hold"
+     }
+    ],
+    "n": 1
+   },
+   "createdAt": "2026-12-15T19:51:48Z",
+   "feed": [],
+   "history": [],
+   "issue": 8,
+   "key": "w2",
+   "num": 8,
+   "origin": "Your message",
+   "repo": "acme/widgets",
+   "result": null,
+   "session": "S2",
+   "stage": "new",
+   "state": "answered",
+   "title": "Fix the parser",
+   "updatedAt": "2026-12-15T19:51:48.378Z",
+   "url": "https://github.com/acme/widgets/issues/8"
+  },
+  "w3": {
+   "about": "A change the maintainer asked for, built in a session.",
+   "branch": "build/w3-add-a-thing",
+   "closedAt": "2026-12-15T19:51:48Z",
+   "createdAt": "2026-12-15T19:51:48Z",
+   "feed": [],
+   "history": [],
+   "key": "w3",
+   "origin": "Your message",
+   "repo": "acme/widgets",
+   "result": "Merged.",
+   "session": "S3",
+   "stage": "new",
+   "state": "done",
+   "title": "Old work",
+   "updatedAt": "2026-12-15T19:51:48.381Z"
+  }
+ },
+ "listFolds": {},
+ "listLayout": {},
+ "look": {},
+ "nextId": 4,
+ "orch": {
+  "batch": 0,
+  "blocked": null,
+  "briefVersion": 10,
+  "briefed": true,
+  "changes": [],
+  "events": [
+   {
+    "at": "2026-12-15T19:51:48Z",
+    "card": 1,
+    "key": "w2",
+    "now": true,
+    "type": "answer"
+   }
+  ],
+  "fails": 0,
+  "failure": null,
+  "fresh": null,
+  "gen": 2,
+  "genStarted": null,
+  "lastCreate": null,
+  "memory": "Alice prefers short cards.",
+  "notes": [],
+  "nudged": null,
+  "old": [
+   "orch-0"
+  ],
+  "order": [],
+  "pendingRefresh": false,
+  "reason": "",
+  "seen": null,
+  "sent": [],
+  "session": "orch-1",
+  "settings": {},
+  "status": "idle",
+  "terminal": true,
+  "title": null,
+  "turns": 4
+ },
+ "paused": null,
+ "recent": [],
+ "relays": [],
+ "rulesHistory": [
+  {
+   "at": "2026-12-15T19:51:48Z",
+   "by": "orchestrator",
+   "diff": "@@ -0,0 +1,7 @@\n+Desk instructions.\n+\n+## Sessions\n+- Keep at most 4 work sessions at a time.\n+\n+## Asking first\n+- Merge only after an answer.",
+   "id": 1,
+   "kind": "orchestrator",
+   "text": "Desk instructions.\n\n## Sessions\n- Keep at most 4 work sessions at a time.\n\n## Asking first\n- Merge only after an answer.\n",
+   "why": "Set up with the maintainer"
+  },
+  {
+   "at": "2026-12-15T19:51:48Z",
+   "by": "orchestrator",
+   "diff": "@@ -7 +7,2 @@\n - Merge only after an answer.\n+- Rerun a failed CI job once.",
+   "id": 2,
+   "kind": "orchestrator",
+   "text": "Desk instructions.\n\n## Sessions\n- Keep at most 4 work sessions at a time.\n\n## Asking first\n- Merge only after an answer.\n- Rerun a failed CI job once.\n",
+   "why": "Reruns, as asked"
+  }
+ ],
+ "sessions": {
+  "S1": {
+   "created": "2026-12-15T19:51:48Z",
+   "files": {},
+   "key": "w1",
+   "role": "work",
+   "sandbox": true,
+   "session": "S1",
+   "state": "running",
+   "title": "w1: Add a thing",
+   "tool": "claude",
+   "worktree": true
+  },
+  "S2": {
+   "created": "2026-12-15T19:51:48Z",
+   "files": {},
+   "key": "w2",
+   "role": "work",
+   "sandbox": true,
+   "session": "S2",
+   "state": "running",
+   "title": "w2: Add a thing",
+   "tool": "claude",
+   "worktree": true
+  },
+  "S3": {
+   "created": "2026-12-15T19:51:48Z",
+   "files": {},
+   "key": "w3",
+   "role": "work",
+   "sandbox": true,
+   "session": "S3",
+   "state": "running",
+   "title": "w3: Add a thing",
+   "tool": "claude",
+   "worktree": true
+  }
+ },
+ "status": {
+  "lastPass": null
+ },
+ "trashed": {},
+ "version": 2
+}

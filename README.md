@@ -100,7 +100,9 @@ card.
 when, when the orchestrator read it, and what it reported doing. The last 30 per item.
 
 **Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
-`dashboard`, so an agent on the daemon socket cannot answer for you. Serve aoe with `--auth
+`dashboard`: aoe sets that for a signed-in browser session. A call over the daemon socket or with a
+token is refused. The origin says where a click came from, not that a person made it: an agent that
+can use your signed-in browser session can answer too. Serve aoe with `--auth
 passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
 arrives as `token` and the desk refuses it, saying so.
 
@@ -118,7 +120,7 @@ runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which
-repositories to work in, how sessions start and on which harness, how many may run at once, what
+repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
 waits for your answer and what does not, and how posted text should read; then it proposes the
 desk instructions and saves them once you agree. A desk you do not want is turned off in the
 plugin's settings.
@@ -144,8 +146,16 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
-the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
-each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk has the same 14:
+the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
+JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
+
+```sh
+{ aoe plugin call dev.njbrake.desks build.item.update --params "$(cat)"; } <<'JSON'
+{"key": "w1", "text": "CI is green; it's ready."}
+JSON
+```
+
+Each desk has the same 14:
 
 | Command | What it does |
 |---|---|
@@ -158,7 +168,7 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |
-| `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on), and stop tracking one it purged. |
+| `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
 | `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
@@ -183,10 +193,8 @@ A saved change starts a new orchestrator session when it is next Idle.
 Everything about how you work lives in the desk instructions, which the orchestrator writes
 with you in the onboarding interview and keeps (`build.instructions.put`). The page shows them
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
-any of the last 50 versions can be restored. They hold, among what you tell it:
+any of the last 50 versions can be restored. A change saved by a desk command shows on the page until you open it. They hold, among what you tell it:
 
-- `Keep at most N work sessions at a time.`: the desk reads the cap from this line and refuses a
-  start at it.
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,
   as you approved it; merge, close, push to someone else's branch or post anything only after
@@ -258,6 +266,18 @@ listings, long files in parts) and to read the brief once.
 The plugin enforces nothing about who posts, pushes, or merges. A relayed answer does not say.
 Your desk instructions decide, and you can edit or delete them.
 
+**The desk commands are open to every agent on your machine.** Any program that can run `aoe plugin
+call` against your daemon can call `build.instructions.put` and change the desk instructions, read
+`build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
+does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent.
+The page shows each change to the instructions with its time, the note sent with it and the text
+before it, and any of the last 50 can be restored. It says "a desk command", not who ran it.
+
+**Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
+PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
+are asked to follow, not a barrier: text written to mislead an agent can still do so, and the agent
+holds your credentials.
+
 The orchestrator uses `gh`, `git`, and `aoe` on your machine, as your instructions tell it to.
 A session works in its worktree. A sandbox session may still hold git and gh credentials and
 can push. The plugin does not take those credentials and does not block `git push` or `gh`.
@@ -267,10 +287,14 @@ requires the file.
 
 ## Limits
 
-- **Session cap**: each desk's instructions' number; every session the desk tracks counts until
-  it is purged, trashed ones and taken-over ones too, whatever its profile or harness. No desk
-  starts a session below 40 GB free on aoe's volume or while fewer than 1,500 GitHub requests
-  are left; the desk reads the quota every refresh.
+- **Session cap**: a setting per desk, *Build desk: sessions at a time* and *Review desk: sessions at
+  a time*, 3 unless you change it; checked when a session is planned and again when it is attached.
+  Every session the desk tracks counts until it is purged, trashed ones and taken-over ones too,
+  whatever its profile or harness. A desk from before this setting keeps the number its instructions
+  named, read once at the update (its orchestrator tells you which), until you set another; a line in
+  the instructions no longer changes it.
+- **Disk and quota**: no desk starts a session below 40 GB free on aoe's volume or while fewer than
+  1,500 GitHub requests are left; the desk reads the quota every refresh.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`

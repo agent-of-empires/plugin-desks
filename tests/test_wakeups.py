@@ -19,7 +19,7 @@ class Awake:
         o.clock = lambda: self.at
         o.st.update({"session": "O1", "briefed": True, "settings": o.session_settings(), "nudged": None, "events": []})
         self.listed.append({"id": "O1", "title": "o", "tool": "claude", "status": "Idle"})
-        self.w.store.data["instructions"] = "At most 9 sessions."
+        self.w.settings["cap_build"] = 9
         self.w.projects_read = True
         self.w.last_refresh = self.at.timestamp()
         self.calls.clear()

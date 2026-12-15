@@ -338,7 +338,20 @@ test("instructions: the orchestrator's command saves them, and the page shows th
   expect(deskCall("review.instructions.put", { text, why: "e2e" }).ok).toBe(true);
   await expect.poll(() => review().instructions).toBe(text);
   const { frame } = await openDesk(page, "instructions", "review");
-  await expect(frame.getByRole("article", { name: "Desk instructions" })).toContainText(line);
+  const doc = frame.getByRole("article", { name: "Desk instructions" });
+  await expect(doc).toContainText(line);
+  // the page says it changed until the change is opened; the text before it can be read
+  const note = frame.locator('[data-warning="rules"]');
+  await expect(note).toContainText("Its note: “e2e”");
+  await note.getByRole("button", { name: "See the change" }).click();
+  const hist = frame.getByRole("complementary", { name: "History" });
+  await expect(hist.getByLabel("Change")).toContainText(line);
+  await expect(note).toHaveCount(0);
+  await hist.getByRole("button", { name: "Show the text before" }).click();
+  await expect(doc).toContainText("Not in use.");
+  await expect(doc).not.toContainText(line);
+  await doc.getByRole("button", { name: "Back to the change" }).click();
+  await expect(doc).toContainText(line);
   await page.reload();
   await expect(frame.getByRole("article", { name: "Desk instructions" })).toContainText(line, { timeout: 30_000 });
   expect(writes()).toHaveLength(before);

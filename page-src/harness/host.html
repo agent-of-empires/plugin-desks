@@ -86,7 +86,9 @@ const reply = (id, result, error) => port.postMessage(error ? { aoeBridge: 1, id
 
 // the worker's instructions history (desk_core/rules.py), with a naive line diff
 function addVersion(text, by, kind, why) {
-  const old = H.instructions.text;
+  const old = H.inUse ?? H.instructions.text;
+  H.rulesBefore = false;
+  H.inUse = text;
   if (text === old) return;
   const a = old.split("\n"), b = text.split("\n");
   const diff = [...a.filter((l) => !b.includes(l)).map((l) => "-" + l), ...b.filter((l) => !a.includes(l)).map((l) => "+" + l)].join("\n");
@@ -100,10 +102,15 @@ function addVersion(text, by, kind, why) {
 function syncRules() {
   const r = H.rules || [];
   const v = r.find((x) => x.id === H.rulesVersion);
+  const old = v ? (r[r.indexOf(v) - 1] || {}).text : undefined;
+  H.inUse = H.inUse ?? H.instructions.text;
+  const shown = old && H.rulesBefore;
   H.instructions = {
     ...H.instructions,
+    text: shown ? old : H.inUse,
+    shows: shown ? "before" : undefined,
     history: [...r].reverse().map(({ id, at, by, kind, why }) => ({ id, at, by, kind, why })),
-    version: v ? { id: v.id, diff: v.diff } : null,
+    version: v ? { id: v.id, diff: v.diff, before: !!old } : null,
   };
 }
 
@@ -206,6 +213,8 @@ function onRequest({ data: m }) {
           }
           if (k === "instructions") {
             H.rulesVersion = m.params.params.version ?? null;
+            H.rulesBefore = !!m.params.params.before;
+            if (p.rulesChange && H.rulesVersion >= p.rulesChange.id) delete p.rulesChange;
             syncRules();
             p.instructions = H.instructions;
           } else delete p.instructions;

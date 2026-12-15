@@ -6,7 +6,7 @@ to any option or button: an answer goes to the orchestrator as it was given."""
 import json
 import re
 
-from . import folder as folders
+from . import fields, folder as folders
 from .errors import CommandError
 
 BODY_MAX = 2000  # characters of the stored body
@@ -37,8 +37,7 @@ def questions(qs):
                            '2 to 4], "rec"?, "multi"?}')
     out, headers = [], set()
     for i, q in enumerate(qs, 1):
-        if not isinstance(q, dict):
-            raise CommandError("questions: each is an object")
+        fields.check(f"questions[{i}]", q, fields.QUESTION)
         header = one_line(q.get("header"), HEADER_MAX, f"questions[{i}].header")
         text = one_line(q.get("question") or q.get("text"), TEXT_MAX, f"questions[{i}].question")
         if not header or not text:
@@ -53,6 +52,7 @@ def questions(qs):
         olist, labels = [], set()
         for j, o in enumerate(opts, 1):
             o = o if isinstance(o, dict) else {"label": o}
+            fields.check(f"questions[{i}].options[{j}]", o, fields.OPTION)
             lab = one_line(o.get("label"), LABEL_MAX, f"questions[{i}].options[{j}].label")
             if not lab:
                 raise CommandError(f"questions[{i}].options[{j}]: a label, the answer's words")
@@ -79,7 +79,9 @@ def buttons(bs, rec):
         raise CommandError('buttons: 1 to 4 labels, such as ["Done", "Can\'t do it"]')
     out = []
     for i, b in enumerate(bs, 1):
-        lab = one_line(b.get("label") if isinstance(b, dict) else b, BUTTON_MAX, f"buttons[{i}]")
+        b = b if isinstance(b, dict) else {"label": b}
+        fields.check(f"buttons[{i}]", b, fields.BUTTON)
+        lab = one_line(b.get("label"), BUTTON_MAX, f"buttons[{i}]")
         if not lab or lab.lower() in {x["label"].lower() for x in out}:
             raise CommandError(f"buttons[{i}]: a short label of its own")
         out.append({"label": lab})
@@ -97,13 +99,15 @@ def media(folder, picks):
     if not isinstance(picks, list):
         raise CommandError('media: a list of {"file", "caption"} from the session\'s own folder; [] for none')
     out, warnings = [], []
-    for x in picks:
-        f = str((x.get("file") if isinstance(x, dict) else x) or "").strip()
+    for i, x in enumerate(picks, 1):
+        x = x if isinstance(x, dict) else {"file": x}
+        fields.check(f"media[{i}]", x, fields.MEDIA)
+        f = (x.get("file") or "").strip()
         if folder is None or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", f) or not folders.is_file(folder, f):
             warnings.append(f"media: {f[:120]!r} is not a file in the session's folder; left out")
             continue
-        cap = one_line(x.get("caption"), 200, "media caption") if isinstance(x, dict) else ""
-        link = str(x.get("link") or "") if isinstance(x, dict) else ""
+        cap = one_line(x.get("caption"), 200, "media caption")
+        link = x.get("link") or ""
         if link and not re.fullmatch(r"https://[^\s]{1,300}", link):
             warnings.append(f"media: {link[:80]!r} is not an https link; left out")
             link = ""

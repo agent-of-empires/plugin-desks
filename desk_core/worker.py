@@ -24,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 from . import card as cards
 from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
-                     aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
+from .config import (CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
+                     aoe_profile, cap_in, cap_key, cap_label, orch_settings, repo_from_remote)
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
@@ -302,13 +302,9 @@ class Worker:
             raise CommandError(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
                           f"{self.host.disk_sessions()} sessions across the desks hold disk until purged: "
                           "purge finished ones first.")
-        cap, counted = self.session_cap(), self.counted_sessions()
-        if cap is None:
-            raise CommandError('Not started: the desk instructions name no session cap (a line such as "Keep at most 3 '
-                          'work sessions at a time"); add one with the maintainer first.')
-        if counted >= cap:
-            raise CommandError(f"Not started: session limit, {counted} sessions count toward the cap of {cap}; a session "
-                          "counts until it is purged.")
+        full = self.cap_reached()
+        if full:
+            raise CommandError(f"Not started: {full}.")
         r = self.gh.rate
         if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
             raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
@@ -401,7 +397,7 @@ class Worker:
         t0 = time.monotonic()
         with self.lock:
             self.orch.seen()
-            out = commands.run(self, name, params if isinstance(params, dict) else {})
+            out = commands.run(self, name, {} if params is None else params)
             self.save()
             self.push()
         if time.monotonic() - t0 > 2:
@@ -473,6 +469,7 @@ class Worker:
         for it in self.store.items.values():  # cards from before the desk kept copies
             self.keep_media(it)
         self.read_settings()
+        self.take_cap()
         self.identify()
         self.forget_gone_at_start()
         self.orch.upgrade()
@@ -487,8 +484,11 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
+    def own_settings(self):
+        return [*ORCH_SETTINGS, cap_key(self.desk)]
+
     def read_settings(self, keys=None):
-        for key in keys or ORCH_SETTINGS:
+        for key in keys or self.own_settings():
             try:
                 self.settings[key] = (self.call("config.get", {"key": key}) or {}).get("value")
             except HostError as e:
@@ -496,8 +496,8 @@ class Worker:
 
     def settings_changed(self, params):
         """A change to what the orchestrator runs with replaces its session when it is next Idle;
-        each desk's orchestrator is titled by its desk."""
-        keys = [k for k in params.get("changed_keys") or list(ORCH_SETTINGS) if k in ORCH_SETTINGS]
+        each desk's orchestrator is titled by its desk. The session cap is only read again."""
+        keys = [k for k in params.get("changed_keys") or self.own_settings() if k in self.own_settings()]
         if not keys or params.get("project_path"):
             return
         before = orch_settings(self.settings)
@@ -561,7 +561,12 @@ class Worker:
         self.cfg["desk_instructions"] = text
         if not old.strip():
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
+        seen = data["rulesSeen"]
+        if seen is None:
+            seen = max((v["id"] for v in data["rulesHistory"]), default=0)
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
+        # a restore is the maintainer's own, and the first text is the one they set the desk up with
+        data["rulesSeen"] = v["id"] if by != "orchestrator" or not old.strip() else seen
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
         if by != "orchestrator":
             self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
@@ -577,6 +582,7 @@ class Worker:
             self.msg("instructions", "Nothing restored: that version is no longer in the history.")
             return self.push()
         reason = str(params.get("why") or "").strip()[:300]
+        self.store.data["focusBefore"] = False
         why = f"Restored version {v['id']}" + (f": {reason}" if reason else "")
         if self.save_rules(v["text"], "you", "restore", why) is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
@@ -605,7 +611,11 @@ class Worker:
     def focus(self, params):
         key = params.get("key")
         if key == "instructions":
-            self.store.data["focusVersion"] = params.get("version") if isinstance(params.get("version"), int) else None
+            v = rules.find(self.store.data["rulesHistory"], params.get("version"))
+            self.store.data["focusVersion"] = v["id"] if v else None
+            self.store.data["focusBefore"] = params.get("before") is True
+            if v and params.get("origin") == "dashboard":
+                self.store.data["rulesSeen"] = max(self.store.data["rulesSeen"] or 0, v["id"])
         if key is None or key in self.store.items or key == "instructions":
             self.store.data["focus"] = key
             self.store.data["aside"] = key in self.store.items and params.get("aside") is True
@@ -743,13 +753,19 @@ class Worker:
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
+        new = rules.unseen(data["rulesHistory"], data["rulesSeen"])
+        if new:
+            extra["rulesChange"] = new
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
                                      "history": rules.listing(hist)}
             v = rules.find(hist, data.get("focusVersion"))
             if v:
-                extra["instructions"]["version"] = {"id": v["id"], "diff": rules.clip_diff(v["diff"])}
+                old = rules.before(hist, v)
+                extra["instructions"]["version"] = {"id": v["id"], "diff": rules.clip_diff(v["diff"]), "before": bool(old)}
+                if old and data.get("focusBefore"):  # in place of the text in use: both may not fit the payload
+                    extra["instructions"].update({"text": old, "shows": "before"})
         status = dict(data.get("status") or {})
         status["disk"] = self.disk()
         focus = data.get("focus")
@@ -987,9 +1003,35 @@ class Worker:
         return n + len(self.store.data["trashed"])
 
     def session_cap(self):
-        """The instructions' "at most N <...> sessions", or None when they name none."""
-        m = re.search(r"at most (\d+) (?:[a-z]+ )?sessions", self.instructions(), re.I)
-        return int(m.group(1)) if m else None
+        """(How many sessions may count at once, where that number is from)."""
+        v = self.settings.get(cap_key(self.desk))
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return v, "the setting"
+        n = (self.store.data["cap"] or {}).get("n")
+        return (CAP_DEFAULT, "the default") if n is None else (n, "the desk instructions, before it was a setting")
+
+    def cap_reached(self, sid=None):
+        """Why no session may be added (`sid`: the one asked about, not counted twice), or None."""
+        data = self.store.data
+        n = self.counted_sessions() - (sid in data["trashed"])
+        cap, _ = self.session_cap()
+        return (f"session limit, {n} sessions count toward the cap of {cap}; a session counts until it is purged, and "
+                f'the maintainer changes the cap in the plugin\'s settings ("{cap_label(self.desk)}")') if n >= cap else None
+
+    def take_cap(self):
+        """The cap was a line of the instructions before it was a setting: a desk from then keeps its
+        number, read here once, until the maintainer sets another. The orchestrator hears what was taken."""
+        if self.store.data["cap"] is not None:
+            return
+        n, line = cap_in(self.instructions())
+        self.store.data["cap"] = {"n": n, "line": line, "at": iso(now())}
+        if self.setting_up():
+            return
+        took = f'{n}, taken from this line of them: "{clip(line, 100)}"' if line else \
+            f"{CAP_DEFAULT}, the default: no cap could be read in them"
+        log(f"session cap: {took}")
+        self.orch.note(f'The session cap is a setting now ("{cap_label(self.desk)}" in the plugin\'s settings in aoe), not a '
+                       f"line of the desk instructions. It is {took}. Tell the maintainer here.")
 
     def purge_cmd(self, sid):
         """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never
@@ -998,14 +1040,18 @@ class Worker:
         return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
-        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, and those
-        of an item that ended, unless the maintainer took the session back from the trash since."""
+        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, those of an
+        item that ended, unless the maintainer took the session back from the trash since, and earlier
+        orchestrator sessions (one that failed, or was replaced) still in aoe. Trashing one of those by hand
+        takes it off "old" for good, so one restored is not listed."""
         out = [(sid, t, t.get("at"), "in aoe's trash, its container still holds the disk")
                for sid, t in self.store.data["trashed"].items()]
         for sid, s in self.store.data["sessions"].items():
             it = self.store.items.get(s.get("key")) or {"state": "done"}  # an ended item goes after a while
             if it.get("state") in ENDED and not s.get("restored"):
                 out.append((sid, s, it.get("closedAt"), "its work ended"))
+        out += [(sid, {}, None, "an earlier orchestrator session, replaced since")
+                for sid in self.store.data["orch"]["old"] if sid not in self.store.data["sessions"]]
         return [{"id": sid, "key": s.get("key"), "since": at, "run": self.purge_cmd(sid), "why": why}
                 for sid, s, at, why in out]
 

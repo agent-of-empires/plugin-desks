@@ -102,8 +102,10 @@ class Batches(Case):
     def test_an_ack_that_is_not_a_batch_it_was_given_clears_nothing(self):
         self.ask("Go")
         self.got()
-        for bad in (2, -1, "x", True, 1.5, [1]):
+        for bad in (2, -1, "x"):
             self.assertIn('the "batch" number', self.run_("events", ack=bad)["error"], bad)
+        for bad in (True, 1.5, [1]):
+            self.assertIn('"ack" is a number', self.run_("events", ack=bad)["error"], bad)
         self.assertEqual(self.got(ack="0"), (1, [("Go", True)]))
 
     def test_a_failed_save_loses_no_answer(self):

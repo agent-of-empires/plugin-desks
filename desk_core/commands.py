@@ -10,7 +10,7 @@ import secrets
 import shlex
 
 from . import card as cards
-from . import changes
+from . import changes, fields
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -24,6 +24,7 @@ ENDED = ("done", "dropped")
 STAGE_MAX = 40
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
+BRIEF_MAX = 8000  # characters of a plan's "brief"
 CONTEXT_MAX = {"about": 1200, "origin": 400, "now": 400}
 SETTING_UP = ("the desk is not set up yet: ask the maintainer how they want it to work, as your brief says, "
               "and save their instructions with instructions.put first")
@@ -31,6 +32,7 @@ SETTING_UP = ("the desk is not set up yet: ask the maintainer how they want it t
 
 def run(w, name, p):
     try:
+        fields.check(name, p, fields.COMMANDS[name.split(".", 1)[1]])
         return w.handlers[name](w, p)
     except CommandError as e:
         return {"ok": False, "error": str(e), **e.extra}
@@ -66,7 +68,7 @@ def events(w, p):
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
-    res["events"] += [{"type": "purge", "key": x["key"], "session": x["id"], "run": x["run"], "why": x["why"]}
+    res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
     if not res["changes"]:
         del res["changes"]
@@ -123,7 +125,7 @@ def state(w, p):
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
         "items": items, **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
-        **({"sessionCap": w.session_cap()} if w.session_cap() is not None else {}),
+        "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
         "purge": w.to_purge(), "disk": w.disk(), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
@@ -136,7 +138,7 @@ def view_set(w, p):
         raise CommandError("send order or memory")
     warnings = []
     if "order" in p:
-        if not isinstance(p["order"], list):
+        if not isinstance(p["order"], list) or not all(isinstance(k, str) for k in p["order"]):
             raise CommandError("order: a list of item keys")
         keys = [str(k) for k in p["order"][:200]]
         o["order"] = list(dict.fromkeys(k for k in keys if k in w.store.items))
@@ -228,6 +230,8 @@ def context_of(p):
             out[k] = v
     o = p.get("origin")
     if o is not None:
+        if isinstance(o, dict):
+            fields.check("origin", o, fields.ORIGIN)
         text, url = (o.get("text"), o.get("url")) if isinstance(o, dict) else (o, None)
         text = str(text or "").strip()
         if not text or len(text) > CONTEXT_MAX["origin"]:
@@ -263,11 +267,9 @@ def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
-    key = f"{w.desk.item_prefix}{w.next_id()}"
-    item = {"key": key, "stage": "new", "state": "active", "history": [], "feed": [], "createdAt": w.iso_now(),
-            **item_fields(p, {}), **context_of(p)}
-    item["updatedAt"] = w.stamp()
-    return item
+    said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
+    return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
+            "createdAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
 
 def live_item(w, p):
@@ -358,7 +360,8 @@ DRAFTS = {"replies": ("replies.json", '["Post all", "Hold"]'), "review": ("resul
 
 
 def put_card(w, p):
-    """Write the item's card whole (a new item with no key), replacing an open one."""
+    """Write the item's card whole (a new item with no key), replacing an open one. All of it is checked
+    before anything changes: a refused one leaves the item and its card as they were."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     item = live_item(w, p) if p.get("key") else None
@@ -366,24 +369,21 @@ def put_card(w, p):
         raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first; nothing "
                            "changed")
     c = cards.shape(p)
-    new = item is None
-    if new:
-        item = new_item(w, p)
-    else:
-        item.update({**item_fields(p, item), **context_of(p)})
+    if not item and not (p.get("title") or "").strip():
+        raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
+    said = {**item_fields(p, item or {}), **context_of(p)}
+    name, pr = item["key"] if item else "a new item", said.get("pr") or (item or {}).get("pr")
     warnings = []
     if p.get("session"):
-        sid = str(p["session"])
-        if sid not in {s["session"] for s in w.item_sessions(item)}:
-            raise CommandError(f"session: {sid} is not a session of {item['key']}; attach it first")
+        sid = p["session"]
+        if not item or sid not in {s["session"] for s in w.item_sessions(item)}:
+            raise CommandError(f"session: {sid} is not a session of {name}; attach it first")
         c["session"] = sid
     drafts = [k for k in DRAFTS if p.get(k) not in (None, False)]
     if len(drafts) > 1:
         raise CommandError("send replies or review, not both")
     for k in drafts:
         file, such = DRAFTS[k]
-        if p[k] is not True:
-            raise CommandError(f"{k}: true, to show the session's {file} on the card")
         if not c.get("session"):
             raise CommandError(f'{k}: name the "session" whose {file} the card shows')
         if c.get("questions"):
@@ -391,13 +391,17 @@ def put_card(w, p):
     if "replies" in drafts:
         c["replies"] = cards.replies(w.session_dir(c["session"]))
     if "review" in drafts:
-        if not item.get("pr"):
-            raise CommandError(f'review: {item["key"]} has no PR; send its "pr"')
-        c["replies"], head = cards.review(w.session_dir(c["session"]), int(item["pr"]))
+        if not pr:
+            raise CommandError(f'review: {name} has no PR; send its "pr"')
+        c["replies"], head = cards.review(w.session_dir(c["session"]), int(pr))
         if head:
             c["head"] = head  # the commit the session reviewed
     if "media" in p:
-        c["media"], warnings = cards.media(w.session_dir(c.get("session") or item.get("session")), p["media"])
+        c["media"], warnings = cards.media(w.session_dir(c.get("session") or (item or {}).get("session")), p["media"])
+    if item:
+        item.update(said)
+    else:
+        item = new_item(w, p)
     old = item.get("card")
     if old:
         w.close_card(item, "replaced")
@@ -417,6 +421,9 @@ def drop_card(w, p):
         raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first")
     if not item.get("card"):
         raise CommandError(f"{item['key']} has no open card")
+    n = item["card"]["n"]
+    if p.get("card") is not None and num_of(p["card"], "card") != n:
+        raise CommandError(f"card: {item['key']}'s open card is {n}, not {p['card']}; nothing changed")
     w.close_card(item, "withdrawn")
     return {"ok": True, "key": item["key"]}
 
@@ -447,7 +454,12 @@ def session_plan(w, p):
     branch = fields.get("branch") or item.get("branch") or (role.branch.format(key=item["key"], slug=slug)
                                                             if role.branch else None)
     base = fields.get("base") or item.get("base")
-    extra = str(p.get("brief") or "").strip()[:8000]
+    extra = (p.get("brief") or "").strip()
+    warnings = []
+    if len(extra) > BRIEF_MAX:
+        warnings.append(f"brief: cut to its first {BRIEF_MAX} characters, {len(extra)} sent: the session does not get the "
+                        "rest; plan again with a shorter one, or put the rest in a file in its folder after the attach")
+        extra = extra[:BRIEF_MAX]
     if not role.brief and not extra:
         raise CommandError(f'brief: the {role.name} session\'s job, in your words (the role has no brief of its own)')
     folder = "the folder this brief is in (/aoe/artifacts in a sandbox)"
@@ -463,7 +475,7 @@ def session_plan(w, p):
     plan = w.start_plan(item, role.name, title, project, text, brief_id, branch, base, opts)
     item.update({**({"branch": branch} if branch else {}), **({"base": base} if base else {}),
                  **({"repo": repo} if repo else {})})
-    return {"ok": True, "plan": plan,
+    return {"ok": True, "plan": plan, **({"warnings": warnings} if warnings else {}),
             "note": ("start the session as the desk instructions say (the suggestion is an example), then "
                      "session.attach with the plan's attach, the session id, the profile you started it in, "
                      "whether it is sandboxed and its tool")}
@@ -480,8 +492,8 @@ def attach(w, p):
     """Track a session: one the orchestrator started from a plan (its brief goes into the session's
     aoe artifact folder), or any live aoe session it takes on, in any profile, with any tool, for
     an item ("key") or a new one ("title"). Its result files are watched in its artifact folder.
-    Refused only for the orchestrator's own session, a session another item holds, or one aoe does
-    not list in that profile."""
+    Refused only for the orchestrator's own session, a session another item holds, one aoe does not
+    list in that profile, or one past the session cap."""
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
@@ -503,11 +515,19 @@ def attach(w, p):
                            "brief yourself")
     profile, row = session_in_profile(w, sid, p)
     tool = session_tool(row, p)
+    full = w.cap_reached(sid)
+    if full:
+        raise CommandError(f"Not tracked: {full}. {sid} is in aoe and the desk does not follow it: purge a finished session "
+                           "and attach it again, or purge it if you started it.")
+    warnings = []
     if not item:
         if w.setting_up():
             raise CommandError(SETTING_UP)
         item = new_item(w, {**p, "title": p.get("title") or row.get("title") or sid})
         w.store.items[item["key"]] = item
+    elif any(p.get(k) is not None for k in fields.ITEM):
+        unused = ", ".join(k for k in fields.ITEM if p.get(k) is not None)
+        warnings.append(f"{unused}: not used, {item['key']} has its own; change them with item.put")
     first = item.get("session") not in w.store.data["sessions"]
     d = w.aoe_dir / "artifacts" / sid
     try:
@@ -528,15 +548,16 @@ def attach(w, p):
     item["updatedAt"] = w.stamp()
     inside = "/aoe/artifacts" if sandbox else str(d)
     results = {f.name: str(d / f"{f.name}.json") for f in role.watched}
+    warned = {"warnings": warnings} if warnings else {}
     files = ", ".join(f.name + ".json" for f in role.watched)
     if slug:
         say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
         return {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
-                "results": results}
+                "results": results, **warned}
     say = (f"The {w.desk.title} follows this session for {item['key']}. Write your result files as JSON in "
            f"{inside}: {files}. Each one you write (or write again) reaches the desk.")
     return {"ok": True, "session": sid, "key": item["key"], "tool": tool, "role": role.name, "folder": inside,
-            "results": results, **session_lines(w, sid, say),
+            "results": results, **session_lines(w, sid, say), **warned,
             "note": (f"tell it its job on {item['key']} and where its result files go ({files} in {inside}); the "
                      "send line says the second part")}
 
@@ -593,6 +614,9 @@ def forget(w, p):
         raise CommandError("session: the aoe session id")
     if sid == o["session"]:
         raise CommandError("that is your own session")
+    held = (w.store.data["sessions"].get(sid) or w.store.data["trashed"].get(sid) or {}).get("key")
+    if p.get("key") and held and p["key"] != held:
+        raise CommandError(f"key: {sid} is a session of {held}, not {p['key']}; nothing changed")
     known = sid in w.store.data["sessions"] or sid in w.store.data["trashed"] or sid in o["old"]
     row = w.session_row(sid) if known else {}
     trashed = bool(row and row.get("trashed"))

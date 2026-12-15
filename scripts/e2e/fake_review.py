@@ -48,7 +48,6 @@ Review desk instructions for the e2e rig.
 - Requests: every open PR; issues labelled question.
 
 ## Sessions
-- Keep at most 12 review sessions at a time.
 - Reviews build and test only what the diff touches.
 
 ## Asking first

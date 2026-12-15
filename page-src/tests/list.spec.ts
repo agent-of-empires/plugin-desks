@@ -1,8 +1,11 @@
 // The list beside the open card, the top bar, the warnings and the Instructions view, on a
-// desktop.
-import { expect, test } from "@playwright/test";
-import { FULL, parkedPayload, payloadFor } from "../harness/fixtures";
+// desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
+import { expect, test, type Page } from "@playwright/test";
+import { FULL, RULES_NOW, RULES_VERSIONS, changedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, open, opened } from "./harness";
+
+const shot = (page: Page, name: string) =>
+  process.env.SCREENSHOTS ? page.screenshot({ path: `../screenshots/${name}.png` }) : undefined;
 
 test("the list sits beside the open card", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
@@ -140,6 +143,35 @@ test("Instructions: the text, History with a version's change, Restore", async (
   await frame.getByRole("button", { name: "Instructions" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
 });
+
+for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 390 }])
+  test(`${size.name}: a change to the instructions says so, shows itself and the text before it`, async ({ page }) => {
+    const { frame } = await open(page, {
+      link: "w2", width: size.width, data: { payload: changedPayload(), full: structuredClone(FULL) },
+      extra: { rules: RULES_VERSIONS, instructions: { text: RULES_NOW, default: "", custom: true } },
+    });
+    const note = frame.locator('[data-warning="rules"]');
+    await expect(note).toContainText("Desk instructions changed");
+    await expect(note).toContainText("Saved by a desk command; the desk cannot tell which agent ran it. Its note: “Draft PRs without asking”");
+    await shot(page, `instructions-changed-${size.name}`);
+    await note.getByRole("button", { name: "See the change" }).click();
+    const view = frame.getByRole("main", { name: "Instructions" });
+    const hist = view.getByRole("complementary", { name: "History" });
+    await expect(hist.getByLabel("Change")).toContainText("open a draft PR without asking");
+    await expect(hist.getByRole("button", { name: /^A desk command/ }).first()).toBeVisible();
+    await expect(hist.getByRole("button", { name: /^The page/ })).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await shot(page, `instructions-change-${size.name}`);
+    await hist.getByRole("button", { name: "Show the text before" }).click();
+    const doc = view.getByRole("article", { name: "Desk instructions" });
+    await expect(doc).toContainText("Not in use.");
+    await expect(doc).toContainText("Open a PR or merge only after my answer.");
+    await shot(page, `instructions-before-${size.name}`);
+    await doc.getByRole("button", { name: "Back to the change" }).click();
+    await expect(hist.getByLabel("Change")).toBeVisible();
+    await expect(view.getByText("Not in use.")).toHaveCount(0);
+    await expect.poll(() => actions(page, "focus")).toContainEqual({ key: "instructions", version: 4, before: true });
+  });
 
 test("warnings: the orchestrator stalled on a usage limit, with Open session", async ({ page }) => {
   const payload = payloadFor("desk");

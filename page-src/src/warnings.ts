@@ -1,6 +1,6 @@
 // The warnings that need the maintainer, as the page's banner (components/Warnings.tsx): each
 // shows only while its condition holds, worst first, with no dismiss.
-import { clock } from "./model";
+import { clock, when } from "./model";
 import type { Desk } from "./useDesk";
 
 export type WarningAction = { label: string; onClick: () => void; pending?: boolean; disabled?: boolean };
@@ -91,6 +91,15 @@ export function warningsOf(d: Desk): Warning[] {
       detail: `No session starts while the disk has under ${disk.floorGB} GB free. Each session's sandbox holds its build until it is purged; the orchestrator purges finished ones, and sessions start again once there is room.`,
       severity: 3,
       alert: true,
+    });
+  const rule = p?.rulesChange;
+  if (rule)
+    out.push({
+      key: `rules:${rule.id}`,
+      text: `Desk instructions changed ${rule.n > 1 ? `${rule.n} times, last ` : ""}${when(rule.at)}`,
+      detail: `Saved by a desk command; the desk cannot tell which agent ran it.${rule.why ? ` Its note: “${rule.why}”` : ""}`,
+      severity: 2,
+      action: d.ro ? undefined : { label: "See the change", onClick: () => d.seeChange(rule.id), disabled: !s.connected },
     });
   if (p?.ctx?.noProjects)
     out.push({

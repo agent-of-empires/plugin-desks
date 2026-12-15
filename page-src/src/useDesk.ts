@@ -29,6 +29,7 @@ export function useDesk(store: DeskStore) {
     setFold: store.setFold,
     setLayout: store.setLayout,
     showVersion: store.showVersion,
+    seeChange: store.seeChange,
     restoreInstructions: store.restoreInstructions,
   };
 }

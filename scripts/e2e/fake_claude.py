@@ -34,9 +34,6 @@ Build desk instructions for the e2e rig.
 - Repositories: acme/widgets
 - Pick up on my own: nothing; only what I bring.
 
-## Sessions
-- Keep at most 3 work sessions at a time.
-
 ## Asking first
 - Post only what I approved on a card, as I approved it; with my reply, as my reply changes it.
 - Open a PR or merge only after my answer on a card. Before acting, check the branch head and the PR's state.

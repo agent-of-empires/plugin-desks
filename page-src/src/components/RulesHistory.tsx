@@ -2,7 +2,7 @@
 // diff from the version before, and Restore (itself a new version; the orchestrator hears of
 // it in its next turn).
 import clsx from "clsx";
-import { INSTRUCTIONS, when } from "../model";
+import { INSTRUCTIONS, changedBy, when } from "../model";
 import type { RulesVersion } from "../types";
 import type { Desk } from "../useDesk";
 import { Button, Chip, Note } from "./ui";
@@ -24,17 +24,25 @@ export function RulesHistory({ d, className }: { d: Desk; className?: string }) 
       ) : (
         <ol aria-label="Versions" className="m-0 min-h-0 flex-1 list-none space-y-1 overflow-y-auto overscroll-contain p-0 scroll-box">
           {list.map((v, i) => (
-            <Version key={v.id} d={d} v={v} current={i === 0} open={shown === v.id} diff={shown === v.id ? ins?.version?.diff : undefined} />
+            <Version key={v.id} d={d} v={v} current={i === 0} open={shown === v.id} />
           ))}
+          <li>
+            <Note className="px-2 pt-1">
+              A desk command is what the orchestrator saves with. Any other agent on this machine can run it too, and the desk
+              cannot tell which did.
+            </Note>
+          </li>
         </ol>
       )}
     </aside>
   );
 }
 
-function Version({ d, v, current, open, diff }: { d: Desk; v: RulesVersion; current: boolean; open: boolean; diff?: string }) {
+function Version({ d, v, current, open }: { d: Desk; v: RulesVersion; current: boolean; open: boolean }) {
+  const ins = d.s.payload?.instructions;
+  const diff = open ? ins?.version?.diff : undefined;
   const busy = !!d.s.busy[INSTRUCTIONS];
-  const who = v.by === "orchestrator" ? "Orchestrator" : "You";
+  const who = changedBy(v).replace(/^./, (c) => c.toUpperCase());
   return (
     <li className={clsx("rounded-lg border", open ? "border-surface-600 bg-surface-850" : "border-transparent")}>
       <button
@@ -57,11 +65,18 @@ function Version({ d, v, current, open, diff }: { d: Desk; v: RulesVersion; curr
           ) : (
             <Diff text={diff} />
           )}
-          {!current && !d.ro && (
-            <Button small disabled={busy || !d.s.connected} onClick={() => d.restoreInstructions(v.id)}>
-              Restore this version
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2 pt-2 empty:hidden">
+            {ins?.version?.before && !ins.shows && !d.ro && (
+              <Button small disabled={!d.s.connected} onClick={() => d.showVersion(v.id, true)}>
+                Show the text before
+              </Button>
+            )}
+            {!current && !d.ro && (
+              <Button small disabled={busy || !d.s.connected} onClick={() => d.restoreInstructions(v.id)}>
+                Restore this version
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </li>

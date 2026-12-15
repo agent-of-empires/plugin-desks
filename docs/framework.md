@@ -87,11 +87,13 @@ on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the session cap the
-instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
+report on the latest answered card relayed to that session. Limits on every plan: the session cap (the
+setting `cap_<id>`; while it is 0, the number read once from the instructions of a desk from before the
+setting, kept in the store as `cap`, else 3), the 40 GB disk floor, the GitHub quota floor (1,500
+requests), and Pause; the attach checks the cap again. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
 profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
-order: the sessions in aoe's trash and those of an item that ended. One restored from the trash is
+order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists
@@ -140,8 +142,10 @@ posted since). A glance carries `next` and `parked`, not the moves list.
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
 <profile>] session capture <id> -n 30 --strip-ansi`) and looks at the last 15 lines that are not
 blank for a refusal of billing, quota or rate (kind `quota`: "can't use your Claude subscription",
-a usage limit, a low credit balance, an API error with 429) or an API error (kind `error`:
-overloaded, 5xx, timeouts, a dropped stream). A new one is a `session_stalled` event `{key,
+"You've hit your session limit" and the other windows, a low credit balance, an API error with 429) or an
+API error (kind `error`: overloaded, 5xx, timeouts, a dropped stream). It must be a line of its own, as a
+harness prints it: words inside a sentence, lines of the agent's own message and an error it went past do
+not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
@@ -203,6 +207,11 @@ what is new. A call with no `ack` (an orchestrator from before batches, a new se
 went out once again, and clears what went out twice. A message typed on the page before version 8,
 when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
+**What a command takes.** `desk_core/fields.py` lists every command's fields and their types. An unknown
+field or a wrong type is refused with its name and the fields the command takes, before anything
+changes; `card.put` is checked whole, the session's files it shows included, before it changes the
+item. What is cut or left out is in the reply's `warnings`.
+
 **Feeds.** The page takes no messages: the maintainer types to the orchestrator in its session.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
@@ -217,7 +226,15 @@ session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
 **The origin guard.** `answer`, `undo`, Pause, Restore, Retry and Fresh orchestrator are accepted only
-with the host-set origin `dashboard`.
+with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof that a
+person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
+the store says `by: "orchestrator"` for every change `instructions.put` saves.
+
+**A change to the instructions.** `rulesSeen` is the last version the maintainer opened in History (a
+`focus` with `version`, origin `dashboard`) or restored. While a desk command saved a later one the
+payload has `rulesChange: {id, at, why, n}` and the page a notice with "See the change". `focus`
+with `before: true` gets the text that version replaced in place of the one in use (`instructions.shows`
+is `before`).
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
 is older (`desk_core.convert` holds the shared part): an open card of any old kind becomes the
@@ -262,7 +279,7 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
-its on setting (`desk_<id>`) and its 14 commands to the manifest.
+its on setting (`desk_<id>`), its session cap (`cap_<id>`) and its 14 commands to the manifest.
 
 | Field | What |
 |---|---|
@@ -284,7 +301,7 @@ maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
+instructions?, rulesChange?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,

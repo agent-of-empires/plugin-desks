@@ -460,6 +460,32 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "instructions", payload: "desk", link: "instructions" },
 ];
 
+// ---- a change to the desk instructions ----------------------------------------------------------
+
+const RERUN = "\n- Rerun a failed CI job once without asking.";
+const RULES_BEFORE = `## Sessions
+
+- Start work sessions sandboxed, on Claude.
+
+## Asking first
+
+- Post only what I approved on a card.
+- Open a PR or merge only after my answer.${RERUN}`;
+export const RULES_NOW = RULES_BEFORE.replace("Open a PR or merge only after my answer.", "Merge only after my answer; open a draft PR without asking.");
+const v = (id: number, at: string, by: string, kind: string, why: string, text: string, diff: string) => ({ id, at, by, kind, why, text, diff });
+/** the harness's history for them, newest last */
+export const RULES_VERSIONS = [
+  v(1, "2026-12-08T09:10:00Z", "orchestrator", "orchestrator", "Set up with the maintainer", RULES_BEFORE, "+## Sessions"),
+  v(2, "2026-12-09T16:10:00Z", "orchestrator", "orchestrator", "Drop the rerun rule", RULES_BEFORE.replace(RERUN, ""), "@@ -8,2 +8 @@\n-- Rerun a failed CI job once without asking."),
+  v(3, "2026-12-09T16:40:00Z", "you", "restore", "Restored version 1", RULES_BEFORE, "@@ -8 +8,2 @@\n+- Rerun a failed CI job once without asking."),
+  v(4, "2026-12-10T13:20:00Z", "orchestrator", "orchestrator", "Draft PRs without asking", RULES_NOW,
+    "@@ -8 +8 @@\n-- Open a PR or merge only after my answer.\n+- Merge only after my answer; open a draft PR without asking."),
+];
+export const changedPayload = (): Payload => ({
+  ...payloadFor("desk"),
+  rulesChange: { id: 4, at: RULES_VERSIONS[3].at, why: RULES_VERSIONS[3].why, n: 1 },
+});
+
 // ---- a second desk -----------------------------------------------------------------------------
 
 export const REVIEW: DeskSchema = { id: "review", title: "Review desk", prefix: "review", stages: [{ id: "review", label: "Review" }, { id: "merge", label: "Merge" }] };
