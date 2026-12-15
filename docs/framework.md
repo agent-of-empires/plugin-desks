@@ -4,7 +4,7 @@ A desk is one long-lived orchestrator session, the sessions it starts or takes o
 where it asks the maintainer in plain words and the maintainer answers or tells it what to do.
 The orchestrator does the work itself, with its own `gh`, `git` and `aoe`, following the
 maintainer's `CLAUDE.md`, skills and desk instructions; the desk writes nothing to GitHub. The
-Desks plugin (`dev.njbrake.desks`) runs every desk that is on in one worker process.
+Desks plugin (`agent-of-empires.desks`) runs every desk that is on in one worker process.
 `desk_core` (Python) and the shared page (`page-src`) are the parts every desk has; a desk
 module (`desks/build/`, `desks/review/`) declares what is its own. This document is the seam
 between them.
@@ -21,7 +21,7 @@ that is off answers `ok: false` naming the setting, and its page entry says it i
 the home pane its count across desks.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
-`~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
+`~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk id>/`, written atomically, mode 0600)
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;

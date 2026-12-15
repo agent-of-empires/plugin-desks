@@ -167,7 +167,7 @@ class WorkerContract(unittest.TestCase):
                "FAKE_GH_ROUTES": str(routes_file), "FAKE_GH_LOG": str(self.gh_log), "DESK_TICK": "0",
                "AOE_BIN": str(self.aoe), "FAKE_AOE_LOG": str(self.aoe_log), "DESK_AOE_DIR": str(self.aoe_dir),
                "DESK_NUDGE_GAP": "0", "DESK_BATCH": "0", "DESK_DISK_FLOOR_GB": "0",
-               "AOE_PLUGIN_ID": "dev.njbrake.desks", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
+               "AOE_PLUGIN_ID": "agent-of-empires.desks", "AGENT_OF_EMPIRES_PROFILE": "", "AOE_PROFILE": "", **env_extra}
         proc = subprocess.Popen([str(self.plugin / self.command[0]), *self.command[1:]], cwd=self.plugin, env=env,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close(), proc.stderr.close(),
@@ -244,7 +244,7 @@ class WorkerContract(unittest.TestCase):
         self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
-                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
+                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/agent-of-empires.desks/build?link=w1")
 
         # a message about the item: a socket one is refused; a dashboard one shows on its feed and
         # wakes the orchestrator at once

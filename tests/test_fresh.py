@@ -74,6 +74,46 @@ class Changelog(Desk):
         for _, text, _ in changes.CHANGES:
             self.assertLess(len(text.splitlines()), 8)
 
+    def test_version_5_is_only_the_id_change(self):
+        from desk_core.config import PLUGIN_ID
+        from desk_core.orchestrator import RULES
+        from desks.build import prompts as build_prompts
+        from desks.review import prompts as review_prompts
+        (raw,) = [t for v, t, _ in changes.CHANGES if v == 5]
+        self.assertEqual(len(raw.splitlines()), 2)
+        for banned in ("plugin call", "/plugins/", "--dev", "personal", "agent-of-empires.desks"):
+            self.assertNotIn(banned, raw, banned)
+        self.assertIn("dev.njbrake.desks", raw)
+        self.assertEqual(RULES.count("{id}"), 1)
+        for text in (build_prompts.RULES, build_prompts.SETUP, build_prompts.STARTER, build_prompts.WORK,
+                     review_prompts.RULES, review_prompts.SETUP, review_prompts.STARTER, review_prompts.REVIEW):
+            self.assertNotIn("dev.njbrake.desks", text)
+            self.assertNotIn("agent-of-empires.desks", text)
+
+        self.started()
+        self.o["briefVersion"] = 4
+        self.w.orch.upgrade()
+        self.w.orch.nudge()
+        (msg,) = self.sent()
+        self.assertIn(PLUGIN_ID, msg)
+        self.assertIn("build.events", msg)
+        (note,) = commands.run(self.w, "build.events", {})["changes"]
+        self.assertEqual(note["version"], 5)
+        self.assertIn("build.brief", note["text"])
+        self.assertIn("dev.njbrake.desks", note["text"])
+        self.assertIn("not this plugin", note["text"])
+        for banned in ("plugin call", "/plugins/", "--dev", "personal", PLUGIN_ID):
+            self.assertNotIn(banned, note["text"], banned)
+        self.assertNotIn("changes", commands.run(self.w, "build.events", {}))
+
+        self.calls.clear()
+        self.o["briefVersion"] = 5
+        self.o["changes"] = []
+        self.w.orch.upgrade()
+        self.w.orch.nudge()
+        self.assertEqual(self.sent(), [])
+        self.assertNotIn("changes", commands.run(self.w, "build.events", {}))
+
 
 class Fresh(Desk):
     def fresh(self, origin="dashboard"):

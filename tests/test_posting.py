@@ -80,7 +80,7 @@ class Posting(Case):
         self.assertIn("Nothing posts without the maintainer's answer on a card", v4)
         for want in ('"replies": true', "github events", "session_stalled", "--delete-worktree"):
             self.assertIn(want, v4)
-        self.assertEqual(changes.VERSION, 4)
+        self.assertEqual(changes.VERSION, 5)
         from desk_core.orchestrator import RULES
         for want in ("GitHub watch", "session_stalled", "posted.json", '"replies": true'):
             self.assertIn(want, RULES)

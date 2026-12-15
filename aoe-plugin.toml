@@ -1,4 +1,4 @@
-id = "dev.njbrake.desks"
+id = "agent-of-empires.desks"
 name = "Desks"
 version = "0.1.0"
 api_version = 41
@@ -35,7 +35,7 @@ command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk.
+# agent-of-empires.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk.
 [[provider_calls]]
 name = "build.brief"
 timeout_ms = 10000

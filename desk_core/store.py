@@ -8,10 +8,13 @@ the desk's conversion (convert.py); nothing else reads an old shape.
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+from .config import OLD_PLUGIN_ID
 
 VERSION = 2  # 2: one card kind, answers, messages and feeds
 HISTORY_MAX = 30  # closed cards kept on an item: what each showed, what was answered, what was done
@@ -22,6 +25,48 @@ def data_dir(plugin_id):
     if env:
         return Path(env)
     return Path.home() / ".agent-of-empires" / "plugin-data" / plugin_id
+
+
+def _has_file(path):
+    """True when path holds a file or a symlink. Empty directories do not count."""
+    path = Path(path)
+    if path.is_symlink():
+        return True
+    if not path.is_dir():
+        return path.exists()
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        if filenames:
+            return True
+        for name in dirnames:
+            if (Path(dirpath) / name).is_symlink():
+                return True
+    return False
+
+
+def migrate_plugin_data(new_root):
+    """Copy the previous id's data tree onto new_root once, and leave the old tree.
+
+    The host gives no data directory, so the folder name is the id. The previous tree
+    is the sibling named OLD_PLUGIN_ID. Copy only when new_root has no file and that
+    sibling has one. The copy keeps bytes and mode and does not rewrite files. A later
+    start sees files in new_root and does nothing. DESK_DATA_DIR, when set, is new_root,
+    so the live home is copied only when that override's sibling is the old id.
+    """
+    new_root = Path(new_root)
+    old_root = new_root.parent / OLD_PLUGIN_ID
+    if _has_file(new_root) or not _has_file(old_root):
+        return
+    tmp = new_root.with_name(new_root.name + ".migrating")
+    if tmp.is_symlink():
+        tmp.unlink()
+    elif tmp.exists():
+        shutil.rmtree(tmp)
+    shutil.copytree(old_root, tmp, copy_function=shutil.copy2, symlinks=True)
+    if new_root.is_symlink():
+        new_root.unlink()
+    elif new_root.exists():
+        shutil.rmtree(new_root)
+    os.rename(tmp, new_root)
 
 
 def empty():

@@ -1,4 +1,4 @@
-# plugin-desks (`dev.njbrake.desks`)
+# plugin-desks (`agent-of-empires.desks`)
 
 An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
 GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
@@ -128,10 +128,10 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
-the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
+the desk's prefix: `aoe [-p PROFILE] plugin call agent-of-empires.desks <name> --params '<json>'`,
 each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk has the same 14:
 
 | Command | What it does |
@@ -246,7 +246,7 @@ listings, long files in parts) and to read the brief once.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB per desk: summaries, the open card in full, and its
   neighbours when they fit.
-- **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.desks/`, a folder per desk;
+- **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
   `DESK_DATA_DIR` overrides it.
 
 ## Development
@@ -267,7 +267,7 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 [docs/framework.md](docs/framework.md) is the seam between them.
 `scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
 `.aoe-build/bin/desks-worker`. Worker diagnostics go to stderr, each line naming its desk
-(`aoe plugin logs dev.njbrake.desks`).
+(`aoe plugin logs agent-of-empires.desks`).
 
 Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps
 `aoe-plugin.toml`, `desks/__init__.py` and `page-src/package.json` and writes

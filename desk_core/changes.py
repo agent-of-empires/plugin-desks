@@ -21,6 +21,9 @@ CHANGES = [
 - github events: the desk reads each live item's PR ("repo" and "pr" on the item) about every 5 minutes and tells you what is new: reviews, review comments (with their "id"), PR comments, a CI conclusion, a merge or a close; the maintainer's own posts (and the sessions') are left out. A merge, a close, a CI failure and a change request wake you at once. Pass what the session must act on to it; you need not poll a PR the desk watches.
 - session_stalled events: a session's pane shows a billing, quota or API error it stopped on ("stall": quota or error, the "line", a "capture" line). Retry it if the error passed, else move the work to another harness or ask on the item's card.
 - Purge lines carry --delete-worktree only for a worktree aoe made for the session; never add it yourself (a taken-on session may run in a project's own checkout).""", None),
+    (5, """\
+- The plugin id changed. Re-read {P}.brief and use the commands there.
+- dev.njbrake.desks is not this plugin anymore. Where the desk instructions or a script you keep still name it, change that id to the one in the brief and save with {P}.instructions.put.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

@@ -18,7 +18,7 @@ from . import slots
 from .config import PLUGIN_ID, aoe_app_dir
 from .gh import Gh
 from .rpc import NAME, HostError, Transport, log
-from .store import data_dir
+from .store import data_dir, migrate_plugin_data
 from .worker import PAGE_ACTIONS, StateLock, Worker
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
@@ -288,6 +288,7 @@ class Host:
         if self.fixed:
             self.each(lambda w: w.start(), "start")
             return
+        migrate_plugin_data(self.root)  # before mkdir, and before any Worker reads the store
         self.root.mkdir(parents=True, exist_ok=True)
         self.read_settings()
         self.apply()

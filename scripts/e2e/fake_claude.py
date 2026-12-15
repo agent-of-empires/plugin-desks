@@ -26,7 +26,7 @@ import sys
 import time
 
 STATE = sys.argv[1]
-PLUGIN = "dev.njbrake.desks"
+PLUGIN = "agent-of-empires.desks"
 REPO = "acme/widgets"
 INSTRUCTIONS = """\
 Build desk instructions for the e2e rig.

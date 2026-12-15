@@ -28,9 +28,8 @@ def documented_capabilities():
 class Manifest(unittest.TestCase):
     def test_top_level_and_identity(self):
         self.assertLessEqual(set(M), TOP)
-        self.assertEqual(M["id"], "dev.njbrake.desks")
+        self.assertEqual(M["id"], "agent-of-empires.desks")
         self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
-        self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(M["api_version"], 41)
         # the repo's comments pair >=1.27.0 with api 35 and do not name the first aoe with API 41
@@ -189,7 +188,7 @@ class Manifest(unittest.TestCase):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
                            capture_output=True, text=True, timeout=900)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OK dev.njbrake.desks", r.stdout)
+        self.assertIn("OK agent-of-empires.desks", r.stdout)
 
 
 

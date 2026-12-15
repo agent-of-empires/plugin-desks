@@ -121,7 +121,7 @@ EOF
   # the plugin's settings, as the settings page saves them: the Review desk off, so the rig
   # runs the Build desk alone and shows a desk that is off; the Review specs turn it on
   mkdir -p "$XDG_CONFIG_HOME/agent-of-empires"
-  printf '[plugins."dev.njbrake.desks".settings]\ndesk_review = false\n' > "$XDG_CONFIG_HOME/agent-of-empires/config.toml"
+  printf '[plugins."agent-of-empires.desks".settings]\ndesk_review = false\n' > "$XDG_CONFIG_HOME/agent-of-empires/config.toml"
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
   # the worker requires before it posts (the token URL is a token holder, refused like a script)
   echo "$PASSPHRASE" > "$RIG/passphrase"
@@ -135,7 +135,7 @@ EOF
   aoe hooks approve < /dev/null > /dev/null
   aoe project add "$RIG/projects/widgets" > /dev/null
   sh "$ROOT/tools/stage.sh"
-  aoe plugin install "$ROOT/dist" --yes > "$RIG/install.log" 2>&1 || { cat "$RIG/install.log" >&2; exit 1; }
+  aoe plugin install "$ROOT/dist" --dev --yes > "$RIG/install.log" 2>&1 || { cat "$RIG/install.log" >&2; exit 1; }
   aoe url | tail -1 > "$RIG/url"
   cat "$RIG/url"
 }

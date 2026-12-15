@@ -148,7 +148,7 @@ class SideBySide(Desks):
         self.assertEqual(argv_b[argv_b.index("-t") + 1: argv_b.index("-t") + 4], ["Build orchestrator", "-g", "Build desk"])
         self.assertEqual(argv_n[argv_n.index("-t") + 1: argv_n.index("-t") + 4], ["Notes orchestrator", "-g", "Notes desk"])
         self.assertEqual(argv_b[argv_b.index("add") + 1], str(self.root / "build" / "orchestrator"))
-        self.assertIn("plugin call dev.njbrake.desks notes.brief", self.n.orch.cmd("brief"))
+        self.assertIn("plugin call agent-of-empires.desks notes.brief", self.n.orch.cmd("brief"))
         self.b.save_rules("Build rules.\n- Keep at most 2 work sessions at a time.", "orchestrator", "edit", "")
         self.n.save_rules("Notes rules.\n- Keep at most 5 work sessions at a time.", "orchestrator", "edit", "")
         self.assertEqual((self.b.session_cap(), self.n.session_cap()), (2, 5))
@@ -175,13 +175,13 @@ class SideBySide(Desks):
         self.assertEqual(pane["title"], "Desks")
         self.assertEqual(pane["blocks"][0], {"kind": "note", "text": "2 need you", "tone": "warn"})
         desks = [(b["label"], b["value"], b["href"]) for b in pane["blocks"] if b["kind"] == "row" and not b.get("prefix")]
-        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/dev.njbrake.desks/build"),
-                                 ("Notes desk", "1 needs you", "/plugins/dev.njbrake.desks/notes")])
+        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/agent-of-empires.desks/build"),
+                                 ("Notes desk", "1 needs you", "/plugins/agent-of-empires.desks/notes")])
         rows = [b for b in pane["blocks"] if b.get("prefix")]
         self.assertEqual([(r["value"], r["href"]) for r in rows],
-                         [("Build · Start", "/plugins/dev.njbrake.desks/build?link=w1"),
-                          ("Notes · Start", "/plugins/dev.njbrake.desks/notes?link=w1")])
-        self.assertFalse(any("/desk" == b.get("href", "").rsplit("/plugins/dev.njbrake.desks", 1)[-1][:5]
+                         [("Build · Start", "/plugins/agent-of-empires.desks/build?link=w1"),
+                          ("Notes · Start", "/plugins/agent-of-empires.desks/notes?link=w1")])
+        self.assertFalse(any("/desk" == b.get("href", "").rsplit("/plugins/agent-of-empires.desks", 1)[-1][:5]
                              for b in pane["blocks"]))
         pause = pane["blocks"][-1]
         self.assertEqual((pause["label"], pause["params"]), ("Pause all", {"paused": True, "desk": "*"}))
@@ -193,7 +193,7 @@ class SideBySide(Desks):
         self.choose("notes")
         self.put_card("notes", "A note item")
         head = self.home_pane()["blocks"][0]
-        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/dev.njbrake.desks/notes"))
+        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/agent-of-empires.desks/notes"))
 
 
 class SharedLimits(Desks):
