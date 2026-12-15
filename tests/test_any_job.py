@@ -94,7 +94,7 @@ class Adopt(Case):
         (ev,) = self.events()["events"]
         self.assertEqual((ev["type"], ev["key"], ev["session"], ev["file"]), ("session_file", "w1", "A1", "result"))
         self.w.end(self.item(), "done", "Released.")
-        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
+        (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
         self.assertTrue(ev["run"].startswith("aoe -p other remove --purge"), ev["run"])
 
     def test_with_a_title_it_makes_the_item(self):

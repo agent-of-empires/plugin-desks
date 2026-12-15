@@ -259,9 +259,7 @@ class Worker:
             self.close_card(item, "ended")
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
         for s in self.item_sessions(item):
-            sid = s["session"]
-            self.event({"type": "purge", "key": item["key"], "session": sid, "run": self.purge_cmd(sid),
-                        "why": f"the work {state}: purge its session"}, wake=False)
+            s.pop("restored", None)
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -470,6 +468,8 @@ class Worker:
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
+        # purges were queued events once: to_purge says now which still hold
+        o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
@@ -1002,8 +1002,16 @@ class Worker:
         return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
-        return [{"id": sid, "key": t.get("key"), "since": t.get("at"), "run": self.purge_cmd(sid)}
-                for sid, t in self.store.data["trashed"].items()]
+        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, and those
+        of an item that ended, unless the maintainer took the session back from the trash since."""
+        out = [(sid, t, t.get("at"), "in aoe's trash, its container still holds the disk")
+               for sid, t in self.store.data["trashed"].items()]
+        for sid, s in self.store.data["sessions"].items():
+            it = self.store.items.get(s.get("key")) or {"state": "done"}  # an ended item goes after a while
+            if it.get("state") in ENDED and not s.get("restored"):
+                out.append((sid, s, it.get("closedAt"), "its work ended"))
+        return [{"id": sid, "key": s.get("key"), "since": at, "run": self.purge_cmd(sid), "why": why}
+                for sid, s, at, why in out]
 
     def disk_free_gb(self):
         return self.host.disk_free_gb()  # one disk for every desk
@@ -1145,8 +1153,11 @@ class Worker:
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"]]:
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
-        for sid in [sid for sid in data["trashed"] if sid not in in_trash and sid not in live]:
-            del data["trashed"][sid]  # purged: it stops counting
+        for sid in [sid for sid in data["trashed"] if sid not in in_trash]:
+            if sid in live:
+                self.restored(sid)
+            else:
+                del data["trashed"][sid]  # purged: it stops counting
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
             self.orch.gone("missing from sessions.list")
         elif o["session"] and "archived" in self.parked.get(o["session"], []):
@@ -1167,19 +1178,33 @@ class Worker:
             self.orch_status(row["status"])
 
     def gone(self, sid, how, trashed=False):
-        """A session left aoe's listing or its trash. A trashed one is kept in "trashed" until
-        purged: its container still holds the disk, so it counts and state lists it to purge."""
+        """A session left aoe's listing or its trash. A trashed one is kept in "trashed", its record
+        whole, until purged or restored: its container still holds the disk, so it counts and
+        to_purge lists it."""
         s = self.store.data["sessions"].pop(sid, None)
         trash = self.store.data["trashed"]
         if trashed and s:
-            trash[sid] = {"at": iso(now()), "key": s.get("key"), "title": s.get("title") or "",
-                          **({"profile": s["profile"]} if s.get("profile") else {}),
-                          **({"worktree": True} if s.get("worktree") else {})}
-            self.event({"type": "purge", "session": sid, "key": s.get("key"), "run": self.purge_cmd(sid),
-                        "why": "in aoe's trash, its container still holds the disk"}, wake=False)
+            trash[sid] = {**s, "at": iso(now())}
         elif not trashed:
             trash.pop(sid, None)
         self.items_lose(sid, how)
+
+    def restored(self, sid):
+        """A session back from aoe's trash: tracked as it was, and not one to purge."""
+        t = self.store.data["trashed"].pop(sid, None)
+        if t is None:
+            return
+        ev = {"type": "session_restored", "key": t.get("key"), "session": sid}
+        if not t.get("session"):  # trashed before the desk kept the whole record
+            self.event({**ev, "why": "back from the trash and not tracked: attach it again if its work goes on"})
+            return
+        del t["at"]
+        self.store.data["sessions"][sid] = {**t, "restored": True}
+        it = self.store.items.get(t.get("key"))
+        if it and not it.get("session"):
+            it.update({"session": sid, "updatedAt": stamp()})
+            it.pop("sessionGone", None)
+        self.event({**ev, "why": "back from the trash and tracked again"})
 
     def items_lose(self, sid, how, only=None):
         """The items a gone session worked on: another session on the item takes its place, else
@@ -1210,7 +1235,9 @@ class Worker:
                 self.push()
             return
         if kind == "restored":
-            self.store.data["trashed"].pop(sid, None)
+            self.restored(sid)
+            self.save()
+            self.push()
             return
         if kind not in ("deleted", "trashed"):
             return

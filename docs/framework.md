@@ -76,7 +76,9 @@ session writes one, the desk puts each new link from it on the item's feed, as a
 report on the latest answered card relayed to that session. Limits on every plan: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
-profile; `<prefix>.state` lists them by tool (`byTool`). A trashed session is a purge event;
+profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+order: the sessions in aoe's trash and those of an item that ended. One restored from the trash is
+tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each

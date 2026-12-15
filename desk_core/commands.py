@@ -66,6 +66,8 @@ def events(w, p):
     rest = [e for e in out["events"] if e.get("type") not in ("answer", "message")]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "messages": messages, "events": rest,
                                          "notes": out["notes"], "changes": out["changes"]})}
+    res["events"] += [{"type": "purge", "key": x["key"], "session": x["id"], "run": x["run"], "why": x["why"]}
+                      for x in w.to_purge()]  # as things stand now, not kept with the batch
     if not res["changes"]:
         del res["changes"]
     if res["answers"]:
@@ -495,6 +497,7 @@ def attach(w, p):
     except OSError as e:
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     sandbox = p.get("sandbox") is True
+    w.store.data["trashed"].pop(sid, None)  # aoe lists it live: it came back from the trash
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
                                      "created": w.iso_now(), "state": "running", "sandbox": sandbox, "files": {},
                                      "worktree": aoe_worktree(row),

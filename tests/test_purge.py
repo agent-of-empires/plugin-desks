@@ -1,0 +1,125 @@
+"""What the orchestrator is told to purge is read from the state each time: a session the
+maintainer took back from aoe's trash is tracked again, and no order to purge it is left."""
+import io
+import json
+
+from desk_core.store import Store
+from desk_core.worker import Worker
+from desks.build import DESK
+from tests.base import CONTEXT, Case
+
+
+class Purge(Case):
+    def setUp(self):
+        super().setUp()
+        self.started()
+        self.read()
+
+    def purges(self):
+        """The sessions to purge, as events and state both say."""
+        got = [e["session"] for e in self.read()["events"] if e["type"] == "purge"]
+        self.assertEqual([p["id"] for p in self.run_("state")["purge"]], got)
+        return got
+
+    def move(self, kind):
+        self.listed[0]["trashed"] = kind == "trashed"
+        self.w.on_lifecycle({"session_id": "S1", "kind": kind, "at": "t"})
+
+    def test_a_restored_session_is_tracked_as_before_with_no_purge_left(self):
+        before = dict(self.w.store.data["sessions"]["S1"])
+        self.move("trashed")
+        self.assertEqual((self.purges(), self.item()["session"]), (["S1"], None))
+        self.assertEqual(self.purges(), ["S1"])  # until it is done
+        self.move("restored")
+        (ev,) = [e for e in self.read()["events"]]
+        self.assertEqual((ev["type"], ev["session"], ev["key"]), ("session_restored", "S1", "w1"))
+        self.assertEqual(self.purges(), [])
+        self.assertEqual(self.w.store.data["sessions"]["S1"], {**before, "restored": True})
+        self.assertEqual((self.w.store.data["trashed"], self.item()["session"]), ({}, "S1"))
+        self.assertNotIn("sessionGone", self.item())
+        self.write_file("question", {"questions": []})  # its files are watched again
+        self.w.watch_files()
+        self.assertEqual([e["file"] for e in self.read()["events"]], ["question"])
+
+    def test_trashed_and_restored_before_the_orchestrator_read_anything(self):
+        self.move("trashed")
+        self.move("restored")
+        self.assertEqual([e["type"] for e in self.read()["events"]], ["session_closed", "session_restored"])
+
+    def test_a_batch_given_again_does_not_repeat_a_purge_that_no_longer_holds(self):
+        self.move("trashed")
+        self.assertIn("purge", [e["type"] for e in self.run_("events")["events"]])
+        self.move("restored")
+        self.assertNotIn("purge", [e["type"] for e in self.run_("events")["events"]])
+
+    def test_a_restore_seen_only_in_the_listing(self):
+        for sid, rows, key, gone, back in (("S1", self.listed, "trashed", True, False),
+                                           ("F1", None, "state", "trashed", "live")):
+            if rows is None:  # another profile's session raises no lifecycle event here
+                self.started(sid="F1", profile="aoe", key=self.run_("item.put", title="t", repo="acme/widgets", **CONTEXT)["key"])
+                rows = self.aoe["aoe"]
+            rows[0][key] = gone
+            self.w.sync_sessions()
+            self.assertEqual(self.purges(), [sid])
+            rows[0][key] = back
+            self.w.sync_sessions()
+            self.assertEqual(self.purges(), [])
+            self.assertIn(sid, self.w.store.data["sessions"])
+
+    def test_a_session_whose_item_ended_is_listed_until_purged(self):
+        self.run_("item.end", key="w1", **{"as": "done"}, why="Merged.")
+        self.assertEqual(self.purges(), ["S1"])
+        self.w.forget("w1")  # the item went, 14 days on; its session is still there
+        self.assertEqual(self.purges(), ["S1"])
+        self.listed.clear()
+        self.w.sync_sessions()
+        self.assertEqual(self.purges(), [])
+
+    def test_one_restored_after_its_item_ended_is_left_alone(self):
+        self.run_("item.end", key="w1", **{"as": "done"}, why="Merged.")
+        self.move("trashed")
+        self.move("restored")
+        self.assertEqual(self.purges(), [])
+
+    def test_one_restored_while_its_item_went_on_is_purged_when_it_ends(self):
+        self.move("trashed")
+        self.move("restored")
+        self.run_("item.end", key="w1", **{"as": "done"}, why="Merged.")
+        self.assertEqual(self.purges(), ["S1"])
+
+    def test_one_attached_again_from_the_trash_is_not_purged(self):
+        self.move("trashed")
+        self.listed[0]["trashed"] = False  # restored, and the desk has not heard
+        self.assertTrue(self.run_("session.attach", key="w1", session="S1", role="work")["ok"])
+        self.assertEqual(self.purges(), [])
+
+
+class Update(Case):
+    """A store as 1fd8dee kept it: purges queued as events, a trashed session's record cut short."""
+
+    def worker(self, rows):
+        path = self.tmp.name + "/before.json"
+        with open(path, "w") as f:
+            json.dump({"version": 2, "nextId": 3, "instructions": "At most 3 sessions.",
+                       "items": {"w1": {"key": "w1", "title": "a", "state": "active", "session": None}},
+                       "trashed": {"S1": {"at": "2026-12-15T09:00:00Z", "key": "w1", "title": "w1: a", "worktree": True}},
+                       "orch": {"events": [
+                           {"type": "purge", "key": "w1", "session": "S1", "run": "aoe remove --purge --delete-worktree S1"},
+                           {"type": "purge", "key": "w1", "session": "S0", "run": "aoe remove --purge --delete-worktree S0"},
+                           {"type": "message", "key": "w1", "title": "a", "text": "Hi"}]}}, f)
+        w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(path))
+        w.call = lambda m, p=None, **kw: {"sessions": rows} if m == "sessions.list" else {}
+        w.refresh = lambda force: None
+        w.start()
+        return w, w.handlers["build.events"](w, {})
+
+    def test_a_queued_purge_for_a_session_that_came_back_is_gone(self):
+        w, out = self.worker([{"id": "S0", "title": "restored before the update"}, {"id": "S1", "title": "w1: a"}])
+        self.assertEqual([(e["type"], e["session"]) for e in out["events"]], [("session_restored", "S1")])
+        self.assertIn("attach it again", out["events"][0]["why"])  # its role and sandbox were not kept
+        self.assertEqual((w.to_purge(), [m["text"] for m in out["messages"]]), ([], ["Hi"]))
+
+    def test_one_still_in_the_trash_is_still_listed(self):
+        w, out = self.worker([{"id": "S1", "title": "w1: a", "trashed": True}])
+        self.assertEqual([(e["type"], e["session"]) for e in out["events"]], [("purge", "S1")])
+        self.assertIn("--purge --delete-worktree S1", out["events"][0]["run"])

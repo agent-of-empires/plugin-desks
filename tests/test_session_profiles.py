@@ -50,7 +50,7 @@ class OtherProfile(Case):
         self.assertIn("/aoe/artifacts/answers/1-card-1.md", send[4])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "S1"])
         self.w.end(self.item(), "dropped", "Dropped.")
-        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
+        (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
         self.assertEqual(ev["run"], "aoe -p aoe remove --purge --delete-worktree S1")
         # trashed there: still counted, and its purge line keeps the profile
         self.aoe["aoe"][0]["state"] = "trashed"
@@ -174,7 +174,7 @@ class Harnesses(Case):
                                                                 questions=QS)["error"])
         # the work's end purges both, each in its own profile
         self.w.end(self.item(), "dropped", "Dropped.")
-        runs = sorted(e["run"] for e in self.w.store.data["orch"]["events"] if e["type"] == "purge")
+        runs = sorted(e["run"] for e in self.run_("events")["events"] if e["type"] == "purge")
         self.assertEqual(runs, ["aoe -p aoe remove --purge S2",  # taken on: aoe made it no worktree
                                 "aoe remove --purge --delete-worktree S1"])
 
