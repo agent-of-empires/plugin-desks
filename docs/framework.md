@@ -27,11 +27,20 @@ and the page's list folds and layout. Growth is bounded: an item that ended goes
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
 notes and events are capped, but an answer is never dropped, and of a session's
 statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
-every refresh (about 15 minutes), and the GitHub watch below.
+every refresh (about 15 minutes), the look for new work and the GitHub watch below.
+
+**The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
+request a repository (the registered projects' and the live items'), the last 50 updated issues and
+PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
+event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
+out. With nothing changed the message waits, at most 2 hours, for what this look does not see (a repository
+that is no project, a label on a watched PR, a duty by the clock); events that waited go out on their own. When no repository could
+be read it goes out every time. A start, a resume and the first look always send it. The code never
+picks work: it says what changed.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
-("Desk: 1 answer, 3 events"), and a refresh about every 15 minutes. An answer and an urgent
+("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
 event (a session's question file) wake it at once. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
 tick tries again. Two

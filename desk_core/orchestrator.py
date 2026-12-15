@@ -120,7 +120,7 @@ def command(cfg, desk, name, params="{}"):
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
-- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes; a few, such as a bot's comment or a session that went Idle, wait for a later message), and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
+- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes; a few, such as a bot's comment or a session that went Idle, wait for a later message), and "Desk refresh HH:MM" asks you to look for new work: about every 15 minutes while issues or PRs change in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
 - Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key"}}, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository.
@@ -553,7 +553,7 @@ class Orchestrator:
 
     # messages ------------------------------------------------------------------------
     def refresh(self):
-        """About every 15 minutes, after the desk's GitHub read: it looks for new work."""
+        """After the desk's GitHub read found a change, or a while without one: it looks for new work."""
         self.st["pendingRefresh"] = True
         self.ensure()
         self.nudge()

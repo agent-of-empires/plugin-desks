@@ -218,7 +218,8 @@ listings, long files in parts) and to read the brief once.
   yourself does the same, without the handover.
 
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
-  and "Desk refresh HH:MM" about every 15 minutes, when it looks for new work. An answer and a
+  and "Desk refresh HH:MM", when it looks for new work: about every 15 minutes while issues or PRs
+  change in your projects' repositories, else every 2 hours. An answer and a
   session's question file wake it at once. Two failed creates or
   sessions in a row stop it until you click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The

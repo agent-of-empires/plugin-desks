@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, folder as folders, media, rules, stall, watch
+from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -759,7 +759,7 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
-            self.refresh(force=True)
+            self.refresh(force=True, quiet=True)
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
@@ -886,9 +886,10 @@ class Worker:
         self.event({"type": "session_stalled", "key": rec.get("key"), "session": sid, "stall": hit["kind"], "line": hit["line"],
                     "capture": f"aoe {self.spflag(sid)}session capture {sid} -n 40 --strip-ansi"}, urgent=True)
 
-    def refresh(self, force):
+    def refresh(self, force, quiet=False):
         """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
-        refresh message that asks the orchestrator to look for new work."""
+        refresh message that asks the orchestrator to look for new work. quiet: only when something
+        changed or it had none for a while (look.py), else just the events that waited for this."""
         if self.paused() or (not force and time.time() - self.last_refresh < 60):
             return
         self.last_refresh = time.time()
@@ -913,7 +914,10 @@ class Worker:
         self.prune()
         if not self.setting_up():
             self.orch.release()
-            self.orch.refresh()
+            if look.due(self) or not quiet:
+                self.orch.refresh()
+            else:
+                self.orch.nudge()
         st["lastPass"] = iso(now())
         self.save()
         self.push()

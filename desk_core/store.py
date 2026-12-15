@@ -34,6 +34,7 @@ def empty():
         "relays": [],     # answers read and not yet in their card's session: {session, key, card, text}
         "orch": None,     # the orchestrator's state (orchestrator.empty_state)
         "status": {"lastPass": None},
+        "look": {},       # the look for new work (look.py): {repos: {repo: {etag, at}}, told}
         "focus": None,
         "aside": False,   # the maintainer says what they type is not about the focused card
         "recent": [],

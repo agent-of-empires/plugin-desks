@@ -122,3 +122,62 @@ class QuietGithub(Awake, Watched):
     def test_a_persons_comment_still_wakes_it_in_the_next_batch(self):
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "coderabbit[bot]", "Summary"), comment(10, "dave", "Hi")]
         self.assertEqual(len(self.tick(6)), 1)
+
+
+def row(n, at, title="A thing", is_pr=False):
+    return {"number": n, "updated_at": at, "title": title, "state": "open", "user": {"login": "dave"},
+            **({"pull_request": {}} if is_pr else {})}
+
+
+class Look(Awake, Watched):
+    """The refresh message, over a desk that watches #12 in the one registered project."""
+
+    def setUp(self):
+        super().setUp()
+        self.awake()
+        self.changed(row(12, "2026-12-15T11:00:00Z", is_pr=True), row(7, "2026-12-15T10:00:00Z"))
+        self.tick(15)  # the first look has nothing to compare with
+        self.tick(0)  # and the watch's first read of #12
+        self.read()
+
+    def changed(self, *rows):
+        self.gh.routes[f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"] = list(rows)
+
+    def day(self, minutes=24 * 60):
+        return sum((self.tick(5) for _ in range(minutes // 5)), [])
+
+    def test_a_quiet_day_is_twelve_messages_and_no_quota(self):
+        self.gh.reads.clear()
+        sent = self.day()
+        self.assertEqual((len(sent), {m[:12] for m in sent}), (12, {"Desk refresh"}))
+        self.assertEqual({s for _, s in self.gh.reads}, {304})
+
+    def test_a_changed_issue_is_told_with_the_refresh_and_not_judged(self):
+        self.changed(row(40, "2026-12-15T12:20:00Z", "Crash on start"), row(12, "2026-12-15T11:00:00Z", is_pr=True))
+        (said,) = self.day(15)
+        self.assertRegex(said, r"^Desk refresh \d\d:\d\d: look for new work .* Desk: 1 event\.")
+        (ev,) = self.read()["events"]
+        self.assertEqual({k: ev[k] for k in ("type", "repo", "items")}, {"type": "changed", "repo": REPO, "items": [
+            {"num": 40, "what": "issue", "state": "open", "title": "Crash on start", "by": "dave"}]})
+        self.assertEqual(self.day(60), [])
+
+    def test_a_watched_pr_that_changed_asks_for_no_look(self):
+        self.changed(row(12, "2026-12-15T12:20:00Z", is_pr=True))
+        self.assertEqual(self.day(60), [])
+
+    def test_a_repository_it_cannot_read_keeps_the_old_pace(self):
+        self.gh.fail = {f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"}
+        self.assertEqual(len(self.day(60)), 4)
+
+    def test_events_that_waited_go_without_a_refresh(self):
+        self.w.session_status("S1", "Idle")
+        (said,) = self.day(15)
+        self.assertTrue(said.startswith("Desk: 1 event."), said)
+
+    def test_a_restart_looks_at_once(self):
+        self.calls.clear()
+        self.at += timedelta(minutes=6)
+        self.w.orch.host_status = "Idle"
+        with mock.patch("time.time", return_value=self.at.timestamp()):
+            self.w.refresh(force=True)
+        self.assertEqual(len(self.typed()), 1)
