@@ -69,7 +69,9 @@ no brief, for an item or a new one (role `job`, files `question` and `result`); 
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
-status changes are `session_status` events. Every role also has the posting files
+status changes are `session_status` events. The worker reads and writes in that folder only through
+`desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
+on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a

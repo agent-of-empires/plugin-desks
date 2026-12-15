@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import tempfile
 
+from . import folder as folders
+
 IMAGE_MAX = 36 * 1024  # raw bytes; base64 makes it about 48 KB of the 63 KB page payload
 READ_MAX = 25 * 1024 * 1024
 SHRINK_SIDES = (960, 720, 480, 360)
@@ -26,6 +28,7 @@ def run(argv):
 
 
 def small(path):
+    """A file the desk made itself, when it fits."""
     try:
         with open(path, "rb") as f:
             data = f.read()
@@ -75,28 +78,36 @@ def data_url(ctype, data):
 
 
 def load(folder, picks, shrink_=shrink, poster_=poster):
-    """[{kind, name, caption, link, src | poster | why}] for the page, in the pick's order."""
+    """[{kind, name, caption, link, src | poster | why}] for the page, in the pick's order. ffmpeg and
+    sips get a copy of their own, never a path in the session's folder."""
+    def made(fn, name, data):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "in" + os.path.splitext(name)[1].lower())
+            with open(src, "wb") as f:
+                f.write(data)
+            return fn(src)
+
     out = []
     for p in picks:
-        path = folder / p["file"]
         ext = os.path.splitext(p["file"])[1].lower()
         item = {"name": os.path.basename(p["file"]), **({"caption": p["caption"]} if p.get("caption") else {}),
                 **({"link": p["link"]} if p.get("link") else {})}
         try:
-            big = os.path.getsize(path) > READ_MAX
+            raw = folders.read(folder, p["file"], READ_MAX) if ext in IMAGES or ext in VIDEOS else None
+        except folders.TooLarge:
+            raw = None
         except OSError:
             out.append({**item, "kind": "file", "why": "the session's file is gone"})
             continue
         if ext in IMAGES:
-            data = small(path)
-            if data:
-                out.append({**item, "kind": "image", "src": data_url(IMAGES[ext], data)})
+            if raw and len(raw) <= IMAGE_MAX:
+                out.append({**item, "kind": "image", "src": data_url(IMAGES[ext], raw)})
                 continue
-            data = None if big else shrink_(path)
+            data = made(shrink_, p["file"], raw) if raw else None
             out.append({**item, "kind": "image", **({"src": data_url("image/jpeg", data)} if data
                                                     else {"why": "too large to show, and it would not shrink"})})
         elif ext in VIDEOS:
-            frame = None if big else poster_(path)
+            frame = made(poster_, p["file"], raw) if raw else None
             out.append({**item, "kind": "video", **({"poster": data_url("image/jpeg", frame)} if frame else {}),
                         "why": "the page cannot play video; " + ("open the recording" if p.get("link")
                                                                  else "the session has the file")})

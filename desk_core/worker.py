@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, media, rules, stall, watch
+from . import commands, folder as folders, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -268,11 +268,10 @@ class Worker:
         folder = self.session_dir(sid)
         if not s or folder is None:
             raise CommandError("the card's session is not one the desk tracks")
-        n = len(list((folder / "answers").glob("*.md"))) + 1 if (folder / "answers").is_dir() else 1
+        n = sum(f.endswith(".md") for f in folders.names(folder, "answers")) + 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text.rstrip() + "\n")
+            folders.write(folder, f"answers/{path.name}", (text.rstrip() + "\n").encode())
         except OSError as e:
             raise CommandError(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
@@ -809,7 +808,7 @@ class Worker:
             for f in role.watched:
                 path = folder / f"{f.name}.json"
                 try:
-                    at = os.path.getmtime(path)
+                    at = folders.stat(folder, path.name).st_mtime
                 except OSError:
                     continue
                 if s["files"].get(f.name) == at:
@@ -817,14 +816,14 @@ class Worker:
                 s["files"][f.name] = at
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, path)
+                    ev["posted"] = self.posted(sid, s, folder)
                 self.event(ev, urgent=f.urgent)
 
-    def posted(self, sid, s, path):
+    def posted(self, sid, s, folder):
         """Links from an optional posted.json: each new one goes on its item's feed, as a report
         on the latest answered card relayed to that session."""
         try:
-            got = json.loads(path.read_text())
+            got = folders.read_json(folder, "posted.json")
         except (OSError, ValueError):
             return []
         rows = got.get("posted") if isinstance(got, dict) else got

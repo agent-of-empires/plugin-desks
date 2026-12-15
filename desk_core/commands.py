@@ -7,10 +7,10 @@ arrange the desk: items, cards, feeds and sessions. None of them writes to GitHu
 orchestrator does that with its own gh."""
 import re
 import shlex
-import shutil
 
 from . import card as cards
 from . import changes
+from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
@@ -493,7 +493,7 @@ def attach(w, p):
     try:
         d.mkdir(parents=True, exist_ok=True)
         if slug:
-            shutil.copyfile(src, d / "brief.md")
+            folders.write(d, "brief.md", src.read_bytes())
     except OSError as e:
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     sandbox = p.get("sandbox") is True
