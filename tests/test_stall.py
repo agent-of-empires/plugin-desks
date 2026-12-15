@@ -33,6 +33,33 @@ class Scan(Case):
         self.assertIsNone(scan(""))
 
 
+    def test_the_limits_claude_names_by_their_window(self):
+        for notice in ("You've hit your session limit · resets 3pm (Europe/Berlin)", "You’ve hit your weekly limit ∙ resets Oct 3",
+                       "You've hit your weekly Opus limit · resets Mon", "5-hour limit reached ∙ resets 3pm",
+                       "You've hit your usage limit. Try again in 3 days 4 hours.", "You're out of extra usage · resets 3pm"):
+            for pane in (f"● Running the tests.\n\n  ⎿  {notice}\n     /upgrade to increase your usage limit.\n\n✻ Worked for 3s\n\n"
+                         "────────\n❯ \n────────\n  ⏵⏵ auto mode on (shift+tab to cycle)\n",
+                         f"● {notice}\n> \n", f"■ {notice}\n\n› \n", f"  {notice}\n"):
+                hit = scan(pane) or {}
+                self.assertEqual((hit.get("kind"), notice in hit.get("line", "")), ("quota", True), pane)
+
+    def test_an_agent_writing_about_limits_and_errors_is_no_stall(self):
+        for said in ("I added a retry for when the rate limit is exceeded.", "Done: the page now shows “Overloaded” when the API is busy.",
+                     "Fixed: ECONNRESET is now retried, 14 tests pass.", "Approaching usage limit · resets at 7pm",
+                     "You've used 90% of your session limit · resets 3pm", "You've hit your limit on retries; trying another approach.",
+                     "You've hit your context limit", "No usage limit reached", "Rate limit reached is now a state of its own.",
+                     "Connection error handling is in watch.py.", "API Error messages are read from the pane.",
+                     "Stall alerts now know “You've hit your session limit” and the weekly and 5-hour limits."):
+            self.assertIsNone(scan(f"● {said}\n\n────────\n❯ \n"), said)
+            self.assertIsNone(scan(f"{said}\n> \n"), said)
+        # the notice on a line of its own, in what it wrote or in a file it read
+        self.assertIsNone(scan("● The stall check now knows these:\n\n  You've hit your session limit · resets 3pm\n"
+                               "  5-hour limit reached ∙ resets 3pm\n\n  Both are in the tests.\n\n❯ \n"))
+        self.assertIsNone(scan("● Read(notes.md)\n  ⎿  Claude's notices\n     You've hit your session limit · resets 3pm\n❯ \n"))
+        # and one it went past
+        self.assertIsNone(scan("  ⎿  You've hit your session limit · resets 3pm\n\n❯ go on\n\n● Back to it: all tests pass.\n\n❯ \n"))
+
+
 class Stall(Case):
     def test_a_session_that_turns_idle_on_a_quota_error_is_an_event_once(self):
         self.started()

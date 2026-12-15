@@ -140,8 +140,10 @@ posted since). A glance carries `next` and `parked`, not the moves list.
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
 <profile>] session capture <id> -n 30 --strip-ansi`) and looks at the last 15 lines that are not
 blank for a refusal of billing, quota or rate (kind `quota`: "can't use your Claude subscription",
-a usage limit, a low credit balance, an API error with 429) or an API error (kind `error`:
-overloaded, 5xx, timeouts, a dropped stream). A new one is a `session_stalled` event `{key,
+"You've hit your session limit" and the other windows, a low credit balance, an API error with 429) or an
+API error (kind `error`: overloaded, 5xx, timeouts, a dropped stream). It must be a line of its own, as a
+harness prints it: words inside a sentence, lines of the agent's own message and an error it went past do
+not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
