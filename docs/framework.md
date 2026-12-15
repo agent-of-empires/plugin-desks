@@ -43,7 +43,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
 event (a session's question file) wake it at once. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
 failed creates or sessions in a row stop it until Retry. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,

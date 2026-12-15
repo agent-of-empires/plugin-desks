@@ -622,6 +622,23 @@ describe("Split view", () => {
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
   });
+
+  it("a prompt in the orchestrator: the banner says so, with a way there while the pane does not show it", async () => {
+    const p = deskPayload();
+    p.orch = { ...p.orch, status: "waiting", reason: "It shows a prompt in its session: open it and answer (agent_waiting)" };
+    const t = await setup(p);
+    const banner = within(screen.getByRole("region", { name: "Warnings" }));
+    expect(banner.getByText("The orchestrator shows a prompt and waits for your answer.")).toBeTruthy();
+    await t.user.click(banner.getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
+    act(() => t.push("selection", { sessionId: p.orch!.session }));
+    expect(banner.queryByRole("button")).toBeNull();
+    p.orch = { ...p.orch, stall: { kind: "quota", line: "usage limit reached" } }; // one line for one stop
+    p.ctx = { ...p.ctx, rev: 9 };
+    await act(() => t.store.poll());
+    expect(banner.getAllByRole("listitem")).toHaveLength(1);
+    expect(banner.getByText("Orchestrator stalled on a usage or billing limit")).toBeTruthy();
+  });
 });
 
 describe("what the orchestrator reads as open", () => {

@@ -388,6 +388,19 @@ class Messages(Desk):
         self.w.tick()
         self.assertEqual((self.o["status"], self.o["reason"]), ("idle", ""))
 
+    def test_a_prompt_is_not_said_to_wait_once_aoe_shows_none(self):
+        self.started()
+        self.clock.tick(minutes=1)
+        self.refuse = {"kind": "agent_waiting", "message": "a prompt"}
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
+        self.assertEqual(self.o["status"], "waiting")
+        self.o["events"] = []  # Undo: nothing to send that would show the prompt is gone
+        self.w.tick()
+        self.assertEqual((self.o["status"], self.o["reason"]), ("idle", ""))
+        self.status("Waiting")
+        self.w.tick()
+        self.assertEqual(self.o["status"], "waiting")  # aoe does show one
+
     def test_a_gone_session_on_send_is_dropped(self):
         self.started()
         self.clock.tick(minutes=5)

@@ -65,6 +65,9 @@ export function warningsOf(d: Desk): Warning[] {
       action: open,
     });
   }
+  // a stall says more than the prompt it stopped on
+  if (p?.orch?.status === "waiting" && !stall)
+    out.push({ key: "waiting", text: "The orchestrator shows a prompt and waits for your answer.", severity: 2, action: open });
   if (p?.orch?.status === "unsent")
     out.push({
       key: "unsent",
