@@ -1,0 +1,192 @@
+{
+ "feed": [],
+ "focus": null,
+ "instructions": "Test desk rules.\n- Keep at most 3 work sessions at a time.",
+ "items": {
+  "w1": {
+   "about": "A change the maintainer asked for, built in a session.",
+   "branch": "build/w1-add-a-thing",
+   "card": {
+    "at": "2026-12-15T12:03:00Z",
+    "body": "Merge #12?",
+    "buttons": [
+     {
+      "label": "Merge"
+     },
+     {
+      "label": "Not now"
+     }
+    ],
+    "n": 1
+   },
+   "createdAt": "2026-12-15T17:46:33Z",
+   "feed": [],
+   "history": [],
+   "issue": 7,
+   "key": "w1",
+   "num": 7,
+   "origin": "Your message",
+   "pr": 12,
+   "repo": "acme/widgets",
+   "result": null,
+   "session": "S1",
+   "stage": "new",
+   "state": "open",
+   "title": "Add a thing",
+   "updatedAt": "2026-12-15T17:46:33.932Z",
+   "url": "https://github.com/acme/widgets/issues/7",
+   "watch": {
+    "ci": "failure",
+    "etags": {
+     "checks": "\"29a4f092fb0a7cfec4228bf04bad3a34a433b4b7\"",
+     "ic": "\"f31beb199b300c7ce9515fd80975efc4082a1d18\"",
+     "pr": "\"b135caa2f50494b7ae6829a2a3622402f35ff2ed\"",
+     "rc": "\"aa59604135dfe4758cfb91d96cc3b6d7f9f00458\"",
+     "reviews": "\"c0c51915161b7a1b5b913daf22e02ca089b19514\"",
+     "status": "\"2599e2b2c9754cd20d61f6edb1a442a722af51d7\""
+    },
+    "head": "h1",
+    "ic": 239,
+    "moves": [
+     {
+      "at": "2026-12-04T00:00:00Z",
+      "by": "carol",
+      "commit": "h1",
+      "headMoved": false,
+      "state": "CHANGES_REQUESTED",
+      "youPosted": false
+     }
+    ],
+    "pr": "acme/widgets#12",
+    "rc": 5,
+    "review": 2,
+    "reviewers": {
+     "alice": "CHANGES_REQUESTED",
+     "carol": "CHANGES_REQUESTED"
+    },
+    "runs": {
+     "check_runs": [
+      {
+       "conclusion": "cancelled",
+       "name": "guard",
+       "status": "completed"
+      },
+      {
+       "conclusion": "success",
+       "name": "guard",
+       "status": "completed"
+      }
+     ]
+    },
+    "since": "2026-12-04T00:00:00Z",
+    "state": "open",
+    "statuses": {
+     "statuses": []
+    },
+    "t": 1797336900.0,
+    "url": "https://github.com/acme/widgets/pull/12",
+    "youAt": "2026-12-01T00:00:00Z"
+   }
+  },
+  "w2": {
+   "createdAt": "2026-12-15T17:46:33Z",
+   "feed": [],
+   "history": [],
+   "key": "w2",
+   "num": 13,
+   "pr": 13,
+   "repo": "acme/widgets",
+   "stage": "new",
+   "state": "active",
+   "title": "Second",
+   "updatedAt": "2026-12-15T17:46:33.931Z",
+   "url": "https://github.com/acme/widgets/pull/13",
+   "watch": {
+    "ci": "success",
+    "etags": {
+     "checks": "\"9950a1e43a740de17b0417f44298e629d96ab411\"",
+     "ic": "\"97d170e1550eee4afc0af065b78cda302a97674c\"",
+     "pr": "\"8924d1fdf4379865f4a7f9a6db804c7fe8515691\"",
+     "rc": "\"97d170e1550eee4afc0af065b78cda302a97674c\"",
+     "reviews": "\"97d170e1550eee4afc0af065b78cda302a97674c\"",
+     "status": "\"2599e2b2c9754cd20d61f6edb1a442a722af51d7\""
+    },
+    "head": "k1",
+    "moves": [],
+    "pr": "acme/widgets#13",
+    "reviewers": {},
+    "runs": {
+     "check_runs": [
+      {
+       "conclusion": "success",
+       "name": "test",
+       "status": "completed"
+      }
+     ]
+    },
+    "since": "2026-12-15T12:00:00Z",
+    "state": "open",
+    "statuses": {
+     "statuses": []
+    },
+    "t": 1797336900.0,
+    "url": "https://github.com/acme/widgets/pull/13"
+   }
+  }
+ },
+ "listFolds": {},
+ "listLayout": {},
+ "nextId": 3,
+ "orch": {
+  "batch": 0,
+  "blocked": null,
+  "briefVersion": null,
+  "briefed": false,
+  "changes": [],
+  "events": [],
+  "fails": 0,
+  "failure": null,
+  "fresh": null,
+  "gen": 0,
+  "genStarted": null,
+  "lastCreate": null,
+  "memory": "",
+  "notes": [],
+  "nudged": null,
+  "old": [],
+  "order": [],
+  "pendingRefresh": false,
+  "reason": "",
+  "seen": null,
+  "sent": [],
+  "session": null,
+  "settings": {},
+  "status": "starting",
+  "terminal": true,
+  "title": null,
+  "turns": 0
+ },
+ "paused": null,
+ "recent": [],
+ "relays": [],
+ "rulesHistory": [],
+ "sessions": {
+  "S1": {
+   "created": "2026-12-15T17:46:33Z",
+   "files": {},
+   "key": "w1",
+   "role": "work",
+   "sandbox": true,
+   "session": "S1",
+   "state": "running",
+   "title": "w1: Add a thing",
+   "tool": "claude",
+   "worktree": true
+  }
+ },
+ "status": {
+  "lastPass": null
+ },
+ "trashed": {},
+ "version": 2
+}

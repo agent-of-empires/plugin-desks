@@ -27,11 +27,20 @@ and the page's list folds and layout. Growth is bounded: an item that ended goes
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
 notes and events are capped, but an answer is never dropped, and of a session's
 statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
-every refresh (about 15 minutes), and the GitHub watch below.
+every refresh (about 15 minutes), the look for new work and the GitHub watch below.
+
+**The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
+request a repository (the registered projects' and the live items'), the last 50 updated issues and
+PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
+event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
+out. With nothing changed the message waits, at most 2 hours, for what this look does not see (a repository
+that is no project, a label on a watched PR, a duty by the clock); events that waited go out on their own. When no repository could
+be read it goes out every time. A start, a resume and the first look always send it. The code never
+picks work: it says what changed.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
-("Desk: 1 answer, 3 events"), and a refresh about every 15 minutes. An answer and an urgent
+("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
 event (a session's question file) wake it at once. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
 tick tries again. Two
@@ -92,24 +101,39 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 **The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
 with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
-read is the PR, its reviews, its review comments, its conversation (since the earliest deciding
-review, or since the watch began when there is none) and its
-head's check runs and commit status, each a conditional request with the last answer's ETag, so a
-PR where nothing changed costs no quota. A store from before `moves` were kept drops those ETags
-once, on the next read of that PR, so the same six calls return their bodies and the ETags resume.
+read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
+nothing changed costs no quota. Its checks and its merge state come from one GraphQL query for all
+the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour.
+
+A desk with 25 open PRs sends 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
+more than 100 comments or reviews one more for each further 100), of which only the changed ones
+count against the REST quota, and 60 GraphQL queries (60 points).
+
+The CI word judges the latest run of each check (an older cancelled or failed run was superseded)
+and, when the base branch's rules require checks, only those; the others that failed are named in
+`optional`. It is `failure`, `approval` (a fork's held workflow: it has no check runs, only a check suite
+that says `action_required`; it counts while a required check has not reported and nothing runs),
+`pending` (a required check that has not reported too), `cancelled`, `success` or `none`. Whether the
+PR can merge is told apart from it: `conflict`, `left_queue` (by someone else than the maintainer, with GitHub's reason) and
+`auto_merge_waiting` (auto-merge on, the same on two reads, with no check, conflict or review that
+explains it).
 The first read of a PR only records where it stands
-(`item.watch`); after that, what is new becomes one `github` event `{key, repo, pr, session?, new:
-[{what: review | review_comment | comment | ci | merged | closed | reopened, by?, state?, id?,
+(`item.watch`). News is what has an id past the last one seen, so reading more of the conversation
+(for "you posted since") never makes an old comment new. A watch from before `shape` 2 is read
+afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
+[{what: pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
-login are left out: the sessions post as them. A CI entry comes when the head's checks settle on
-success or failure (a failure names the failed checks). A merge, a close, a CI failure and a
-change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
+login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A merge, a close, a CI failure and a
+change request wake the orchestrator at once; the rest go in the next batch, except what says little
+on its own: a push that left no open card behind rides along with the next message, and comments by
+bots only (`bot: true`) wait at most for the next look for new work. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
-turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, moves?,
-next?, at, error?}`. `moves` is each reviewer's latest deciding review `{by, state, at?, commit?,
-headMoved?, youPosted?}`: an approval, a changes request or a dismissal. A comment is not one, and
-a bot's comment is not one. `next`, on an open PR with a changes request, is the plain phrase for
-the card's header (who, whether the head has moved since that commit, whether the maintainer has
+turn. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
+next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
+headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
+a bot's comment is not one. `next`, on an open PR, is the plain phrase for
+the card's header (a conflict, the merge queue or auto-merge, then each changes request: who, whether the head has moved since that commit, whether the maintainer has
 posted since). A glance carries `next` and `parked`, not the moves list.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
@@ -255,7 +279,7 @@ noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and

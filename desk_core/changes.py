@@ -34,6 +34,13 @@ CHANGES = [
     (8, """\
 - The page has no message box any more: the maintainer types to you here. {P}.events has no "messages", and one left from before is a "message" event: answer on its item's feed. An item's feed shows your updates, read-only.
 - {P}.state "viewing" is the key of the card the maintainer has open on the page and asks you about; absent, they mean no card.""", None),
+    (9, """\
+- The watch on an open PR follows the maintainer's own changes request too ("changes requested by you", "you": true), and it reads every page of a long conversation.
+- A CI entry counts the latest run of each check, and only the checks the branch rules require when they require any; "optional" names others that failed. "approval": the fork's workflows wait for a maintainer's approval. "cancelled": a required check was cancelled and not run again.
+- Passing CI does not mean it can merge. New github entries: "conflict" (with the base branch), "left_queue" (out of the merge queue, "text" says why), "auto_merge_waiting" (auto-merge is on, nothing above explains the wait; "merge" is GitHub's merge state).
+- "pushed" is a github entry too, and a CI entry names its "head". A card keeps the PR head it is about: send {P}.card.put "head" (the sha you or the session looked at), else it is the one the desk reads next. Once the PR has moved on, the page and {P}.state mark the card "outdated"; it can still be answered, and the answer says so.
+- Fewer empty wake-ups: a bot's comment ("bot": true), a session that went Idle without a new result file, a session that is gone with nothing left to purge and a push that left no card behind wait for a later message.
+- "Desk refresh" now comes only when issues or PRs changed in the projects' repositories (a "changed" event lists them, without the PRs the desk watches for you; which of them is work is the desk instructions' call), else every 2 hours.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

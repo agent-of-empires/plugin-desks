@@ -69,6 +69,8 @@ export interface Card {
   buttons?: CardButton[];
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
+  /** the PR got new commits after the card was written */
+  outdated?: boolean;
   /** cut to fit the page: no answer can be sent from it */
   cut?: boolean;
 }
@@ -131,18 +133,22 @@ export interface PrMove {
   headMoved?: boolean;
   /** the maintainer posted after that review */
   youPosted?: boolean;
+  /** the maintainer's own review */
+  you?: boolean;
 }
 
 /** The desk's last read of the item's PR (the GitHub watch). */
 export interface PrWatch {
   pr: number;
   state: "open" | "closed" | "merged";
-  ci?: "success" | "failure" | "approval" | "pending" | "none";
+  ci?: "success" | "failure" | "approval" | "cancelled" | "pending" | "none";
   approved?: number;
   changes?: number;
   /** each reviewer's latest deciding review */
   moves?: PrMove[];
-  /** the plain phrase for an open PR with a changes request */
+  /** it conflicts with its base branch, whatever its CI says */
+  conflict?: boolean;
+  /** the plain phrase for what else stands between an open PR and its merge */
   next?: string;
   at?: string;
   /** the last read failed: why */

@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, folder as folders, media, rules, stall, watch
+from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -216,7 +216,8 @@ class Worker:
         go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
-               **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
+               **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)},
+               **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
         sid = c.get("session")
         if sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
@@ -758,7 +759,7 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
-            self.refresh(force=True)
+            self.refresh(force=True, quiet=True)
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
@@ -789,6 +790,7 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
+                s["wrote"] = True  # since it last ran
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
                     ev["posted"] = self.posted(sid, s, folder)
@@ -828,12 +830,14 @@ class Worker:
         s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
+            s.pop("wrote", None)
             return
         self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        self.event(ev, wake=status != "Idle")
+        # an Idle after a result file says nothing the file did not; one with no file may be a stop
+        self.event(ev, wake=True if status != "Idle" else False if s.get("wrote") else "later")
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
@@ -882,9 +886,10 @@ class Worker:
         self.event({"type": "session_stalled", "key": rec.get("key"), "session": sid, "stall": hit["kind"], "line": hit["line"],
                     "capture": f"aoe {self.spflag(sid)}session capture {sid} -n 40 --strip-ansi"}, urgent=True)
 
-    def refresh(self, force):
+    def refresh(self, force, quiet=False):
         """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
-        refresh message that asks the orchestrator to look for new work."""
+        refresh message that asks the orchestrator to look for new work. quiet: only when something
+        changed or it had none for a while (look.py), else just the events that waited for this."""
         if self.paused() or (not force and time.time() - self.last_refresh < 60):
             return
         self.last_refresh = time.time()
@@ -908,7 +913,11 @@ class Worker:
             self.check_stall(self.store.data["orch"]["session"], orch=True)
         self.prune()
         if not self.setting_up():
-            self.orch.refresh()
+            self.orch.release()
+            if look.due(self) or not quiet:
+                self.orch.refresh()
+            else:
+                self.orch.nudge()
         st["lastPass"] = iso(now())
         self.save()
         self.push()
@@ -1193,7 +1202,7 @@ class Worker:
                 if it.get("state") not in ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
-                               wake=False)
+                               wake=True if sid in self.store.data["trashed"] else "later")  # one to purge holds disk
 
     def on_lifecycle(self, params):
         sid, kind = params.get("session_id"), params.get("kind")

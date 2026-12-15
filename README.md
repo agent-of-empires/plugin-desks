@@ -218,7 +218,8 @@ listings, long files in parts) and to read the brief once.
   yourself does the same, without the handover.
 
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
-  and "Desk refresh HH:MM" about every 15 minutes, when it looks for new work. An answer and a
+  and "Desk refresh HH:MM", when it looks for new work: about every 15 minutes while issues or PRs
+  change in your projects' repositories, else every 2 hours. An answer and a
   session's question file wake it at once. Two failed creates or
   sessions in a row stop it until you click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
@@ -243,8 +244,9 @@ listings, long files in parts) and to read the brief once.
   page shows a warning with Open session.
 - **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
-  comments, a CI result, a merge or a close; a failure, a change request, a merge or a close
-  wakes it at once. The card's header shows the PR's line (state, CI, reviews).
+  comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
+  wakes it at once. The card's header shows the PR's line (state, CI, what keeps it from merging,
+  reviews). CI means the latest run of each check the branch rules require.
 
 ## Trust
 

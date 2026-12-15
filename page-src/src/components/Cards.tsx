@@ -466,6 +466,11 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
   const only = !qs.length && !bs.length;
   return (
     <section aria-label="Your answer" data-ask className="mt-4 grid max-w-2xl gap-3">
+      {c.card?.outdated && (
+        <p data-outdated className="m-0 text-[13px] text-status-warning">
+          Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
+        </p>
+      )}
       {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} />}
       {qs.length > 0 && (
         <div data-form className="grid gap-5">

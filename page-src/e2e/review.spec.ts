@@ -180,7 +180,8 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
     await replyBox(at.frame).fill(REPLY);
     expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
     await until(key, (it) => it.state === "answered", "answered, not read", 15_000, "review");
-    // the page moved on to the next card: back to this one
+    // the page moves on to the next card at its next poll: wait for that, then back to this one
+    await expect(main(at.frame).locator("article")).not.toHaveAttribute("aria-label", /#14 /);
     await row(at.frame, key).click();
     await opened(at.frame, 14);
     await expect(sent(at.frame)).toContainText("You answered: Approve.");
