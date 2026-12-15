@@ -353,6 +353,10 @@ def update_item(w, p):
 
 # ---- cards -----------------------------------------------------------------------------------
 
+# what a session drafted that a card shows to edit or skip: card.put's field, its file, buttons that go with it
+DRAFTS = {"replies": ("replies.json", '["Post all", "Hold"]'), "review": ("result.json", '["Request changes", "Hold"]')}
+
+
 def put_card(w, p):
     """Write the item's card whole (a new item with no key), replacing an open one."""
     if w.setting_up():
@@ -373,14 +377,25 @@ def put_card(w, p):
         if sid not in {s["session"] for s in w.item_sessions(item)}:
             raise CommandError(f"session: {sid} is not a session of {item['key']}; attach it first")
         c["session"] = sid
-    if p.get("replies") not in (None, False):
-        if p["replies"] is not True:
-            raise CommandError('replies: true, to show the session\'s replies.json on the card')
+    drafts = [k for k in DRAFTS if p.get(k) not in (None, False)]
+    if len(drafts) > 1:
+        raise CommandError("send replies or review, not both")
+    for k in drafts:
+        file, such = DRAFTS[k]
+        if p[k] is not True:
+            raise CommandError(f"{k}: true, to show the session's {file} on the card")
         if not c.get("session"):
-            raise CommandError('replies: name the "session" whose replies.json the card shows')
+            raise CommandError(f'{k}: name the "session" whose {file} the card shows')
         if c.get("questions"):
-            raise CommandError('replies: send buttons with them (such as ["Post all", "Hold"]) or none, not questions')
+            raise CommandError(f"{k}: send buttons with them (such as {such}) or none, not questions")
+    if "replies" in drafts:
         c["replies"] = cards.replies(w.session_dir(c["session"]))
+    if "review" in drafts:
+        if not item.get("pr"):
+            raise CommandError(f'review: {item["key"]} has no PR; send its "pr"')
+        c["replies"], head = cards.review(w.session_dir(c["session"]), int(item["pr"]))
+        if head:
+            c["head"] = head  # the commit the session reviewed
     if "media" in p:
         c["media"], warnings = cards.media(w.session_dir(c.get("session") or item.get("session")), p["media"])
     old = item.get("card")

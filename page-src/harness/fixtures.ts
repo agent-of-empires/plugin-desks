@@ -322,6 +322,28 @@ export const FULL: Record<string, Item> = {
     card: { n: 2, body: "The PR is approved and its checks pass. Merge it?", buttons: [{ label: "Merge", rec: true }, { label: "Wait" }] },
     feed: [], history: [],
   },
+  w34: {
+    key: "w34", title: "Cache the plugin index per profile", num: 151, repo: R, url: `${URL}/pull/151`, author: "dana",
+    stage: "review", state: "open", note: "Reviewed: one blocking bug.", updatedAt: "2026-12-10T13:57:00Z", session: "sess-w34",
+    context: { about: "Dana's PR keeps the plugin index on disk between runs.", origin: "Opened by @dana", now: "The review is drafted." },
+    watch: { pr: 151, state: "open", ci: "success", approved: 0, changes: 0, at: "2026-12-10T13:56:00Z" },
+    card: {
+      n: 2, body: "**Request changes.** Two profiles share one cache file, so one shows the other's plugins. The rest is sound, and its tests pass.",
+      buttons: [{ label: "Request changes", rec: true }, { label: "Comment" }, { label: "Hold" }],
+      replies: [
+        { i: 0, kind: "review", pr: 151, body: "Two profiles share one cache file, so switching profiles shows the wrong plugins.\n\nPlease put the profile in the file's name and add a test that switches." },
+        { i: 1, kind: "inline", pr: 151, path: "src/plugins/index.rs", line: 42, body: "This path has no profile in it." },
+        { i: 2, kind: "inline", pr: 151, path: "src/plugins/index.rs", line: 88, body: "Nit: `unwrap_or_default` reads better here." },
+        { i: 3, kind: "inline", pr: 151, path: "docs/plugins.md", body: "Say how long the cache lives." },
+      ],
+    },
+    feed: [],
+    history: [
+      { n: 1, at: "2026-12-10T11:00:00Z", body: "**Comment.** A first look at the cache.", buttons: [{ label: "Comment", rec: true }, { label: "Hold" }],
+        answer: { at: "2026-12-10T11:05:00Z", button: "Comment", review: "review text edited; comment 1 as drafted; comment 2 skipped", summary: "Comment; review text edited; comment 1 as drafted; comment 2 skipped" },
+        closed: "answered", closedAt: "2026-12-10T11:06:00Z", reports: [{ at: "2026-12-10T11:10:00Z", text: "Posted the review on #151." }] },
+    ],
+  },
 };
 
 // a full item's lastFeed is its newest feed line, as in its summary
@@ -388,11 +410,12 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "html" | "replies";
+export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "html" | "replies" | "review";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
   if (name === "html") return deskPayload(null, 1, "idle", HTML_ORDER);
+  if (name === "review") return deskPayload(null, 1, "idle", ["w34", ...ORDER]);
   if (name === "replies") return deskPayload(null, 1, "idle", ["w20", ...ORDER]);
   if (name === "thinking") return deskPayload(null, 1, "thinking");
   if (name === "quiet") return deskPayload(null, 1, "idle", ["w4", "w5", "w8", "w9", "w10", "w11", "w12"]);
@@ -429,6 +452,7 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "html-body", payload: "html", link: "w17" },
   { name: "hostile-body", payload: "html", link: "w18" },
   { name: "replies", payload: "replies", link: "w20" },
+  { name: "review", payload: "review", link: "w34" },
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },
   { name: "setup", payload: "setup", link: null },

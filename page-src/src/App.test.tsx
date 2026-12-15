@@ -422,6 +422,22 @@ describe("the card", () => {
     expect(sent(t.calls, "undo")).toEqual([{ key: "w4" }]);
   });
 
+  it("answered on a drafted review: what became of each part", async () => {
+    const it = structuredClone(FULL.w34);
+    it.state = "answered";
+    it.answer = { n: 2, button: "Comment", replies: [{ i: 0 }, { i: 3, skip: true }], review: "review text edited; comments 1, 2 as drafted; comment 3 skipped" };
+    const was = FULL.w34;
+    FULL.w34 = it;
+    try {
+      await openCard("w34", deskPayload(null, 1, "idle", ["w34", "w2"]));
+      const s = main().getByRole("region", { name: "Your answer" });
+      expect(s.querySelector("[data-sent-review]")?.textContent).toBe(`Drafted review: ${it.answer.review}.`);
+      expect(s.querySelector("[data-sent-replies]")).toBeNull();
+    } finally {
+      FULL.w34 = was;
+    }
+  });
+
   it("answered with a form: each question's answer", async () => {
     await openCard("w5");
     const s = main().getByRole("region", { name: "Your answer" });

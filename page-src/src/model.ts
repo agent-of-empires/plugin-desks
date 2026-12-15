@@ -219,15 +219,23 @@ export function replyEdits(it: Item, edits: ReplyDrafts): { list: ReplyEdit[] } 
     if (e.skip) list.push({ i: r.i, skip: true });
     else if (e.body !== undefined) {
       const b = e.body.trim();
-      if (!b) return { msg: `Reply ${r.i} is empty: write it, or skip it.` };
+      if (!b) return { msg: `${replyName(r)} is empty: write it, or skip it.` };
       if (b !== r.body) list.push({ i: r.i, body: b });
     }
   }
   return { list };
 }
 
-/** A drafted reply's place, in words: "PR #12 · review thread · src/a.py:10". */
+/** What a drafted text is called: a reply, or a part of a review. */
+export const replyName = (r: CardReply) =>
+  r.kind === "review" ? "Review text" : r.kind === "inline" ? `Comment ${r.i}` : `Reply ${r.i}`;
+
+/** The most characters it takes (desk_core/card.py). */
+export const replyMax = (r: CardReply) => (r.kind === "review" ? 8000 : 4000);
+
+/** A drafted reply's place, in words: "PR #12 · review thread · src/a.py:10"; an inline comment's: "src/a.py:10". */
 export function replyWhere(r: CardReply) {
+  if (r.kind) return r.path ? `${r.path}${r.line ? `:${r.line}` : ""}` : "";
   return [
     `PR #${r.pr}`,
     r.inReplyTo ? "review thread" : "comment on the PR",

@@ -42,6 +42,8 @@ export interface CardButton {
 /** A reply the card's session drafted (its replies.json): where it goes and the text as it will post. */
 export interface CardReply {
   i: number;
+  /** a part of a drafted review: its review text (i 0) or an inline comment */
+  kind?: "review" | "inline";
   pr: number;
   /** the review comment whose thread it answers */
   inReplyTo?: number;
@@ -84,6 +86,8 @@ export interface Answer {
   answers?: { id: string; header: string; question: string; picks: string[]; other?: string }[];
   /** the replies they edited or skipped */
   replies?: ReplyEdit[];
+  /** a drafted review as they left it: "review text edited; comment 2 skipped" */
+  review?: string;
 }
 
 /** One line of an item's feed: the orchestrator's report, or an old message of the maintainer's. */
@@ -104,7 +108,7 @@ export interface HistoryRecord {
   buttons?: CardButton[];
   /** how many drafted replies it showed */
   replies?: number;
-  answer?: { at?: string; button?: string; summary?: string; text?: string };
+  answer?: { at?: string; button?: string; summary?: string; text?: string; review?: string };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;
   reports?: { at: string; text: string }[];

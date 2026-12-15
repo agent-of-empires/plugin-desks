@@ -28,6 +28,8 @@ import {
   reducer,
   refOf,
   replyLink,
+  replyMax,
+  replyName,
   replyWhere,
   watchAttention,
   watchLine,
@@ -38,7 +40,7 @@ import {
   unanswered,
   type DeskState,
 } from "./model";
-import type { FormAnswer, Item, Payload } from "./types";
+import type { CardReply, FormAnswer, Item, Payload } from "./types";
 
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
@@ -445,6 +447,24 @@ describe("a review round's replies on one card", () => {
     expect(replyLink(card, a)).toBe("https://github.com/acme/widgets/pull/12#discussion_r555");
     expect(replyLink(card, b)).toBe("https://github.com/acme/widgets/pull/12#issuecomment-9");
     expect(replyLink(card, c)).toBe("");
+  });
+
+  it("names a drafted review's parts, its review text as part 0", () => {
+    const parts: CardReply[] = [
+      { i: 0, kind: "review", pr: 12, body: "Add a test." },
+      { i: 1, kind: "inline", pr: 12, path: "src/a.py", line: 10, body: "Why?" },
+      { i: 2, kind: "inline", pr: 12, path: "README.md", body: "Say so." },
+    ];
+    const it: Item = { ...card, card: { ...card.card!, replies: parts } };
+    expect(parts.map((r) => [replyName(r), replyWhere(r), replyMax(r)])).toEqual([
+      ["Review text", "", 8000],
+      ["Comment 1", "src/a.py:10", 4000],
+      ["Comment 2", "README.md", 4000],
+    ]);
+    expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { body: " " }).edits)).toEqual({ msg: "Review text is empty: write it, or skip it." });
+    expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { skip: true }).edits)).toEqual({
+      params: { key: "w9", card: 3, button: "Hold", replies: [{ i: 0, skip: true }] },
+    });
   });
 
   it("keeps edits per card: a new card starts from its drafts", () => {

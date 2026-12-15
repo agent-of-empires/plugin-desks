@@ -171,7 +171,12 @@ folder; each image and video is copied into the desk's store (`media/<item>/`, n
 desk's are at most 200 MB: past that, the oldest no open card shows go first. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
-review round is one card; the body may then be empty. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
+review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
+`pr`, buttons or none) puts that session's `result.json` review in the same list: its `draft` as
+`{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
+and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
+24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
 item.
 
@@ -179,7 +184,8 @@ item.
 question answered, or the reply alone (answered questions go along); with buttons, one pressed,
 or the reply alone; with neither, the reply. On a replies card, `replies: [{i, body} | {i, skip: true}]` lists
 only the replies the maintainer edited or skipped (an emptied one is refused); the rest stay as
-drafted. It is kept on the item (`answered`) with an urgent
+drafted. On a drafted review the answer also gets `review`, what became of each part in a line
+("review text edited; comment 2 skipped"). It is kept on the item (`answered`) with an urgent
 `answer` event; `undo` takes it back, and its event, until the orchestrator reads it.
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
 picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, puts the
@@ -208,7 +214,7 @@ text, card?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
-reports: [{at, text}]}` (the page gets a record's replies as their count), `closed` one of answered, replaced, withdrawn, ended, set aside.
+reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
 **The origin guard.** `answer`, `undo`, Pause, Restore, Retry and Fresh orchestrator are accepted only
 with the host-set origin `dashboard`.
@@ -283,7 +289,7 @@ result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item 
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
-payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
+payload would pass its cap; a drafted review is not cut: the item's feed, records and context make way), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in

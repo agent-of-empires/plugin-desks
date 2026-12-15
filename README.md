@@ -240,6 +240,10 @@ listings, long files in parts) and to read the brief once.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed.
+- **A drafted review on one card**: a review session's text and inline comments for a PR show the
+  same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
+  refused with the limit it passed, never cut. The card is marked outdated once the PR has
+  commits after the one reviewed.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.

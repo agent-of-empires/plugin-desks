@@ -22,6 +22,8 @@ import {
   refOf,
   replyEdits,
   replyLink,
+  replyMax,
+  replyName,
   replyWhere,
   shownImage,
   stageLabel,
@@ -357,18 +359,20 @@ function Media({ d, k }: { d: Desk; k: string }) {
 const FIELD =
   "block min-h-16 w-full resize-y rounded-lg border border-surface-700 bg-surface-850 px-3 py-2 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base";
 
-/** A review round's drafted replies: each one's place and link, its text in a box to edit, and Skip.
+/** A review round's drafted replies, or a drafted review's text and inline comments: each one's place and
+ *  link, its text in a box to edit, and Skip.
  *  What is sent is only what changed; the rest posts as drafted. */
 function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   const dk = draftKey(c);
   const rs = arr(c.card?.replies);
   const mine = d.s.edits[dk] || {};
+  const review = rs.some((r) => r.kind);
   const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
   const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
   return (
-    <section aria-label="Drafted replies" data-replies className="grid gap-2">
+    <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="grid gap-2">
       <h4 className="m-0 text-xs font-medium text-text-secondary">
-        {rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
+        {review ? "Drafted review" : rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
         {changed > 0 && <span data-replies-changed> · {changed} changed</span>}
       </h4>
       <ol className="m-0 grid list-none gap-2 p-0">
@@ -384,8 +388,8 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
               className={clsx("rounded-lg border px-3 py-2", e.skip ? "border-surface-700 opacity-60" : "border-surface-700 bg-surface-850")}
             >
               <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
-                <span className="font-medium text-text-primary">Reply {r.i}</span>
-                <span data-reply-where>{replyWhere(r)}</span>
+                <span className="font-medium text-text-primary">{replyName(r)}</span>
+                {replyWhere(r) && <span data-reply-where className="[overflow-wrap:anywhere]">{replyWhere(r)}</span>}
                 {link && <ShortLink url={link} label="what it answers" />}
                 {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
                 <span className="ml-auto flex items-center gap-2">
@@ -416,13 +420,13 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
               <textarea
                 value={e.body ?? r.body}
                 rows={Math.min(8, Math.max(2, (e.body ?? r.body).split("\n").length))}
-                maxLength={4000}
+                maxLength={replyMax(r)}
                 disabled={off || !!e.skip}
                 onFocus={lift}
                 onChange={(ev) => set(r, { body: ev.target.value })}
-                aria-label={`Reply ${r.i}: ${replyWhere(r)}`}
+                aria-label={[replyName(r), replyWhere(r)].filter(Boolean).join(": ")}
                 data-reply-body={r.i}
-                className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]")}
+                className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", review && "field-sizing-content max-h-[60vh]")}
               />
             </li>
           );
@@ -547,7 +551,12 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
               </ul>
             </>
           )}
-          {arr(a.replies).length > 0 && (
+          {a.review && (
+            <p data-sent-review className="m-0 mt-1 text-text-primary [overflow-wrap:anywhere]">
+              Drafted review: {a.review}.
+            </p>
+          )}
+          {!a.review && arr(a.replies).length > 0 && (
             <ul data-sent-replies className="m-0 mt-1 list-none space-y-0.5 p-0">
               {arr(a.replies).map((x) => (
                 <li key={x.i} data-sent-reply={x.i} className="text-text-primary [overflow-wrap:anywhere]">
@@ -620,6 +629,11 @@ function Record({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
       {(a?.button || a?.summary) && (
         <p data-record-answer className="m-0 mt-0.5 text-text-primary [overflow-wrap:anywhere]">
           You answered: {a.button || a.summary}
+        </p>
+      )}
+      {a?.review && (
+        <p data-record-review className="m-0 mt-0.5 text-text-primary [overflow-wrap:anywhere]">
+          Drafted review: {a.review}.
         </p>
       )}
       {a?.text && <p className="m-0 mt-0.5 whitespace-pre-wrap text-text-primary [overflow-wrap:anywhere]">Your words: {a.text}</p>}

@@ -10,7 +10,8 @@ with a real `aoe add` and attached (the fake writes the result.json the session 
 for approval get one card asking which to approve, and an issue labelled question gets a drafted
 reply. Each review's result file (a session_file event) becomes a card: the verdict and what it
 rests on, the draft under a fold as it will post, the verdict's button first, Comment and Change
-it, with "session" set so the answer reaches the session. It stands in for the review session
+it, with "session" set so the answer reaches the session. One with inline comments is shown with
+"review" instead, each part to edit or skip. It stands in for the review session
 too. The desk relays each answer and does not say who posts. This fake chooses, on a verdict
 button, to re-check the PR's head, post the review itself with gh api (its text following the
 reply) and write posted.json, whose link the desk reports on the card's record; the orchestrator
@@ -211,6 +212,10 @@ def reviewed(ev):
         res = json.load(f)
     rec = LABEL.get(res.get("verdict"), "Comment")
     buttons = [rec] + (["Comment"] if rec != "Comment" else []) + ["Change it"]
+    if res.get("inline"):  # shown to edit or skip, each part on its own
+        desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "review", "review": True,
+                                 "buttons": [rec, "Comment", "Hold"], "rec": rec, "body": f"**{rec}.** {res['summary']}"})
+        return
     found = "".join(f"\n- {x['sev']}: {x['text']}" for x in res.get("findings") or [])
     desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "review", "buttons": buttons, "rec": rec,
                              "body": f"**{rec}** at `{res['head'][:7]}`. {res['summary']}{found}\n\n"
@@ -258,9 +263,12 @@ def session_posts(key, n, it, what, note, a):
         write_json(os.path.join(folder, "question.json"), {"questions": [{"header": "Head moved", "question": "The PR moved since the card; review it again?",
                                                                            "options": [{"label": "Review again"}, {"label": "Leave it"}]}]})
         return
-    body = res["draft"] + (f"\n\nAdjusted to your reply: {note}" if note else "")
+    left = {e["i"]: None if e.get("skip") else e["body"] for e in a.get("replies") or []}
+    notes = [{"path": c["path"], "line": c["line"], "body": left.get(i, c["text"])} for i, c in enumerate(res["inline"], 1)]
+    notes = [c for c in notes if c["body"]]
+    body = (left.get(0, res["draft"]) or "") + (f"\n\nAdjusted to your reply: {note}" if note else "")
     out = gh("-X", "POST", f"repos/{REPO}/pulls/{it['pr']}/reviews",
-             body={"event": EVENT[what], "body": body, "commit_id": res["head"]})
+             body={"event": EVENT[what], "body": body, "commit_id": res["head"], **({"comments": notes} if notes else {})})
     if not out:
         desk("review.item.update", {"key": key, "card": n, "text": "GitHub refused the session's review; nothing posted."})
         return

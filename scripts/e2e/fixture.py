@@ -53,11 +53,14 @@ PULLS = [
     (18, "Document the plugin hooks", "mallory", "review"),  # its session trashed
     (19, "Guard the resize observer", "niaj", "review"),  # phone
     (22, "Pin the font loader", "olivia", "review"),  # phone on WebKit
+    (21, "Cap the widget cache", "rupert", "review"),  # review text and inline comments, edited and skipped
     (20, "Bump the test runner", "peggy", "merge"),
     (31, "Run the linter on forks", "trent", "ci"),
     (32, "Fix a typo in the docs", "victor", "ci"),
 ]
-VERDICT = {12: "REQUEST_CHANGES", 18: "COMMENT"}
+VERDICT = {12: "REQUEST_CHANGES", 18: "COMMENT", 21: "REQUEST_CHANGES"}
+INLINE = {21: [{"path": "src/cache.ts", "line": 21, "text": "This grows without a bound."},
+               {"path": "src/cache.ts", "line": 40, "text": "Nit: name the constant."}]}
 
 
 def drafts():
@@ -71,7 +74,7 @@ def drafts():
         say = {"APPROVE": "Approve", "REQUEST_CHANGES": "Request changes", "COMMENT": "Comment"}[v]
         out[str(num)] = {"kind": kind, "verdict": v, "head": head(num), "summary": f"PR {num} ({title}) by @{by}: reviewed for the e2e rig.",
                          "findings": [] if v == "APPROVE" else [{"sev": "P2", "text": f"src/widget.ts:{num}, a failure case for PR {num}"}],
-                         "draft": f"{say}. PR {num} drafted text: {title.lower()} reads well.", "inline": []}
+                         "draft": f"{say}. PR {num} drafted text: {title.lower()} reads well.", "inline": INLINE.get(num, [])}
     return out
 
 

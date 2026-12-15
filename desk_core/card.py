@@ -3,6 +3,7 @@
 1 to 4, each pick-one or pick-several, every one with an Other answer) or plain buttons it names,
 or neither; the page always adds a reply box. Code checks the shape only and attaches no meaning
 to any option or button: an answer goes to the orchestrator as it was given."""
+import json
 import re
 
 from . import folder as folders
@@ -15,6 +16,9 @@ REPLY_MAX = 4000  # the maintainer's own words on an answer
 MEDIA_PICK = 4
 # a session's drafted replies on one card (replies.json): how many, each one's text, all of them
 REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
+# a drafted review (result.json) has the same limits, but its review text may be longer; and all of it as the
+# page gets it (bytes of JSON), so that the page never has to cut it
+REVIEW_TEXT_MAX, REVIEW_SENT = 8000, 36 * 1024
 OTHER = "Other"
 
 
@@ -120,10 +124,9 @@ def shape(p):
         raise CommandError(f"body: at most {BODY_MAX} characters ({len(body)} sent); put long evidence in the "
                            "session's files or on GitHub and link it")
     card = {"body": body}
-    if p.get("head") not in (None, ""):
-        card["head"] = str(p["head"]).strip().lower()
-        if not re.fullmatch(r"[0-9a-f]{7,40}", card["head"]):
-            raise CommandError('head: the commit sha of the PR head the card is about')
+    head = head_of(p.get("head"), "head")
+    if head:
+        card["head"] = head
     if p.get("questions") is not None and p.get("buttons") is not None:
         raise CommandError("send questions or buttons, not both: a form's Submit is its button")
     if p.get("questions") is not None:
@@ -139,29 +142,34 @@ def shape(p):
     return card
 
 
-def _pos(v, what, i):
+def _pos(v, what):
     try:
         n = int(str(v).lstrip("#"))
     except (TypeError, ValueError):
         n = 0
     if n <= 0:
-        raise CommandError(f"replies[{i}].{what}: a number")
+        raise CommandError(f"{what}: a number")
     return n
+
+
+def drafted(folder, names, what):
+    """(name, JSON) of the first of `names` the session wrote in its folder."""
+    if folder is None:
+        raise CommandError(f"{what}: the card's session has no folder the desk can read")
+    name = next((n for n in names if folders.is_file(folder, n)), None)
+    if not name:
+        raise CommandError(f"{what}: the session wrote no {' (or '.join(names)}{')' * (len(names) - 1)} in its folder")
+    try:
+        return name, folders.read_json(folder, name)
+    except (OSError, ValueError) as e:
+        raise CommandError(f"{what}: {name} is not JSON ({str(e)[:120]}); ask the session to write it again") from None
 
 
 def replies(folder):
     """The session's drafted replies as the card keeps them: replies.json (a list, or {"replies": [...]}),
     else reply.json (one reply). Each {pr, in_reply_to?: a review comment's id (a reply in its thread),
     comment?: the comment it answers (an id or its URL), path?, line?, body}."""
-    if folder is None:
-        raise CommandError("replies: the card's session has no folder the desk can read")
-    name = next((n for n in ("replies.json", "reply.json") if folders.is_file(folder, n)), None)
-    if not name:
-        raise CommandError("replies: the session wrote no replies.json (or reply.json) in its folder")
-    try:
-        got = folders.read_json(folder, name)
-    except (OSError, ValueError) as e:
-        raise CommandError(f"replies: {name} is not JSON ({str(e)[:120]}); ask the session to write it again") from None
+    name, got = drafted(folder, ("replies.json", "reply.json"), "replies")
     if isinstance(got, dict):
         got = got["replies"] if isinstance(got.get("replies"), list) else [got]
     if not isinstance(got, list) or not 1 <= len(got) <= REPLIES_MAX:
@@ -174,24 +182,90 @@ def replies(folder):
         if not body or len(body) > REPLY_BODY_MAX:
             raise CommandError(f"replies[{i}].body: the reply as it will post, 1 to {REPLY_BODY_MAX} characters")
         total += len(body)
-        x = {"i": i, "pr": _pos(r.get("pr"), "pr", i)}
+        x = {"i": i, "pr": _pos(r.get("pr"), f"replies[{i}].pr")}
         if r.get("in_reply_to") not in (None, ""):
-            x["inReplyTo"] = _pos(r["in_reply_to"], "in_reply_to", i)
+            x["inReplyTo"] = _pos(r["in_reply_to"], f"replies[{i}].in_reply_to")
         c = r.get("comment")
         if c not in (None, ""):
             c = str(c).strip()
             if re.fullmatch(r"https://[^\s]{1,500}", c):
                 x["commentUrl"] = c
             else:
-                x["comment"] = _pos(c, "comment", i)
+                x["comment"] = _pos(c, f"replies[{i}].comment")
         if r.get("path"):
             x["path"] = one_line(r["path"], 200, f"replies[{i}].path")
             if r.get("line") not in (None, ""):
-                x["line"] = _pos(r["line"], "line", i)
+                x["line"] = _pos(r["line"], f"replies[{i}].line")
         out.append({**x, "body": body})
     if total > REPLIES_TOTAL:
         raise CommandError(f"replies: {total} characters in all, at most {REPLIES_TOTAL}; put fewer on one card")
     return out
+
+
+def review(folder, pr):
+    """The session's drafted review (result.json) in the list a replies card keeps, and the head it was
+    written at: the review text ("draft") as part 0, then each inline comment as part 1, 2, ..."""
+    _, got = drafted(folder, ("result.json",), "review")
+    inline = got.get("inline") or [] if isinstance(got, dict) else None
+    if not isinstance(inline, list):
+        raise CommandError('review: result.json is {"draft", "inline": [{"path", "line", "text"}], "head", ...}')
+    text, out = str(got.get("draft") or "").strip(), []
+    if len(text) > REVIEW_TEXT_MAX:
+        raise CommandError(f"review: the review text (draft) is at most {REVIEW_TEXT_MAX} characters ({len(text)} written)")
+    if text:
+        out.append({"i": 0, "kind": "review", "pr": pr, "body": text})
+    for i, c in enumerate(inline, 1):
+        what = f"review: inline[{i}]"
+        if not isinstance(c, dict) or not c.get("path"):
+            raise CommandError(f'{what}: {{"path", "line", "text"}}')
+        body = str(c.get("text") or "").strip()
+        if not body or len(body) > REPLY_BODY_MAX:
+            raise CommandError(f"{what}.text: 1 to {REPLY_BODY_MAX} characters ({len(body)} written)")
+        out.append({"i": i, "kind": "inline", "pr": pr, "path": one_line(c["path"], 200, f"{what}.path"),
+                    **({"line": _pos(c["line"], f"{what}.line")} if c.get("line") not in (None, "") else {}), "body": body})
+    if not out:
+        raise CommandError("review: result.json has no draft and no inline comments")
+    if len(out) > REPLIES_MAX:
+        raise CommandError(f"review: at most {REPLIES_MAX} parts, the review text and the inline comments ({len(out)} written)")
+    total, sent = sum(len(r["body"]) for r in out), len(json.dumps(out))
+    if total > REPLIES_TOTAL:
+        raise CommandError(f"review: at most {REPLIES_TOTAL} characters in all ({total} written)")
+    if sent > REVIEW_SENT:
+        raise CommandError(f"review: at most {REVIEW_SENT} bytes as the page gets it ({sent} written); a character "
+                           "outside ASCII takes 6 or more")
+    return out, head_of(got.get("head"), "review: result.json's head")
+
+
+def head_of(v, what):
+    """A commit sha as the card keeps it, or None for none."""
+    if v in (None, ""):
+        return None
+    v = str(v).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{7,40}", v):
+        raise CommandError(f"{what}: the commit sha of the PR head the card is about")
+    return v
+
+
+def part(r):
+    """What a drafted text on a card is called, to the maintainer and in the relayed answer."""
+    return {"review": "Review text", "inline": f"Comment {r['i']}"}.get(r.get("kind"), f"Reply {r['i']}")
+
+
+def review_left(rs, edits):
+    """A drafted review as the maintainer left it, in a line: "review text edited; comments 1, 3 as drafted;
+    comment 2 skipped". None for a card without one."""
+    if not any(r.get("kind") for r in rs):
+        return None
+    how = {e["i"]: "skipped" if e.get("skip") else "edited" for e in edits}
+    out = []
+    for word in ("edited", "as drafted", "skipped"):
+        mine = [r for r in rs if how.get(r["i"], "as drafted") == word]
+        ns = [str(r["i"]) for r in mine if r.get("kind") == "inline"]
+        names = [*(["review text"] if len(ns) < len(mine) else []),
+                 *([f"comment{'s' * (len(ns) > 1)} {', '.join(ns)}"] if ns else [])]
+        if names:
+            out.append(f"{' and '.join(names)} {word}")
+    return "; ".join(out)
 
 
 def replies_answer(card, got):
@@ -212,9 +286,10 @@ def replies_answer(card, got):
             continue
         b = str(e.get("body") or "").strip()
         if not b:
-            return None, f"Reply {i} is empty: write it, or skip it."
-        if len(b) > REPLY_BODY_MAX:
-            return None, f"Reply {i}: at most {REPLY_BODY_MAX} characters ({len(b)} written)."
+            return None, f"{part(by_i[i])} is empty: write it, or skip it."
+        most = REVIEW_TEXT_MAX if by_i[i].get("kind") == "review" else REPLY_BODY_MAX
+        if len(b) > most:
+            return None, f"{part(by_i[i])}: at most {most} characters ({len(b)} written)."
         if b != by_i[i]["body"]:
             out[i] = {"i": i, "body": b}
         else:
@@ -263,6 +338,9 @@ def answer_of(card, p):
         out["answers"] = answers
     if not out:
         return None, "Write a reply first."
+    left = review_left(card.get("replies") or [], edits)
+    if left and (edits or out.get("button")):
+        out["review"] = left
     return out, None
 
 
@@ -273,7 +351,9 @@ def summary(a):
         got = x.get("picks", []) + ([f"Other: {x['other']}"] if x.get("other") else [])
         parts.append(f"{x['header']}: {', '.join(got)}")
     edits = a.get("replies") or []
-    if edits:
+    if a.get("review"):
+        parts.append(a["review"])
+    elif edits:
         skipped = sum(1 for e in edits if e.get("skip"))
         parts.append("replies: " + ", ".join(x for x in (f"{len(edits) - skipped} edited" if len(edits) > skipped else "",
                                                           f"{skipped} skipped" if skipped else "") if x))
@@ -305,7 +385,9 @@ def session_text(card, a):
 
 
 def target(r):
-    """Where a drafted reply goes, in words: "PR #12, in the review thread of comment 55 (src/a.py:10)"."""
+    """Where a drafted text goes, in words: "PR #12, in the review thread of comment 55 (src/a.py:10)"."""
+    if r.get("kind"):
+        return f"PR #{r['pr']}" + (f", inline on {r['path']}{':' + str(r['line']) if r.get('line') else ''}" if r.get("path") else "")
     where = f"PR #{r['pr']}"
     if r.get("inReplyTo"):
         where += f", in the review thread of comment {r['inReplyTo']}"
@@ -319,16 +401,18 @@ def target(r):
 
 
 def replies_text(rs, edits):
-    """The card's replies as the maintainer left them: each text, edited or skipped. Not who posts it."""
+    """The card's replies, or its review, as the maintainer left them: each text, edited or skipped. Not who
+    posts it."""
     by_i = {e["i"]: e for e in edits}
-    out = ["The replies on the card, as the maintainer left them:"]
+    out = ["The review on the card, as the maintainer left it:" if rs[0].get("kind") else
+           "The replies on the card, as the maintainer left them:"]
     for r in rs:
         e = by_i.get(r["i"]) or {}
         if e.get("skip"):
-            out.append(f"--- Reply {r['i']}: {target(r)}: skipped by the maintainer.")
+            out.append(f"--- {part(r)}: {target(r)}: skipped by the maintainer.")
             continue
         how = "edited by the maintainer" if e.get("body") else "as drafted"
-        out.append(f"--- Reply {r['i']}: {target(r)}: {how}:\n{e.get('body') or r['body']}\n--- end of reply {r['i']}")
+        out.append(f"--- {part(r)}: {target(r)}: {how}:\n{e.get('body') or r['body']}\n--- end of {part(r).lower()}")
     return "\n\n".join(out)
 
 
