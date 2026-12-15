@@ -120,6 +120,10 @@ def shape(p):
         raise CommandError(f"body: at most {BODY_MAX} characters ({len(body)} sent); put long evidence in the "
                            "session's files or on GitHub and link it")
     card = {"body": body}
+    if p.get("head") not in (None, ""):
+        card["head"] = str(p["head"]).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", card["head"]):
+            raise CommandError('head: the commit sha of the PR head the card is about')
     if p.get("questions") is not None and p.get("buttons") is not None:
         raise CommandError("send questions or buttons, not both: a form's Submit is its button")
     if p.get("questions") is not None:
@@ -332,6 +336,6 @@ def record(card, closed, at, answer=None, taken=None):
     """A closed card as the item's history keeps it: what it showed, what was answered and when,
     and what the orchestrator reported doing (while it was open, and after)."""
     return {"n": card.get("n"), "at": card.get("at"), "body": card.get("body") or "",
-            **{k: card[k] for k in ("questions", "buttons", "session", "replies") if card.get(k)},
+            **{k: card[k] for k in ("questions", "buttons", "session", "replies", "head", "outdated") if card.get(k)},
             **({"answer": answer} if answer else {}), **({"takenAt": taken} if taken else {}),
             "closed": closed, "closedAt": at, "reports": list(card.get("reports") or [])}

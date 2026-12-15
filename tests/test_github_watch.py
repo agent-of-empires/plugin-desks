@@ -197,8 +197,49 @@ class Watch(Watched):
         self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
         self.gh.routes[f"{P}/commits/h2/check-runs?per_page=100"] = checks(("test", "completed", "success"))
         (ev,) = self.poll()
-        self.assertEqual(ev["new"], [{"what": "ci", "state": "success"}])
+        self.assertEqual(ev["new"], [{"what": "pushed", "head": "h2"}, {"what": "ci", "state": "success", "head": "h2"}])
         self.assertEqual(self.item()["watch"]["head"], "h2")
+
+    def test_the_same_result_on_a_new_head_is_news(self):
+        for head, word in (("h1", "failure"), ("h2", "failure"), ("h3", "success"), ("h4", "success")):
+            self.gh.routes[f"{P}/pulls/12"] = pr(head=head)
+            self.gh.routes[f"{P}/commits/{head}/check-runs?per_page=100"] = checks(("test", "completed", word))
+            got = [x for ev in self.poll() for x in ev["new"] if x["what"] == "ci"]
+            self.assertEqual([(x["state"], x["head"]) for x in got], [] if head == "h1" else [(word, head)])
+
+    def card(self, **kw):
+        out = self.run_("card.put", key="w1", body="Merge #12?", buttons=["Merge"], **kw)
+        self.assertTrue(out["ok"], out)
+        return self.item()["card"]
+
+    def test_a_card_is_outdated_once_the_pr_moves_on_and_still_takes_an_answer(self):
+        self.poll()
+        self.at_head("a" * 40)  # pushed before the card, which the desk has not read yet
+        self.card()
+        (ev,) = self.poll()
+        self.assertEqual(ev["new"], [{"what": "pushed", "head": "a" * 40}])
+        self.assertFalse(self.item()["card"].get("outdated"))
+        before = self.item()["updatedAt"]
+        self.at_head("b" * 40)
+        (ev,) = self.poll()
+        self.assertEqual(ev["new"], [{"what": "pushed", "head": "b" * 40, "card": 1}])
+        self.assertGreater(self.item()["updatedAt"], before)
+        self.assertTrue(build(self.w.store.data, "w1")["focus"]["card"]["outdated"])
+        self.assertTrue(self.run_("state")["items"][0]["card"]["outdated"])
+        self.assertEqual(self.answer(button="Merge"), "")
+        (a,) = self.read()["answers"]
+        self.assertEqual((a["button"], a["head"], a["outdated"]), ("Merge", "a" * 40, True))
+
+    def test_a_card_says_which_head_it_is_about(self):
+        self.at_head("b" * 40)
+        self.poll()
+        self.assertIn("head: the commit sha", self.run_("card.put", key="w1", body="x", head="main")["error"])
+        self.card(head="A" * 8)  # the session reviewed an older head
+        self.poll()
+        self.assertTrue(self.item()["card"]["outdated"])
+        self.card(head="b" * 8)
+        self.poll()
+        self.assertFalse(self.item()["card"].get("outdated"))
 
     def test_the_quota_floor_and_pause_stop_the_reads_and_a_low_quota_reads_less_often(self):
         self.gh.rate = {"remaining": 100, "reset": 4e9}
@@ -272,7 +313,7 @@ class Watch(Watched):
             review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
         self.poll()
         self.at_head("h2")
-        self.assertEqual(self.poll(), [])
+        self.poll()
         self.assertEqual(watch.line(self.item())["next"], "pushed since jerome's review")
 
     def test_one_reviewer_behind_and_one_caught_up(self):
@@ -456,6 +497,13 @@ class Upgrade(Case):
         self.gh.routes[f"{P}/pulls/13/reviews?per_page=100"] = [review(7, "dan", "CHANGES_REQUESTED", commit="k1", at=at)]
         self.assertEqual(sorted(self.news(self.poll())), [("w1", "comment", "carol"), ("w2", "review", "dan")])
 
+
+    def test_a_push_during_the_update_marks_the_open_card(self):
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.gh.routes[f"{P}/commits/h2/check-runs?per_page=100"] = checks(("test", "completed", "success"))
+        (ev,) = self.poll()
+        self.assertEqual([x["what"] for x in ev["new"]], ["pushed", "ci"])
+        self.assertEqual((self.item()["card"]["head"], self.item()["card"]["outdated"]), ("h1", True))
 
     def test_only_what_went_wrong_is_news_to_a_desk_that_was_updated(self):
         # #12's word was "failure" for a superseded run; now it passes, which is no news. Its conflict is

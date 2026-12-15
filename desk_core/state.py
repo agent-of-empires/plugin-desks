@@ -79,7 +79,7 @@ def full(it, sessions=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies") if c.get(k)}}
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)}}
     if it.get("answer"):
         out["answer"] = it["answer"]
     pr = watch_line(it)

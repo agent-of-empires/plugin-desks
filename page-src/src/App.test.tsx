@@ -96,6 +96,18 @@ describe("the desk", () => {
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("says when a card is outdated and still takes the answer", async () => {
+    FULL.w31.card!.outdated = true;
+    try {
+      const t = await openCard("w31", parkedPayload("w31"));
+      expect(main().getByText(/^Outdated: the PR got new commits/)).toBeTruthy();
+      await t.user.click(main().getByRole("button", { name: "Unpark" }));
+      expect(sent(t.calls, "answer")).toMatchObject([{ key: "w31", button: "Unpark" }]);
+    } finally {
+      delete FULL.w31.card!.outdated;
+    }
+  });
+
   it("parks an item in its own group, folded, and keeps an open card in Needs you", async () => {
     const t = await setup(parkedPayload("w31"), { link: "w31" });
     await act(() => t.store.poll());

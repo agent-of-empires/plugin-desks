@@ -69,6 +69,8 @@ export interface Card {
   buttons?: CardButton[];
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
+  /** the PR got new commits after the card was written */
+  outdated?: boolean;
   /** cut to fit the page: no answer can be sent from it */
   cut?: boolean;
 }

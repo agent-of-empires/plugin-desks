@@ -112,9 +112,10 @@ The first read of a PR only records where it stands
 (`item.watch`). News is what has an id past the last one seen, so reading more of the conversation
 (for "you posted since") never makes an old comment new. A watch from before `shape` 2 is read
 afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
-[{what: review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
+[{what: pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
-login are left out: the sessions post as them. A CI entry comes when the head's checks settle (a failure names the failed checks). A merge, a close, a CI failure and a
+login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A merge, a close, a CI failure and a
 change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
 turn. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
@@ -267,7 +268,7 @@ noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and

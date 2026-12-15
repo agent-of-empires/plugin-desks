@@ -2,14 +2,14 @@
 worker reads the PR, its reviews, its review comments and its conversation with conditional
 requests (a 304 costs no quota), and its checks and whether it can merge with one GraphQL query for
 all of them (picture.py), and raises one `github` event per item for what is new since the last
-read: a review, a comment, a CI conclusion, a conflict, a merge or a close. The first
+read: a push, a review, a comment, a CI conclusion, a conflict, a merge or a close. The first
 read of a PR only records where it stands. The maintainer's own posts (and so the sessions',
 which post as them) raise nothing. It reads; it writes nothing to GitHub."""
 import time
 
 from . import picture
 from .gh import GhError, short_reason
-from .times import iso
+from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
@@ -70,12 +70,14 @@ def poll(w, it, pic=None, pic_error=None):
     pr_id = f"{repo}#{n}"
     st = it.get("watch") or {}
     if st.get("pr") != pr_id:  # a new PR on the item: a new baseline
+        if st.get("pr") and it.get("card"):  # its card named a head of the other PR
+            it["card"].pop("head", None)
         st = {"pr": pr_id}
     it["watch"] = st
     first = "state" not in st
     if st.get("shape") != SHAPE:
         if not first:
-            upgrade(st)
+            upgrade(st, it.get("card") or {})
         st["shape"] = SHAPE
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
@@ -93,12 +95,18 @@ def poll(w, it, pic=None, pic_error=None):
         if pr is not None:
             state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
             head = (pr.get("head") or {}).get("sha") or ""
+            if state == "open" and not first and st.get("head") and head != st["head"]:
+                new.append({"what": "pushed", "head": head})
+                # nothing is known of the new head yet: whatever its checks say is news
+                st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": ""})
             if not first and state != st.get("state"):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
                             **({"by": by} if by else {})})
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or ""})
         if st.get("state") not in ("merged", "closed"):
+            if mark_card(w, it, st.get("head")) and new and new[0]["what"] == "pushed":
+                new[0]["card"] = it["card"]["n"]
             # the PR may have been pushed to between the two reads: then the next one tells
             if pic and pic["head"] == st.get("head"):
                 note_picture(st, pic, me, new)
@@ -131,9 +139,25 @@ def poll(w, it, pic=None, pic_error=None):
         it["updatedAt"] = w.stamp()
 
 
-def upgrade(st):
+def mark_card(w, it, head):
+    """Keep on the open card the PR head it is about (card.put's "head", else the first one read after it
+    was written) and whether the PR has moved on since. True when this read found that."""
+    card = it.get("card")
+    if not card or not head:
+        return False
+    moved, before = not head.startswith(card.setdefault("head", head)), bool(card.get("outdated"))
+    if moved != before:
+        card["outdated"] = moved
+        it["updatedAt"] = w.stamp()
+    return moved and not before
+
+
+def upgrade(st, card):
     """A watch from an earlier version: its etags go, so one poll reads everything again. What that
-    read finds from before its last read is old, seen then or not, and raises nothing."""
+    read finds from before its last read is old, seen then or not, and raises nothing. A card older
+    than that last read was written for the head it found."""
+    if st.get("head") and not st.get("error") and card.get("at") and (st.get("t") or 0) >= ts(card["at"]).timestamp():
+        card.setdefault("head", st["head"])
     for k in ("etags", "since", "runs", "statuses"):
         st.pop(k, None)
     st["from"] = iso_at(st.get("t")) or ""
@@ -150,8 +174,8 @@ def note_picture(st, pic, me, new):
     cancelled run a failure) only what went wrong is news: a failure, a conflict."""
     first, known = "merge" not in st, "ci" in st
     ci = pic["ci"]
-    if ci != st.get("ci") and ci in CI_TOLD and (not first or (known and ci == "failure")):
-        new.append({"what": "ci", "state": ci, **({"text": clip(", ".join(pic["failed"]))} if pic["failed"] else {}),
+    if ci != st.get("ci") and ci in CI_TOLD and (not first or (known and (ci == "failure" or not st["ci"]))):
+        new.append({"what": "ci", "state": ci, "head": st["head"], **({"text": clip(", ".join(pic["failed"]))} if pic["failed"] else {}),
                     **({"optional": clip(", ".join(pic["optional"]))} if pic["optional"] else {})})
     if pic["conflict"] is not None:  # None: GitHub is working it out; what it said last stands
         if pic["conflict"] and not st.get("conflict") and (not first or known):

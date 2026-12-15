@@ -89,7 +89,7 @@ def item_line(w, it, full=False):
          **({"next": nxt} if nxt else {}),
          "session": it.get("session"), "note": it.get("note"),
          **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
-         "card": {"n": c["n"], **({"questions": len(c["questions"])} if c.get("questions") else {}),
+         "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
          "result": clip(it.get("result"), 300 if full else 160)}

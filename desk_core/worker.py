@@ -216,7 +216,8 @@ class Worker:
         go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
-               **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
+               **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)},
+               **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
         sid = c.get("session")
         if sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
