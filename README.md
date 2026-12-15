@@ -28,10 +28,11 @@ only after your answer. You change those lines like any other.
 sessions, its commands refuse with the reason, its page says it is off and names the setting,
 and its data stays for when it is turned on again.
 
-**The pages.** Each desk has its own page (*Build desk*, *Review desk* in aoe's page buttons and
-command palette) that opens straight on it. The dashboard overview's *Desks* section counts what
-needs you across the desks that are on, with a row per desk opening its page, lists the top
-three with their desk, and pauses or resumes every orchestrator at once.
+**The pages.** Each desk has its own page (*Build desk*, *Review desk*, a row in the desktop
+sidebar under New session and Search, and in the command palette) that opens straight on it.
+The dashboard overview's *Desks* section counts what needs you across the desks that are on,
+with a row per desk opening its page, lists the top three with their desk, and pauses or
+resumes every orchestrator at once.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
@@ -99,8 +100,8 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.27.0 or later
-(`api_version = 35`), a container runtime for sandboxed sessions, and `gh` on the daemon's PATH,
-signed in.
+(`aoe_version`; the manifest's `api_version` is 41, for the sidebar pages), a container
+runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which

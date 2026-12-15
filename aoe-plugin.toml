@@ -1,7 +1,7 @@
 id = "dev.njbrake.desks"
 name = "Desks"
 version = "0.1.0"
-api_version = 35
+api_version = 41
 aoe_version = ">=1.27.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
 
@@ -148,8 +148,10 @@ timeout_ms = 10000
 name = "review.orch.handover"
 timeout_ms = 10000
 
-# A page per desk, the same entry opened on that desk; a page's state is capped at 64 KiB per
-# page id, so each desk's cards get the whole cap.
+# A page per desk, a row in the desktop sidebar under New session and Search
+# (placement = "sidebar", api_version >= 41; in the top bar while the sidebar is hidden).
+# The same entry opens on that desk; a page's state is capped at 64 KiB per page id, so each
+# desk's cards get the whole cap.
 [[ui]]
 slot = "page"
 id = "build"
@@ -157,6 +159,7 @@ title = "Build desk"
 icon = "hammer"
 entry = "page/desk.html"
 deep_link = true
+placement = "sidebar"
 
 [[ui]]
 slot = "page"
@@ -165,10 +168,12 @@ title = "Review desk"
 icon = "git-pull-request"
 entry = "page/desk.html"
 deep_link = true
+placement = "sidebar"
 
-# The other way in besides aoe's page buttons beside the TopBar search: a section on the
-# dashboard overview with the Needs you count across desks and the top items, each opening its
-# desk's page (api_version >= 13).
+# The other way in besides those sidebar rows: a section on the dashboard overview with the
+# Needs you count across desks and the top items, each opening its desk's page
+# (api_version >= 13). The home pane is not a page, so it has no placement.
+
 [[ui]]
 slot = "home-pane"
 id = "desk"

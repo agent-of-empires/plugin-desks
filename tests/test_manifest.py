@@ -16,7 +16,7 @@ M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
 TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
        "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
        "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
-UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "lazy"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "lazy"}
 
 
 def documented_capabilities():
@@ -32,7 +32,8 @@ class Manifest(unittest.TestCase):
         self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
         self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 35)
+        self.assertEqual(M["api_version"], 41)
+        # the repo's comments pair >=1.27.0 with api 35 and do not name the first aoe with API 41
         self.assertEqual(M["aoe_version"], ">=1.27.0, <2.0.0")
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
@@ -43,8 +44,10 @@ class Manifest(unittest.TestCase):
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
                                      "fs.read", "fs.write"})
 
-    def test_nothing_needs_api_above_35(self):
-        # 36: launch.blocked_markers, 37: acp tables / acp.agent.provide, 38: free_text_options
+    def test_nothing_needs_api_above_41(self):
+        # sidebar placement needs 41. Still unused above 35: 36 launch.blocked_markers,
+        # 37 acp tables / acp.agent.provide, 38 free_text_options. 42 adapter_args and
+        # 43 split_view are unused too.
         self.assertNotIn("agent_integrations", M)
         keys = set()
 
@@ -57,7 +60,7 @@ class Manifest(unittest.TestCase):
                 for x in v:
                     walk(x)
         walk(M)
-        self.assertFalse(keys & {"blocked_markers", "acp", "free_text_options"})
+        self.assertFalse(keys & {"blocked_markers", "acp", "free_text_options", "adapter_args", "split_view"})
         self.assertNotIn("acp.agent.provide", M["capabilities"])
 
     def test_runtime(self):
@@ -91,7 +94,7 @@ class Manifest(unittest.TestCase):
     def test_ui_slots_and_their_api_versions(self):
         # slot -> the api_version that introduced it (plugin-api.md, UI slots table)
         minimum = {"page": 16, "home-pane": 13}
-        # no header-start chip: in the header the desk shows once, as aoe's page button
+        # no header-start chip: each desk page is a sidebar row, not a header chip
         # a page per desk (its own 64 KiB of page state), no Desks page, then the home pane
         from desks import registry
         self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]],
@@ -113,6 +116,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual({p["entry"] for p in pages}, {"page/desk.html"})  # one page, opened on each desk
         for page in pages:
             self.assertLessEqual(set(page), UI_KEYS)
+            self.assertEqual(page["placement"], "sidebar")  # desktop sidebar; api_version >= 41
             self.assertTrue(page["deep_link"])
             self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
         self.assertNotIn("..", pages[0]["entry"])
