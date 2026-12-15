@@ -41,6 +41,26 @@ class Items(Case):
         self.assertTrue(self.run_("item.put", key="w1", stage="idea")["ok"])  # backwards is fine
         self.assertEqual(self.item()["stage"], "idea")
 
+    def links(self, key="w1"):
+        """What the page gets: the number's link, in the list and on the card, and the PR's when it is another."""
+        page = build(self.w.store.data, key)
+        row = next(x for x in page["items"] if x["key"] == key)
+        self.assertEqual(row.get("url"), page["focus"].get("url"))
+        return page["focus"].get("url"), page["focus"].get("prUrl")
+
+    def test_an_item_that_began_as_an_issue_links_to_its_pr_and_keeps_the_issue(self):
+        issue, pr = f"https://github.com/{REPO}/issues/7", f"https://github.com/{REPO}/pull/12"
+        self.work_item()
+        self.assertEqual(self.links(), (issue, None))
+        self.run_("item.put", key="w1", pr=12)
+        self.assertEqual(self.links(), (issue, pr))
+        self.run_("item.put", key="w1", link=pr + "/files")  # the PR sent as its link too
+        self.assertEqual(self.links(), (issue, pr))
+        key = self.run_("item.put", title="Came as a PR", repo=REPO, pr=12)["key"]
+        self.assertEqual(self.links(key), (pr, None))
+        self.run_("item.put", key=key, pr=120)  # another PR took over
+        self.assertEqual(self.links(key), (pr, f"https://github.com/{REPO}/pull/120"))
+
     def test_parked_is_a_flag_the_orchestrator_sets(self):
         out = self.run_("item.put", title="Parser split", stage="review", parked=True)
         self.assertEqual(out.get("parked"), True)

@@ -377,6 +377,17 @@ describe("the card", () => {
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, text: "Do step 3 first." }]);
   });
 
+  it("an item that began as an issue links the issue and its PR; one with a single link shows one", async () => {
+    await openCard("w33", deskPayload(null, 1, "idle", ["w33", "w2"]));
+    const hrefs = () => within(main().getByRole("heading", { level: 3 })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(hrefs()).toEqual([
+      ["widgets#120", "https://github.com/acme/widgets/issues/120"],
+      ["PR #143", "https://github.com/acme/widgets/pull/143"],
+    ]);
+    await userEvent.click(row("w2"));
+    expect(hrefs()).toHaveLength(1);
+  });
+
   it("a body alone: the reply box is the answer, and Send needs words", async () => {
     const t = await openCard("w3");
     const reply = main().getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;

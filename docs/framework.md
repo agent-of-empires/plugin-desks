@@ -277,7 +277,8 @@ maintainer across the desks that are on.
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
-result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
+result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
+(its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the

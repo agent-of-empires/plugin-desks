@@ -2,6 +2,7 @@
 the focused item in full (its context, its card, its feed and its cards' records),
 kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
 import json
+import re
 
 from .card import summary as answer_line
 from .watch import line as watch_line
@@ -27,7 +28,22 @@ def clip(s, n):
     return s if len(s) <= n else s[: max(0, n - 1)] + "…"
 
 
+def links(it):
+    """(what the item's number opens, its PR's link when that is another one). An item that began as an
+    issue keeps the issue's link, also when the PR was later sent as its link."""
+    url, repo, pr = it.get("url"), it.get("repo"), it.get("pr")
+    if not (repo and pr):
+        return url, None
+    its_pr = f"https://github.com/{repo}/pull/{pr}"
+    if not re.match(re.escape(its_pr) + r"(?!\d)", url or "", re.I):
+        return url, its_pr
+    if it.get("num") and str(it["num"]) != str(pr):
+        return f"https://github.com/{repo}/issues/{it['num']}", its_pr
+    return url, None
+
+
 def summary(it, short=SHORT):
+    it = {**it, "url": links(it)[0]}
     out = {}
     for k in SUMMARY:
         v = it.get(k)
@@ -73,6 +89,8 @@ def record(h):
 def full(it, sessions=None):
     """The item as the card view shows it."""
     out = summary(it, {})
+    if links(it)[1]:
+        out["prUrl"] = links(it)[1]
     ctx = context(it, sessions)
     if ctx:
         out["context"] = ctx
