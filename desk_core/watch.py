@@ -15,7 +15,9 @@ SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
 SEEN_REVIEWERS = 20
-FAILED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"}
+FAILED = {"failure", "timed_out", "cancelled", "startup_failure", "stale"}
+# a run waiting for a maintainer to approve it (a fork PR's workflows): not a failure
+AWAITING = {"action_required"}
 # what wakes the orchestrator at once rather than in the next batch
 URGENT_WHAT = {"merged", "closed"}
 
@@ -26,15 +28,19 @@ def clip(s, n=TEXT_MAX):
 
 
 def ci_of(runs, status):
-    """The head's checks and its commit statuses in one word: failure, pending, success, or none;
-    and the names of the failed ones."""
-    states, failed = [], []
+    """The head's checks and its commit statuses in one word: failure, approval (a run waits for a
+    maintainer's approval), pending, success, or none; and the names of the failed or waiting ones.
+    A failure wins over approval, approval over pending."""
+    states, failed, waiting = [], [], []
     for r in (runs or {}).get("check_runs") or []:
         if r.get("status") != "completed":
             states.append("pending")
         elif r.get("conclusion") in FAILED:
             states.append("failure")
             failed.append(r.get("name") or "a check")
+        elif r.get("conclusion") in AWAITING:
+            states.append("approval")
+            waiting.append(r.get("name") or "a check")
         else:
             states.append("success")
     for s in (status or {}).get("statuses") or []:
@@ -46,6 +52,8 @@ def ci_of(runs, status):
         return "none", []
     if "failure" in states:
         return "failure", failed
+    if "approval" in states:
+        return "approval", waiting
     return ("pending" if "pending" in states else "success"), []
 
 
@@ -126,7 +134,7 @@ def poll(w, it):
                     st["runs"] = runs if runs is not None else st.get("runs")
                     st["statuses"] = status if status is not None else st.get("statuses")
                 ci, failed = ci_of(st.get("runs"), st.get("statuses"))
-                if not first and ci != st.get("ci") and ci in ("success", "failure"):
+                if not first and ci != st.get("ci") and ci in ("success", "failure", "approval"):
                     new.append({"what": "ci", "state": ci, **({"text": clip(", ".join(failed))} if failed else {})})
                 st["ci"] = ci
         st.pop("error", None)

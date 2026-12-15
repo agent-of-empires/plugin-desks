@@ -235,7 +235,12 @@ export function replyLink(it: Item, r: CardReply) {
   return "";
 }
 
-const CI_WORD: Record<string, string> = { success: "CI passing", failure: "CI failing", pending: "CI running" };
+const CI_WORD: Record<string, string> = {
+  success: "CI passing",
+  failure: "CI failing",
+  approval: "CI awaiting approval",
+  pending: "CI running",
+};
 
 /** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request". */
 export function watchLine(w: PrWatch | undefined): string {

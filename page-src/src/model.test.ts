@@ -424,6 +424,7 @@ describe("the PR's line from the desk's watch", () => {
       "PR #12: open · CI failing · 1 approval · 2 change requests",
     );
     expect(watchLine({ pr: 12, state: "open", ci: "none" })).toBe("PR #12: open");
+    expect(watchLine({ pr: 12, state: "open", ci: "approval" })).toBe("PR #12: open · CI awaiting approval");
     expect(watchLine({ pr: 12, state: "merged", ci: "success", approved: 2 })).toBe("PR #12: merged · 2 approvals");
   });
 });

@@ -195,6 +195,22 @@ class Watch(Case):
         self.assertNotIn("watch", p["items"][0])
 
 
+class CiWord(Case):
+    def run_(self, *conclusions):
+        return {"check_runs": [{"name": f"c{i}", "status": "completed", "conclusion": c} for i, c in enumerate(conclusions)]}
+
+    def test_a_run_awaiting_approval_is_not_a_failure(self):
+        self.assertEqual(watch.ci_of(self.run_("success", "action_required"), None), ("approval", ["c1"]))
+
+    def test_a_real_failure_wins_over_approval(self):
+        self.assertEqual(watch.ci_of(self.run_("action_required", "failure"), None), ("failure", ["c1"]))
+
+    def test_approval_wins_over_pending(self):
+        runs = self.run_("action_required")
+        runs["check_runs"].append({"name": "slow", "status": "in_progress"})
+        self.assertEqual(watch.ci_of(runs, None), ("approval", ["c0"]))
+
+
 class CachedRead(Case):
     def test_a_304_from_gh_is_no_error_and_keeps_the_rate(self):
         out = ('HTTP/2.0 304 Not Modified\r\nEtag: "abc"\r\nX-Ratelimit-Remaining: 4832\r\nX-Ratelimit-Limit: 5000\r\n'

@@ -125,7 +125,7 @@ export interface ItemContext {
 export interface PrWatch {
   pr: number;
   state: "open" | "closed" | "merged";
-  ci?: "success" | "failure" | "pending" | "none";
+  ci?: "success" | "failure" | "approval" | "pending" | "none";
   approved?: number;
   changes?: number;
   at?: string;
