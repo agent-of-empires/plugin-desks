@@ -1,13 +1,15 @@
 """What the desk still bounds in code: the disk floor, the session cap counted until purged, the
 GitHub quota floor, an ended item kept 14 days, the page payload under the host's cap, a card's
 media read from its session's folder, and a session gone from aoe leaving its item and card."""
+import shutil
 import time
 from datetime import timedelta
+from unittest import mock
 
 import desk_core.worker as W
-from desk_core import state as S
+from desk_core import media, state as S
 from desk_core.times import iso
-from tests.base import CONTEXT, Case
+from tests.base import CONTEXT, REPO, Case
 
 
 class Floors(Case):
@@ -99,15 +101,73 @@ class Media(Case):
         self.w.show_media("w1")
         (shot,) = self.w.media["w1"]["items"]
         self.assertEqual((shot["name"], shot["caption"], shot["kind"]), ("shot.png", "The new row", "image"))
-        (d / "shot.png").unlink()
-        self.w.media.clear()
-        self.w.show_media("w1")
-        self.assertIn("gone", self.w.media["w1"]["items"][0]["why"])
         for i in range(5):
             (d / f"{i}.png").write_bytes(b"x")
         out = self.run_("card.put", key="w1", body="b", media=[{"file": f"{i}.png"} for i in range(5)])
         self.assertIn("at most 4", " ".join(out["warnings"]))
         self.assertEqual(len(self.item()["card"]["media"]), 4)
+
+
+    def shown(self, key="w1"):
+        self.w.media.clear()
+        self.w.show_media(key)
+        return (self.w.media.get(key) or {"items": []})["items"]
+
+    def shot(self, name="shot.png", size=60, **card):
+        """A card showing one picture of `size` bytes its session wrote."""
+        (self.w.aoe_dir / "artifacts" / "S1" / name).write_bytes(b"x" * size)
+        out = self.run_("card.put", **{"key": "w1", "body": "b", "media": [{"file": name, "caption": "The row"}], **card})
+        self.assertTrue(out["ok"], out)
+        return self.item(out["key"])["card"]["media"][0].get("kept")
+
+    def test_a_cards_media_outlives_its_purged_session_and_goes_with_the_item(self):
+        self.started()
+        self.shot()
+        before = self.shown()
+        shutil.rmtree(self.w.aoe_dir / "artifacts" / "S1")
+        self.listed.clear()
+        self.w.sync_sessions()
+        self.assertIsNone(self.item().get("session"))
+        self.assertEqual((before[0]["kind"], "src" in before[0], self.shown()), ("image", True, before))
+        self.run_("item.end", key="w1", **{"as": "done"}, why="Merged.")
+        self.assertEqual(len(list(self.w.media_dir.glob("*/*"))), 1)
+        self.item()["closedAt"] = iso(W.now() - timedelta(days=15))
+        self.w.prune()
+        self.assertEqual(list(self.w.media_dir.iterdir()), [])
+
+    def test_the_copies_are_capped_and_those_no_open_card_shows_go_first(self):
+        self.started()
+        with mock.patch.object(media, "KEEP_MAX", 150):
+            old = self.shot("a.png")
+            key = self.run_("item.put", title="Another", repo=REPO)["key"]
+            self.started(sid="S2", key=key)
+            (self.w.aoe_dir / "artifacts" / "S2" / "b.png").write_bytes(b"x" * 60)
+            self.assertTrue(self.run_("card.put", key=key, body="b", media=[{"file": "b.png"}])["ok"])
+            new = self.shot("c.png")  # its first card closed: that copy makes way
+            self.assertEqual({str(f.relative_to(self.w.media_dir)) for f in self.w.media_dir.glob("*/*")},
+                             {self.item(key)["card"]["media"][0]["kept"], new})
+            self.assertNotEqual(old, new)
+            self.assertIsNone(self.shot("d.png", size=120))  # no room beside what the open cards show
+        self.assertIn("src", self.shown()[0])  # still read from the session's folder
+
+    def test_a_card_from_before_copies_still_shows_and_is_copied_at_start(self):
+        self.started()
+        self.shot()
+        del self.item()["card"]["media"][0]["kept"]  # as 87e03b7 wrote it
+        shutil.rmtree(self.w.media_dir)
+        before = self.shown()
+        self.assertIn("src", before[0])
+        self.w.start()
+        shutil.rmtree(self.w.aoe_dir / "artifacts" / "S1")
+        self.assertEqual(self.shown(), before)
+
+    def test_a_key_with_a_slash_and_a_hash_names_one_folder(self):
+        self.started()
+        self.w.store.items["acme/widgets#12"] = {**self.item(), "key": "acme/widgets#12", "card": None}
+        self.w.store.data["sessions"]["S1"]["key"] = "acme/widgets#12"
+        self.assertEqual(self.shot(key="acme/widgets#12", session="S1"), "acme~widgets~12/1-1.png")
+        self.w.forget("acme/widgets#12")
+        self.assertEqual(list(self.w.media_dir.iterdir()), [])
 
 
 class SessionGone(Case):

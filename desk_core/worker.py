@@ -147,6 +147,7 @@ class Worker:
         if store is not None and desk.convert and not store.converted:
             store.convert(desk.convert)
         self.media = {}  # the focused card's media for the page, in memory only
+        self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
         self.no_projects = None
@@ -469,6 +470,8 @@ class Worker:
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
         # purges were queued events once: to_purge says now which still hold
         o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
+        for it in self.store.items.values():  # cards from before the desk kept copies
+            self.keep_media(it)
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
@@ -614,8 +617,16 @@ class Worker:
         if key in self.store.items:
             self.show_media(key)
 
+    def keep_media(self, it):
+        """The open card's media pick copied into the desk's store, so it outlives its session."""
+        c = it.get("card") or {}
+        folder = self.session_dir(c.get("session") or it.get("session"))
+        if c.get("media") and folder:
+            media.keep(self.media_dir, it["key"], c, folder, lambda: {
+                p.get("kept") for x in self.store.items.values() for p in (x.get("card") or {}).get("media") or []})
+
     def show_media(self, key):
-        """The open card's media pick, read from its session's folder for the page."""
+        """The open card's media pick for the page: the desk's copies, else its session's folder."""
         it = self.store.items.get(key) or {}
         c = it.get("card") or {}
         picks = c.get("media") or []
@@ -626,7 +637,8 @@ class Worker:
         if (self.media.get(key) or {}).get("for") == stamp_:
             return
         folder = self.session_dir(c.get("session") or it.get("session"))
-        self.media[key] = {"for": stamp_, "items": media.load(folder, picks) if folder else []}
+        self.media[key] = {"for": stamp_, "items": media.load(folder, picks, root=self.media_dir)
+                           if folder or any(p.get("kept") for p in picks) else []}
         while len(self.media) > RECENT:
             self.media.pop(next(iter(self.media)))
         if self.store.data.get("focus") == key:
@@ -934,6 +946,7 @@ class Worker:
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
+        media.drop(self.media_dir, key)
 
     # sessions ------------------------------------------------------------------------------
     def session_lines(self):

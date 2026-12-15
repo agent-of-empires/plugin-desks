@@ -166,7 +166,9 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder; each image and video is copied into the desk's store (`media/<item>/`, named on the pick as
+`kept`) and the page shows the copy, so it outlives the session. An item's copies go with it, and a
+desk's are at most 200 MB: past that, the oldest no open card shows go first. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws

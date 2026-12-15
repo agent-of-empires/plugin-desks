@@ -146,6 +146,8 @@ class Folder(Case):
         self.assertEqual((len(out["warnings"]), self.item()["card"]["media"]), (3, []))
         # one that turns into a symlink after the card was written
         self.assertEqual([m["why"] for m in media.load(self.d, picks)], ["the session's file is gone"] * 3)
+        media.keep(self.w.media_dir, "w1", {"n": 1, "media": picks}, self.d, set)
+        self.assertEqual((list(self.w.media_dir.glob("*/*")), [p.get("kept") for p in picks]), ([], [None] * 3))
 
     def test_a_big_picture_is_shrunk_from_a_copy(self):
         raw = b"\x89PNG" + b"0" * media.IMAGE_MAX

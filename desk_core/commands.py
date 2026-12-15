@@ -390,6 +390,7 @@ def put_card(w, p):
     c["at"] = w.iso_now()
     item.update({"card": c, "state": "open", "result": None, "updatedAt": w.stamp()})
     w.store.items[item["key"]] = item
+    w.keep_media(item)
     w.show_media(item["key"])
     return {"ok": True, "key": item["key"], "card": c["n"], "stage": item.get("stage"),
             **({"warnings": warnings} if warnings else {})}
