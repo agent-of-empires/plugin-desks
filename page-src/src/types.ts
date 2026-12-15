@@ -131,6 +131,8 @@ export interface PrMove {
   headMoved?: boolean;
   /** the maintainer posted after that review */
   youPosted?: boolean;
+  /** the maintainer's own review */
+  you?: boolean;
 }
 
 /** The desk's last read of the item's PR (the GitHub watch). */

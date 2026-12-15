@@ -15,6 +15,8 @@ SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
 SEEN_REVIEWERS = 20
+FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
+SHAPE = 2  # of item["watch"]; one from before is read afresh once (upgrade)
 FAILED = {"failure", "timed_out", "cancelled", "startup_failure", "stale"}
 # a run waiting for a maintainer to approve it (a fork PR's workflows): not a failure
 AWAITING = {"action_required"}
@@ -96,12 +98,12 @@ def poll(w, it):
     if st.get("pr") != pr_id:  # a new PR on the item: a new baseline
         st = {"pr": pr_id}
     it["watch"] = st
-    st["t"] = time.time()
     first = "state" not in st
-    # an old store kept the reviewer states but not the commit or the time; a 304 cannot fill
-    # those in, so this one poll reads the same paths again and then the etags resume
-    if "moves" not in st and st.get("etags"):
-        st.pop("etags", None)
+    if st.get("shape") != SHAPE:
+        if not first:
+            upgrade(st)
+        st["shape"] = SHAPE
+    st["t"] = time.time()
     etags = st.setdefault("etags", {})
     me = (w.maintainer or "").lower()
     new = []
@@ -126,18 +128,17 @@ def poll(w, it):
                 etags.pop("status", None)
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or ""})
         if st.get("state") not in ("merged", "closed"):
-            reviews_body = get("reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100")
-            if reviews_body is not None:
-                st["moves"] = moves_of(reviews_body, me)
-            since = comment_since(st, reviews_body, me)
-            rc_body = get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc")
-            ic_body = get("ic", f"repos/{repo}/issues/{n}/comments?per_page=100&since={since}")
-            reviews(st, reviews_body, first, me, new)
-            comments(st, "review_comment", "rc", rc_body, first, me, new)
-            comments(st, "comment", "ic", ic_body, first, me, new)
-            note_you(st, reviews_body, me, "review")
-            note_you(st, rc_body, me, "comment")
-            note_you(st, ic_body, me, "comment")
+            got = pages(get, st, "reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+            if got is not None:
+                st["moves"] = moves_of(got, me, st.get("moves"))
+                reviews(st, got, me, new)
+                note_you(st, got, me, "review")
+            got = get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc")
+            comments(st, "review_comment", "rc", got, me, new)
+            note_you(st, got, me, "comment")
+            got = pages(get, st, "ic", f"repos/{repo}/issues/{n}/comments?per_page=100")
+            comments(st, "comment", "ic", got, me, new)
+            note_you(st, got, me, "comment")
             if st.get("head"):
                 runs = get("checks", f"repos/{repo}/commits/{st['head']}/check-runs?per_page=100")
                 status = get("status", f"repos/{repo}/commits/{st['head']}/status")
@@ -167,9 +168,37 @@ def poll(w, it):
         it["updatedAt"] = w.stamp()
 
 
-def iso_now():
-    from datetime import datetime, timezone
-    return iso(datetime.now(timezone.utc))
+def upgrade(st):
+    """A watch from an earlier version: its etags go, so one poll reads everything again. What that
+    read finds from before its last read is old, seen then or not, and raises nothing."""
+    for k in ("etags", "since"):
+        st.pop(k, None)
+    st["from"] = iso_at(st.get("t")) or ""
+    for k in ("review", "rc", "ic"):
+        st.setdefault(k, 0)
+
+
+def pages(get, st, name, path):
+    """The rows of a list's pages that changed, or None when none did. Each page is a conditional
+    read of its own: a new row lands on the last page, and the full ones before it stay a 304."""
+    full, rows, n = st.setdefault("full", {}), None, 1
+    read = []
+    try:
+        while n <= PAGES_MAX:
+            page = name if n == 1 else f"{name}:{n}"
+            body = get(page, path if n == 1 else f"{path}&page={n}")
+            if isinstance(body, list):
+                read.append(page)
+                rows = (rows or []) + body
+                full[page] = len(body) >= FULL_PAGE
+            if not full.get(page):
+                break
+            n += 1
+    except GhError:  # the pages read are not used, so the next poll must get them again
+        for page in read:
+            st["etags"].pop(page, None)
+        raise
+    return rows
 
 
 DECIDING = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
@@ -189,42 +218,25 @@ def later(a, b):
     return a if a >= b else b
 
 
-def moves_of(got, me):
-    """Each reviewer's latest deciding review. A comment is not one, nor is a bot's comment
-    (a COMMENTED review). A bot's approval, changes request or dismissal is."""
-    latest = {}
+def moves_of(got, me, before=None):
+    """Each reviewer's latest deciding review, from the rows read now and the ones kept `before`. A
+    comment is not one, nor is a bot's comment (a COMMENTED review). A bot's approval, changes
+    request or dismissal is; so is the maintainer's own, marked "you"."""
+    latest = {m["by"]: {**m, "at": m.get("at") or "", "id": 0} for m in before or []}
     for r in got if isinstance(got, list) else []:
         user = r.get("user") or {}
         by, state = str(user.get("login") or ""), r.get("state") or ""
-        if not by or state not in DECIDING or by.lower() == me:
+        if not by or state not in DECIDING:
             continue
         at, rid = r.get("submitted_at") or "", r.get("id") or 0
         prev = latest.get(by)
         if prev is None or (at, rid) >= (prev["at"], prev["id"]):
-            latest[by] = {"by": by, "state": state, "at": at, "commit": r.get("commit_id") or "", "id": rid}
+            latest[by] = {"by": by, "state": state, "at": at, "commit": r.get("commit_id") or "", "id": rid,
+                          **({"you": True} if by.lower() == me else {})}
     rows = sorted(latest.values(), key=lambda m: (m["at"], m["id"]))[-SEEN_REVIEWERS:]
     for m in rows:
         m.pop("id", None)
     return rows
-
-
-def comment_since(st, reviews_body, me):
-    """Issue comments from the earliest deciding review, so a maintainer post from before the
-    watch began is still visible. Widening the window drops only that call's etag."""
-    if isinstance(reviews_body, list):
-        ats = [m["at"] for m in moves_of(reviews_body, me) if m.get("at")]
-    else:
-        ats = [m.get("at") or "" for m in (st.get("moves") or [])]
-        ats = [a for a in ats if a]
-    earliest = min(ats) if ats else ""
-    since = st.get("since") or ""
-    if earliest and (not since or earliest < since):
-        if since and earliest < since:
-            st.get("etags", {}).pop("ic", None)
-        st["since"] = earliest
-    elif not since:
-        st["since"] = iso_now()
-    return st["since"]
 
 
 def note_you(st, rows, me, kind):
@@ -275,7 +287,7 @@ def _clauses(rows, one, many):
     if not rows:
         return []
     posted = [r for r in rows if r.get("youPosted")]
-    if posted and len(posted) != len(rows):
+    if (posted and len(posted) != len(rows)) or any(r.get("you") for r in rows):
         return [one(r) for r in rows]
     return [many(rows, bool(posted))]
 
@@ -292,21 +304,25 @@ def phrase(moves):
     def tail(posted):
         return "; you posted since" if posted else ""
 
+    def name(r):
+        return "you" if r.get("you") else r["by"]
+
     def one_still(r):
-        return f"changes requested by {r['by']}, nothing pushed since{tail(r.get('youPosted'))}"
+        return f"changes requested by {name(r)}, nothing pushed since{tail(r.get('youPosted'))}"
 
     def many_still(rows, posted):
         return f"changes requested by {_names(r['by'] for r in rows)}, nothing pushed since{tail(posted)}"
 
     def one_pushed(r):
-        return f"pushed since {r['by']}'s review{tail(r.get('youPosted'))}"
+        whose = "your" if r.get("you") else f"{r['by']}'s"
+        return f"pushed since {whose} review{tail(r.get('youPosted'))}"
 
     def many_pushed(rows, posted):
         word = "review" if len(rows) == 1 else "reviews"
         return f"pushed since {_names(r['by'] for r in rows)}'s {word}{tail(posted)}"
 
     def one_unknown(r):
-        return f"changes requested by {r['by']}{tail(r.get('youPosted'))}"
+        return f"changes requested by {name(r)}{tail(r.get('youPosted'))}"
 
     def many_unknown(rows, posted):
         return f"changes requested by {_names(r['by'] for r in rows)}{tail(posted)}"
@@ -316,10 +332,14 @@ def phrase(moves):
     return " · ".join(parts)
 
 
-def reviews(st, got, first, me, new):
-    if got is None:
-        return
-    seen = st.get("review", 0)
+def is_new(st, name, rid, at):
+    """Whether a row is news: past the last one seen, and not from before an upgrade's last read. The
+    first read of a list (no last one yet) is the baseline."""
+    return name in st and rid > st[name] and not (at and at <= st.get("from", ""))
+
+
+def reviews(st, got, me, new):
+    last = st.get("review", 0)
     latest = dict(st.get("reviewers") or {})
     for r in got if isinstance(got, list) else []:
         rid, by, state = r.get("id") or 0, ((r.get("user") or {}).get("login") or ""), r.get("state") or ""
@@ -327,28 +347,28 @@ def reviews(st, got, first, me, new):
             continue
         if state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[by] = state
-        if rid > seen:
-            st["review"] = max(st.get("review", 0), rid)
-            if not first and by.lower() != me:
-                new.append({"what": "review", "by": by, "state": state, "url": r.get("html_url") or "",
-                            **({"text": clip(r["body"])} if r.get("body") else {})})
+        last = max(last, rid)
+        if is_new(st, "review", rid, r.get("submitted_at")) and by.lower() != me:
+            new.append({"what": "review", "by": by, "state": state, "url": r.get("html_url") or "",
+                        **({"text": clip(r["body"])} if r.get("body") else {})})
+    st["review"] = last
     st["reviewers"] = dict(list(latest.items())[-SEEN_REVIEWERS:])
 
 
-def comments(st, what, name, got, first, me, new):
-    if got is None:
+def comments(st, what, name, got, me, new):
+    if not isinstance(got, list):
         return
-    seen = st.get(name, 0)
-    rows = sorted((c for c in (got if isinstance(got, list) else []) if (c.get("id") or 0) > seen), key=lambda c: c["id"])
-    for c in rows:
-        st[name] = max(st.get(name, 0), c["id"])
+    last = st.get(name, 0)
+    for c in sorted((c for c in got if c.get("id")), key=lambda c: c["id"]):
+        last = max(last, c["id"])
         by = (c.get("user") or {}).get("login") or ""
-        if first or by.lower() == me:
+        if by.lower() == me or not is_new(st, name, c["id"], c.get("created_at")):
             continue
         new.append({"what": what, "by": by, "id": c["id"], "url": c.get("html_url") or "", "text": clip(c.get("body")),
                     **({"path": c["path"]} if c.get("path") else {}),
                     **({"line": c.get("line") or c.get("original_line")} if c.get("line") or c.get("original_line") else {}),
                     **({"inReplyTo": c["in_reply_to_id"]} if c.get("in_reply_to_id") else {})})
+    st[name] = last
 
 
 def slim_runs(runs):
@@ -373,6 +393,8 @@ def public_move(m):
         out["headMoved"] = bool(m["headMoved"])
     if "youPosted" in m:
         out["youPosted"] = bool(m["youPosted"])
+    if m.get("you"):
+        out["you"] = True
     return out
 
 

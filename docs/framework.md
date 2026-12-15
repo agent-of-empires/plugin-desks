@@ -92,13 +92,13 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 **The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
 with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
-read is the PR, its reviews, its review comments, its conversation (since the earliest deciding
-review, or since the watch began when there is none) and its
+read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments and its
 head's check runs and commit status, each a conditional request with the last answer's ETag, so a
-PR where nothing changed costs no quota. A store from before `moves` were kept drops those ETags
-once, on the next read of that PR, so the same six calls return their bodies and the ETags resume.
+PR where nothing changed costs no quota.
 The first read of a PR only records where it stands
-(`item.watch`); after that, what is new becomes one `github` event `{key, repo, pr, session?, new:
+(`item.watch`). News is what has an id past the last one seen, so reading more of the conversation
+(for "you posted since") never makes an old comment new. A watch from before `shape` 2 is read
+afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
 [{what: review | review_comment | comment | ci | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
 login are left out: the sessions post as them. A CI entry comes when the head's checks settle on
@@ -106,8 +106,8 @@ success or failure (a failure names the failed checks). A merge, a close, a CI f
 change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
 turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, moves?,
-next?, at, error?}`. `moves` is each reviewer's latest deciding review `{by, state, at?, commit?,
-headMoved?, youPosted?}`: an approval, a changes request or a dismissal. A comment is not one, and
+next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
+headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
 a bot's comment is not one. `next`, on an open PR with a changes request, is the plain phrase for
 the card's header (who, whether the head has moved since that commit, whether the maintainer has
 posted since). A glance carries `next` and `parked`, not the moves list.

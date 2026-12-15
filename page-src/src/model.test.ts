@@ -455,6 +455,7 @@ describe("the PR's line from the desk's watch", () => {
     expect(open({ moves: [{ ...asked, headMoved: false, youPosted: false }] })).toBe(true);
     expect(open({ moves: [{ ...asked, headMoved: true, youPosted: false }] })).toBe(false);
     expect(open({ moves: [{ ...asked, headMoved: false, youPosted: true }] })).toBe(false);
+    expect(open({ moves: [{ ...asked, you: true, headMoved: false, youPosted: false }] })).toBe(false);
     expect(open({ ci: "failure", moves: [{ ...asked, headMoved: true }] })).toBe(true);
   });
   it("says the state, CI while open, and the reviews", () => {

@@ -251,13 +251,13 @@ const CI_WORD: Record<string, string> = {
   pending: "CI running",
 };
 
-/** Whether the PR's line stands out: CI fails, or a changes request that no push or post of the
- *  maintainer's has followed. */
+/** Whether the PR's line stands out: CI fails, or someone else's changes request that no push or
+ *  post of the maintainer's has followed. */
 export function watchAttention(w: PrWatch | undefined): boolean {
   if (!w) return false;
   if (w.ci === "failure") return true;
   if (!w.moves) return (w.changes ?? 0) > 0;
-  return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.headMoved && !m.youPosted);
+  return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.you && !m.headMoved && !m.youPosted);
 }
 
 /** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request".

@@ -55,7 +55,7 @@ class Feed(Case):
         self.assertEqual((feed[0]["text"], feed[-1]["text"]), ("m5", f"m{FEED_MAX + 4}"))
 
     def test_the_change_note_for_a_running_orchestrator(self):
-        (note,) = changes.since(7, "review")
+        note = changes.since(7, "review")[0]
         self.assertIn("no message box", note["text"])
         self.assertIn('"viewing"', note["text"])
 
