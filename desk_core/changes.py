@@ -41,6 +41,11 @@ CHANGES = [
 - "pushed" is a github entry too, and a CI entry names its "head". A card keeps the PR head it is about: send {P}.card.put "head" (the sha you or the session looked at), else it is the one the desk reads next. Once the PR has moved on, the page and {P}.state mark the card "outdated"; it can still be answered, and the answer says so.
 - Fewer empty wake-ups: a bot's comment ("bot": true), a session that went Idle without a new result file, a session that is gone with nothing left to purge and a push that left no card behind wait for a later message.
 - "Desk refresh" now comes only when issues or PRs changed in the projects' repositories (a "changed" event lists them, without the PRs the desk watches for you; which of them is work is the desk instructions' call), else every 2 hours.""", None),
+    (10, """\
+- A PR review that a session drafted goes on its card with {P}.card.put "review": true and "session", not under a fold: the page shows the review text ("draft" in its result.json) and each inline comment, each editable or skippable, and the result's "head" becomes the card's. Name the buttons after the verdicts, such as ["Request changes", "Comment", "Hold"], the session's as "rec".
+- It holds at most 30 parts, 8000 characters of review text, 4000 a comment and 24000 in all (a card's body: 2000). Past a limit card.put is refused and says which: have the session shorten it, do not cut it yourself.
+- The answer's "review" says what became of each part ("review text edited; comment 2 skipped"); in its "replies", i 0 is the review text and 1, 2, ... the inline comments in order. {P}.state {"key"} has every part as drafted on the card's record.
+- GitHub takes no Request changes or Comment review without a review text: if one comes back with the review text skipped, ask again before posting.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

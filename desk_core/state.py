@@ -72,14 +72,19 @@ def context(it, sessions=None):
     return ctx
 
 
+def is_review(card):
+    """Whether the drafts on the card are a review (card.review), not replies."""
+    return any(r.get("kind") for r in card.get("replies") or [])
+
+
 def record(h):
     """A closed card's record for the page: its answer in a line."""
     out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "closed", "closedAt") if h.get(k)}
-    if h.get("replies"):
+    if h.get("replies") and not is_review(h):
         out["replies"] = len(h["replies"])
     a = h.get("answer")
     if a:
-        out["answer"] = {**{k: a[k] for k in ("at", "button", "text") if a.get(k)},
+        out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "review") if a.get(k)},
                          "summary": a.get("summary") or answer_line(a)}
     if h.get("reports"):
         out["reports"] = h["reports"][-5:]
@@ -99,7 +104,9 @@ def full(it, sessions=None):
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
                        **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)}}
     if it.get("answer"):
-        out["answer"] = it["answer"]
+        a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
+        out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
+                                 if a.get("replies") else {})}
     pr = watch_line(it)
     if pr:
         out["watch"] = pr
@@ -154,6 +161,11 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     f = payload["focus"]
     if f and size(payload) > limit:
         shrink(f)
+    if f and is_review(f.get("card") or {}) and size(payload) > limit:
+        # a drafted review is never cut (card.REVIEW_SENT): the rest of the item makes way
+        f["feed"], f["history"] = [], []
+        if f.get("context"):
+            f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
     if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
         f["card"]["replies"] = [{**r, "body": clip(r["body"], 400)} for r in f["card"]["replies"]]
         f["card"]["cut"] = True
