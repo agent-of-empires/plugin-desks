@@ -29,6 +29,7 @@ import {
   refOf,
   replyLink,
   replyWhere,
+  watchAttention,
   watchLine,
   resolveSel,
   selOf,
@@ -448,6 +449,16 @@ describe("a review round's replies on one card", () => {
 });
 
 describe("the PR's line from the desk's watch", () => {
+  it("stands out only while a changes request or failing CI is still ours to answer", () => {
+    const asked = { by: "jerome", state: "CHANGES_REQUESTED" };
+    const open = (w: object) => watchAttention({ pr: 12, state: "open", changes: 1, ...w });
+    expect(watchAttention(undefined)).toBe(false);
+    expect(open({})).toBe(true);
+    expect(open({ moves: [{ ...asked, headMoved: false, youPosted: false }] })).toBe(true);
+    expect(open({ moves: [{ ...asked, headMoved: true, youPosted: false }] })).toBe(false);
+    expect(open({ moves: [{ ...asked, headMoved: false, youPosted: true }] })).toBe(false);
+    expect(open({ ci: "failure", moves: [{ ...asked, headMoved: true }] })).toBe(true);
+  });
   it("says the state, CI while open, and the reviews", () => {
     expect(watchLine(undefined)).toBe("");
     expect(watchLine({ pr: 12, state: "open", ci: "failure", approved: 1, changes: 2 })).toBe(
