@@ -22,6 +22,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
       if (method === "action" && p?.method === "focus") {
         const key = (p.params as { key: string }).key;
         payload.focus = FULL[key] ? structuredClone(FULL[key]) : null;
+        payload.ctx = { ...payload.ctx, aside: !!(p.params as { aside?: boolean }).aside };
         if (MEDIA[key]) payload.media = MEDIA[key];
         else delete payload.media;
         if (key === "instructions")
@@ -153,7 +154,7 @@ describe("the desk", () => {
     await setup(payloadFor("empty"));
     const home = within(screen.getByRole("main", { name: "Desk home" }));
     expect(home.getByRole("heading", { name: "Nothing needs you." })).toBeTruthy();
-    expect(home.getByText(/Ask the orchestrator for new work in the box beside the list/)).toBeTruthy();
+    expect(home.getByText(/Open the orchestrator and ask it for new work/)).toBeTruthy();
   });
 
   it("the home lists what was sent, what is in progress by stage, and what ended", async () => {
@@ -168,13 +169,6 @@ describe("the desk", () => {
     const t = await setup(payloadFor("setup"));
     await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Set up with the orchestrator" }));
     expect(t.calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
-  });
-
-  it("opens an item's session through the bridge", async () => {
-    const t = await setup(deskPayload(), { link: "w1" });
-    // the header's button (the phone's top bar has one too)
-    await t.user.click((await main().findAllByRole("button", { name: "Open session" })).at(-1)!);
-    expect(t.calls).toContainEqual({ method: "openSession", params: { id: "sess-w1" } });
   });
 
   it("Instructions: the text, History and Restore", async () => {
@@ -202,7 +196,7 @@ describe("the desk", () => {
     await main().findByText(/three steps/);
     expect(sent(t.calls, "focus")).toEqual([]);
     expect((main().getByRole("button", { name: "Approve plan" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((main().getByRole("textbox", { name: "Message the orchestrator about this item" }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect((main().getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement).disabled).toBe(true);
   });
 
   it("keyboard: arrows move through the list", async () => {
@@ -222,13 +216,13 @@ describe("the card list's layout", () => {
     const need = within(screen.getByRole("region", { name: "Needs you" })).getAllByRole("listitem").length;
     await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
     expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
-    expect(nav().className).toContain("min-[720px]:hidden");
+    expect(nav().className).toMatch(/(^| )hidden/);
     expect(screen.queryByRole("separator")).toBeNull();
     const show = screen.getByRole("button", { name: "Show the card list" });
     expect(show.parentElement!.querySelector("[data-rail-need]")!.textContent).toBe(`Needs you: ${need}`);
     await t.user.click(show);
     expect(sent(t.calls, "layout.set").at(-1)).toEqual({ listWidth: null, listCollapsed: false });
-    expect(nav().className).not.toContain("min-[720px]:hidden");
+    expect(nav().className).not.toMatch(/(^| )hidden/);
     expect(sep()).toBeTruthy();
   });
 
@@ -261,9 +255,9 @@ describe("the card list's layout", () => {
   });
 
   it("[ hides and shows the list, except while typing", async () => {
-    const t = await setup(deskPayload("w8"), { link: "w8" });
+    const t = await setup(deskPayload("w2"), { link: "w2" });
     await act(() => t.store.poll());
-    const box = await main().findByRole("textbox", { name: "Message the orchestrator about this item" });
+    const box = await main().findByRole("textbox", { name: /Reply on/ });
     await t.user.type(box, "[[x]");
     expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
     expect((box as HTMLTextAreaElement).value).toBe("[x]");
@@ -445,42 +439,47 @@ describe("the card", () => {
     expect(main().getByText("The card changed since you read it; read it again.")).toBeTruthy();
   });
 
-  it("the item's conversation: oldest first, You and Orchestrator with the time, About card N", async () => {
+  it("Updates: read-only, oldest first, without what a closed card's record shows; old messages stay", async () => {
     await openCard("w1");
-    const c = main().getByRole("region", { name: "Conversation" });
+    const c = main().getByRole("region", { name: "Updates" });
     const lines = [...c.querySelectorAll("[data-feed]")];
-    expect(lines.map((l) => l.getAttribute("data-feed"))).toEqual(["orch", "you", "orch"]);
-    expect(lines[0].textContent).toMatch(/^Orchestrator.*About card 1Started the session on build\/w1-theme\.$/);
-    expect(lines[1].textContent).toMatch(/^You.*Check the sidebar too/);
-    expect(lines[2].querySelector("strong")!.textContent).toBe("same commit");
-    expect(lines[0].querySelector("time")!.getAttribute("dateTime")).toBe("2026-12-10T12:10:00Z");
-    // under the ask
+    // "Started the session" is card 1's report, in History
+    expect(lines.map((l) => l.getAttribute("data-feed"))).toEqual(["you", "orch"]);
+    expect(lines[0].textContent).toMatch(/^You.*Check the sidebar too/);
+    expect(lines[1].querySelector("strong")!.textContent).toBe("same commit");
+    expect(lines[1].querySelector("time")!.getAttribute("dateTime")).toBe("2026-12-10T12:45:00Z");
+    expect(main().getAllByText("Started the session on build/w1-theme.")).toHaveLength(1);
+    // under the ask, and nowhere to write but the reply
     const ask = main().getByRole("region", { name: "Your answer" });
     expect(ask.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(c).queryByRole("textbox")).toBeNull();
+    expect(main().queryByText(/Message the orchestrator/)).toBeNull();
+    expect(main().queryByRole("region", { name: "Conversation" })).toBeNull();
   });
 
-  it("the item's message box sends message with its key; Ctrl+Enter there never answers the card", async () => {
-    const t = await openCard("w1");
-    const box = main().getByRole("textbox", { name: "Message the orchestrator about this item" }) as HTMLTextAreaElement;
-    await t.user.type(box, "Push it after the demo{Control>}{Enter}{/Control}");
-    expect(sent(t.calls, "message")).toEqual([{ key: "w1", text: "Push it after the demo" }]);
-    expect(sent(t.calls, "answer")).toEqual([]);
-    expect(box.value).toBe("");
-    await t.user.type(box, "And the sidebar");
-    await t.user.click(within(box.closest("[data-message]") as HTMLElement).getByRole("button", { name: "Send" }));
-    expect(sent(t.calls, "message").at(-1)).toEqual({ key: "w1", text: "And the sidebar" });
-  });
-
-  it("an item in progress: no ask, its conversation and message box", async () => {
+  it("an item in progress: no ask, its last three updates, the rest folded", async () => {
     const t = await openCard("w8");
     expect(main().queryByRole("region", { name: "Your answer" })).toBeNull();
     expect(main().getByText("· In progress")).toBeTruthy();
-    expect(main().getAllByText("Step 1 done; tests pass locally.").length).toBeGreaterThan(0);
-    await t.user.type(main().getByRole("textbox", { name: "Message the orchestrator about this item" }), "Status?{Enter}");
-    expect(sent(t.calls, "message")).toEqual([{ key: "w8", text: "Status?" }]);
-    // Enter sends on a desktop; Shift+Enter is a new line
-    await t.user.type(main().getByRole("textbox", { name: "Message the orchestrator about this item" }), "one{Shift>}{Enter}{/Shift}two{Enter}");
-    expect(sent(t.calls, "message").at(-1)).toEqual({ key: "w8", text: "one\ntwo" });
+    const c = main().getByRole("region", { name: "Updates" });
+    const fold = within(c).getByText("1 earlier").closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.textContent).toContain("Started step 1");
+    expect(c.querySelectorAll(":scope > ol > [data-feed]")).toHaveLength(3);
+    await t.user.click(within(c).getByText("1 earlier"));
+    expect(fold.open).toBe(true);
+    expect(main().queryByRole("textbox")).toBeNull();
+  });
+
+  it("no updates, no section; a refusal still shows on an item with no card", async () => {
+    const p = deskPayload();
+    const t = await openCard("w2", p);
+    expect(main().queryByRole("region", { name: "Updates" })).toBeNull();
+    await t.user.click(row("w8"));
+    await act(() => t.store.poll());
+    p.ctx = { ...p.ctx, rev: 9, msgs: { w8: "That card is gone." }, msgAt: { w8: 2 } };
+    await act(() => t.store.poll());
+    expect(main().getByText("That card is gone.")).toBeTruthy();
   });
 
   it("history: a done item's closed cards, newest first, each body folded, the answer and the reports", async () => {
@@ -495,6 +494,151 @@ describe("the card", () => {
     expect(recs[1].querySelector("[data-report]")!.textContent).toContain("Opened #40.");
     expect(recs[2].querySelector("details")!.open).toBe(false);
     expect(recs[2].querySelector("details")!.textContent).toContain("reword the help text");
+  });
+});
+
+describe("Split view", () => {
+  const openedBy = (calls: Call[]) => calls.filter((c) => c.method === "openSession").map((c) => c.params);
+  const orchButton = () => screen.queryByRole("button", { name: "Open orchestrator" });
+  const desk = async () => {
+    const p = deskPayload();
+    const t = await setup(p);
+    const first = p.orch!.session!;
+    /** the worker's next push, with another orchestrator session */
+    const orch = async (session: string | null) => {
+      p.orch = { ...p.orch, session };
+      p.ctx = { ...p.ctx, rev: (p.ctx?.rev || 0) + 1 };
+      await act(() => t.store.poll());
+    };
+    const pane = (sessionId: string | null, splitView?: boolean) =>
+      act(() => t.push("selection", splitView === undefined ? { sessionId } : { sessionId, splitView }));
+    return { ...t, first, orch, pane };
+  };
+
+  it("Open orchestrator asks for its session, and is gone while the pane shows it; no card changes the pane", async () => {
+    const t = await desk();
+    await t.pane(null);
+    await t.user.click(orchButton()!);
+    expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
+    await t.pane(t.first);
+    expect(orchButton()).toBeNull();
+    for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
+    expect(openedBy(t.calls)).toHaveLength(1);
+    await t.pane(null);
+    expect(orchButton()).toBeTruthy();
+  });
+
+  it("an aoe that does not say whether Split view is on: nothing opens by itself", async () => {
+    const t = await desk();
+    await t.pane(null);
+    await t.orch("orch-9");
+    await t.pane(null, false);
+    expect(openedBy(t.calls)).toEqual([]);
+  });
+
+  it("Split view on and the pane empty: the orchestrator opens once, and a pane the maintainer closed stays closed", async () => {
+    const t = await desk();
+    await t.pane(null, true);
+    expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
+    await t.pane(t.first, true);
+    await t.pane(null, true); // closed with its X
+    await act(() => t.store.poll());
+    expect(openedBy(t.calls)).toHaveLength(1);
+    // off and on again
+    await t.pane(null, false);
+    await t.pane(null, true);
+    expect(openedBy(t.calls)).toHaveLength(2);
+  });
+
+  it("a new orchestrator takes the pane over from the last, across the time there is none", async () => {
+    const t = await desk();
+    await t.pane(t.first);
+    await t.orch(null);
+    expect(openedBy(t.calls)).toEqual([]);
+    await t.orch("orch-9");
+    expect(openedBy(t.calls)).toEqual([{ id: "orch-9" }]);
+    await t.pane("orch-9");
+    await act(() => t.store.poll());
+    expect(openedBy(t.calls)).toHaveLength(1);
+  });
+
+  it("another session in the pane is left alone", async () => {
+    const t = await desk();
+    await t.pane("sess-w1", true);
+    await t.orch("orch-9");
+    expect(openedBy(t.calls)).toEqual([]);
+  });
+
+  it("a card's Open session asks for a browser tab; the phone bar's opens in place", async () => {
+    const t = await openCard("w1");
+    const head = main().getByRole("article").querySelector("header")!;
+    await t.user.click(within(head).getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls)).toEqual([{ id: "sess-w1", newTab: true }]);
+    const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
+    await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
+  });
+
+  it("unsent text: the banner says it in full, with a way there while the pane does not show it", async () => {
+    const p = deskPayload();
+    const reason = "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it.";
+    p.orch = { ...p.orch, status: "unsent", reason };
+    const t = await setup(p);
+    const banner = within(screen.getByRole("region", { name: "Warnings" }));
+    expect(banner.getByText(reason)).toBeTruthy();
+    await t.user.click(banner.getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
+    act(() => t.push("selection", { sessionId: p.orch!.session }));
+    expect(banner.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("what the orchestrator reads as open", () => {
+  it("Home tells the worker no card is open, once; a card again names it", async () => {
+    const t = await openCard("w2");
+    await t.user.click(row("home"));
+    await act(() => t.store.poll());
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: null });
+    const n = sent(t.calls, "focus").length;
+    await act(() => t.store.poll());
+    expect(sent(t.calls, "focus")).toHaveLength(n);
+    await t.user.click(row("w2"));
+    await act(() => t.store.poll());
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "w2" });
+  });
+
+  const pick = (t: { user: { click(e: Element): Promise<void> } }, name: string) => t.user.click(main().getByRole("radio", { name }));
+  const on = (name: string) => (main().getByRole("radio", { name }) as HTMLInputElement).checked;
+
+  it("Anything else goes with the focus and sends nothing else; another card is This card again", async () => {
+    const t = await openCard("w2");
+    expect(on("This card")).toBe(true);
+    const before = t.calls.filter((c) => c.method === "action").length;
+    await pick(t, "Anything else");
+    expect(on("Anything else")).toBe(true);
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "w2", aside: true });
+    expect(t.calls.filter((c) => c.method === "action")).toHaveLength(before + 1);
+    await act(() => t.store.poll());
+    expect(on("Anything else")).toBe(true);
+    // at once, before the page has read a newer payload
+    await pick(t, "This card");
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "w2" });
+    await pick(t, "Anything else");
+    await t.user.click(row("w1"));
+    expect(on("This card")).toBe(true);
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "w1" });
+    await t.user.click(row("w2"));
+    expect(on("This card")).toBe(true);
+    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "w2" });
+  });
+
+  it("a page opened on a card left at Anything else puts it back to This card", async () => {
+    const p = deskPayload("w2");
+    p.ctx = { ...p.ctx, aside: true };
+    const t = await setup(p, { link: "w2" });
+    await act(() => t.store.poll());
+    expect(on("This card")).toBe(true);
+    expect(sent(t.calls, "focus")).toEqual([{ key: "w2" }]);
   });
 });
 

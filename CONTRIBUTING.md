@@ -30,7 +30,9 @@ npm run e2e
 What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 
 - Downloads the aoe Linux release named in `rig.sh` (sha256-checked, cached in
-  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Needs `tmux` and `git`.
+  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Until aoe 1.29.0 is released, set
+  `AOE_BIN` to a build of aoe's main: 1.28.0 refuses the manifest's `api_version` 43. Needs `tmux`
+  and `git`.
   aoe's tmux server is the rig's own (`AOE_TMUX_SOCKET`), never the caller's, even when run
   from inside tmux.
 - Serves it on `localhost:18480` with `--auth passphrase` from its own HOME and XDG dirs
@@ -46,9 +48,9 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 - Puts a stand-in `claude` on PATH. In the Build orchestrator's folder it runs
   `scripts/e2e/fake_claude.py`, which draws Claude's input box, takes the lines the desk
   types and works through `aoe plugin call`, the fake gh and the aoe CLI. It sets the desk up
-  as soon as it starts, answers each message on its item's feed, turns a line typed to it as
-  `New work: ...` (the specs send it with `aoe send`) into an item and a card with Start and
-  Not now, and carries out each answer itself after a re-check: the
+  as soon as it starts, turns a line typed to it as `New work: ...` (the specs send it with
+  `aoe send`) into an item and a card with Start and Not now, answers `This one: ...` on the feed
+  of the card open on the page (`viewing`), and carries out each answer itself after a re-check: the
   plan's `aoe add` for real, the PR opened with `gh api` (its body following the reply), the
   merge with `gh pr merge --match-head-commit`, each reported on the item's feed. It stands in
   for the work session by writing its `plan.json` and `pr.json`, and purges a finished session
@@ -73,17 +75,18 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 
 The desktop project (1440x900) runs the whole flow: the Review desk's page saying it is off
 and its `review.state` refusing (only the *Build orchestrator* runs), then on the Build
-desk's page a message, Start (a session on a `build/` branch), Approve plan (the answer in
-the session's folder), Open PR with a reply, a message about the item, Merge, then the item
-done with each card's record and its session purged. The iPhone project (Chromium with iPhone
-13 emulation) sends new work as a message with an issue URL, answers Not now with a reply (the
-orchestrator parks it and starts nothing) and sends a message about the item.
+desk new work typed in the orchestrator's session, Start (a session on a `build/` branch), Approve plan (the answer in
+the session's folder), Open PR with a reply, a "this one" typed to the orchestrator, Merge, then
+the item done with each card's record and its session purged. It also turns Split view on: the pane
+shows the orchestrator and keeps it, and a work session opens in a browser tab. The iPhone project (Chromium with iPhone
+13 emulation) has new work typed with an issue URL, answers Not now with a reply (the
+orchestrator parks it and starts nothing) and reads its update on the item.
 
 Then the Review desk's projects, in order. `review` (desktop) turns the desk on and waits for a
 card per PR from its review session. It then covers: Approve, where a double click posts one
 review with the drafted text, and Request changes; Change it with a reply, where the answer
-lands in the session's folder and its redraft comes back as card 2, then a message on the item
-and Comment; Undo while the orchestrator is held, then a reply that changes the posted text;
+lands in the session's folder and its redraft comes back as card 2, then a "this one" typed to the
+orchestrator and Comment; Undo while the orchestrator is held, then a reply that changes the posted text;
 another card staying live and a reload keeping an answer; two answers at once past the page's
 guard; Merge at the shown head; the fork runs as a pick-several question; an issue reply; Pause
 and Resume; instructions saved by command; a review session trashed in aoe and purged with

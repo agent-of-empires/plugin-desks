@@ -10,7 +10,8 @@
 # E2E_RIG (default /tmp/bdesk-e2e) holds the isolated home and the state the fakes read and
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
 # AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.28.0) is
-# downloaded once into e2e-artifacts/cache and checked against its published sha256.
+# downloaded once into e2e-artifacts/cache and checked against its published sha256. The plugin
+# needs plugin API 43, which 1.28.0 lacks: until 1.29.0 is out, AOE_BIN must name a build of main.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}

@@ -5,15 +5,31 @@
    zinc defaults, used only until the bridge's first `theme` push: that push sets the
    dashboard's resolved --color-* and --term-* variables on <html>, which override these. */
 /* Touch sizes (44px tap targets, 16px inputs so iOS does not zoom on focus) follow the input
-   device, so a landscape phone wider than the phone layout still gets them; a narrow window
-   gets them too. Layout follows width (max-sm, max-[719px]). */
-/* The block form: a comma list in the short form compiles to its first query only, which
-   left a narrow window with a mouse at 32px buttons. */
+   device; a frame too short to stack gets them too, with the rest of the phone layout. */
+/* The block form: a comma list in the short form compiles to its first query only. */
 @custom-variant tap {
   @media (pointer: coarse) {
     @slot;
   }
-  @media (max-width: 639px) {
+  @media (width < 720px) and (height < 600px) {
+    @slot;
+  }
+}
+/* The layouts, as usePhone.ts names them: phone shows the list or the card, stack the list above
+   the card, and with neither they sit side by side. */
+@custom-variant phone {
+  @media (width < 720px) and (not (pointer: fine)) {
+    @slot;
+  }
+  @media (width < 720px) and (height < 600px) {
+    @slot;
+  }
+  @media (pointer: coarse) and (height <= 500px) {
+    @slot;
+  }
+}
+@custom-variant stack {
+  @media (width < 720px) and (height >= 600px) and (pointer: fine) {
     @slot;
   }
 }
@@ -316,7 +332,7 @@ label:has(> input[type="checkbox"]),
   outline: 2px solid var(--color-accent-500);
   outline-offset: 2px;
 }
-@media (pointer: coarse), (max-width: 639px) {
+@media (pointer: coarse), (width < 720px) and (height < 600px) {
   .draft-md summary {
     min-height: 2.75rem;
   }

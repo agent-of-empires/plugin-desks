@@ -1,6 +1,6 @@
-// The one card kind and the message boxes, on a desktop and a phone, dark and light: a form, the
+// The one card kind, on a desktop and a phone, dark and light: a form, the
 // buttons the orchestrator named, or a reply alone, with a reply box always; what was sent and
-// Undo; the item's conversation and its message box; no desk-wide conversation; the
+// Undo; the item's updates; no desk-wide conversation; the
 // closed cards of a done item. Each checks what the page sent, word for word.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
@@ -93,23 +93,15 @@ for (const size of SIZES)
       expect(errors).toEqual([]);
     });
 
-    test(`${size.name} ${theme}: the item's conversation and its message box`, async ({ page }) => {
+    test(`${size.name} ${theme}: the item's updates, read-only, without what History shows`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...o, link: "w1" });
       const main = await loaded(frame);
-      const talk = main.getByRole("region", { name: "Conversation" });
-      await expect(talk.locator("[data-feed]")).toHaveText([
-        /^Orchestrator.*About card 1Started the session/,
-        /^You.*Check the sidebar too/,
-        /^Orchestrator.*Told the session/,
-      ]);
-      const box = main.getByRole("textbox", { name: "Message the orchestrator about this item" });
-      await box.fill("Push it after the demo.");
+      const ups = main.getByRole("region", { name: "Updates" });
+      await expect(ups.locator("[data-feed]")).toHaveText([/^You.*Check the sidebar too/, /^Orchestrator.*Told the session/]);
+      await ups.scrollIntoViewIfNeeded();
       await fits(page, frame, phone);
-      await main.locator('[data-message="w1"]').getByRole("button", { name: "Send" }).click();
-      await expect.poll(() => actions(page, "message")).toEqual([{ key: "w1", text: "Push it after the demo." }]);
-      await expect(box).toHaveValue("");
-      // newest last
-      await expect(talk.locator("[data-feed]").last()).toHaveText(/^You.*Push it after the demo\.$/);
+      // the card's reply is the only box
+      await expect(main.locator("textarea")).toHaveCount(1);
       expect(errors).toEqual([]);
     });
 

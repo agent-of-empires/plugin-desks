@@ -63,10 +63,9 @@ def events(w, p):
     w.orch.acknowledge(ack)
     out = w.orch.take()
     answers = [w.take_answer(it) for it in w.answered()]
-    messages = [{k: v for k, v in e.items() if k != "type"} for e in out["events"] if e.get("type") == "message"]
-    rest = [e for e in out["events"] if e.get("type") not in ("answer", "message")]
-    res = {"ok": True, **w.orch.deliver({"answers": answers, "messages": messages, "events": rest,
-                                         "notes": out["notes"], "changes": out["changes"]})}
+    rest = [e for e in out["events"] if e.get("type") != "answer"]
+    res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
+                                         "changes": out["changes"]})}
     res["events"] += [{"type": "purge", "key": x["key"], "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
     if not res["changes"]:
@@ -106,6 +105,7 @@ def state(w, p):
     if p.get("key"):
         return {"ok": True, "item": item_line(w, w.item(p), full=True)}
     data, o = w.store.data, w.store.data["orch"]
+    focus = data.get("focus")
     want = p.get("states")
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of item states, such as ["done"]')
@@ -119,7 +119,7 @@ def state(w, p):
     return {
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
-        "paused": w.paused(), "projects": w.projects,
+        "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
         "items": items, **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
@@ -331,7 +331,7 @@ def add_feed(feed, entry):
 
 def update_item(w, p):
     """A line on an item's feed (with "card", a report on what was done about that card, kept on
-    its record too): an answer to a message, progress, a result. The page shows no desk-wide feed."""
+    its record too): progress, a result. The page shows no desk-wide feed."""
     if not p.get("key"):
         raise CommandError("key: the page shows feeds on items only; post on the item (make one with item.put for new work)")
     text = feed_line(p.get("text"))

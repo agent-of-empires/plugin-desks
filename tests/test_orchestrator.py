@@ -269,7 +269,7 @@ class Messages(Desk):
         self.w.tick()
         self.assertEqual(len(self.sent()), 1)  # told about everything already
 
-    def test_an_answer_or_a_message_wakes_it_at_once_and_takes_the_waiting_events_along(self):
+    def test_an_answer_wakes_it_at_once_and_takes_the_waiting_events_along(self):
         self.started()
         self.clock.tick(minutes=1)
         self.w.orch.event({"type": "session_status", "status": "Idle", "session": "S1"})
@@ -277,12 +277,12 @@ class Messages(Desk):
         self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
         (msg,) = self.sent()
         self.assertEqual(msg, f"Desk: 1 answer, 1 event. {EV}")
-        # a message while it works waits for it to be idle, then goes at once
-        self.w.orch.event({"type": "message", "key": "w4", "text": "Use the other branch."})
+        # one while it works waits for it to be idle, then goes at once
+        self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
         self.assertEqual(len(self.sent()), 1)
         self.clock.tick(seconds=31)
         self.status("Idle")
-        self.assertEqual(self.sent()[-1], f"Desk: 1 answer, 1 message, 1 event. {EV}")
+        self.assertEqual(self.sent()[-1], f"Desk: 2 answers, 1 event. {EV}")
         self.assertNotIn("now", json.dumps(self.w.orch.take()))
 
     def test_an_urgent_notice_wakes_it_at_once(self):
@@ -363,6 +363,31 @@ class Messages(Desk):
         self.assertIn("agent_bypass_not_accepted", self.o["reason"])
         self.assertTrue(self.o["pendingRefresh"])  # sent once it can be
 
+    def test_unsent_text_in_its_box_holds_the_message_and_says_so(self):
+        self.started()
+        self.clock.tick(minutes=1)
+        self.refuse = {"kind": "input_line_busy", "message": "the input line has text"}
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
+        self.assertEqual((self.o["status"], self.o["reason"]),
+                         ("unsent", "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it."))
+        self.w.tick()  # still there: still held
+        self.assertEqual(self.w.orch.public()["status"], "unsent")
+        self.refuse = {}
+        self.calls.clear()
+        self.w.tick()  # sent or cleared: the next tick sends it
+        self.assertEqual(self.sent(), [f"Desk: 1 answer. {EV}"])
+        self.assertEqual(self.o["status"], "thinking")
+
+    def test_unsent_text_holds_nothing_once_nothing_waits(self):
+        self.started()
+        self.clock.tick(minutes=1)
+        self.refuse = {"kind": "input_line_busy", "message": "the input line has text"}
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
+        self.assertEqual(self.o["status"], "unsent")
+        self.o["events"] = []  # Undo
+        self.w.tick()
+        self.assertEqual((self.o["status"], self.o["reason"]), ("idle", ""))
+
     def test_a_gone_session_on_send_is_dropped(self):
         self.started()
         self.clock.tick(minutes=5)
@@ -404,16 +429,14 @@ class Commands(Desk):
         self.assertEqual(out["bytes"], len(text.encode()))
         self.assertTrue(self.o["briefed"])
 
-    def test_events_come_once_when_acknowledged_with_notes_and_messages_apart(self):
+    def test_events_come_once_when_acknowledged_with_notes_apart(self):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
-        self.w.orch.event({"type": "message", "text": "Look at the flaky test."}, wake=False)
         self.w.orch.note("aoe -p work list: daemon down")
         out = commands.run(self.w, "build.events", {})
         self.assertEqual([e["type"] for e in out["events"]], ["session_status"])
-        self.assertEqual([m["text"] for m in out["messages"]], ["Look at the flaky test."])
         self.assertEqual(out["notes"], ["aoe -p work list: daemon down"])
         again = commands.run(self.w, "build.events", {"ack": out["batch"]})
-        self.assertEqual((again["events"], again["messages"], again["answers"], again["notes"]), ([], [], [], []))
+        self.assertEqual((again["events"], again["answers"], again["notes"]), ([], [], []))
         self.assertNotIn("instructions", again)
 
     def test_view_set_order_and_memory(self):

@@ -1,8 +1,10 @@
-"""What the orchestrator reads with the events command: no answer or message is lost, however many
+"""What the orchestrator reads with the events command: no answer is lost, however many
 other events came after it, and whether or not the reply that held it arrived."""
 import io
 import json
+import shutil
 import time
+from pathlib import Path
 
 from desk_core import commands
 from desk_core.orchestrator import MAX_EVENTS
@@ -42,14 +44,10 @@ class Queue(Case):
             self.item(k)["answer"]["at"] = f"2026-12-15T10:00:0{i}Z"
         self.assertEqual([a["key"] for a in self.run_("events")["answers"]], [keys[2], keys[0], keys[1]])
 
-    def test_messages_are_never_dropped(self):
-        key = self.run_("item.put", title="t", **CONTEXT)["key"]
+    def test_the_oldest_events_make_room(self):
         for i in range(MAX_EVENTS + 10):
-            self.message(f"m{i}", key=key)
             self.file_event(i)
-        out = self.run_("events")
-        self.assertEqual([m["text"] for m in out["messages"]], [f"m{i}" for i in range(MAX_EVENTS + 10)])
-        self.assertEqual([e["file"] for e in out["events"]], [f"f{i}" for i in range(10, MAX_EVENTS + 10)])
+        self.assertEqual([e["file"] for e in self.run_("events")["events"]], [f"f{i}" for i in range(10, MAX_EVENTS + 10)])
 
     def test_only_a_sessions_latest_status_waits(self):
         for sid, st in (("S1", "Idle"), ("S2", "Idle"), ("S1", "Waiting"), ("S1", "Error")):
@@ -75,12 +73,12 @@ class Batches(Case):
 
     def test_a_batch_comes_again_until_it_is_acknowledged(self):
         self.ask("Go")
-        self.message("m", key=self.key)
+        self.w.event({"type": "session_file", "session": "S1", "file": "plan"})
         self.w.orch.note("n")
         self.assertEqual(self.got(), (1, [("Go", False)]))
         for _ in range(3):  # each of these replies got lost: the orchestrator still has none
             out = self.run_("events", ack=0)
-            self.assertEqual([a["again"] for k in ("answers", "messages") for a in out[k]], [True, True])
+            self.assertEqual([a["again"] for k in ("answers", "events") for a in out[k]], [True, True])
             self.assertEqual((out["batch"], out["notes"]), (1, ["(again) n"]))
         self.assertEqual(self.got(ack=1), (1, []))
         self.assertEqual(self.w.store.data["orch"]["sent"], [])
@@ -199,9 +197,58 @@ class Update(Case):
         w.orch.host_status = "Idle"
         self.assertIn("build.events --params '{}'", w.orch.message())
         out = commands.run(w, "build.events", {})  # as its brief of version 6 says
-        self.assertEqual(([a["button"] for a in out["answers"]], [m["text"] for m in out["messages"]], out["notes"]),
-                         (["Merge"], ["Hi"], ["n"]))
-        (note,) = out["changes"]
-        self.assertIn('build.events {"ack": the "batch" of your last events reply}', note["text"])
+        self.assertEqual(([a["button"] for a in out["answers"]], [(m["type"], m["text"]) for m in out["events"]], out["notes"]),
+                         (["Merge"], [("message", "Hi")], ["n"]))
+        v7, v8 = out["changes"]
+        self.assertIn('build.events {"ack": the "batch" of your last events reply}', v7["text"])
+        self.assertIn('"message" event', v8["text"])
         out = commands.run(w, "build.events", {"ack": out["batch"]})
-        self.assertEqual((out["answers"], out["messages"], out["notes"]), ([], [], []))
+        self.assertEqual((out["answers"], out["events"], out["notes"]), ([], [], []))
+
+
+class OldMessages(Case):
+    """tests/fixtures/desk-4d2ae31.json, written by the worker at 4d2ae31: w1 has a message its
+    orchestrator was given and did not acknowledge (batch 1), then one still queued."""
+    GIVEN, QUEUED = "Use the v2 parser.", "And add a test."
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.tmp.name + "/live.json"
+        shutil.copy(Path(__file__).parent / "fixtures" / "desk-4d2ae31.json", self.path)
+
+    def start(self):
+        w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(self.path))
+        w.call = lambda m, p=None, **kw: {}
+        w.refresh = w.forget_gone_at_start = lambda **kw: None
+        w.start()
+        return w
+
+    def got(self, w, **p):
+        out = w.provider_call("provider.build.events", p)  # as aoe calls it: the store is saved
+        self.assertTrue(out["ok"], out)
+        self.assertNotIn("messages", out)
+        return out["batch"], [(e["key"], e["text"], e.get("again", False)) for e in out["events"] if e["type"] == "message"]
+
+    def test_a_reply_that_arrived_is_not_given_again_and_the_queued_one_comes_once(self):
+        w = self.start()
+        w.orch.host_status = "Idle"
+        self.assertIn('"ack"', w.orch.message())  # it is told to read them
+        self.assertEqual(self.got(w, ack=1), (2, [("w1", self.QUEUED, False)]))
+        self.assertEqual(self.got(self.start(), ack=2), (2, []))
+
+    def test_a_reply_that_got_lost_is_given_again(self):
+        for p in ({}, {"ack": 0}):  # no ack, or the one before
+            with self.subTest(p):
+                self.setUp()
+                self.start()  # the plugin restarts once more before it reads them
+                w = self.start()
+                self.assertEqual(self.got(w, **p), (2, [("w1", self.GIVEN, True), ("w1", self.QUEUED, False)]))
+                self.assertEqual(self.got(w, ack=2), (2, []))
+
+    def test_no_number_of_events_pushes_one_out(self):
+        w = self.start()
+        for _ in range(2):
+            for i in range(MAX_EVENTS + 10):
+                w.event({"type": "session_file", "key": "w1", "session": "S1", "file": f"f{i}"})
+            _, texts = self.got(w, ack=0)
+            self.assertEqual([t for _, t, _ in texts], [self.GIVEN, self.QUEUED])

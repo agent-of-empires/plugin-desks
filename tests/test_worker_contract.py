@@ -1,7 +1,7 @@
 """Worker contract: build the plugin with the manifest's own build steps, launch the
 manifest's runtime command, play the host over stdio and the orchestrator through its commands,
-and assert the requests the worker makes: the orchestrator's create and messages, a message from
-the page, a card and its answer, a work session it started, an answer relayed into it, the card's
+and assert the requests the worker makes: the orchestrator's create and messages, a card
+and its answer, a work session it started, an answer relayed into it, the card's
 record. gh and the aoe CLI are faked; gh refuses every write, and the desk makes none."""
 import json
 import os
@@ -247,20 +247,6 @@ class WorkerContract(unittest.TestCase):
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
                   and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
-
-        # a message about the item: a socket one is refused; a dashboard one shows on its feed and
-        # wakes the orchestrator at once
-        self.act(host, "message", key="w1", text="Issue 17 has the details.", origin="socket")
-        self.page(host, lambda p: "dashboard" in p["ctx"]["msgs"].get("w1", ""))
-        self.idle(host, "orch-1")
-        mark = len(host.lines)
-        self.act(host, "message", key="w1", text="Issue 17 has the details.")
-        self.told(host, lambda m: "Desk: 1 message" in m, mark)  # alone, or after a refresh
-        host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "page"
-                  and [f["by"] for f in (m["params"]["payload"].get("focus") or {}).get("feed") or []] == ["orch", "you"],
-                  since=mark)
-        (msg,) = host.command("build.events", {}, "h-ev")["messages"]
-        self.assertEqual((msg["key"], msg["text"]), ("w1", "Issue 17 has the details."))
 
         # the answer: the button and the reply go to the orchestrator at once
         self.idle(host, "orch-1")

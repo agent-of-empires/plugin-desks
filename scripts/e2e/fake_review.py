@@ -31,7 +31,7 @@ import re
 import shlex
 
 import fake_claude as fc
-from fake_claude import desk, gh, load, log, record, run, write_json
+from fake_claude import desk, gh, load, log, record, run, this_one, write_json
 
 fc.LOG, fc.EVENTS = "review-orchestrator.log", "review-events.jsonl"
 CONTROL = "review-control.json"
@@ -85,6 +85,8 @@ def turn(text):
     if load(CONTROL).get("hold"):
         log("hold: no events read this turn")
         return
+    if text.startswith("This one:"):
+        this_one("review", text)
     if "review.brief" in text:
         desk("review.brief")
     st = desk("review.state")
@@ -95,7 +97,7 @@ def turn(text):
         look()
     for _ in range(3):  # what came in during the turn too, before going idle
         out = events()
-        if not (out.get("events") or out.get("answers") or out.get("messages")):
+        if not (out.get("events") or out.get("answers")):
             return
         handle(out)
 
@@ -112,9 +114,6 @@ def handle(out):
             reviewed(ev)
         elif ev.get("type") == "session_file" and ev.get("file") == "posted" and ev.get("posted"):
             posted(ev)
-    for m in out.get("messages") or []:
-        record("message", m)
-        desk("review.item.update", {"key": m["key"], "text": f"Noted: {(m.get('text') or '')[:200]}"})
     for a in out.get("answers") or []:
         record("answer", a)
         carry(a)

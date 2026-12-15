@@ -16,7 +16,7 @@ M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
 TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
        "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
        "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
-UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "lazy"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "lazy"}
 
 
 def documented_capabilities():
@@ -32,9 +32,10 @@ class Manifest(unittest.TestCase):
         self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
         self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 41)
-        # the repo's comments pair >=1.27.0 with api 35 and do not name the first aoe with API 41
-        self.assertEqual(M["aoe_version"], ">=1.27.0, <2.0.0")
+        self.assertEqual(M["api_version"], 43)
+        # API 43 came after the 1.28.0 release, in a main that still calls itself 1.28.0: api_version
+        # is what refuses the release, and this range lets a build of that main install the plugin
+        self.assertEqual(M["aoe_version"], ">=1.28.0, <2.0.0")
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):
@@ -44,10 +45,10 @@ class Manifest(unittest.TestCase):
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
                                      "fs.read", "fs.write"})
 
-    def test_nothing_needs_api_above_41(self):
-        # sidebar placement needs 41. Still unused above 35: 36 launch.blocked_markers,
-        # 37 acp tables / acp.agent.provide, 38 free_text_options. 42 adapter_args and
-        # 43 split_view are unused too.
+    def test_nothing_needs_api_above_43(self):
+        # split_view needs 43, sidebar placement 41. Still unused above 35: 36
+        # launch.blocked_markers, 37 acp tables / acp.agent.provide, 38 free_text_options,
+        # 42 adapter_args.
         self.assertNotIn("agent_integrations", M)
         keys = set()
 
@@ -60,7 +61,7 @@ class Manifest(unittest.TestCase):
                 for x in v:
                     walk(x)
         walk(M)
-        self.assertFalse(keys & {"blocked_markers", "acp", "free_text_options", "adapter_args", "split_view"})
+        self.assertFalse(keys & {"blocked_markers", "acp", "free_text_options", "adapter_args"})
         self.assertNotIn("acp.agent.provide", M["capabilities"])
 
     def test_runtime(self):
@@ -117,6 +118,7 @@ class Manifest(unittest.TestCase):
         for page in pages:
             self.assertLessEqual(set(page), UI_KEYS)
             self.assertEqual(page["placement"], "sidebar")  # desktop sidebar; api_version >= 41
+            self.assertIs(page["split_view"], True)  # the orchestrator's pane; api_version >= 43
             self.assertTrue(page["deep_link"])
             self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
         self.assertNotIn("..", pages[0]["entry"])
@@ -146,7 +148,7 @@ class Manifest(unittest.TestCase):
         self.assertTrue(html.lower().startswith("<!doctype html>"))
         self.assertIn("<style", html)
         # built from page-src/ (minified): look for names any build keeps
-        for needle in ("aoeBridge", "MessageChannel", "ready", "plugins.uiState", "focus", "answer", "message",
+        for needle in ("aoeBridge", "MessageChannel", "ready", "plugins.uiState", "focus", "answer", "selection",
                        "openSession", "cssVars", "--color-surface-950"):
             self.assertIn(needle, html)
         self.assertNotIn("/src/main.tsx", html)  # the dev entry never ships

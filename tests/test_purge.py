@@ -115,11 +115,11 @@ class Update(Case):
 
     def test_a_queued_purge_for_a_session_that_came_back_is_gone(self):
         w, out = self.worker([{"id": "S0", "title": "restored before the update"}, {"id": "S1", "title": "w1: a"}])
-        self.assertEqual([(e["type"], e["session"]) for e in out["events"]], [("session_restored", "S1")])
-        self.assertIn("attach it again", out["events"][0]["why"])  # its role and sandbox were not kept
-        self.assertEqual((w.to_purge(), [m["text"] for m in out["messages"]]), ([], ["Hi"]))
+        self.assertEqual([(e["type"], e.get("session")) for e in out["events"]], [("message", None), ("session_restored", "S1")])
+        self.assertIn("attach it again", out["events"][1]["why"])  # its role and sandbox were not kept
+        self.assertEqual((w.to_purge(), out["events"][0]["text"]), ([], "Hi"))
 
     def test_one_still_in_the_trash_is_still_listed(self):
         w, out = self.worker([{"id": "S1", "title": "w1: a", "trashed": True}])
-        self.assertEqual([(e["type"], e["session"]) for e in out["events"]], [("purge", "S1")])
-        self.assertIn("--purge --delete-worktree S1", out["events"][0]["run"])
+        self.assertEqual([(e["type"], e.get("session")) for e in out["events"]], [("message", None), ("purge", "S1")])
+        self.assertIn("--purge --delete-worktree S1", out["events"][1]["run"])

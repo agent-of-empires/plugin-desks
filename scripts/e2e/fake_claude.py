@@ -4,9 +4,8 @@
 It draws what aoe watches for (Claude's input box when idle, a spinner while working), reads
 each line the desk types and does what the brief asks, through `aoe plugin call`, the fake gh
 and the aoe CLI. On a fresh desk it saves the instructions at once. Each turn it reads the
-events: a message about an item gets a reply on its feed, and new work typed here ("New work: ...")
-becomes an item and a card,
-an answer is carried out with its own tools after a re-check (a work session started with a
+events: new work typed here ("New work: ...") becomes an item and a card, "This one: ..." gets a
+reply on the feed of the card open on the page, an answer is carried out with its own tools after a re-check (a work session started with a
 real `aoe add`, a PR opened and merged with gh) and reported on the item's feed, and a purge
 event purges the session. It also stands in for the work session: it writes the result files
 the session would (plan.json, pr.json).
@@ -151,6 +150,8 @@ def write_json(path, obj):
 def turn(text):
     if text.startswith("New work:"):
         new_work(text[len("New work:"):].strip())
+    if text.startswith("This one:"):
+        this_one("build", text)
     if "build.brief" in text:
         desk("build.brief")
     st = desk("build.state")
@@ -159,7 +160,7 @@ def turn(text):
         return
     for _ in range(3):  # what came in during the turn too, before going idle
         out = read_events("build.events")
-        if not (out.get("events") or out.get("answers") or out.get("messages")):
+        if not (out.get("events") or out.get("answers")):
             return
         handle(out)
 
@@ -171,18 +172,17 @@ def handle(out):
         if ev.get("type") == "purge":
             purge(ev)
             done.append(ev)
-    for m in out.get("messages") or []:
-        record("message", m)
-        message(m)
     for a in out.get("answers") or []:
         record("answer", a)
         carry(a)
     return done
 
 
-def message(m):
-    """A message from the page, about an item: a reply on its feed."""
-    desk("build.item.update", {"key": m["key"], "text": f"Noted: {(m.get('text') or '')[:200]}"})
+def this_one(prefix, text):
+    """A line typed here about the card open on the page: a reply on that item's feed."""
+    key = desk(f"{prefix}.state").get("viewing")
+    if key:
+        desk(f"{prefix}.item.update", {"key": key, "text": f"Noted: {text[len('This one:'):].strip()[:200]}"})
 
 
 def new_work(text):

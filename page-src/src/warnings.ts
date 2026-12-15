@@ -47,9 +47,11 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 4,
       alert: true,
     });
+  const sid = p?.orch?.session;
+  // nothing to open while the split pane shows it
+  const open = sid && s.pane.session !== sid ? { label: "Open session", onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
-  if (stall && p?.orch?.session) {
-    const sid = p.orch.session;
+  if (stall && sid) {
     out.push({
       key: `stall:${sid}:${stall.line}`,
       text: stall.kind === "quota" ? "Orchestrator stalled on a usage or billing limit" : "Orchestrator stalled on an error",
@@ -60,9 +62,16 @@ export function warningsOf(d: Desk): Warning[] {
       }`,
       severity: 4,
       alert: true,
-      action: { label: "Open session", onClick: () => d.openSession(sid) },
+      action: open,
     });
   }
+  if (p?.orch?.status === "unsent")
+    out.push({
+      key: "unsent",
+      text: p.orch.reason || "Your unsent text in the orchestrator is holding the desk's messages.",
+      severity: 2,
+      action: open,
+    });
   const q = p?.status?.github;
   if (q)
     out.push({

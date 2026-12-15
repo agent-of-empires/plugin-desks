@@ -251,12 +251,12 @@ export function Note({
   );
 }
 
-/** A button label: in full on a wide screen, as a small caption under the icon on a phone. */
+/** A button label: in full on a desktop, as a small caption under the icon on a phone. */
 export function Label({ full, short }: { full: string; short?: string }) {
   return (
     <>
-      <span className="max-sm:hidden">{full}</span>
-      <span className="hidden text-[10px] leading-none font-normal max-sm:block">{short || full}</span>
+      <span className="phone:hidden">{full}</span>
+      <span className="hidden text-[10px] leading-none font-normal phone:block">{short || full}</span>
     </>
   );
 }

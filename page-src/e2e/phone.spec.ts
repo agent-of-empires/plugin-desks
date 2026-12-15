@@ -1,13 +1,13 @@
 // The phone layout on a real aoe: new work asked in the orchestrator's session, the card's buttons and
-// reply box, Not now with a reply (the orchestrator parks it and starts nothing), and a message
-// about the item answered on the item's feed.
+// reply box, Not now with a reply (the orchestrator parks it and starts nothing), and "this one"
+// typed in its session, answered on the open item's feed.
 import { expect, test } from "@playwright/test";
-import { hostSessions, openDesk, shot, tellOrchestrator, until } from "./rig";
+import { hostSessions, openDesk, shot, tellOrchestrator, until, viewing } from "./rig";
 
 const KEY = "w2";
 const NOTE = "After the resize fix lands.";
 
-test("phone: new work from the session, Not now with a reply, a message about the item", async ({ page }) => {
+test("phone: new work from the session, Not now with a reply, then \"this one\"", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   const sessions = hostSessions().length;
 
@@ -34,11 +34,10 @@ test("phone: new work from the session, Not now with a reply, a message about th
   expect(parked.history?.[0].reports?.[0].text).toContain(NOTE);
   expect(hostSessions().length).toBe(sessions);
 
-  // a message about the item, answered on its feed
+  // "this one", typed in the orchestrator's session, is the item open on the page
   await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${KEY}"]`).click();
-  const box = frame.getByRole("textbox", { name: "Message the orchestrator about this item" });
-  await box.fill("Pick it up after 1.29.");
-  await frame.locator(`[data-message="${KEY}"]`).getByRole("button", { name: "Send" }).click();
+  await viewing(KEY);
+  tellOrchestrator("This one: Pick it up after 1.29.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text === "Noted: Pick it up after 1.29."), "the reply");
   await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Pick it up after 1.29.");
   await shot(page, "phone-3-parked");

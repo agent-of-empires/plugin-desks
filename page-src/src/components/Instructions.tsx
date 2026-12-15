@@ -58,7 +58,7 @@ export function InstructionsView({
           }}
           aria-label="History"
           className={clsx(
-            "max-sm:min-w-11 max-sm:px-1.5",
+            "phone:min-w-11 phone:px-1.5",
             history && "border-accent-500/60 bg-surface-700",
           )}
           title="Every change, who made it and why"
@@ -100,7 +100,7 @@ export function InstructionsView({
         {history && (
           <RulesHistory
             d={d}
-            className="w-[22rem] flex-none max-[719px]:w-full max-[719px]:flex-1"
+            className="w-[22rem] flex-none max-[720px]:w-full max-[720px]:flex-1"
           />
         )}
         {none ? (
@@ -110,7 +110,7 @@ export function InstructionsView({
             aria-label="Desk instructions"
             className={clsx(
               "scroll-box min-h-0 min-w-0 flex-1 px-2 text-sm select-text",
-              history && "max-[719px]:hidden",
+              history && "max-[720px]:hidden",
             )}
           >
             <Markdown text={ins.text} />
