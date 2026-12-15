@@ -87,8 +87,10 @@ on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the session cap the
-instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
+report on the latest answered card relayed to that session. Limits on every plan: the session cap (the
+setting `cap_<id>`; while it is 0, the number read once from the instructions of a desk from before the
+setting, kept in the store as `cap`, else 3), the 40 GB disk floor, the GitHub quota floor (1,500
+requests), and Pause; the attach checks the cap again. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
 profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash and those of an item that ended. One restored from the trash is
@@ -264,7 +266,7 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
-its on setting (`desk_<id>`) and its 14 commands to the manifest.
+its on setting (`desk_<id>`), its session cap (`cap_<id>`) and its 14 commands to the manifest.
 
 | Field | What |
 |---|---|

@@ -24,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 from . import card as cards
 from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
-                     aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
+from .config import (CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
+                     aoe_profile, cap_in, cap_key, cap_label, orch_settings, repo_from_remote)
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
@@ -302,13 +302,9 @@ class Worker:
             raise CommandError(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
                           f"{self.host.disk_sessions()} sessions across the desks hold disk until purged: "
                           "purge finished ones first.")
-        cap, counted = self.session_cap(), self.counted_sessions()
-        if cap is None:
-            raise CommandError('Not started: the desk instructions name no session cap (a line such as "Keep at most 3 '
-                          'work sessions at a time"); add one with the maintainer first.')
-        if counted >= cap:
-            raise CommandError(f"Not started: session limit, {counted} sessions count toward the cap of {cap}; a session "
-                          "counts until it is purged.")
+        full = self.cap_reached()
+        if full:
+            raise CommandError(f"Not started: {full}.")
         r = self.gh.rate
         if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
             raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
@@ -473,6 +469,7 @@ class Worker:
         for it in self.store.items.values():  # cards from before the desk kept copies
             self.keep_media(it)
         self.read_settings()
+        self.take_cap()
         self.identify()
         self.forget_gone_at_start()
         self.orch.upgrade()
@@ -487,8 +484,11 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
+    def own_settings(self):
+        return [*ORCH_SETTINGS, cap_key(self.desk)]
+
     def read_settings(self, keys=None):
-        for key in keys or ORCH_SETTINGS:
+        for key in keys or self.own_settings():
             try:
                 self.settings[key] = (self.call("config.get", {"key": key}) or {}).get("value")
             except HostError as e:
@@ -496,8 +496,8 @@ class Worker:
 
     def settings_changed(self, params):
         """A change to what the orchestrator runs with replaces its session when it is next Idle;
-        each desk's orchestrator is titled by its desk."""
-        keys = [k for k in params.get("changed_keys") or list(ORCH_SETTINGS) if k in ORCH_SETTINGS]
+        each desk's orchestrator is titled by its desk. The session cap is only read again."""
+        keys = [k for k in params.get("changed_keys") or self.own_settings() if k in self.own_settings()]
         if not keys or params.get("project_path"):
             return
         before = orch_settings(self.settings)
@@ -987,9 +987,35 @@ class Worker:
         return n + len(self.store.data["trashed"])
 
     def session_cap(self):
-        """The instructions' "at most N <...> sessions", or None when they name none."""
-        m = re.search(r"at most (\d+) (?:[a-z]+ )?sessions", self.instructions(), re.I)
-        return int(m.group(1)) if m else None
+        """(How many sessions may count at once, where that number is from)."""
+        v = self.settings.get(cap_key(self.desk))
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return v, "the setting"
+        n = (self.store.data["cap"] or {}).get("n")
+        return (CAP_DEFAULT, "the default") if n is None else (n, "the desk instructions, before it was a setting")
+
+    def cap_reached(self, sid=None):
+        """Why no session may be added (`sid`: the one asked about, not counted twice), or None."""
+        data = self.store.data
+        n = self.counted_sessions() - (sid in data["trashed"])
+        cap, _ = self.session_cap()
+        return (f"session limit, {n} sessions count toward the cap of {cap}; a session counts until it is purged, and "
+                f'the maintainer changes the cap in the plugin\'s settings ("{cap_label(self.desk)}")') if n >= cap else None
+
+    def take_cap(self):
+        """The cap was a line of the instructions before it was a setting: a desk from then keeps its
+        number, read here once, until the maintainer sets another. The orchestrator hears what was taken."""
+        if self.store.data["cap"] is not None:
+            return
+        n, line = cap_in(self.instructions())
+        self.store.data["cap"] = {"n": n, "line": line, "at": iso(now())}
+        if self.setting_up():
+            return
+        took = f'{n}, taken from this line of them: "{clip(line, 100)}"' if line else \
+            f"{CAP_DEFAULT}, the default: no cap could be read in them"
+        log(f"session cap: {took}")
+        self.orch.note(f'The session cap is a setting now ("{cap_label(self.desk)}" in the plugin\'s settings in aoe), not a '
+                       f"line of the desk instructions. It is {took}. Tell the maintainer here.")
 
     def purge_cmd(self, sid):
         """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never

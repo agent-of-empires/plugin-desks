@@ -118,7 +118,7 @@ runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which
-repositories to work in, how sessions start and on which harness, how many may run at once, what
+repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
 waits for your answer and what does not, and how posted text should read; then it proposes the
 desk instructions and saves them once you agree. A desk you do not want is turned off in the
 plugin's settings.
@@ -158,7 +158,7 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |
-| `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on), and stop tracking one it purged. |
+| `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
 | `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
@@ -185,8 +185,6 @@ with you in the onboarding interview and keeps (`build.instructions.put`). The p
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
 any of the last 50 versions can be restored. They hold, among what you tell it:
 
-- `Keep at most N work sessions at a time.`: the desk reads the cap from this line and refuses a
-  start at it.
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,
   as you approved it; merge, close, push to someone else's branch or post anything only after
@@ -267,10 +265,14 @@ requires the file.
 
 ## Limits
 
-- **Session cap**: each desk's instructions' number; every session the desk tracks counts until
-  it is purged, trashed ones and taken-over ones too, whatever its profile or harness. No desk
-  starts a session below 40 GB free on aoe's volume or while fewer than 1,500 GitHub requests
-  are left; the desk reads the quota every refresh.
+- **Session cap**: a setting per desk, *Build desk: sessions at a time* and *Review desk: sessions at
+  a time*, 3 unless you change it; checked when a session is planned and again when it is attached.
+  Every session the desk tracks counts until it is purged, trashed ones and taken-over ones too,
+  whatever its profile or harness. A desk from before this setting keeps the number its instructions
+  named, read once at the update (its orchestrator tells you which), until you set another; a line in
+  the instructions no longer changes it.
+- **Disk and quota**: no desk starts a session below 40 GB free on aoe's volume or while fewer than
+  1,500 GitHub requests are left; the desk reads the quota every refresh.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`

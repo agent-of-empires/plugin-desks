@@ -213,7 +213,7 @@ class WorkerContract(unittest.TestCase):
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])
         brief = Path(host.command("build.brief", {}, "h-brief")["file"]).read_text()
         self.assertIn("ask these plain questions one at a time", brief)
-        self.assertIn("Keep at most N work sessions at a time.", brief)
+        self.assertIn('"Build desk: sessions at a time" in the plugin\'s settings', brief)
         st = host.command("build.state", {}, "h-state")
         self.assertEqual([p["repo"] for p in st["projects"]], [REPO])
         self.assertEqual((st["items"], st["setup"]), ([], "needed: no desk instructions yet"))

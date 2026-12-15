@@ -197,6 +197,26 @@ description = "The PRs and issues that need you, each with a review session's dr
 type = "bool"
 default = true
 
+# Each desk's session cap. 0, the default, means the maintainer set none here: the desk keeps the
+# number it read from its instructions when this became a setting, else 3.
+[[settings]]
+key = "cap_build"
+label = "Build desk: sessions at a time"
+description = "How many sessions the Build desk may have at once; each counts until it is purged. 0: the number its instructions named before this was a setting, or 3."
+type = "integer"
+default = 0
+min = 0
+max = 100
+
+[[settings]]
+key = "cap_review"
+label = "Review desk: sessions at a time"
+description = "How many sessions the Review desk may have at once; each counts until it is purged. 0: the number its instructions named before this was a setting, or 3."
+type = "integer"
+default = 0
+min = 0
+max = 100
+
 # Settings for the orchestrators' own terminal sessions only, one per desk that is on; work
 # sessions take theirs from the orchestrator's own aoe add. The manifest has no setting groups,
 # so these share the "Orchestrator" label prefix. All optional: blank keeps the desks' defaults.
