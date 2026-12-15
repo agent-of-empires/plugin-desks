@@ -206,15 +206,16 @@ class Worker:
         self.media.pop(item["key"], None)
         return rec
 
-    def take_answer(self, ev):
-        """The orchestrator read an answer: the card closes into its record, the answer goes into
-        the card's session when it names one, and the conversation shows it. None when the
-        maintainer took it back (Undo) before it was read."""
-        it = self.store.items.get(ev.get("key") or "")
-        a = (it or {}).get("answer")
-        if not a or a.get("n") != ev.get("card"):
-            return None
-        c = it["card"]
+    def answered(self):
+        """The items whose answer the orchestrator has not read, the oldest answer first. The items say
+        so, not the queued events: those only wake it."""
+        return sorted((it for it in self.store.items.values() if it.get("answer") and it.get("card")),
+                      key=lambda it: it["answer"].get("at") or "")
+
+    def take_answer(self, it):
+        """The orchestrator read an item's answer: the card closes into its record, the answer goes
+        into the card's session when it names one, and the conversation shows it."""
+        c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
         sid = c.get("session")

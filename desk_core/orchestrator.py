@@ -244,6 +244,12 @@ def headline(evs):
                       *([n(other, "event")] if other else [])]) or "nothing new"
 
 
+def capped(evs):
+    """The last MAX_EVENTS of them; an answer or a message is never dropped to make room."""
+    drop = {id(e) for e in [e for e in evs if e.get("type") not in URGENT][:-MAX_EVENTS]}
+    return [e for e in evs if id(e) not in drop]
+
+
 class Orchestrator:
     """Drives the orchestrator session. `state` is the store's "orch" dict; `call` sends host
     RPCs; `spawn(argv, done)` runs the aoe CLI and calls done(code, out, err) when it ends."""
@@ -275,7 +281,10 @@ class Orchestrator:
         maintainer), wakes it at once. wake=False: it is read with the next events and asks for
         no message of its own (a set aside, an undo, a closed session)."""
         ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else {})}
-        self.st["events"] = (self.st["events"] + [ev])[-MAX_EVENTS:]
+        evs = self.st["events"]
+        if ev.get("type") == "session_status":  # a session's latest status is the one that counts
+            evs = [e for e in evs if e.get("type") != "session_status" or e.get("session") != ev.get("session")]
+        self.st["events"] = capped([*evs, ev])
         if wake:
             self.wake()
 

@@ -137,7 +137,7 @@ class Harnesses(Case):
         self.w.session_status("S1", "Idle")
         evs = self.w.orch.take()["events"]
         self.assertEqual([(e["type"], e.get("status") or e.get("file")) for e in evs],
-                         [("session_status", "Waiting"), ("session_file", "plan"), ("session_status", "Idle")])
+                         [("session_file", "plan"), ("session_status", "Idle")])  # its latest status only
         brief = (self.w.aoe_dir / "artifacts" / "S1" / "brief.md").read_text()
         for claude_only in ("/rpr", "skill", "--extra-args", "--permission-mode", "Claude"):
             self.assertNotIn(claude_only, brief)

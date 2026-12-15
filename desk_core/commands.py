@@ -53,16 +53,9 @@ def events(w, p):
     """What happened since the last read. Reading an answer closes its card (the maintainer can
     no longer Undo it) and writes it into the session the card names."""
     out = w.orch.take()
-    answers, messages, rest = [], [], []
-    for e in out["events"]:
-        if e.get("type") == "answer":
-            a = w.take_answer(e)
-            if a:
-                answers.append(a)
-        elif e.get("type") == "message":
-            messages.append({k: v for k, v in e.items() if k != "type"})
-        else:
-            rest.append(e)
+    answers = [w.take_answer(it) for it in w.answered()]
+    messages = [{k: v for k, v in e.items() if k != "type"} for e in out["events"] if e.get("type") == "message"]
+    rest = [e for e in out["events"] if e.get("type") not in ("answer", "message")]
     res = {"ok": True, "answers": answers, "messages": messages, "events": rest, "notes": out["notes"],
            **({"changes": out["changes"]} if out["changes"] else {})}
     if answers:
