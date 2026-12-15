@@ -1202,7 +1202,7 @@ class Worker:
                 if it.get("state") not in ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
-                               wake="later")
+                               wake=True if sid in self.store.data["trashed"] else "later")  # one to purge holds disk
 
     def on_lifecycle(self, params):
         sid, kind = params.get("session_id"), params.get("kind")

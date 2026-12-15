@@ -67,6 +67,24 @@ class Quiet(Awake, Case):
         self.assertEqual(len(self.tick(9)), 1)
         self.assertEqual(self.types(), [("session_status", "Idle")])
 
+    def test_a_trashed_session_wakes_it_to_purge_and_a_deleted_one_waits(self):
+        self.listed[:] = [{**s, "trashed": True} if s["id"] == "S1" else s for s in self.listed]
+        self.w.on_lifecycle({"session_id": "S1", "kind": "trashed", "at": "t"})
+        self.assertEqual(len(self.typed()) + len(self.tick()), 1)
+        self.assertEqual(self.types(), [("session_closed", None), ("purge", None)])
+        self.started(sid="S2", key="w1")
+        self.listed[:] = [s for s in self.listed if s["id"] != "S2"]
+        self.calls.clear()
+        self.w.on_lifecycle({"session_id": "S2", "kind": "deleted", "at": "t"})
+        self.assertEqual(self.typed() + self.tick(6), [])
+
+    def test_a_trashed_session_it_forgets_itself_is_no_message(self):
+        self.listed[:] = [{**s, "trashed": True} if s["id"] == "S1" else s for s in self.listed]
+        self.calls.clear()
+        with mock.patch.object(self.w, "session_row", return_value={"id": "S1", "trashed": True}):
+            self.run_("session.forget", session="S1")
+        self.assertEqual(self.typed() + self.tick(6), [])
+
     def test_a_session_it_purged_and_forgot_itself_is_no_event(self):
         self.listed[:] = [s for s in self.listed if s["id"] != "S1"]
         self.w.on_lifecycle({"session_id": "S1", "kind": "deleted", "at": "t"})
