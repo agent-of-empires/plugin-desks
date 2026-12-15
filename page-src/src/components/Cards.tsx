@@ -431,7 +431,8 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   );
 }
 
-/** The open card's ask: the form and Submit, the named buttons, or Send; a reply box always.
+/** The open card's ask: the form and Submit, the named buttons (and, once a reply is typed, a
+ *  button that sends it alone), or Send; a reply box always.
  *  Ctrl+Enter presses the filled button (App.tsx). */
 function Ask({ d, c }: { d: Desk; c: Item }) {
   const { s: st, ro } = d;
@@ -496,6 +497,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
           : bs.length
             ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk))
             : btn("Send", true, "submit", undefined, ok)}
+        {bs.length > 0 && reply.trim() && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
           <p data-replies-left className="m-0 text-[13px] text-text-secondary">
             {edits.msg}

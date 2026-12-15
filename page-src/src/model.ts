@@ -303,7 +303,8 @@ export const names = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0,
 
 /** The `answer` params for a click (a button's label, or none for Submit and Send), or the
  *  message to show instead. Questions: each answered one goes, and every one must have an
- *  answer unless a reply was written. Buttons: the clicked one. Neither: the reply. */
+ *  answer unless a reply was written. Buttons: the clicked one, or the reply alone. Neither: the
+ *  reply. */
 export function answerParams(
   it: Item,
   forms: Record<string, Record<string, FormAnswer>>,
@@ -328,8 +329,8 @@ export function answerParams(
       out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
     }
     if (Object.keys(out).length) params.answers = out;
-  } else if (arr(c.buttons).length) {
-    if (!button || !arr(c.buttons).some((b) => b.label === button)) return { msg: "Pick one of the card's buttons." };
+  } else if (arr(c.buttons).length && (button || !text)) {
+    if (!arr(c.buttons).some((b) => b.label === button)) return { msg: "Pick one of the card's buttons." };
     params.button = button;
   } else if (!text) return { msg: "Write your reply first." };
   if (text) params.text = text;

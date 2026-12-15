@@ -141,7 +141,7 @@ function answer(q) {
     else if (q.card !== c.n) say(q.key, "The card changed since you read it; read it again.");
     else if (c.cut) say(q.key, "Nothing done: the card was cut to fit the page; open the session to read it.");
     else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
-    else if (bs.length && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
+    else if (bs.length && (q.button || !text) && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
     else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
     else
       setItem(q.key, {

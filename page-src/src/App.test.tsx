@@ -369,6 +369,14 @@ describe("the card", () => {
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, button: "Send back", text: "Split step 2 in two." }]);
   });
 
+  it("buttons: a typed reply sends on its own, and nothing typed offers no such button", async () => {
+    const t = await openCard("w2");
+    expect(main().queryByRole("button", { name: "Send reply only" })).toBeNull();
+    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Do step 3 first.");
+    await t.user.click(main().getByRole("button", { name: "Send reply only" }));
+    expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, text: "Do step 3 first." }]);
+  });
+
   it("a body alone: the reply box is the answer, and Send needs words", async () => {
     const t = await openCard("w3");
     const reply = main().getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;
