@@ -28,8 +28,8 @@ class Role:
 
 
 # files any session may write, whatever its role: a reply it drafted (reply.json), a review round's
-# replies (replies.json, one card for them all), each waking the orchestrator at once; and what it
-# posted once the maintainer's answer approved it (posted.json), whose links the desk puts on the feed
+# replies (replies.json, one card for them all), each waking the orchestrator at once; and
+# posted.json, optional, whose links the desk puts on the feed when a session writes it
 POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("posted")]
 
 

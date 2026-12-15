@@ -2,7 +2,6 @@
 shows each editable or skippable, and the answer brings every final text back to the session."""
 import json
 
-from desk_core import card as cards
 from desk_core.state import build
 from tests.base import Case
 
@@ -76,12 +75,14 @@ class Replies(Case):
         self.assertEqual(ev["replies"], a["replies"])
         text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
         self.assertIn("They pressed: Post all", text)
-        self.assertIn("--- Reply 1: PR #12, in the review thread of comment 555 (src/a.py:10): as you drafted it:\n"
+        self.assertIn("The replies on the card, as the maintainer left them:", text)
+        self.assertIn("--- Reply 1: PR #12, in the review thread of comment 555 (src/a.py:10): as drafted:\n"
                       "Fixed in abc1234.\n--- end of reply 1", text)
-        self.assertIn("edited by the maintainer; post this text:\nGood catch, fixed in abc1234.", text)
-        self.assertIn("--- Reply 3: PR #12, as a comment on the PR: SKIPPED by the maintainer; do not post it.", text)
+        self.assertIn("edited by the maintainer:\nGood catch, fixed in abc1234.", text)
+        self.assertIn("--- Reply 3: PR #12, as a comment on the PR: skipped by the maintainer.", text)
         self.assertNotIn("Rebased on main.", text)
-        self.assertTrue(text.rstrip().endswith(cards.POST_RULE))
+        for gone in ("post this text", "do not post it", "post it yourself", "who posts"):
+            self.assertNotIn(gone, text)
         rec = self.item()["history"][-1]
         self.assertEqual((rec["closed"], len(rec["replies"]), rec["answer"]["replies"][1]), ("answered", 3, {"i": 3, "skip": True}))
         self.assertEqual(self.item()["feed"][-1]["text"], "Post all; replies: 1 edited, 1 skipped")

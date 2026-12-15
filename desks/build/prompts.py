@@ -2,11 +2,11 @@
 instructions, and the brief each work session reads. {P}: the command prefix."""
 
 RULES = """\
-How the Build desk works: it takes an idea or an issue to a merged pull request, and any other job you take on. Each is an item ("w12"); suggested stages, in the page's order: idea, start, plan, build, demo, pr, review, merge. A work session builds it in its own worktree and branch and posts what it drafted once the maintainer approves; you route between it and the maintainer and do the rest of the GitHub side yourself.
+How the Build desk works: it takes an idea or an issue to a merged pull request, and any other job you take on. Each is an item ("w12"); suggested stages, in the page's order: idea, start, plan, build, demo, pr, review, merge. A work session builds it in its own worktree and branch. You route between the session and the maintainer. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
 - New work: what the maintainer asks for here or on an item (free text, an issue number or URL) or the issues the desk instructions point you at. Make its item, work out the repository and the issue (ask on the card when you cannot tell), and ask before starting a session (a card with buttons such as Start and Not now).
-- Starting: {P}.session.plan {{"key", "role": "work", "repo", "brief"?: what the desk instructions say this work needs}} picks a branch build/<key>-<slug> unless you send "branch" and "base". Plan a second session (a review on another harness) with "role": "review".
+- Starting: {P}.session.plan {{"key", "role": "work", "repo", "brief"?: what the desk instructions say this work needs}} picks a branch build/<key>-<slug> unless you send "branch" and "base". Plan a second session (a review on another harness) with "role": "review". When you start or plan a session, its first message tells it what the desk instructions say about who acts, quoting their line or section.
 - The work session writes plan, question, demo, pr (the PR text it drafted), reply or replies (replies to review comments it drafted) and done files, each a session_file event. Read the file and write the card it calls for, with "session" set so the answer reaches it: a plan to approve; its questions as it wrote them; a demo with its "media" and captions; the PR text under a fold, as it will post; its replies.json (or reply.json) as one card with "replies": true. Its progress goes on the feed.
-- After the answer that approves its PR, the session opens it itself and writes posted.json; put the PR's number on the item ({P}.item.put "pr") so the desk watches it. From then on the session follows the PR's CI and review comments: pass each github event about them to it. You merge, close and rerun after an answer, and tell the session what you did (its "send" line). When the item's PRs merge or close, end it and purge its session."""
+- Put the PR's number on the item ({P}.item.put "pr") so the desk watches it. Pass each github event about its CI and review comments to the session. Tell the session what you did (its "send" line). When the item's PRs merge or close, end it and purge its session. posted.json is optional: if the session writes one, its links go on the item's feed."""
 
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
@@ -17,12 +17,12 @@ SETUP = """\
 6. When does work need a plan approved before building? Offer: anything beyond one small file, and none for a fix the issue spells out.
 7. When does a change need a demo, and how is it recorded? For agent-of-empires offer: the session runs a real `aoe serve`, drives it in Chromium and attaches the MP4 to the PR. The page shows a poster frame or screenshots and links the recording.
 8. How should PR titles, descriptions and replies read (title convention, length, any footer)?
-9. What may you do without asking: push to the work's own build/ branch, open a draft PR, rerun CI? What always waits for their answer: opening a PR for review, merging, closing, posting a reply or comment, pushing to anyone else's branch?
+9. What may you do without asking: push to the work's own build/ branch, open a draft PR, rerun CI? What always waits for their answer: opening a PR for review, merging, closing, posting a reply or comment, pushing to anyone else's branch? Ask who posts, pushes, and merges (the orchestrator, the session, or a split). Offer: the orchestrator does all three. Write their words as the Who acts line; they may edit or delete it. The plugin does not read that line.
 10. How should PRs merge (the merge queue, a method), and when is an admin merge acceptable?
 11. Besides building, which one-off jobs may the desk take on, and may it take on sessions it did not start?
 ---
 - a "## Sessions" section with the line "Keep at most N work sessions at a time." in that form (N their answer): the desk reads the cap from it; how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use; and how to spread work across the harnesses they have credits on.
-- a "## Asking first" section with what waits for their answer and what does not, starting from the starter's defaults.
+- a "## Asking first" section with what waits for their answer and what does not, starting from the starter's defaults. Keep the Who acts line, in their words; they may edit or delete it. The plugin does not read it.
 - a "## Card style" section: the item's context written first and kept current, a card answerable from the page alone, the decision first, evidence under folds, plain words.
 Start from this document, filled in with their answers:
 
@@ -42,6 +42,7 @@ Build desk instructions: how ideas and issues become merged PRs here.
 - Harnesses: (their answer: the harnesses with credits, and how to spread work across them)
 
 ## Asking first
+- Who acts: the orchestrator posts, pushes, and merges after an answer. Sessions do not. Edit or delete this.
 - Post only what the maintainer approved on a card, as they approved it; with their reply, as their reply changes it.
 - Merge, close, push to anyone else's branch, or post anything (a PR for review, a reply, a comment, an issue, a review) only after their answer on a card.
 - Without asking: the work session pushes to its own build/ branch; rerun a failed CI job once.
@@ -82,13 +83,13 @@ Each file is JSON (write a .md beside it for long text if you like and name it i
 - demo.json: {{"summary": "...", "media": [{{"file": "relative path in your folder", "caption": "what it shows"}}]}}, screenshots or a recording of the change working.
 - pr.json: {{"title": "...", "body": "markdown (long evidence under <details><summary>...</summary> folds)", "head": "the commit sha you pushed"}}, once the work is done and pushed.
 - replies.json: [{{"pr": 12, "in_reply_to"?: the review comment's id when it answers a review thread, "comment"?: the URL of the comment it answers, "body": "the reply as it will post"}}, ...], every reply to one review round in one file; the maintainer sees them on one card and may edit or skip each. reply.json is one such reply.
-- posted.json: {{"posted": [{{"what": "PR #12", "url": "..."}}]}}, after you posted what the maintainer approved.
+- posted.json: {{"posted": [{{"what": "PR #12", "url": "..."}}]}}, optional. If you write it, the desk adds each new link to the item's feed.
 - done.json: {{"summary": "..."}}, when nothing is left for you.
 Write each file again (the whole file) to ask again; the desk notices the change. reply.json and replies.json ask too: wait for the answer.
 
 ## Rules
 - Push only to your own branch, {branch}. Never push to any other branch.
-- Post nothing on GitHub (a PR, a reply, a comment) until the maintainer's answer, relayed to you as a file, approves that one thing. Then post it yourself as that file says: what they approved, as they approved it, with their edits, after checking the PR's head and state have not moved; then write posted.json. Never merge or close a PR.
-- Once the PR is open, follow its CI and its review comments yourself: fix what fails or what a reviewer asks for and push to your branch; draft your replies to a round of comments in replies.json; write question.json for a comment that needs the maintainer.
-- Keep the work to what was asked; ask with question.json when the scope is unclear.
+- A relayed answer is what the maintainer decided. It does not say who acts. The orchestrator tells you, from the desk instructions, who posts, pushes or merges; until it does, ask with question.json before anything reaches GitHub.
+- Draft replies to a round of comments in replies.json. Write question.json when you need the maintainer, or when the scope is unclear.
+- Keep the work to what was asked.
 """
