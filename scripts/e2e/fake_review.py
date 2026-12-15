@@ -77,7 +77,7 @@ def events():
     if load(CONTROL).get("hold"):
         log("hold: no events read this turn")
         return {}
-    return desk("review.events")
+    return fc.read_events("review.events")
 
 
 # ---- one turn ---------------------------------------------------------------------------
@@ -106,6 +106,8 @@ def handle(out):
         if ev.get("type") == "purge":
             run(shlex.split(ev["run"]))
             desk("review.session.forget", {"session": ev["session"]})
+        elif ev.get("type") == "relay_failed":
+            desk("review.item.update", {"key": ev["key"], "card": ev["card"], "text": f"Your answer did not reach the session: {ev['why']}"})
         elif ev.get("type") == "session_file" and ev.get("file") == "result":
             reviewed(ev)
         elif ev.get("type") == "session_file" and ev.get("file") == "posted" and ev.get("posted"):
@@ -249,9 +251,6 @@ def report_end(key, n, text, why):
 def session_posts(key, n, it, what, note, a):
     """This fake, standing in for the review session: re-check the head the card showed, post the
     review as approved with the reply, and write posted.json. The relay did not tell it to."""
-    if not a.get("relayed"):
-        desk("review.item.update", {"key": key, "card": n, "text": f"Your answer did not reach the session: {a.get('relay')}"})
-        return
     with open(it["result"]) as f:
         res = json.load(f)
     folder = os.path.dirname(it["result"])
@@ -281,9 +280,6 @@ def posted(ev):
 def redraft(m, key, n, it, note, a):
     """Change it: the desk wrote the answer into the session's folder; the session redrafts and
     rewrites its result.json, which comes back as the next card."""
-    if not a.get("relayed"):
-        desk("review.item.update", {"key": key, "card": n, "text": f"Your reply did not reach the session: {a.get('relay')}"})
-        return
     it["redrafts"] = it.get("redrafts", 0) + 1
     keep(m)
     desk("review.item.update", {"key": key, "card": n, "text": "Sent your reply to the review session; it is redrafting."})

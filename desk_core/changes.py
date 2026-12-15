@@ -26,6 +26,11 @@ CHANGES = [
     (6, """\
 - Parked: {P}.item.put {"key", "parked": true} puts that item in the page's Parked group, after In progress and before Done, folded, and out of the in-progress count. {"parked": false} takes it out. Its stage stays. An open card still shows in Needs you.
 - An open PR's watch, on {P}.state and on the item's PR line, names each reviewer's latest deciding review: who, when, and which commit, whether the head has moved since that commit, and whether you have posted since. A comment is not a deciding review, and a bot's comment is not one.""", None),
+    (7, """\
+- {P}.events replies carry a "batch" number and are kept until you acknowledge them. From now on run {P}.events {"ack": the "batch" of your last events reply}. {} still works: it gives what your last reply held once more.
+- "again": true marks what an earlier reply held. Skip it if you handled it; a card's record in {P}.state {"key"} has your reports.
+- An answer no longer says "relayed": it goes to the card's session right after your read, and a relay_failed event ("card", "session", "why") says when it did not arrive.
+- Purge events say what to purge as things stand, in each reply until it is done; run only the latest reply's lines. A session_restored event means the maintainer took a session back from the trash: do not purge it.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

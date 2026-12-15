@@ -109,6 +109,10 @@ class Case(unittest.TestCase):
     def events(self):
         return self.w.orch.take()
 
+    def read(self):
+        """The events command as the brief says it: the last reply acknowledged."""
+        return self.run_("events", ack=self.w.store.data["orch"]["batch"])
+
     def write_file(self, name, body, sid="S1"):
         d = self.w.aoe_dir / "artifacts" / sid
         d.mkdir(parents=True, exist_ok=True)

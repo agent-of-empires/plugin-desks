@@ -30,7 +30,8 @@ def empty():
         "items": {},      # key -> item (docs/framework.md "Items and cards")
         "nextId": 1,      # the next item number
         "sessions": {},   # session id -> a session the desk started and tracks
-        "trashed": {},    # sessions in aoe's trash, kept (and counted) until purged
+        "trashed": {},    # sessions in aoe's trash, their records kept (and counted) until purged or restored
+        "relays": [],     # answers read and not yet in their card's session: {session, key, card, text}
         "orch": None,     # the orchestrator's state (orchestrator.empty_state)
         "status": {"lastPass": None},
         "focus": None,

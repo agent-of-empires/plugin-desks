@@ -138,7 +138,7 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 | Command | What it does |
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
-| `build.events` | What happened since the last read: `answers`, `messages`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Reading an answer closes its card and writes it into the card's session. |
+| `build.events` | What is new: `answers`, `messages`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory. |
 | `build.item.put` | Make or change an item: title, links, stage, note, context. |

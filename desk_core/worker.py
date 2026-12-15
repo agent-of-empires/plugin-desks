@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, media, rules, stall, watch
+from . import commands, folder as folders, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config,
                      aoe_app_dir, aoe_bin, aoe_profile, orch_settings, repo_from_remote)
@@ -206,24 +206,23 @@ class Worker:
         self.media.pop(item["key"], None)
         return rec
 
-    def take_answer(self, ev):
-        """The orchestrator read an answer: the card closes into its record, the answer goes into
-        the card's session when it names one, and the conversation shows it. None when the
-        maintainer took it back (Undo) before it was read."""
-        it = self.store.items.get(ev.get("key") or "")
-        a = (it or {}).get("answer")
-        if not a or a.get("n") != ev.get("card"):
-            return None
-        c = it["card"]
+    def answered(self):
+        """The items whose answer the orchestrator has not read, the oldest answer first. The items say
+        so, not the queued events: those only wake it."""
+        return sorted((it for it in self.store.items.values() if it.get("answer") and it.get("card")),
+                      key=lambda it: it["answer"].get("at") or "")
+
+    def take_answer(self, it):
+        """The orchestrator read an item's answer: the card closes into its record, the answer waits to
+        go into the card's session when it names one (relay), and the conversation shows it."""
+        c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
         sid = c.get("session")
         if sid:
-            out["session"] = sid
-            try:
-                out["relayed"] = self.tell(sid, cards.session_text(c, a), f"card-{a['n']}")
-            except CommandError as e:
-                out["relay"] = f"not written into the session: {e}; tell it yourself"
+            out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
+                                              "text": cards.session_text(c, a)})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
         line = cards.summary(a)
         if a.get("text") and not line.startswith("Reply: "):
@@ -232,15 +231,35 @@ class Worker:
         it["lastFeed"] = iso(now())
         return out
 
+    def relay_soon(self):
+        """The waiting answers into their sessions, after the reply that gave them: a session can be
+        slow to take one."""
+        if self.threaded:
+            self.jobs.put(("__relay__", {"desk": self.desk.id}))
+        else:
+            self.relay()
+
+    def relay(self):
+        """Each waiting answer into its card's session. One that does not arrive is an event; one a
+        restart or a failed save left waiting goes at the next tick."""
+        waiting = self.store.data["relays"]
+        while waiting:
+            self.save()  # the answer is read for good before its session hears of it
+            r = waiting[0]
+            try:
+                self.tell(r["session"], r["text"], f"card-{r['card']}")
+            except Exception as e:  # whatever went wrong, the orchestrator can still tell it
+                self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
+                            "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
+            waiting.pop(0)
+
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
         if item.get("card"):
             self.close_card(item, "ended")
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
         for s in self.item_sessions(item):
-            sid = s["session"]
-            self.event({"type": "purge", "key": item["key"], "session": sid, "run": self.purge_cmd(sid),
-                        "why": f"the work {state}: purge its session"}, wake=False)
+            s.pop("restored", None)
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -249,11 +268,10 @@ class Worker:
         folder = self.session_dir(sid)
         if not s or folder is None:
             raise CommandError("the card's session is not one the desk tracks")
-        n = len(list((folder / "answers").glob("*.md"))) + 1 if (folder / "answers").is_dir() else 1
+        n = sum(f.endswith(".md") for f in folders.names(folder, "answers")) + 1
         path = folder / "answers" / f"{n}-{tag}.md"
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text.rstrip() + "\n")
+            folders.write(folder, f"answers/{path.name}", (text.rstrip() + "\n").encode())
         except OSError as e:
             raise CommandError(f"could not write the answer file: {e}") from None
         inside = f"/aoe/artifacts/answers/{path.name}" if s.get("sandbox") else str(path)
@@ -266,14 +284,13 @@ class Worker:
                 if re.search(r"not found|no session|trash|archived", why, re.I):
                     raise CommandError(f"the session can't take it ({why})")
                 raise CommandError(f"aoe send did not take it ({why})")
-            return str(path)
+            return
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": message})
         except HostError as e:
             if e.kind in ("session_not_found", "session_trashed", "session_archived", "ignored"):
                 raise CommandError(f"the session can't take it ({e.kind})") from None
             raise CommandError(f"the session did not take the message ({e.kind or e.message})") from None
-        return str(path)
 
     def session_guard(self):
         """Refused when no session may start: paused, the cap, the disk floor, the quota floor."""
@@ -410,6 +427,10 @@ class Worker:
             self.push()
         elif method == "__refresh__":
             self.refresh(force=True)
+        elif method == "__relay__":
+            self.relay()
+            self.save()
+            self.push()
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "folds.set":
@@ -446,6 +467,8 @@ class Worker:
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
         log(f"aoe profile: {self.cfg['profile'] or 'default'}; aoe CLI: {self.cfg['aoe']}")
+        # purges were queued events once: to_purge says now which still hold
+        o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
@@ -764,6 +787,7 @@ class Worker:
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
+        self.relay()
         self.watch_files()
         watch.tick(self)
         self.orch.ensure()
@@ -784,7 +808,7 @@ class Worker:
             for f in role.watched:
                 path = folder / f"{f.name}.json"
                 try:
-                    at = os.path.getmtime(path)
+                    at = folders.stat(folder, path.name).st_mtime
                 except OSError:
                     continue
                 if s["files"].get(f.name) == at:
@@ -792,14 +816,14 @@ class Worker:
                 s["files"][f.name] = at
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, path)
+                    ev["posted"] = self.posted(sid, s, folder)
                 self.event(ev, urgent=f.urgent)
 
-    def posted(self, sid, s, path):
+    def posted(self, sid, s, folder):
         """Links from an optional posted.json: each new one goes on its item's feed, as a report
         on the latest answered card relayed to that session."""
         try:
-            got = json.loads(path.read_text())
+            got = folders.read_json(folder, "posted.json")
         except (OSError, ValueError):
             return []
         rows = got.get("posted") if isinstance(got, dict) else got
@@ -977,8 +1001,16 @@ class Worker:
         return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
-        return [{"id": sid, "key": t.get("key"), "since": t.get("at"), "run": self.purge_cmd(sid)}
-                for sid, t in self.store.data["trashed"].items()]
+        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, and those
+        of an item that ended, unless the maintainer took the session back from the trash since."""
+        out = [(sid, t, t.get("at"), "in aoe's trash, its container still holds the disk")
+               for sid, t in self.store.data["trashed"].items()]
+        for sid, s in self.store.data["sessions"].items():
+            it = self.store.items.get(s.get("key")) or {"state": "done"}  # an ended item goes after a while
+            if it.get("state") in ENDED and not s.get("restored"):
+                out.append((sid, s, it.get("closedAt"), "its work ended"))
+        return [{"id": sid, "key": s.get("key"), "since": at, "run": self.purge_cmd(sid), "why": why}
+                for sid, s, at, why in out]
 
     def disk_free_gb(self):
         return self.host.disk_free_gb()  # one disk for every desk
@@ -1120,8 +1152,11 @@ class Worker:
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"]]:
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
-        for sid in [sid for sid in data["trashed"] if sid not in in_trash and sid not in live]:
-            del data["trashed"][sid]  # purged: it stops counting
+        for sid in [sid for sid in data["trashed"] if sid not in in_trash]:
+            if sid in live:
+                self.restored(sid)
+            else:
+                del data["trashed"][sid]  # purged: it stops counting
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
             self.orch.gone("missing from sessions.list")
         elif o["session"] and "archived" in self.parked.get(o["session"], []):
@@ -1142,19 +1177,33 @@ class Worker:
             self.orch_status(row["status"])
 
     def gone(self, sid, how, trashed=False):
-        """A session left aoe's listing or its trash. A trashed one is kept in "trashed" until
-        purged: its container still holds the disk, so it counts and state lists it to purge."""
+        """A session left aoe's listing or its trash. A trashed one is kept in "trashed", its record
+        whole, until purged or restored: its container still holds the disk, so it counts and
+        to_purge lists it."""
         s = self.store.data["sessions"].pop(sid, None)
         trash = self.store.data["trashed"]
         if trashed and s:
-            trash[sid] = {"at": iso(now()), "key": s.get("key"), "title": s.get("title") or "",
-                          **({"profile": s["profile"]} if s.get("profile") else {}),
-                          **({"worktree": True} if s.get("worktree") else {})}
-            self.event({"type": "purge", "session": sid, "key": s.get("key"), "run": self.purge_cmd(sid),
-                        "why": "in aoe's trash, its container still holds the disk"}, wake=False)
+            trash[sid] = {**s, "at": iso(now())}
         elif not trashed:
             trash.pop(sid, None)
         self.items_lose(sid, how)
+
+    def restored(self, sid):
+        """A session back from aoe's trash: tracked as it was, and not one to purge."""
+        t = self.store.data["trashed"].pop(sid, None)
+        if t is None:
+            return
+        ev = {"type": "session_restored", "key": t.get("key"), "session": sid}
+        if not t.get("session"):  # trashed before the desk kept the whole record
+            self.event({**ev, "why": "back from the trash and not tracked: attach it again if its work goes on"})
+            return
+        del t["at"]
+        self.store.data["sessions"][sid] = {**t, "restored": True}
+        it = self.store.items.get(t.get("key"))
+        if it and not it.get("session"):
+            it.update({"session": sid, "updatedAt": stamp()})
+            it.pop("sessionGone", None)
+        self.event({**ev, "why": "back from the trash and tracked again"})
 
     def items_lose(self, sid, how, only=None):
         """The items a gone session worked on: another session on the item takes its place, else
@@ -1185,7 +1234,9 @@ class Worker:
                 self.push()
             return
         if kind == "restored":
-            self.store.data["trashed"].pop(sid, None)
+            self.restored(sid)
+            self.save()
+            self.push()
             return
         if kind not in ("deleted", "trashed"):
             return

@@ -44,14 +44,13 @@ class OtherProfile(Case):
         self.write_file("plan", {"summary": "s", "plan": "p"})
         self.run_("card.put", key="w1", body="b", session="S1", questions=[PLAN_Q])
         self.answer(**answers("Approve plan"))
-        (a,) = self.run_("events")["answers"]
-        self.assertTrue(a["relayed"].endswith("answers/1-card-1.md"), a)
+        self.run_("events")
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S1"])
         self.assertIn("/aoe/artifacts/answers/1-card-1.md", send[4])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "S1"])
         self.w.end(self.item(), "dropped", "Dropped.")
-        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
+        (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
         self.assertEqual(ev["run"], "aoe -p aoe remove --purge --delete-worktree S1")
         # trashed there: still counted, and its purge line keeps the profile
         self.aoe["aoe"][0]["state"] = "trashed"
@@ -137,7 +136,7 @@ class Harnesses(Case):
         self.w.session_status("S1", "Idle")
         evs = self.w.orch.take()["events"]
         self.assertEqual([(e["type"], e.get("status") or e.get("file")) for e in evs],
-                         [("session_status", "Waiting"), ("session_file", "plan"), ("session_status", "Idle")])
+                         [("session_file", "plan"), ("session_status", "Idle")])  # its latest status only
         brief = (self.w.aoe_dir / "artifacts" / "S1" / "brief.md").read_text()
         for claude_only in ("/rpr", "skill", "--extra-args", "--permission-mode", "Claude"):
             self.assertNotIn(claude_only, brief)
@@ -166,7 +165,7 @@ class Harnesses(Case):
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.item()["card"]["session"], "S2")
         self.answer(**answers("Yes"))
-        self.assertIn("relayed", self.run_("events")["answers"][0])
+        self.assertEqual(self.run_("events")["answers"][0]["session"], "S2")
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S2"])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] in ("S1", "S2")])
@@ -175,7 +174,7 @@ class Harnesses(Case):
                                                                 questions=QS)["error"])
         # the work's end purges both, each in its own profile
         self.w.end(self.item(), "dropped", "Dropped.")
-        runs = sorted(e["run"] for e in self.w.store.data["orch"]["events"] if e["type"] == "purge")
+        runs = sorted(e["run"] for e in self.run_("events")["events"] if e["type"] == "purge")
         self.assertEqual(runs, ["aoe -p aoe remove --purge S2",  # taken on: aoe made it no worktree
                                 "aoe remove --purge --delete-worktree S1"])
 

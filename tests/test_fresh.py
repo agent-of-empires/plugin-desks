@@ -37,7 +37,7 @@ class Changelog(Desk):
         out = commands.run(self.w, "build.events", {})
         self.assertEqual(out["changes"], [{"version": 4, "text": "- Four: build.orch.handover."}])
         self.assertEqual(self.o["briefVersion"], 4)
-        self.assertNotIn("changes", commands.run(self.w, "build.events", {}))
+        self.assertNotIn("changes", commands.run(self.w, "build.events", {"ack": out["batch"]}))
 
     def test_a_session_from_before_versions_counts_as_version_1(self):
         upgraded(self, None)

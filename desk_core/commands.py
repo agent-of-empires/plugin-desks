@@ -6,11 +6,12 @@ is a result with ok false and the reason, since aoe drops the text of an error r
 arrange the desk: items, cards, feeds and sessions. None of them writes to GitHub; the
 orchestrator does that with its own gh."""
 import re
+import secrets
 import shlex
-import shutil
 
 from . import card as cards
 from . import changes
+from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
@@ -50,26 +51,32 @@ def brief(w, p):
 
 
 def events(w, p):
-    """What happened since the last read. Reading an answer closes its card (the maintainer can
-    no longer Undo it) and writes it into the session the card names."""
+    """What happened since the batch it acknowledges ("ack"), and what it has not acknowledged, so a
+    reply that got lost is given again. Reading an answer closes its card (the maintainer can no
+    longer Undo it); it goes into the session the card names after this reply."""
+    ack = p.get("ack")
+    if ack is not None:
+        if not re.fullmatch(r"\d{1,12}", str(ack)) or int(ack) > w.orch.st["batch"]:
+            raise CommandError('ack: the "batch" number of the last events reply you got, or leave it out to get '
+                               "that reply once more")
+        ack = int(ack)
+    w.orch.acknowledge(ack)
     out = w.orch.take()
-    answers, messages, rest = [], [], []
-    for e in out["events"]:
-        if e.get("type") == "answer":
-            a = w.take_answer(e)
-            if a:
-                answers.append(a)
-        elif e.get("type") == "message":
-            messages.append({k: v for k, v in e.items() if k != "type"})
-        else:
-            rest.append(e)
-    res = {"ok": True, "answers": answers, "messages": messages, "events": rest, "notes": out["notes"],
-           **({"changes": out["changes"]} if out["changes"] else {})}
-    if answers:
+    answers = [w.take_answer(it) for it in w.answered()]
+    messages = [{k: v for k, v in e.items() if k != "type"} for e in out["events"] if e.get("type") == "message"]
+    rest = [e for e in out["events"] if e.get("type") not in ("answer", "message")]
+    res = {"ok": True, **w.orch.deliver({"answers": answers, "messages": messages, "events": rest,
+                                         "notes": out["notes"], "changes": out["changes"]})}
+    res["events"] += [{"type": "purge", "key": x["key"], "session": x["id"], "run": x["run"], "why": x["why"]}
+                      for x in w.to_purge()]  # as things stand now, not kept with the batch
+    if not res["changes"]:
+        del res["changes"]
+    if res["answers"]:
         res["note"] = ("carry out each answer yourself as it and the desk instructions say, after re-checking what "
                        "it depends on; then report what you did with item.update {key, card, text}")
-    if any(e.get("type") == "rules_changed" for e in rest):
+    if any(e.get("type") == "rules_changed" for e in res["events"]):
         res["instructions"] = w.cfg["desk_instructions"]
+    w.relay_soon()
     return res
 
 
@@ -434,7 +441,10 @@ def session_plan(w, p):
         files=", ".join(f.name + ".json" for f in role.watched),
         extra=f"\nFrom the orchestrator:\n{extra}\n" if extra else "") if role.brief else extra
     title = clip(str(p.get("title") or f"{item['key']}: {item.get('title') or branch or role.name}"), 80)
-    plan = w.start_plan(item, role.name, title, project, text, f"{role.name}-{item['key']}", branch, base, opts)
+    # its own for each plan, so a later plan never changes the job of an earlier one; a key from
+    # before ("owner/repo#12") is no file name
+    brief_id = f"{role.name}-{SLUG.sub('-', item['key'].lower()).strip('-')[:60]}-{secrets.token_hex(4)}"
+    plan = w.start_plan(item, role.name, title, project, text, brief_id, branch, base, opts)
     item.update({**({"branch": branch} if branch else {}), **({"base": base} if base else {}),
                  **({"repo": repo} if repo else {})})
     return {"ok": True, "plan": plan,
@@ -487,10 +497,11 @@ def attach(w, p):
     try:
         d.mkdir(parents=True, exist_ok=True)
         if slug:
-            shutil.copyfile(src, d / "brief.md")
+            folders.write(d, "brief.md", src.read_bytes())
     except OSError as e:
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     sandbox = p.get("sandbox") is True
+    w.store.data["trashed"].pop(sid, None)  # aoe lists it live: it came back from the trash
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
                                      "created": w.iso_now(), "state": "running", "sandbox": sandbox, "files": {},
                                      "worktree": aoe_worktree(row),

@@ -3,9 +3,9 @@
 1 to 4, each pick-one or pick-several, every one with an Other answer) or plain buttons it names,
 or neither; the page always adds a reply box. Code checks the shape only and attaches no meaning
 to any option or button: an answer goes to the orchestrator as it was given."""
-import json
 import re
 
+from . import folder as folders
 from .errors import CommandError
 
 BODY_MAX = 2000  # characters of the stored body
@@ -95,8 +95,7 @@ def media(folder, picks):
     out, warnings = [], []
     for x in picks:
         f = str((x.get("file") if isinstance(x, dict) else x) or "").strip()
-        if folder is None or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", f) or ".." in f.split("/") \
-                or not (folder / f).is_file():
+        if folder is None or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", f) or not folders.is_file(folder, f):
             warnings.append(f"media: {f[:120]!r} is not a file in the session's folder; left out")
             continue
         cap = one_line(x.get("caption"), 200, "media caption") if isinstance(x, dict) else ""
@@ -152,19 +151,17 @@ def replies(folder):
     comment?: the comment it answers (an id or its URL), path?, line?, body}."""
     if folder is None:
         raise CommandError("replies: the card's session has no folder the desk can read")
-    path = folder / "replies.json"
-    if not path.is_file():
-        path = folder / "reply.json"
-    if not path.is_file():
+    name = next((n for n in ("replies.json", "reply.json") if folders.is_file(folder, n)), None)
+    if not name:
         raise CommandError("replies: the session wrote no replies.json (or reply.json) in its folder")
     try:
-        got = json.loads(path.read_text())
+        got = folders.read_json(folder, name)
     except (OSError, ValueError) as e:
-        raise CommandError(f"replies: {path.name} is not JSON ({str(e)[:120]}); ask the session to write it again") from None
+        raise CommandError(f"replies: {name} is not JSON ({str(e)[:120]}); ask the session to write it again") from None
     if isinstance(got, dict):
         got = got["replies"] if isinstance(got.get("replies"), list) else [got]
     if not isinstance(got, list) or not 1 <= len(got) <= REPLIES_MAX:
-        raise CommandError(f"replies: {path.name} holds 1 to {REPLIES_MAX} replies; put the rest on a later card")
+        raise CommandError(f"replies: {name} holds 1 to {REPLIES_MAX} replies; put the rest on a later card")
     out, total = [], 0
     for i, r in enumerate(got, 1):
         if not isinstance(r, dict):

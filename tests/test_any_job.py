@@ -94,7 +94,7 @@ class Adopt(Case):
         (ev,) = self.events()["events"]
         self.assertEqual((ev["type"], ev["key"], ev["session"], ev["file"]), ("session_file", "w1", "A1", "result"))
         self.w.end(self.item(), "done", "Released.")
-        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "purge"]
+        (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
         self.assertTrue(ev["run"].startswith("aoe -p other remove --purge"), ev["run"])
 
     def test_with_a_title_it_makes_the_item(self):
@@ -135,6 +135,36 @@ class Adopt(Case):
         a1 = next(x for x in by["mytool"]["sessions"] if x["id"] == "A1")
         self.assertEqual((a1["key"], a1["profile"], a1["status"]), ("w1", "other", "Running"))
         self.assertTrue(a1["since"])
+
+
+class Briefs(Case):
+    """Each plan has a brief of its own, and an attach gives the session that plan's job."""
+
+    def attach(self, plan, sid):
+        self.listed.append({"id": sid, "title": sid, "tool": "claude", "status": "Running"})
+        out = self.run_("session.attach", **{**plan["attach"], "session": sid})
+        self.assertTrue(out.get("ok"), out)
+        return (self.w.aoe_dir / "artifacts" / sid / "brief.md").read_text()
+
+    def test_two_plans_for_one_role_on_one_item_keep_their_jobs(self):
+        key = self.work_item()
+        a, b = (self.run_("session.plan", key=key, role="review", brief=f"JOB {x}")["plan"] for x in "AB")
+        self.assertEqual((self.attach(a, "S1"), self.attach(b, "S2")), ("JOB A", "JOB B"))
+
+    def test_an_item_with_an_old_key_keeps_it_and_its_plan_attaches(self):
+        it = self.w.store.items.pop(self.work_item())
+        for key in ("acme/widgets#12", "Acme/Widgets.js#12"):
+            self.w.store.items[key] = {**it, "key": key}
+            plan = self.run_("session.plan", key=key, role="review", brief="JOB")["plan"]
+            self.assertEqual(plan["attach"]["key"], key)
+            self.assertEqual(self.attach(plan, f"S{len(self.listed)}"), "JOB")
+
+    def test_a_plan_made_before_the_update_still_attaches(self):
+        key = self.work_item()
+        briefs = self.w.store.path.parent / "briefs"
+        briefs.mkdir(exist_ok=True)
+        (briefs / "work-w1.md").write_text("JOB")  # as 1fd8dee named it
+        self.assertEqual(self.attach({"attach": {"key": key, "role": "work", "brief": "work-w1"}}, "S1"), "JOB")
 
 
 if __name__ == "__main__":

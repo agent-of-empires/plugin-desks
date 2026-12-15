@@ -47,6 +47,7 @@ Build desk instructions for the e2e rig.
 """
 seen = []
 busy = False
+batch = 0  # of the last events reply
 LOG, EVENTS = "orchestrator.log", "orch-events.jsonl"  # fake_review.py writes its own
 
 
@@ -103,6 +104,14 @@ def desk(name, params=None):
         return {"ok": False, "error": err.strip() or out.strip()}
 
 
+def read_events(name):
+    """What is new, the last reply acknowledged, as the brief says."""
+    global batch
+    out = desk(name, {"ack": batch} if batch else {})
+    batch = out.get("batch", batch)
+    return out
+
+
 def gh(*args, body=None):
     argv = ["gh", "api", *args] + (["--input", "-"] if body is not None else [])
     show(f"⏺ Bash(gh api {' '.join(args)[:60]})")
@@ -149,7 +158,7 @@ def turn(text):
         desk("build.instructions.put", {"text": INSTRUCTIONS, "why": "Set up with the maintainer"})
         return
     for _ in range(3):  # what came in during the turn too, before going idle
-        out = desk("build.events")
+        out = read_events("build.events")
         if not (out.get("events") or out.get("answers") or out.get("messages")):
             return
         handle(out)
@@ -294,7 +303,7 @@ def merge(key, n, it):
         return
     desk("build.item.update", {"key": key, "card": n, "text": f"Merged PR #{it['pr']}."})
     desk("build.item.end", {"key": key, "as": "done", "why": f"Merged PR #{it['pr']}."})
-    handle(desk("build.events"))  # its purge event
+    handle(read_events("build.events"))  # its purge event
 
 
 # ---- the terminal ------------------------------------------------------------------------

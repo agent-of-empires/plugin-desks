@@ -30,9 +30,8 @@ class Posting(Case):
                         buttons=["Post as drafted", "Hold"], rec="Post as drafted")
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.answer(button="Post as drafted", text="Ship the wording."), "")
-        (a,) = self.run_("events")["answers"]
+        self.run_("events")
         text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
-        self.assertTrue(a["relayed"].endswith("1-card-1.md"))
         for want in ("They pressed: Post as drafted", "The card said:\nOpen the PR as drafted?",
                      "Their reply, verbatim (it is their instruction):\nShip the wording."):
             self.assertIn(want, text)
@@ -131,7 +130,6 @@ class Posting(Case):
         self.assertIn("The relay is the answer only", v5)
         self.assertNotIn("post it yourself", v5)
         self.assertNotIn("the session posts itself", v5)
-        self.assertEqual(changes.VERSION, 6)
         (v6, desks) = [(t, d) for v, t, d in changes.CHANGES if v == 6][0]
         self.assertIsNone(desks)
         self.assertIn("Parked group", v6)

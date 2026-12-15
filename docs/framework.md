@@ -25,7 +25,8 @@ the home pane its count across desks.
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-events and notes are capped. Its own GitHub reads are who is signed in and the quota left,
+notes and events are capped, but an answer or a message is never dropped, and of a session's
+statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), and the GitHub watch below.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
@@ -56,7 +57,8 @@ the maintainer archives or removes by hand is replaced the same way. The page se
 as `{state: handover | starting, at}`.
 
 **Sessions.** `<prefix>.session.plan` holds what the desk owns of a start (the item, project,
-title, branch and base, the brief filled from the role's template, the attach params) and an
+title, branch and base, the brief filled from the role's template in a file of this plan's own, the
+attach params) and an
 example `aoe add` marked as a suggestion: how a session starts (profile, sandbox, harness,
 model, any flag) is the orchestrator's choice, from the desk instructions. The attach names the
 session's profile, sandbox and tool; the desk checks aoe lists it there, stores them on the
@@ -68,14 +70,18 @@ no brief, for an item or a new one (role `job`, files `question` and `result`); 
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
-status changes are `session_status` events. Every role also has the posting files
+status changes are `session_status` events. The worker reads and writes in that folder only through
+`desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
+on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a
 report on the latest answered card relayed to that session. Limits on every plan: the session cap the
 instructions name, the 40 GB disk floor, the GitHub quota floor (1,500 requests), and Pause. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
-profile; `<prefix>.state` lists them by tool (`byTool`). A trashed session is a purge event;
+profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+order: the sessions in aoe's trash and those of an item that ended. One restored from the trash is
+tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
@@ -148,12 +154,19 @@ only the replies the maintainer edited or skipped (an emptied one is refused); t
 drafted. It is kept on the item (`answered`) with an urgent
 `answer` event; `undo` takes it back, and its event, until the orchestrator reads it.
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
-picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, writes the
-answer into the card's session (a file in its folder and one line pointing there; `relayed` or
-`relay` with why not) and puts it on the item's feed. For a replies card it lists every reply
+picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, puts the
+answer on the item's feed and, after the reply, writes it into the card's session (a file in its
+folder and one line pointing there; kept in the store's `relays` until done; one that does not
+arrive is a `relay_failed` event, `{key, card, session, why}`). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
 optional.
+
+**Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
+call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
+batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
+what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
+went out once again, and clears what went out twice.
 
 **Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
 item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
