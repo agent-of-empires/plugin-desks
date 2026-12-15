@@ -116,7 +116,9 @@ afresh once; what that finds from before its last read raises nothing. After the
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
 login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A merge, a close, a CI failure and a
-change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
+change request wake the orchestrator at once; the rest go in the next batch, except what says little
+on its own: a push that left no open card behind rides along with the next message, and comments by
+bots only (`bot: true`) wait at most for the next look for new work. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
 turn. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,

@@ -135,8 +135,17 @@ def poll(w, it, pic=None, pic_error=None):
                      or (x["what"] == "review" and x.get("state") == "CHANGES_REQUESTED") for x in new)
         w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
                  **({"session": it["session"]} if it.get("session") else {}),
-                 "new": new[:NEW_MAX], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})}, urgent=urgent)
+                 "new": new[:NEW_MAX], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
+                wake=wake_for(new), urgent=urgent)
         it["updatedAt"] = w.stamp()
+
+
+def wake_for(new):
+    """How soon the orchestrator hears of it: with its next message for pushes that left no card
+    behind (their CI result follows), at the next look for new work for bots' comments, else in the
+    next batch."""
+    rest = [x for x in new if x["what"] != "pushed" or x.get("card")]
+    return "later" if rest and all(x.get("bot") for x in rest) else bool(rest)
 
 
 def mark_card(w, it, head):
@@ -379,6 +388,7 @@ def reviews(st, got, me, new):
         last = max(last, rid)
         if is_new(st, "review", rid, r.get("submitted_at")) and by.lower() != me:
             new.append({"what": "review", "by": by, "state": state, "url": r.get("html_url") or "",
+                        **({"bot": True} if is_bot(r.get("user")) and state == "COMMENTED" else {}),
                         **({"text": clip(r["body"])} if r.get("body") else {})})
     st["review"] = last
     st["reviewers"] = dict(list(latest.items())[-SEEN_REVIEWERS:])
@@ -394,6 +404,7 @@ def comments(st, what, name, got, me, new):
         if by.lower() == me or not is_new(st, name, c["id"], c.get("created_at")):
             continue
         new.append({"what": what, "by": by, "id": c["id"], "url": c.get("html_url") or "", "text": clip(c.get("body")),
+                    **({"bot": True} if is_bot(c.get("user")) else {}),
                     **({"path": c["path"]} if c.get("path") else {}),
                     **({"line": c.get("line") or c.get("original_line")} if c.get("line") or c.get("original_line") else {}),
                     **({"inReplyTo": c["in_reply_to_id"]} if c.get("in_reply_to_id") else {})})

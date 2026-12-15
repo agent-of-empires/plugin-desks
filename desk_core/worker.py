@@ -790,6 +790,7 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
+                s["wrote"] = True  # since it last ran
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
                     ev["posted"] = self.posted(sid, s, folder)
@@ -829,12 +830,14 @@ class Worker:
         s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
+            s.pop("wrote", None)
             return
         self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        self.event(ev, wake=status != "Idle")
+        # an Idle after a result file says nothing the file did not; one with no file may be a stop
+        self.event(ev, wake=True if status != "Idle" else False if s.get("wrote") else "later")
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
@@ -909,6 +912,7 @@ class Worker:
             self.check_stall(self.store.data["orch"]["session"], orch=True)
         self.prune()
         if not self.setting_up():
+            self.orch.release()
             self.orch.refresh()
         st["lastPass"] = iso(now())
         self.save()
@@ -1194,7 +1198,7 @@ class Worker:
                 if it.get("state") not in ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
-                               wake=False)
+                               wake="later")
 
     def on_lifecycle(self, params):
         sid, kind = params.get("session_id"), params.get("kind")

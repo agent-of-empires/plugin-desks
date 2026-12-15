@@ -120,7 +120,7 @@ def command(cfg, desk, name, params="{}"):
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
-- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes), and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
+- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes; a few, such as a bot's comment or a session that went Idle, wait for a later message), and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
 - Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key"}}, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository.
@@ -286,19 +286,26 @@ class Orchestrator:
     def event(self, ev, wake=True, urgent=False):
         """Keep an event until it reads them (the events command). It is told in the next batch, at most
         one message every BATCH; a decision, or an event marked urgent (a notice that needs the
-        maintainer), wakes it at once. wake=False: it is read with the next events and asks for
-        no message of its own (a set aside, an undo, a closed session)."""
-        ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else {})}
+        maintainer), wakes it at once. wake=False: it asks for no message of its own and is read with
+        whatever does. wake="later": the same until the next look for new work, which sends it (release)."""
+        ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else
+                                                {} if wake is True else {"quiet": wake or "always"})}
         evs = self.st["events"]
         if ev.get("type") == "session_status":  # a session's latest status is the one that counts
             evs = [e for e in evs if e.get("type") != "session_status" or e.get("session") != ev.get("session")]
         self.st["events"] = capped([*evs, ev])
-        if wake:
+        if wake is True:
             self.wake()
+
+    def release(self):
+        """The events that waited for the next look for new work ask for a message now."""
+        for e in self.st["events"]:
+            if e.get("quiet") == "later":
+                del e["quiet"]
 
     def take(self):
         """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""
-        evs = [{k: v for k, v in e.items() if k not in ("told", "now")} for e in self.st["events"]]
+        evs = [{k: v for k, v in e.items() if k not in ("told", "now", "quiet")} for e in self.st["events"]]
         out = {"events": evs, "notes": list(self.st["notes"]), "changes": [{k: v for k, v in c.items() if k != "told"} for c in self.st.get("changes") or []]}
         self.st["events"], self.st["notes"], self.st["changes"] = [], [], []
         return out
@@ -334,8 +341,8 @@ class Orchestrator:
             self.st["fresh"] = None  # the new session runs on its brief
 
     def unread(self):
-        """Events it has not been told about yet."""
-        return [e for e in self.st["events"] if not e.get("told")]
+        """Events it has not been told about yet and that ask for a message."""
+        return [e for e in self.st["events"] if not e.get("told") and not e.get("quiet")]
 
     # the session ---------------------------------------------------------------------
     def argv(self):
