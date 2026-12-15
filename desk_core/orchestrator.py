@@ -608,8 +608,8 @@ class Orchestrator:
             return
         text = self.message()
         if not text:
-            if self.st["status"] == "unsent":
-                self.st.update({"status": "idle", "reason": ""})  # nothing waits any more (an Undo)
+            if self.st["status"] == "unsent" or self.st["status"] == "waiting" and self.host_status in ("Idle", "Stopped"):
+                self.st.update({"status": "idle", "reason": ""})  # nothing waits any more (an Undo), or aoe shows no prompt
             return
         f = self.st.get("fresh")
         kind = ("brief" if not self.st["briefed"] else "handover" if f and f["state"] == "asked"

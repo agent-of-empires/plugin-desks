@@ -41,7 +41,7 @@ import { OpenSession } from "./OpenSession";
 import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
 import { Updates } from "./Updates";
 
-/** The header: the item's link and title, then its stage, state, card and session. */
+/** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
 function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const ref = refOf(s);
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
@@ -56,6 +56,7 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
             {ref}
           </span>
         )}{" "}
+        {c.prUrl && <ShortLink url={c.prUrl} className="mr-1 align-baseline" />}
         <span>{titleOf(s)}</span>
       </h3>
       <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-secondary">
@@ -431,7 +432,8 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   );
 }
 
-/** The open card's ask: the form and Submit, the named buttons, or Send; a reply box always.
+/** The open card's ask: the form and Submit, the named buttons (and, once a reply is typed, a
+ *  button that sends it alone), or Send; a reply box always.
  *  Ctrl+Enter presses the filled button (App.tsx). */
 function Ask({ d, c }: { d: Desk; c: Item }) {
   const { s: st, ro } = d;
@@ -496,6 +498,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
           : bs.length
             ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk))
             : btn("Send", true, "submit", undefined, ok)}
+        {bs.length > 0 && reply.trim() && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
           <p data-replies-left className="m-0 text-[13px] text-text-secondary">
             {edits.msg}

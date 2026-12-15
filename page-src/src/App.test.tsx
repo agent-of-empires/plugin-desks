@@ -369,6 +369,25 @@ describe("the card", () => {
     expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, button: "Send back", text: "Split step 2 in two." }]);
   });
 
+  it("buttons: a typed reply sends on its own, and nothing typed offers no such button", async () => {
+    const t = await openCard("w2");
+    expect(main().queryByRole("button", { name: "Send reply only" })).toBeNull();
+    await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Do step 3 first.");
+    await t.user.click(main().getByRole("button", { name: "Send reply only" }));
+    expect(sent(t.calls, "answer")).toEqual([{ key: "w2", card: 1, text: "Do step 3 first." }]);
+  });
+
+  it("an item that began as an issue links the issue and its PR; one with a single link shows one", async () => {
+    await openCard("w33", deskPayload(null, 1, "idle", ["w33", "w2"]));
+    const hrefs = () => within(main().getByRole("heading", { level: 3 })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(hrefs()).toEqual([
+      ["widgets#120", "https://github.com/acme/widgets/issues/120"],
+      ["PR #143", "https://github.com/acme/widgets/pull/143"],
+    ]);
+    await userEvent.click(row("w2"));
+    expect(hrefs()).toHaveLength(1);
+  });
+
   it("a body alone: the reply box is the answer, and Send needs words", async () => {
     const t = await openCard("w3");
     const reply = main().getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;
@@ -602,6 +621,23 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
+  });
+
+  it("a prompt in the orchestrator: the banner says so, with a way there while the pane does not show it", async () => {
+    const p = deskPayload();
+    p.orch = { ...p.orch, status: "waiting", reason: "It shows a prompt in its session: open it and answer (agent_waiting)" };
+    const t = await setup(p);
+    const banner = within(screen.getByRole("region", { name: "Warnings" }));
+    expect(banner.getByText("The orchestrator shows a prompt and waits for your answer.")).toBeTruthy();
+    await t.user.click(banner.getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
+    act(() => t.push("selection", { sessionId: p.orch!.session }));
+    expect(banner.queryByRole("button")).toBeNull();
+    p.orch = { ...p.orch, stall: { kind: "quota", line: "usage limit reached" } }; // one line for one stop
+    p.ctx = { ...p.ctx, rev: 9 };
+    await act(() => t.store.poll());
+    expect(banner.getAllByRole("listitem")).toHaveLength(1);
+    expect(banner.getByText("Orchestrator stalled on a usage or billing limit")).toBeTruthy();
   });
 });
 

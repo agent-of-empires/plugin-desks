@@ -64,6 +64,7 @@ describe("groups", () => {
     expect(groupOf({ key: "x", state: "active", parked: true })).toBe("park");
     expect(groupOf({ key: "x", state: "open", parked: true })).toBe("need");
     expect(groupOf({ key: "x", state: "done", parked: true })).toBe("done");
+    expect(groupOf({ key: "x", state: "answered", parked: true })).toBe("wait");
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
   });
 
@@ -303,7 +304,14 @@ describe("an answer's params", () => {
   it("buttons: the clicked one, with the reply when there is one", () => {
     expect(answerParams(FULL.w2, {}, "", "Approve plan")).toEqual({ params: { key: "w2", card: 1, button: "Approve plan" } });
     expect(answerParams(FULL.w2, {}, "Split step 2", "Send back")).toEqual({ params: { key: "w2", card: 1, button: "Send back", text: "Split step 2" } });
-    expect(answerParams(FULL.w2, {}, "x")).toEqual({ msg: "Pick one of the card's buttons." });
+    expect(answerParams(FULL.w2, {}, " ")).toEqual({ msg: "Pick one of the card's buttons." });
+    expect(answerParams(FULL.w2, {}, "x", "Not on it")).toEqual({ msg: "Pick one of the card's buttons." });
+  });
+  it("buttons: the reply alone, with the drafted replies changed so far", () => {
+    expect(answerParams(FULL.w2, {}, " Do step 3 first. ")).toEqual({ params: { key: "w2", card: 1, text: "Do step 3 first." } });
+    expect(answerParams(FULL.w20, {}, "Redo 3", undefined, { "w20@4": { 3: { skip: true } } })).toEqual({
+      params: { key: "w20", card: 4, text: "Redo 3", replies: [{ i: 3, skip: true }] },
+    });
   });
   it("neither: the reply, which it needs", () => {
     expect(answerParams(FULL.w3, {}, "  ")).toEqual({ msg: "Write your reply first." });

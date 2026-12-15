@@ -165,7 +165,8 @@ export interface Item {
   author?: string;
   stage?: string;
   state?: ItemState;
-  /** in the page's Parked group; an open card still shows in Needs you */
+  /** in the page's Parked group; an open card still shows in Needs you, an answer not read yet in
+   *  In progress */
   parked?: boolean;
   note?: string;
   result?: string;
@@ -177,6 +178,8 @@ export interface Item {
   /** when the feed last grew (the summary), so a cached full item is known stale */
   lastFeed?: string;
   context?: ItemContext;
+  /** its PR, when `url` is another link, such as the issue it began as (full item only) */
+  prUrl?: string;
   /** the PR's state from the desk's last read (full item only) */
   watch?: PrWatch;
   answer?: Answer;

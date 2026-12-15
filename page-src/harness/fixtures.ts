@@ -312,6 +312,16 @@ export const FULL: Record<string, Item> = {
     },
     feed: [], history: [],
   },
+  // began as an issue, and has its PR now
+  w33: {
+    key: "w33", title: "Keep the sort order after a restart", num: 120, repo: R, url: `${URL}/issues/120`, author: "grace",
+    stage: "review", state: "open", note: "PR open, CI green.", updatedAt: "2026-12-10T13:56:00Z", session: "sess-w33",
+    prUrl: `${URL}/pull/143`,
+    context: { about: "The session list forgets its sort order when aoe restarts.", origin: "Issue #120", originUrl: `${URL}/issues/120`, now: "The PR is open." },
+    watch: { pr: 143, state: "open", ci: "success", approved: 1, changes: 0, at: "2026-12-10T13:55:00Z" },
+    card: { n: 2, body: "The PR is approved and its checks pass. Merge it?", buttons: [{ label: "Merge", rec: true }, { label: "Wait" }] },
+    feed: [], history: [],
+  },
 };
 
 // a full item's lastFeed is its newest feed line, as in its summary

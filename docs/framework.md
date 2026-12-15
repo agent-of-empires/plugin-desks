@@ -43,7 +43,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
 event (a session's question file) wake it at once. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
 failed creates or sessions in a row stop it until Retry. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,
@@ -166,7 +166,9 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder; each image and video is copied into the desk's store (`media/<item>/`, named on the pick as
+`kept`) and the page shows the copy, so it outlives the session. An item's copies go with it, and a
+desk's are at most 200 MB: past that, the oldest no open card shows go first. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
@@ -220,7 +222,7 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 **Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page entry:
 the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
-Parked (`parked: true`, and not open or ended; folded, and not in the in-progress count) and
+Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
@@ -277,7 +279,8 @@ maintainer across the desks that are on.
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
-result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
+result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
+(its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
