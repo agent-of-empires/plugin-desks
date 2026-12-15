@@ -193,7 +193,7 @@ default = true
 [[settings]]
 key = "desk_review"
 label = "Review desk on"
-description = "The PRs and issues that need you, each with a review session's draft; nothing posts without your answer. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
+description = "The PRs and issues that need you, each with a review session's draft. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
 type = "bool"
 default = true
 

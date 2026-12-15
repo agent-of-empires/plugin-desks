@@ -304,6 +304,8 @@ export interface Payload {
   desk?: DeskSchema;
   /** only while the page shows the Instructions view */
   instructions?: Instructions;
+  /** the latest change to them a desk command saved that was not opened yet, and how many */
+  rulesChange?: { id: number; at: string; why: string; n: number };
   /** the focused item's media pick */
   media?: Media;
 }
@@ -312,7 +314,10 @@ export interface Instructions {
   text: string;
   custom?: boolean;
   history?: RulesVersion[];
-  version?: { id: number; diff: string } | null;
+  /** the version History has open; `before`: the text it replaced can be shown */
+  version?: { id: number; diff: string; before?: boolean } | null;
+  /** `text` is the one the open version replaced, not the one in use */
+  shows?: "before";
 }
 
 export interface RulesVersion {

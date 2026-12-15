@@ -100,7 +100,9 @@ card.
 when, when the orchestrator read it, and what it reported doing. The last 30 per item.
 
 **Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
-`dashboard`, so an agent on the daemon socket cannot answer for you. Serve aoe with `--auth
+`dashboard`: aoe sets that for a signed-in browser session. A call over the daemon socket or with a
+token is refused. The origin says where a click came from, not that a person made it: an agent that
+can use your signed-in browser session can answer too. Serve aoe with `--auth
 passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
 arrives as `token` and the desk refuses it, saying so.
 
@@ -191,7 +193,7 @@ A saved change starts a new orchestrator session when it is next Idle.
 Everything about how you work lives in the desk instructions, which the orchestrator writes
 with you in the onboarding interview and keeps (`build.instructions.put`). The page shows them
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
-any of the last 50 versions can be restored. They hold, among what you tell it:
+any of the last 50 versions can be restored. A change saved by a desk command shows on the page until you open it. They hold, among what you tell it:
 
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,
@@ -263,6 +265,18 @@ listings, long files in parts) and to read the brief once.
 
 The plugin enforces nothing about who posts, pushes, or merges. A relayed answer does not say.
 Your desk instructions decide, and you can edit or delete them.
+
+**The desk commands are open to every agent on your machine.** Any program that can run `aoe plugin
+call` against your daemon can call `build.instructions.put` and change the desk instructions, read
+`build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
+does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent.
+The page shows each change to the instructions with its time, the note sent with it and the text
+before it, and any of the last 50 can be restored. It says "a desk command", not who ran it.
+
+**Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
+PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
+are asked to follow, not a barrier: text written to mislead an agent can still do so, and the agent
+holds your credentials.
 
 The orchestrator uses `gh`, `git`, and `aoe` on your machine, as your instructions tell it to.
 A session works in its worktree. A sandbox session may still hold git and gh credentials and

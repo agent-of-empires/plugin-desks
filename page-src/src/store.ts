@@ -41,8 +41,10 @@ export interface DeskStore {
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
    *  that many ms for more changes before saving (keyboard steps) */
   setLayout(l: { width?: number | null; collapsed?: boolean }, later?: number): void;
-  /** History: show this version's diff (null: none) */
-  showVersion(id: number | null): void;
+  /** History: show this version's diff (null: none); `before`: and the text it replaced */
+  showVersion(id: number | null, before?: boolean): void;
+  /** the changed-instructions notice: the Instructions view with that version open in History */
+  seeChange(id: number): void;
   restoreInstructions(id: number): Promise<void>;
   /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
   setPaused(paused: boolean): Promise<void>;
@@ -63,6 +65,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let inPane = "";
   // the instructions version History shows, sent with the instructions focus
   let version: number | null = null;
+  // and whether the text it replaced is shown in place of the one in use
+  let before = false;
   let layoutTimer: ReturnType<typeof setTimeout> | undefined;
   const subs = new Set<() => void>();
 
@@ -73,6 +77,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     if (!state.payload || !state.desk || isReadOnly(state)) return;
     const sel = selOf(state);
     const ins = state.page === "instructions";
+    if (!ins) before = false; // the view opens on the text in use
     const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
@@ -105,9 +110,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     for (const wait of CATCH_UP) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       if (focusSent !== id || (k !== INSTRUCTIONS && fullOf(state, k))) return;
-      if (k === INSTRUCTIONS && state.payload?.instructions) return;
+      const ins = k === INSTRUCTIONS && state.payload?.instructions;
+      if (ins && (version === null || (ins.version?.id === version && (!!ins.shows || !before)))) return;
       await poll();
     }
+  };
+
+  const showVersion = (id: number | null, old = false) => {
+    version = id;
+    before = old;
+    if (isReadOnly(state)) return;
+    act("focus", { key: INSTRUCTIONS, version: id, ...(old ? { before: true } : {}) }).then(
+      () => catchUp(INSTRUCTIONS),
+      () => {},
+    );
   };
 
   // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
@@ -295,15 +311,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       follow(key, () => !state.busy[key], 15_000);
     },
-    showVersion(id) {
+    showVersion,
+    seeChange(id) {
+      dispatch({ type: "toggle", key: "rules:history", open: true });
+      if (state.page === "instructions") return showVersion(id);
       version = id;
-      if (isReadOnly(state)) return;
-      act("focus", { key: INSTRUCTIONS, version: id }).then(
-        () => catchUp(INSTRUCTIONS),
-        () => {},
-      );
+      dispatch({ type: "page", page: "instructions" });
     },
     async restoreInstructions(id) {
+      before = false;
       const key = INSTRUCTIONS;
       if (state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });

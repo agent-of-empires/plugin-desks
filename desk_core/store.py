@@ -42,6 +42,7 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
+        "rulesSeen": None,  # the id of the last version the maintainer opened on the page or put there
         "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them

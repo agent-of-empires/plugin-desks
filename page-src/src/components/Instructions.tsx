@@ -4,7 +4,7 @@
 // rest of the time the page stays well under the 64 KiB payload cap.
 import clsx from "clsx";
 import { History } from "lucide-react";
-import { INSTRUCTIONS, lastChange } from "../model";
+import { INSTRUCTIONS, lastChange, when } from "../model";
 import type { Desk } from "../useDesk";
 import { Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -25,6 +25,7 @@ export function InstructionsView({
   const msg = s.msgs[INSTRUCTIONS] || s.payload?.ctx?.msgs?.[INSTRUCTIONS];
   const history = !!s.open["rules:history"];
   const none = !!ins && !ins.text.trim();
+  const changed = ins?.shows === "before" ? ins.history?.find((v) => v.id === ins.version?.id) : undefined;
   return (
     <main
       aria-label="Instructions"
@@ -100,7 +101,7 @@ export function InstructionsView({
         {history && (
           <RulesHistory
             d={d}
-            className="w-[22rem] flex-none max-[720px]:w-full max-[720px]:flex-1"
+            className={clsx("w-[22rem] flex-none max-[720px]:w-full max-[720px]:flex-1", changed && "max-[720px]:hidden")}
           />
         )}
         {none ? (
@@ -110,9 +111,17 @@ export function InstructionsView({
             aria-label="Desk instructions"
             className={clsx(
               "scroll-box min-h-0 min-w-0 flex-1 px-2 text-sm select-text",
-              history && "max-[720px]:hidden",
+              history && !changed && "max-[720px]:hidden",
             )}
           >
+            {changed && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-[13px]">
+                <p className="m-0 min-w-0 flex-1 basis-48">The text before the change of {when(changed.at)}. Not in use.</p>
+                <Button small disabled={!s.connected} onClick={() => d.showVersion(changed.id)}>
+                  Back to the change
+                </Button>
+              </div>
+            )}
             <Markdown text={ins.text} />
           </article>
         ) : (
