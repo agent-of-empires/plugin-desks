@@ -42,6 +42,18 @@ test("desktop: Parked open, and a push since the review", async ({ page }) => {
   await shot(page, "desktop-parked-open");
 });
 
+for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", PHONE]] as const)
+  test(`${name}: an answered card of a parked item stays in view, with Undo`, async ({ page }) => {
+    const { frame } = await open(page, { link: "w31", ...size, data: data("w31") });
+    await card(frame).getByRole("button", { name: "Leave it parked" }).click();
+    if (name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
+    const row = frame.getByRole("region", { name: "In progress" }).locator('[data-key="w31"]');
+    await expect(row.locator("[data-chip]")).toHaveText("Sent");
+    await row.click();
+    await card(frame).getByRole("button", { name: "Undo" }).click();
+    await expect(card(frame).getByRole("button", { name: "Leave it parked" })).toBeVisible();
+  });
+
 test("phone: the list with Parked folded, then open", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, data: data(null) });
   const park = frame.getByRole("region", { name: "Parked" });

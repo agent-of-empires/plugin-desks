@@ -108,8 +108,8 @@ export function groupOf(it: Item): GroupName {
   const st = it.state || "open";
   if (st === "open") return "need";
   if (ENDED.includes(st)) return "done";
-  if (it.parked) return "park";
-  return "wait";
+  // an answer not read yet stays in view, and its Undo with it
+  return it.parked && st !== "answered" ? "park" : "wait";
 }
 
 /** One row: an item, its group, and in In progress its stage. */

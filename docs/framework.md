@@ -220,7 +220,7 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 **Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page entry:
 the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
-Parked (`parked: true`, and not open or ended; folded, and not in the in-progress count) and
+Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the

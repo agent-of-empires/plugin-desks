@@ -165,7 +165,8 @@ export interface Item {
   author?: string;
   stage?: string;
   state?: ItemState;
-  /** in the page's Parked group; an open card still shows in Needs you */
+  /** in the page's Parked group; an open card still shows in Needs you, an answer not read yet in
+   *  In progress */
   parked?: boolean;
   note?: string;
   result?: string;

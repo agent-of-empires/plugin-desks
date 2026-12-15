@@ -64,6 +64,7 @@ describe("groups", () => {
     expect(groupOf({ key: "x", state: "active", parked: true })).toBe("park");
     expect(groupOf({ key: "x", state: "open", parked: true })).toBe("need");
     expect(groupOf({ key: "x", state: "done", parked: true })).toBe("done");
+    expect(groupOf({ key: "x", state: "answered", parked: true })).toBe("wait");
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
   });
 
