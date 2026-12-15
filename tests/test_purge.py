@@ -7,6 +7,7 @@ from desk_core.store import Store
 from desk_core.worker import Worker
 from desks.build import DESK
 from tests.base import CONTEXT, Case
+from tests.live import BUILD, live
 
 
 class Purge(Case):
@@ -94,6 +95,41 @@ class Purge(Case):
         self.assertEqual(self.purges(), [])
 
 
+class Orchestrators(Case):
+    def setUp(self):
+        super().setUp()
+        self.w.orch.spawn = lambda argv, done: None
+        self.w.orch.nothing_to_watch = lambda: None
+        self.w.store.data["orch"].update({"session": "O1", "briefed": True})
+        self.listed.append({"id": "O1", "title": "Build orchestrator", "tool": "claude", "status": "Error"})
+        self.w.sync_sessions()  # it failed; a new one takes over
+        self.w.store.data["orch"]["session"] = "O2"
+        self.listed.append({"id": "O2", "title": "Build orchestrator 2", "tool": "claude", "status": "Idle"})
+
+    def purges(self):
+        return [p["id"] for p in self.run_("state")["purge"]]
+
+    def test_a_failed_orchestrator_session_is_listed_until_purged(self):
+        (ev,) = self.read()["events"]
+        self.assertEqual(ev, {"type": "purge", "session": "O1", "run": "aoe remove --purge O1",
+                              "why": "an earlier orchestrator session, replaced since"})
+        self.assertEqual(self.purges(), ["O1"])
+        self.listed.pop(0)
+        self.assertTrue(self.run_("session.forget", session="O1")["ok"])
+        self.assertEqual(self.purges(), [])
+
+    def test_one_the_maintainer_restored_is_never_listed(self):
+        def lifecycle(on):
+            self.w.on_lifecycle({"session_id": "O1", "kind": "trashed" if on else "restored", "at": "t"})
+        for how in (lifecycle, lambda on: None):  # aoe says so, or only its listing does
+            self.w.store.data["orch"]["old"] = ["O1"]
+            for on in (True, False):
+                self.listed[0]["trashed"] = on
+                how(on)
+                self.w.sync_sessions()
+                self.assertEqual(self.purges(), [])
+
+
 class Update(Case):
     """A store as 1fd8dee kept it: purges queued as events, a trashed session's record cut short."""
 
@@ -123,3 +159,7 @@ class Update(Case):
         w, out = self.worker([{"id": "S1", "title": "w1: a", "trashed": True}])
         self.assertEqual([(e["type"], e.get("session")) for e in out["events"]], [("message", None), ("purge", "S1")])
         self.assertIn("--purge --delete-worktree S1", out["events"][1]["run"])
+
+    def test_the_live_desk_lists_its_ended_and_its_failed_session(self):
+        _, run = live(self, BUILD)
+        self.assertEqual([(p["id"], p["key"]) for p in run("state")["purge"]], [("S3", "w3"), ("orch-0", None)])

@@ -66,7 +66,7 @@ def events(w, p):
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
-    res["events"] += [{"type": "purge", "key": x["key"], "session": x["id"], "run": x["run"], "why": x["why"]}
+    res["events"] += [{"type": "purge", **({"key": x["key"]} if x["key"] else {}), "session": x["id"], "run": x["run"], "why": x["why"]}
                       for x in w.to_purge()]  # as things stand now, not kept with the batch
     if not res["changes"]:
         del res["changes"]

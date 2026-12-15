@@ -1024,14 +1024,18 @@ class Worker:
         return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
-        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, and those
-        of an item that ended, unless the maintainer took the session back from the trash since."""
+        """The sessions to purge as things stand, never kept as an order: those in aoe's trash, those of an
+        item that ended, unless the maintainer took the session back from the trash since, and earlier
+        orchestrator sessions (one that failed, or was replaced) still in aoe. Trashing one of those by hand
+        takes it off "old" for good, so one restored is not listed."""
         out = [(sid, t, t.get("at"), "in aoe's trash, its container still holds the disk")
                for sid, t in self.store.data["trashed"].items()]
         for sid, s in self.store.data["sessions"].items():
             it = self.store.items.get(s.get("key")) or {"state": "done"}  # an ended item goes after a while
             if it.get("state") in ENDED and not s.get("restored"):
                 out.append((sid, s, it.get("closedAt"), "its work ended"))
+        out += [(sid, {}, None, "an earlier orchestrator session, replaced since")
+                for sid in self.store.data["orch"]["old"] if sid not in self.store.data["sessions"]]
         return [{"id": sid, "key": s.get("key"), "since": at, "run": self.purge_cmd(sid), "why": why}
                 for sid, s, at, why in out]
 

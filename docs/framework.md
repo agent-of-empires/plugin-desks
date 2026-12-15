@@ -93,7 +93,7 @@ setting, kept in the store as `cap`, else 3), the 40 GB disk floor, the GitHub q
 requests), and Pause; the attach checks the cap again. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
 profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
-order: the sessions in aoe's trash and those of an item that ended. One restored from the trash is
+order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists

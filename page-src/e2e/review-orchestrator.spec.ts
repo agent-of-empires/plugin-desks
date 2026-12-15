@@ -57,6 +57,7 @@ test("a folder aoe add refuses: the reason, one retry, then stopped until the se
   const { frame } = await openDesk(page, undefined, "review");
   await expect(idle(frame)).toBeVisible({ timeout: 60_000 });
   const before = orchSessions().length;
+  const replaced = orch().session!;
   // the running session is replaced at its next quiet moment, and aoe refuses the new one
   await setSettings(page, { orchestrator_dir: "/nonexistent/desks-e2e" });
   const banner = await stopped(frame, 180_000);
@@ -71,7 +72,10 @@ test("a folder aoe add refuses: the reason, one retry, then stopped until the se
   await setSettings(page, { orchestrator_dir: "" });
   await expect(banner).toHaveCount(0, { timeout: 30_000 });
   await expect(idle(frame)).toBeVisible({ timeout: 90_000 });
-  expect(orchSessions().length - before, "the replaced session went for removal, one new one started").toBe(1);
+  // the new orchestrator hears of the replaced session in a purge event, and removes it
+  await expect.poll(() => orchSessions().map((s) => s.id), { timeout: 60_000 }).not.toContain(replaced);
+  expect(orchSessions().map((s) => s.id)).toContain(orch().session);
+  expect(orchSessions()).toHaveLength(before);
   await shot(page, "review-orchestrator-recovered");
 });
 

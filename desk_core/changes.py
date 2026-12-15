@@ -47,7 +47,8 @@ CHANGES = [
 - The answer's "review" says what became of each part ("review text edited; comment 2 skipped"); in its "replies", i 0 is the review text and 1, 2, ... the inline comments in order. {P}.state {"key"} has every part as drafted on the card's record.
 - GitHub takes no Request changes or Comment review without a review text: if one comes back with the review text skipped, ask again before posting.""", None),
     (11, """\
-- The session cap is a setting now, which only the maintainer changes (the plugin's settings in aoe); a line in the desk instructions no longer sets it. A note in {P}.events says what this desk keeps and where it was read: tell the maintainer, and drop the old line from the instructions when they agree. {P}.state "sessionCap" is the number. {P}.session.attach refuses at the cap too.""", None),
+- The session cap is a setting now, which only the maintainer changes (the plugin's settings in aoe); a line in the desk instructions no longer sets it. A note in {P}.events says what this desk keeps and where it was read: tell the maintainer, and drop the old line from the instructions when they agree. {P}.state "sessionCap" is the number. {P}.session.attach refuses at the cap too.
+- Purge events and {P}.state "purge" list earlier orchestrator sessions too (no "key"): one that failed or was replaced.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
