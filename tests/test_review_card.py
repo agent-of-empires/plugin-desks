@@ -92,7 +92,7 @@ class ReviewCard(Drafts):
         self.assertIn('name the "session"', self.card(session=None)["error"])
         self.assertIn("not questions", self.card(buttons=None, rec=None, questions=q)["error"])
         self.assertIn("replies or review, not both", self.card(replies=True)["error"])
-        self.assertIn("review: true", self.card(review="yes")["error"])
+        self.assertIn('"review" is true or false', self.card(review="yes")["error"])
         self.item().pop("pr")
         self.assertIn('has no PR; send its "pr"', self.run_("card.put", key="w1", body="b", session="S1", review=True)["error"])
 

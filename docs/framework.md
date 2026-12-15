@@ -207,6 +207,11 @@ what is new. A call with no `ack` (an orchestrator from before batches, a new se
 went out once again, and clears what went out twice. A message typed on the page before version 8,
 when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
+**What a command takes.** `desk_core/fields.py` lists every command's fields and their types. An unknown
+field or a wrong type is refused with its name and the fields the command takes, before anything
+changes; `card.put` is checked whole, the session's files it shows included, before it changes the
+item. What is cut or left out is in the reply's `warnings`.
+
 **Feeds.** The page takes no messages: the maintainer types to the orchestrator in its session.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:

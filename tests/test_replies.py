@@ -61,7 +61,7 @@ class Replies(Case):
         self.write_file("replies", ROUND)
         self.assertIn("not questions", self.run_("card.put", key="w1", body="b", session="S1", replies=True,
                                                  questions=[{"header": "H", "question": "q", "options": ["a", "b"]}])["error"])
-        self.assertIn("replies: true", put(replies="yes", session="S1")["error"])
+        self.assertIn('"replies" is true or false', put(replies="yes", session="S1")["error"])
         self.assertIsNone(self.item().get("card"))
 
     def test_post_all_with_edits_and_skips_reaches_the_session_with_each_final_text(self):

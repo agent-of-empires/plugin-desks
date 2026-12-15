@@ -80,8 +80,8 @@ class SetUp(Desk):
         self.assertIn("ask these plain questions one at a time", text)
         self.assertIn("Once they agree, and only then", text)
         self.assertNotIn("How the desk works", text)
-        for name in ("build.card.put", "build.session.plan"):
-            self.assertIn("not set up yet", commands.run(self.w, name, {"repo": REPO, "key": "w1", "body": "x"})["error"])
+        for name, said in (("build.card.put", {"body": "x"}), ("build.session.plan", {"repo": REPO})):
+            self.assertIn("not set up yet", commands.run(self.w, name, {"key": "w1", **said})["error"])
         # the instructions saved: the full brief goes out once its turn ends
         self.status("Idle")
         self.calls.clear()

@@ -139,15 +139,15 @@ How the desk works:
 - Memory: keep what a new session of yours must know (preferences, open threads) with {P}.view.set "memory", at most 4 KB.
 - Missing features: when the maintainer asks for something the plugin cannot do, say so plainly and point them to {issues} with a short drafted issue they can paste. Never post it yourself.
 
-Commands: `aoe {p}plugin call {id} <name> --params '<json>'`; each answers at once in JSON, with "ok" false and the reason when it refuses.
+Commands: `aoe {p}plugin call {id} <name> --params '<json>'`; each answers at once in JSON, with "ok" false and the reason when it refuses, and "warnings" when it left something out. A field it does not take, or a value of the wrong type (true, not "true"), is refused and changes nothing.
 - {P}.events {{"ack"?: the last "batch" you got}}: the answers, events (sessions, purges, instructions restored), notes and changes since that batch.
 - {P}.state {{}}: the desk (projects, items, sessions; "viewing": the card the maintainer has open on the page and asks you about; absent, they mean no card); ended items are only counted unless {{"states": ["done"]}}; {{"key"}}: one item in full, with its feed and its cards' records.
 - {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "parked"?: true or false, "note"?, "about", "origin", "now"}}
 - {P}.item.update {{"key", "card"?, "text"}}; {P}.item.end {{"key", "as": "done" or "dropped", "why"}}
 - {P}.card.put {{"key"?, "body": at most 2000 characters, "questions"? or "buttons"?, "rec"?, "session"?, "media"?, "head"?, "replies"? or "review"?: true, "stage"?, "note"?}}: questions [{{"header": at most 12 characters, "question", "options": [{{"label", "description"?}}], "rec"?, "multi"?}}]; buttons ["label", ...]; media [{{"file", "caption", "link"?}}]
-- {P}.card.drop {{"key"}}; {P}.view.set {{"order"?: [keys, most urgent first], "memory"?}}
-- {P}.session.plan {{"key", "role"?, "repo"? or "project"?, "branch"?, "base"?, "title"?, "brief"?: what this session needs beyond its role's brief, "tool"?, "sandbox"?}}
-- {P}.session.attach {{the plan's "attach", "session", "profile"?, "sandbox"?, "tool"?}} or {{"key" or "title", "role"?, "session", "profile"?, "sandbox"?, "tool"?}}; {P}.session.forget {{"session"}}
+- {P}.card.drop {{"key", "card"?: the open card's number}}; {P}.view.set {{"order"?: [keys, most urgent first], "memory"?}}
+- {P}.session.plan {{"key", "role"?, "repo"? or "project"?, "branch"?, "base"?, "title"?, "brief"?: what this session needs beyond its role's brief, at most 8000 characters, "tool"?, "sandbox"?}}
+- {P}.session.attach {{the plan's "attach", "session", "profile"?, "sandbox"?, "tool"?}} or {{"key" or "title", "role"?, "session", "profile"?, "sandbox"?, "tool"?}}; {P}.session.forget {{"session", "key"?: its item}}
 - {P}.instructions.put {{"text", "why"}}; {P}.orch.handover {{}}; {P}.brief {{}}: your brief, written to a file
 """
 

@@ -397,7 +397,7 @@ class Worker:
         t0 = time.monotonic()
         with self.lock:
             self.orch.seen()
-            out = commands.run(self, name, params if isinstance(params, dict) else {})
+            out = commands.run(self, name, {} if params is None else params)
             self.save()
             self.push()
         if time.monotonic() - t0 > 2:
