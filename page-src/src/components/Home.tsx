@@ -45,7 +45,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
   const st = deskStatus(p);
   const open = (key: string) => d.dispatch({ type: "select", key, view: true });
   const calm = !h.need.length;
-  const nothing = !h.sent.length && !h.stages.length && !h.done.length;
+  const nothing = !h.sent.length && !h.stages.length && !h.parked.length && !h.done.length;
   return (
     <main
       aria-label="Desk home"
@@ -112,6 +112,13 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
                 ))}
               </Group>
             ))}
+            {h.parked.length > 0 && (
+              <Group title="Parked" count={h.parked.length}>
+                {h.parked.map((it) => (
+                  <Row key={it.key} d={d} it={it} meta={it.note || ""} />
+                ))}
+              </Group>
+            )}
             {h.done.length > 0 && (
               <Group title="Ended lately" count={arr(d.g.done).length}>
                 {h.done.map((it) => (

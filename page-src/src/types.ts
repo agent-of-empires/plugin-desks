@@ -121,6 +121,18 @@ export interface ItemContext {
   sessions?: { id: string; role?: string; status?: string }[];
 }
 
+/** One reviewer's latest deciding review, as the watch stored it. */
+export interface PrMove {
+  by: string;
+  state: string;
+  at?: string;
+  commit?: string;
+  /** the PR head differs from that commit */
+  headMoved?: boolean;
+  /** the maintainer posted after that review */
+  youPosted?: boolean;
+}
+
 /** The desk's last read of the item's PR (the GitHub watch). */
 export interface PrWatch {
   pr: number;
@@ -128,6 +140,10 @@ export interface PrWatch {
   ci?: "success" | "failure" | "approval" | "pending" | "none";
   approved?: number;
   changes?: number;
+  /** each reviewer's latest deciding review */
+  moves?: PrMove[];
+  /** the plain phrase for an open PR with a changes request */
+  next?: string;
   at?: string;
   /** the last read failed: why */
   error?: string;
@@ -143,6 +159,8 @@ export interface Item {
   author?: string;
   stage?: string;
   state?: ItemState;
+  /** in the page's Parked group; an open card still shows in Needs you */
+  parked?: boolean;
   note?: string;
   result?: string;
   updatedAt?: string;

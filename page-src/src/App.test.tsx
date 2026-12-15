@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { createDeskStore } from "./store";
@@ -93,6 +93,29 @@ describe("the desk", () => {
     expect(wait.getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Idea", "Build", "Review", "Merge"]);
     const done = screen.getByRole("region", { name: "Done" });
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("parks an item in its own group, folded, and keeps an open card in Needs you", async () => {
+    const t = await setup(parkedPayload("w31"), { link: "w31" });
+    await act(() => t.store.poll());
+    expect(within(screen.getByRole("region", { name: "Needs you" })).getByText(FULL.w31.title!)).toBeTruthy();
+    const park = screen.getByRole("region", { name: "Parked" });
+    expect(within(park).getByRole("button", { name: /Parked/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(within(screen.getByRole("region", { name: "In progress" })).queryByText(FULL.w30.title!)).toBeNull();
+    expect(main().getByText("PR #141: open · CI passing · changes requested by jerome, nothing pushed since")).toBeTruthy();
+    await t.user.click(within(park).getByRole("button", { name: /Parked/ }));
+    expect(sent(t.calls, "folds.set")).toEqual([{ folded: { park: false } }]);
+    expect(within(park).getByText(FULL.w30.title!)).toBeTruthy();
+  });
+
+  it("the home lists parked items and does not count them as in progress", async () => {
+    const p = parkedPayload(null);
+    p.items = p.items!.filter((it) => it.key === "w30");
+    await setup(p);
+    const home = within(screen.getByRole("main", { name: "Desk home" }));
+    expect(home.getByText("Nothing in progress.")).toBeTruthy();
+    expect(home.getByRole("region", { name: "Parked" })).toBeTruthy();
+    expect(home.queryByText("Nothing here yet")).toBeNull();
   });
 
   it("a row: ref, title, stage, author and note; Sent for an answer not read yet", async () => {

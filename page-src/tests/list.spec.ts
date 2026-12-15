@@ -1,7 +1,7 @@
 // The list beside the open card, the top bar, the warnings and the Instructions view, on a
 // desktop.
 import { expect, test } from "@playwright/test";
-import { FULL, payloadFor } from "../harness/fixtures";
+import { FULL, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, open, opened } from "./harness";
 
 test("the list sits beside the open card", async ({ page }) => {
@@ -25,6 +25,24 @@ test("groups: Needs you, In progress by stage, Done folded", async ({ page }) =>
   await expect(done.locator("[data-key]")).toHaveCount(2);
   await expect(done.locator('[data-key="w12"] [data-chip]')).toHaveText("Dropped");
   await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { done: false } }]);
+});
+
+test("Parked is its own group, folded, and an open card on a parked item stays in Needs you", async ({ page }) => {
+  const keys = ["w31", "w8", "w32", "w30", "w11"];
+  const { frame } = await open(page, {
+    link: "w31",
+    data: { payload: parkedPayload("w31"), full: Object.fromEntries(keys.map((k) => [k, structuredClone(FULL[k])])) },
+  });
+  const park = frame.getByRole("region", { name: "Parked" });
+  await expect(park.locator("[data-key]")).toHaveCount(0);
+  await expect(frame.getByRole("region", { name: "Needs you" }).locator("[data-key]")).toHaveCount(1);
+  await expect(frame.getByRole("region", { name: "In progress" }).locator('[data-key="w30"]')).toHaveCount(0);
+  await expect(card(frame).locator("[data-watch]")).toHaveText(
+    "PR #141: open · CI passing · changes requested by jerome, nothing pushed since",
+  );
+  await park.getByRole("button", { name: /Parked/ }).click();
+  await expect(park.locator('[data-key="w30"]')).toBeVisible();
+  await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { park: false } }]);
 });
 
 test("a row: ref, title, stage, author and the orchestrator's note; Sent for an answer not read yet", async ({ page }) => {

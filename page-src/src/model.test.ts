@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
   answerParams,
   buttonsOf,
@@ -7,6 +7,7 @@ import {
   clampWidth,
   CUT_MSG,
   cutAtLine,
+  DEFAULT_FOLDS,
   deskStatus,
   draftKey,
   entries,
@@ -50,6 +51,19 @@ describe("groups", () => {
     expect(g.wait.map((x) => x.key)).toEqual(["w9", "w5", "w8", "w10", "w4"]);
     expect(groupOf({ key: "x" })).toBe("need");
     expect(groupOf({ key: "x", state: "answered" })).toBe("wait");
+  });
+
+  it("parks on the flag, not on a stage named parked", () => {
+    const g = groups(parkedPayload());
+    expect(g.need.map((x) => x.key)).toEqual(["w31"]);
+    expect(g.wait.map((x) => x.key)).toEqual(["w8", "w32"]);
+    expect(g.park.map((x) => x.key)).toEqual(["w30"]);
+    expect(g.done.map((x) => x.key)).toEqual(["w11"]);
+    expect(groupOf({ key: "x", state: "active", stage: "parked" })).toBe("wait");
+    expect(groupOf({ key: "x", state: "active", parked: true })).toBe("park");
+    expect(groupOf({ key: "x", state: "open", parked: true })).toBe("need");
+    expect(groupOf({ key: "x", state: "done", parked: true })).toBe("done");
+    expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
   });
 
   it("splits In progress by the desk's stage order", () => {
@@ -174,11 +188,18 @@ describe("selection", () => {
     s = reducer(s, { type: "link", link: "instructions" });
     expect(s.page).toBe("instructions");
   });
+  it("opens Parked when a link names an item there", () => {
+    let s = withPayload(parkedPayload());
+    s = reducer(s, { type: "link", link: "w30" });
+    expect(s.cur).toBe("w30");
+    expect(s.folded.park).toBe(false);
+    expect(s.folded.done).toBe(true);
+  });
   it("takes the saved folds from the worker", () => {
     const p = deskPayload();
     p.ctx!.folds = { need: true };
     const s = withPayload(p);
-    expect(s.folded).toEqual({ done: true, need: true });
+    expect(s.folded).toEqual({ done: true, park: true, need: true });
   });
   it("takes the saved layout from the worker, and keeps a change made here until it comes back", () => {
     const p = deskPayload();
@@ -329,6 +350,15 @@ describe("words", () => {
     expect(h.stages.map((x) => x.label)).toEqual(["Idea", "Build", "Review"]);
     expect(h.line).toBe("2 sent to the orchestrator, 3 in progress.");
     expect(homeOf(payloadFor("empty")).title).toBe("Nothing needs you.");
+    const parked = homeOf(parkedPayload(null));
+    expect(parked.parked.map((x) => x.key)).toEqual(["w30"]);
+    expect(parked.line).toBe("2 in progress.");
+    const only = parkedPayload(null);
+    only.items = only.items!.filter((it) => it.key === "w30");
+    const alone = homeOf(only);
+    expect(alone.line).toBe("Nothing in progress.");
+    expect(alone.parked).toHaveLength(1);
+    expect(alone.title).toBe("Nothing needs you.");
   });
   it("cuts a long body at a line", () => {
     const [shown, rest] = cutAtLine("a\nbbbb\ncc", 7);
@@ -426,5 +456,18 @@ describe("the PR's line from the desk's watch", () => {
     expect(watchLine({ pr: 12, state: "open", ci: "none" })).toBe("PR #12: open");
     expect(watchLine({ pr: 12, state: "open", ci: "approval" })).toBe("PR #12: open · CI awaiting approval");
     expect(watchLine({ pr: 12, state: "merged", ci: "success", approved: 2 })).toBe("PR #12: merged · 2 approvals");
+    expect(
+      watchLine({
+        pr: 12,
+        state: "open",
+        ci: "failure",
+        approved: 1,
+        changes: 1,
+        next: "changes requested by jerome, nothing pushed since",
+      }),
+    ).toBe("PR #12: open · CI failing · 1 approval · changes requested by jerome, nothing pushed since");
+    expect(watchLine({ pr: 12, state: "open", changes: 1, next: "pushed since jerome's review" })).toBe(
+      "PR #12: open · pushed since jerome's review",
+    );
   });
 });

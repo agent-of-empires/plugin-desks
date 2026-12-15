@@ -9,8 +9,8 @@ from .watch import line as watch_line
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
 ENDED = ("done", "dropped")
-SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt",
-           "session", "closedAt", "sessionGone", "lastFeed")
+SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "result",
+           "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
 HISTORY_SHOWN = 12
@@ -28,7 +28,12 @@ def clip(s, n):
 
 
 def summary(it, short=SHORT):
-    out = {k: it[k] for k in SUMMARY if it.get(k) not in (None, "", [], {})}
+    out = {}
+    for k in SUMMARY:
+        v = it.get(k)
+        if v in (None, "", [], {}) or (k == "parked" and v is not True):
+            continue
+        out[k] = v
     for k, n in short.items():
         if k in out:
             out[k] = clip(out[k], n)

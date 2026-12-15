@@ -98,6 +98,10 @@ def poll(w, it):
     it["watch"] = st
     st["t"] = time.time()
     first = "state" not in st
+    # an old store kept the reviewer states but not the commit or the time; a 304 cannot fill
+    # those in, so this one poll reads the same paths again and then the etags resume
+    if "moves" not in st and st.get("etags"):
+        st.pop("etags", None)
     etags = st.setdefault("etags", {})
     me = (w.maintainer or "").lower()
     new = []
@@ -122,11 +126,18 @@ def poll(w, it):
                 etags.pop("status", None)
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or ""})
         if st.get("state") not in ("merged", "closed"):
-            reviews(st, get("reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100"), first, me, new)
-            comments(st, "review_comment", "rc", get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc"),
-                     first, me, new)
-            comments(st, "comment", "ic", get("ic", f"repos/{repo}/issues/{n}/comments?per_page=100&since={st.setdefault('since', iso_now())}"),
-                     first, me, new)
+            reviews_body = get("reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+            if reviews_body is not None:
+                st["moves"] = moves_of(reviews_body, me)
+            since = comment_since(st, reviews_body, me)
+            rc_body = get("rc", f"repos/{repo}/pulls/{n}/comments?per_page=100&sort=created&direction=desc")
+            ic_body = get("ic", f"repos/{repo}/issues/{n}/comments?per_page=100&since={since}")
+            reviews(st, reviews_body, first, me, new)
+            comments(st, "review_comment", "rc", rc_body, first, me, new)
+            comments(st, "comment", "ic", ic_body, first, me, new)
+            note_you(st, reviews_body, me, "review")
+            note_you(st, rc_body, me, "comment")
+            note_you(st, ic_body, me, "comment")
             if st.get("head"):
                 runs = get("checks", f"repos/{repo}/commits/{st['head']}/check-runs?per_page=100")
                 status = get("status", f"repos/{repo}/commits/{st['head']}/status")
@@ -143,6 +154,7 @@ def poll(w, it):
         from .rpc import log
         log(f"watch {pr_id}: {st['error']}")
     finally:
+        refresh_moves(st)
         # bulky bodies are not kept: only what the next comparison needs
         st["runs"] = slim_runs(st.get("runs"))
         st["statuses"] = slim_status(st.get("statuses"))
@@ -158,6 +170,150 @@ def poll(w, it):
 def iso_now():
     from datetime import datetime, timezone
     return iso(datetime.now(timezone.utc))
+
+
+DECIDING = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+
+
+def is_bot(user):
+    """A GitHub bot: the account type, or the [bot] login GitHub gives an app."""
+    login = str((user or {}).get("login") or "")
+    return (user or {}).get("type") == "Bot" or login.endswith("[bot]")
+
+
+def later(a, b):
+    if not a:
+        return b or ""
+    if not b:
+        return a
+    return a if a >= b else b
+
+
+def moves_of(got, me):
+    """Each reviewer's latest deciding review. A comment is not one, nor is a bot's comment
+    (a COMMENTED review). A bot's approval, changes request or dismissal is."""
+    latest = {}
+    for r in got if isinstance(got, list) else []:
+        user = r.get("user") or {}
+        by, state = str(user.get("login") or ""), r.get("state") or ""
+        if not by or state not in DECIDING or by.lower() == me:
+            continue
+        at, rid = r.get("submitted_at") or "", r.get("id") or 0
+        prev = latest.get(by)
+        if prev is None or (at, rid) >= (prev["at"], prev["id"]):
+            latest[by] = {"by": by, "state": state, "at": at, "commit": r.get("commit_id") or "", "id": rid}
+    rows = sorted(latest.values(), key=lambda m: (m["at"], m["id"]))[-SEEN_REVIEWERS:]
+    for m in rows:
+        m.pop("id", None)
+    return rows
+
+
+def comment_since(st, reviews_body, me):
+    """Issue comments from the earliest deciding review, so a maintainer post from before the
+    watch began is still visible. Widening the window drops only that call's etag."""
+    if isinstance(reviews_body, list):
+        ats = [m["at"] for m in moves_of(reviews_body, me) if m.get("at")]
+    else:
+        ats = [m.get("at") or "" for m in (st.get("moves") or [])]
+        ats = [a for a in ats if a]
+    earliest = min(ats) if ats else ""
+    since = st.get("since") or ""
+    if earliest and (not since or earliest < since):
+        if since and earliest < since:
+            st.get("etags", {}).pop("ic", None)
+        st["since"] = earliest
+    elif not since:
+        st["since"] = iso_now()
+    return st["since"]
+
+
+def note_you(st, rows, me, kind):
+    """The latest time the maintainer posted in this body. A bot's post does not count."""
+    if not isinstance(rows, list):
+        return
+    seen = ""
+    for row in rows:
+        user = row.get("user") or {}
+        by = str(user.get("login") or "")
+        if by.lower() != me or is_bot(user):
+            continue
+        if kind == "review" and (row.get("state") or "") == "PENDING":
+            continue
+        seen = later(seen, row.get("submitted_at") if kind == "review" else (row.get("created_at") or ""))
+    if seen:
+        st["youAt"] = later(st.get("youAt") or "", seen)
+
+
+def refresh_moves(st):
+    moves = st.get("moves")
+    if not isinstance(moves, list):
+        return
+    head = st.get("head") or ""
+    you_at = st.get("youAt") or ""
+    for m in moves:
+        commit = m.get("commit") or ""
+        if commit and head:
+            m["headMoved"] = commit != head
+        else:
+            m.pop("headMoved", None)
+        at = m.get("at") or ""
+        m["youPosted"] = bool(you_at and at and you_at > at)
+
+
+def _names(logins):
+    shown = list(logins)
+    if len(shown) > 3:
+        shown = [*shown[:3], f"{len(shown) - 3} more"]
+    if len(shown) <= 1:
+        return "".join(shown)
+    if len(shown) == 2:
+        return f"{shown[0]} and {shown[1]}"
+    return ", ".join(shown[:-1]) + " and " + shown[-1]
+
+
+def _clauses(rows, one, many):
+    if not rows:
+        return []
+    posted = [r for r in rows if r.get("youPosted")]
+    if posted and len(posted) != len(rows):
+        return [one(r) for r in rows]
+    return [many(rows, bool(posted))]
+
+
+def phrase(moves):
+    """Plain words for an open PR's changes requests. No sha, no time, no instruction."""
+    changes = [m for m in moves or [] if m.get("state") == "CHANGES_REQUESTED"]
+    if not changes:
+        return ""
+    still = [m for m in changes if m.get("headMoved") is False]
+    pushed = [m for m in changes if m.get("headMoved") is True]
+    unknown = [m for m in changes if "headMoved" not in m]
+
+    def tail(posted):
+        return "; you posted since" if posted else ""
+
+    def one_still(r):
+        return f"changes requested by {r['by']}, nothing pushed since{tail(r.get('youPosted'))}"
+
+    def many_still(rows, posted):
+        return f"changes requested by {_names(r['by'] for r in rows)}, nothing pushed since{tail(posted)}"
+
+    def one_pushed(r):
+        return f"pushed since {r['by']}'s review{tail(r.get('youPosted'))}"
+
+    def many_pushed(rows, posted):
+        word = "review" if len(rows) == 1 else "reviews"
+        return f"pushed since {_names(r['by'] for r in rows)}'s {word}{tail(posted)}"
+
+    def one_unknown(r):
+        return f"changes requested by {r['by']}{tail(r.get('youPosted'))}"
+
+    def many_unknown(rows, posted):
+        return f"changes requested by {_names(r['by'] for r in rows)}{tail(posted)}"
+
+    parts = [*_clauses(still, one_still, many_still), *_clauses(pushed, one_pushed, many_pushed),
+             *_clauses(unknown, one_unknown, many_unknown)]
+    return " · ".join(parts)
 
 
 def reviews(st, got, first, me, new):
@@ -207,15 +363,37 @@ def slim_status(status):
     return {"statuses": [{k: s.get(k) for k in ("context", "state")} for s in status.get("statuses") or []][:100]}
 
 
+def public_move(m):
+    out = {"by": m.get("by") or "", "state": m.get("state") or ""}
+    if m.get("at"):
+        out["at"] = m["at"]
+    if m.get("commit"):
+        out["commit"] = m["commit"]
+    if "headMoved" in m:
+        out["headMoved"] = bool(m["headMoved"])
+    if "youPosted" in m:
+        out["youPosted"] = bool(m["youPosted"])
+    return out
+
+
 def line(it):
-    """The PR's state for the page: {pr, state, ci?, approved, changes, at} from the last read."""
+    """The PR's state for the page: {pr, state, ci?, approved, changes, moves?, next?, at} from the
+    last read. next is the plain phrase for an open PR with a changes request."""
     st = it.get("watch") or {}
     if not st.get("state") or st.get("pr") != f"{it.get('repo')}#{it.get('pr')}":
         return None
     by = (st.get("reviewers") or {}).values()
-    return {"pr": it["pr"], "state": st["state"], **({"ci": st["ci"]} if st.get("ci") else {}),
-            "approved": sum(1 for s in by if s == "APPROVED"), "changes": sum(1 for s in by if s == "CHANGES_REQUESTED"),
-            "at": iso_at(st.get("t")), **({"error": st["error"]} if st.get("error") else {})}
+    moves = st.get("moves") or []
+    out = {"pr": it["pr"], "state": st["state"], **({"ci": st["ci"]} if st.get("ci") else {}),
+           "approved": sum(1 for s in by if s == "APPROVED"), "changes": sum(1 for s in by if s == "CHANGES_REQUESTED"),
+           "at": iso_at(st.get("t")), **({"error": st["error"]} if st.get("error") else {})}
+    if moves:
+        out["moves"] = [public_move(m) for m in moves]
+    if st.get("state") == "open":
+        nxt = phrase(moves)
+        if nxt:
+            out["next"] = nxt
+    return out
 
 
 def iso_at(t):

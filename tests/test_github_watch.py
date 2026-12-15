@@ -20,6 +20,7 @@ class WatchGh:
     def __init__(self):
         self.routes = {}
         self.reads = []  # (path, 200 | 304)
+        self.paths = []  # the path as asked, including since=
         self.rate = {}
         self.fail = set()
 
@@ -30,6 +31,7 @@ class WatchGh:
         return self.rate
 
     def get_cached(self, path, etag=None):
+        self.paths.append(path)
         if path in self.fail:
             raise GhError("HTTP 502", 502)
         base = path.split("&since=")[0]
@@ -47,12 +49,24 @@ def pr(state="open", head="h1", merged=False):
             "html_url": f"https://github.com/{REPO}/pull/12", **({"merged_by": {"login": "bob"}} if merged else {})}
 
 
-def review(i, by, state, body=""):
-    return {"id": i, "user": {"login": by}, "state": state, "body": body, "html_url": f"https://github.com/{REPO}/pull/12#pullrequestreview-{i}"}
+def review(i, by, state, body="", commit="", at="", bot=False):
+    user = {"login": by}
+    if bot or str(by).endswith("[bot]"):
+        user["type"] = "Bot"
+    out = {"id": i, "user": user, "state": state, "body": body,
+           "html_url": f"https://github.com/{REPO}/pull/12#pullrequestreview-{i}"}
+    if commit:
+        out["commit_id"] = commit
+    if at:
+        out["submitted_at"] = at
+    return out
 
 
-def comment(i, by, body, **kw):
-    return {"id": i, "user": {"login": by}, "body": body, "html_url": f"https://github.com/{REPO}/pull/12#c{i}", **kw}
+def comment(i, by, body, bot=False, **kw):
+    user = {"login": by}
+    if bot or str(by).endswith("[bot]"):
+        user["type"] = "Bot"
+    return {"id": i, "user": user, "body": body, "html_url": f"https://github.com/{REPO}/pull/12#c{i}", **kw}
 
 
 def checks(*runs):
@@ -193,6 +207,164 @@ class Watch(Case):
         p = build(self.w.store.data, "w1")
         self.assertEqual(p["focus"]["watch"]["state"], "open")
         self.assertNotIn("watch", p["items"][0])
+
+    def at_head(self, sha):
+        self.gh.routes[f"{P}/pulls/12"] = pr(head=sha)
+        self.gh.routes[f"{P}/commits/{sha}/check-runs?per_page=100"] = checks(("test", "in_progress", None))
+        self.gh.routes[f"{P}/commits/{sha}/status"] = {"statuses": []}
+
+    def test_a_changes_request_records_the_commit_and_says_nothing_was_pushed(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+        self.assertEqual(self.poll(), [])
+        line = watch.line(self.item())
+        self.assertEqual(line["next"], "changes requested by jerome, nothing pushed since")
+        self.assertEqual(line["moves"], [{"by": "jerome", "state": "CHANGES_REQUESTED", "at": "2026-12-14T09:00:00Z",
+                                          "commit": "h1", "headMoved": False, "youPosted": False}])
+        self.assertTrue(any(path.endswith("since=2026-12-14T09:00:00Z") for path in self.gh.paths))
+        self.gh.reads.clear()
+        self.assertEqual(self.poll(), [])
+        self.assertEqual({s for _, s in self.gh.reads}, {304})
+        self.assertEqual(len(self.gh.reads), 6)
+        row = next(i for i in self.run_("state")["items"] if i["key"] == "w1")
+        self.assertEqual(row["next"], line["next"])
+        self.assertNotIn("moves", row)
+        full = self.run_("state", key="w1")["item"]
+        self.assertEqual(full["next"], line["next"])
+        self.assertEqual(full["watch"]["moves"][0]["commit"], "h1")
+        page = build(self.w.store.data, "w1")
+        self.assertEqual(page["focus"]["watch"]["next"], line["next"])
+        self.assertNotIn("next", page["items"][0])
+
+    def test_a_new_head_says_pushed_since_the_review(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+        self.poll()
+        self.at_head("h2")
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"], "pushed since jerome's review")
+
+    def test_one_reviewer_behind_and_one_caught_up(self):
+        self.at_head("h2")
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "sam", "CHANGES_REQUESTED", commit="h2", at="2026-12-14T10:00:00Z")]
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"],
+                         "changes requested by sam, nothing pushed since · pushed since jerome's review")
+
+    def test_a_post_by_you_counts_and_a_bots_comment_does_not(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "coderabbit[bot]", "COMMENTED", at="2026-12-14T11:00:00Z", body="nit")]
+        self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
+            comment(9, "coderabbit[bot]", "nit", created_at="2026-12-14T11:00:00Z")]
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome, nothing pushed since")
+        self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
+            comment(9, "coderabbit[bot]", "nit", created_at="2026-12-14T11:00:00Z"),
+            comment(10, "alice", "Pushed the rename.", created_at="2026-12-14T12:00:00Z")]
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"],
+                         "changes requested by jerome, nothing pushed since; you posted since")
+
+    def test_a_post_between_two_reviews_is_one_clause_each(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "sam", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T11:00:00Z")]
+        self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
+            comment(9, "alice", "On jerome's.", created_at="2026-12-14T10:00:00Z")]
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"],
+                         "changes requested by jerome, nothing pushed since; you posted since · "
+                         "changes requested by sam, nothing pushed since")
+
+    def test_your_review_after_the_request_counts_and_a_pending_one_does_not(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "alice", "PENDING", at="2026-12-14T10:00:00Z")]
+        self.poll()
+        self.assertNotIn("you posted since", watch.line(self.item())["next"])
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(4, "alice", "COMMENTED", at="2026-12-14T10:00:00Z", body="Seen.")]
+        self.poll()
+        self.assertEqual(watch.line(self.item())["next"],
+                         "changes requested by jerome, nothing pushed since; you posted since")
+
+    def test_a_bots_deciding_review_is_named_and_yours_is_not_a_move(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "alice", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T08:00:00Z"),
+            review(3, "dependabot", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z", bot=True)]
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by dependabot, nothing pushed since")
+
+    def test_a_dismissal_replaces_a_changes_request_and_a_comment_does_not(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "jerome", "COMMENTED", at="2026-12-14T10:00:00Z", body="and also")]
+        self.poll()
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome, nothing pushed since")
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(4, "jerome", "DISMISSED", commit="h1", at="2026-12-14T11:00:00Z")]
+        self.poll()
+        self.assertNotIn("next", watch.line(self.item()))
+
+    def test_a_review_with_no_commit_makes_no_push_claim(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", at="2026-12-14T09:00:00Z")]
+        self.poll()
+        line = watch.line(self.item())
+        self.assertEqual(line["next"], "changes requested by jerome")
+        self.assertNotIn("nothing pushed", line["next"])
+        self.assertNotIn("headMoved", line["moves"][0])
+
+    def test_an_old_store_without_moves_rereads_once(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+        self.poll()
+        st = self.item()["watch"]
+        st.pop("moves")
+        self.assertTrue(st.get("etags"))
+        self.gh.reads.clear()
+        self.assertEqual(self.poll(), [])
+        self.assertEqual([s for _, s in self.gh.reads], [200] * 6)
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome, nothing pushed since")
+        self.gh.reads.clear()
+        self.poll()
+        self.assertEqual({s for _, s in self.gh.reads}, {304})
+
+    def test_an_earlier_stored_review_widens_only_the_comment_window(self):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
+            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+        self.poll()
+        st = self.item()["watch"]
+        st["since"] = "2026-12-15T00:00:00Z"
+        st["moves"][0]["at"] = "2026-12-14T08:00:00Z"
+        self.gh.reads.clear()
+        self.gh.paths.clear()
+        self.poll()
+        self.assertEqual([s for _, s in self.gh.reads].count(304), 5)
+        self.assertEqual([s for _, s in self.gh.reads].count(200), 1)
+        ic = [path for path in self.gh.paths if "/issues/12/comments" in path]
+        self.assertTrue(ic[-1].endswith("since=2026-12-14T08:00:00Z"))
+
+    def test_the_phrase_names_up_to_three_and_splits_a_mixed_post(self):
+        def row(by, moved, posted=False):
+            return {"by": by, "state": "CHANGES_REQUESTED", "commit": "c", "headMoved": moved, "youPosted": posted}
+
+        self.assertEqual(watch.phrase([row("jerome", False, True), row("sam", False, True)]),
+                         "changes requested by jerome and sam, nothing pushed since; you posted since")
+        self.assertEqual(watch.phrase([row(n, False) for n in ("a", "b", "c", "d")]),
+                         "changes requested by a, b, c and 1 more, nothing pushed since")
+        self.assertEqual(watch.phrase([row("jerome", True), row("sam", True)]),
+                         "pushed since jerome and sam's reviews")
+        self.assertEqual(watch.phrase([row("jerome", True, True), row("sam", True, False)]),
+                         "pushed since jerome's review; you posted since · pushed since sam's review")
+        self.assertEqual(watch.phrase([{"by": "jerome", "state": "CHANGES_REQUESTED", "youPosted": True}]),
+                         "changes requested by jerome; you posted since")
+        self.assertEqual(watch.phrase([{"by": "jerome", "state": "APPROVED"}]), "")
 
 
 class CiWord(Case):

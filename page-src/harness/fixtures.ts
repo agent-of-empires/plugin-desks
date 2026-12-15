@@ -280,6 +280,38 @@ export const FULL: Record<string, Item> = {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "done", state: "dropped", result: "Dropped: out of scope.",
     updatedAt: "2026-12-10T08:00:00Z", closedAt: "2026-12-10T08:00:00Z", feed: [], history: [],
   },
+  w30: {
+    key: "w30", title: "Shelved parser split", num: 140, repo: R, url: `${URL}/pull/140`, author: "sam", stage: "review",
+    state: "active", parked: true, note: "Waiting on the author.", updatedAt: "2026-12-10T13:40:00Z",
+    context: { about: "The parser split is set aside until the author answers.", now: "Parked." },
+    feed: [], history: [],
+  },
+  w31: {
+    key: "w31", title: "Theme tokens", num: 141, repo: R, url: `${URL}/pull/141`, author: "jerome", stage: "review",
+    state: "open", parked: true, note: "A card is still open.", updatedAt: "2026-12-10T13:50:00Z",
+    context: { about: "Theme tokens are parked, and a card is still open.", now: "Needs a decision." },
+    watch: {
+      pr: 141, state: "open", ci: "success", approved: 0, changes: 1, at: "2026-12-10T13:49:00Z",
+      next: "changes requested by jerome, nothing pushed since",
+      moves: [{ by: "jerome", state: "CHANGES_REQUESTED", at: "2026-12-10T12:00:00Z", commit: "aaa", headMoved: false, youPosted: false }],
+    },
+    card: {
+      n: 1, body: "Jerome asked for a change on the token names, and nothing has been pushed since.",
+      buttons: [{ label: "Leave it parked", rec: true }, { label: "Unpark" }],
+    },
+    feed: [], history: [],
+  },
+  w32: {
+    key: "w32", title: "Push after review", num: 142, repo: R, url: `${URL}/pull/142`, author: "jerome", stage: "review",
+    state: "active", note: "Head moved.", updatedAt: "2026-12-10T13:55:00Z",
+    context: { about: "A push landed after jerome's review.", now: "In review." },
+    watch: {
+      pr: 142, state: "open", ci: "pending", approved: 0, changes: 1, at: "2026-12-10T13:54:00Z",
+      next: "pushed since jerome's review",
+      moves: [{ by: "jerome", state: "CHANGES_REQUESTED", at: "2026-12-10T11:00:00Z", commit: "bbb", headMoved: true, youPosted: false }],
+    },
+    feed: [], history: [],
+  },
 };
 
 // a full item's lastFeed is its newest feed line, as in its summary
@@ -300,7 +332,7 @@ export const MEDIA: Record<string, Media> = {
 export const ORDER = ["w1", "w2", "w3", "w6", "w7", "w4", "w5", "w8", "w9", "w10", "w11", "w12"];
 /** The desk with an HTML body and its context (w17) and a hostile one (w18). */
 export const HTML_ORDER = ["w17", "w18", ...ORDER];
-const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "note", "result", "updatedAt", "session",
+const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "result", "updatedAt", "session",
   "closedAt", "sessionGone", "lastFeed"] as const;
 
 /** An item's summary. */
@@ -321,6 +353,11 @@ export const ORCH_STATES: Record<string, Orch> = {
     failure: { code: "create_failed", reason: "aoe add exited 1: no such profile", hint: "check the desk's profile setting" },
   },
 };
+
+/** A short desk: an open card on a parked item, one parked row, and a PR pushed since a review. */
+export function parkedPayload(focus: string | null = "w31") {
+  return deskPayload(focus, 1, "idle", ["w31", "w8", "w32", "w30", "w11"]);
+}
 
 export function deskPayload(focus: string | null = null, rev = 1, orch: keyof typeof ORCH_STATES = "idle", keys = ORDER): Payload {
   const f = focus ? FULL[focus] : undefined;

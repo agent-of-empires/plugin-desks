@@ -1,6 +1,7 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
 the session it names, the cap counting taken-on sessions, and the sessions by tool."""
+from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
 
 QS = [ask("Release", "Cut 1.29 now?", {"label": "Go ahead", "description": "Cut the release now."}, "Wait", rec="Go ahead")]
@@ -39,6 +40,33 @@ class Items(Case):
         self.assertTrue(self.run_("item.put", key="w1", stage="build")["ok"])
         self.assertTrue(self.run_("item.put", key="w1", stage="idea")["ok"])  # backwards is fine
         self.assertEqual(self.item()["stage"], "idea")
+
+    def test_parked_is_a_flag_the_orchestrator_sets(self):
+        out = self.run_("item.put", title="Parser split", stage="review", parked=True)
+        self.assertEqual(out.get("parked"), True)
+        self.assertEqual((self.item()["stage"], self.item().get("parked"), self.item()["state"]), ("review", True, "active"))
+        out = self.run_("item.put", key="w1", note="still parked")
+        self.assertTrue(out.get("parked"))
+        self.assertTrue(self.item().get("parked"))
+        self.assertEqual(self.item()["stage"], "review")
+        out = self.run_("card.put", key="w1", body="Still deciding.", buttons=["Leave it", "Go"], rec="Leave it")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.item()["state"], "open")
+        self.assertTrue(self.item().get("parked"))
+        row = next(i for i in self.run_("state")["items"] if i["key"] == "w1")
+        self.assertEqual((row["state"], row.get("parked")), ("open", True))
+        self.assertNotIn("moves", row)
+        page = build(self.w.store.data)
+        self.assertTrue(page["items"][0]["parked"])
+        out = self.run_("item.put", key="w1", parked=False)
+        self.assertNotIn("parked", out)
+        self.assertNotIn("parked", self.item())
+        self.assertEqual(self.item()["stage"], "review")
+        self.assertNotIn("parked", self.run_("state")["items"][0])
+        self.assertIn("parked", self.run_("item.put", key="w1", parked="yes")["error"])
+        self.assertNotIn("parked", self.item())
+        self.w.set_folds({"folded": {"park": False, "sideways": True}})
+        self.assertEqual(self.w.store.data["listFolds"], {"park": False})
 
 
 class Adopt(Case):
