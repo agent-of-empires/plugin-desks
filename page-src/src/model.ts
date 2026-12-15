@@ -93,13 +93,14 @@ export const STATE_WORD: Record<string, string> = {
 
 // ---- groups --------------------------------------------------------------------------------
 
-export type GroupName = "need" | "wait" | "done";
+export type GroupName = "need" | "wait" | "park" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
   { name: "wait", label: "In progress" },
+  { name: "park", label: "Parked" },
   { name: "done", label: "Done" },
 ];
-export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true };
+export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true, park: true };
 
 export const ENDED = ["done", "dropped"];
 
@@ -107,6 +108,7 @@ export function groupOf(it: Item): GroupName {
   const st = it.state || "open";
   if (st === "open") return "need";
   if (ENDED.includes(st)) return "done";
+  if (it.parked) return "park";
   return "wait";
 }
 
@@ -148,13 +150,14 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
 export interface Groups {
   need: Item[];
   wait: Item[];
+  park: Item[];
   done: Item[];
 }
 
 export function groups(p: Payload | null): Groups {
   const e = entries(p);
   const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
-  return { need: of("need"), wait: of("wait"), done: of("done") };
+  return { need: of("need"), wait: of("wait"), park: of("park"), done: of("done") };
 }
 
 export interface Sel {
@@ -242,13 +245,24 @@ const CI_WORD: Record<string, string> = {
   pending: "CI running",
 };
 
-/** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request". */
+/** Whether the PR's line stands out: CI fails, or a changes request that no push or post of the
+ *  maintainer's has followed. */
+export function watchAttention(w: PrWatch | undefined): boolean {
+  if (!w) return false;
+  if (w.ci === "failure") return true;
+  if (!w.moves) return (w.changes ?? 0) > 0;
+  return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.headMoved && !m.youPosted);
+}
+
+/** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request".
+ *  When the watch sent a phrase, that replaces the change-request count. */
 export function watchLine(w: PrWatch | undefined): string {
   if (!w || !w.pr) return "";
   const parts = [`PR #${w.pr}: ${w.state}`];
   if (w.state === "open" && w.ci && CI_WORD[w.ci]) parts.push(CI_WORD[w.ci]);
   if (w.approved) parts.push(w.approved === 1 ? "1 approval" : `${w.approved} approvals`);
-  if (w.changes) parts.push(w.changes === 1 ? "1 change request" : `${w.changes} change requests`);
+  if (w.next) parts.push(w.next);
+  else if (w.changes) parts.push(w.changes === 1 ? "1 change request" : `${w.changes} change requests`);
   return parts.join(" · ");
 }
 
@@ -642,6 +656,8 @@ export interface HomeData {
   sent: Item[];
   /** no open card, by stage */
   stages: { id: string; label: string; items: Item[] }[];
+  /** parked, and not in the in-progress count */
+  parked: Item[];
   done: Item[];
   title: string;
   line: string;
@@ -660,6 +676,7 @@ export function homeOf(p: Payload | null): HomeData {
     need: g.need,
     sent,
     stages,
+    parked: g.park,
     done: g.done.slice(0, 5),
     title: g.need.length ? `${n(g.need.length, "card")} need${g.need.length === 1 ? "s" : ""} you.` : "Nothing needs you.",
     line,

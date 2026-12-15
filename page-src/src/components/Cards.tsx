@@ -28,6 +28,7 @@ import {
   STATE_WORD,
   titleOf,
   unanswered,
+  watchAttention,
   watchLine,
   when,
 } from "../model";
@@ -80,11 +81,11 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
       </p>
       {watchLine(c.watch) && (
         <p
-          data-watch={c.watch?.ci === "failure" || (c.watch?.changes ?? 0) > 0 ? "attention" : c.watch?.state}
+          data-watch={watchAttention(c.watch) ? "attention" : c.watch?.state}
           title={c.watch?.error ? `The last read failed: ${c.watch.error}` : c.watch?.at ? `Read ${when(c.watch.at)}` : undefined}
           className={clsx(
             "m-0 mt-1 text-[13px]",
-            c.watch?.ci === "failure" || (c.watch?.changes ?? 0) > 0 ? "text-status-error-text" : "text-text-secondary",
+            watchAttention(c.watch) ? "text-status-error-text" : "text-text-secondary",
           )}
         >
           {watchLine(c.watch)}

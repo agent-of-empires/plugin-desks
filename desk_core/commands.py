@@ -14,6 +14,7 @@ from . import changes
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
+from .watch import line as watch_line
 
 PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?!/|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
@@ -74,9 +75,13 @@ def events(w, p):
 
 def item_line(w, it, full=False):
     c = it.get("card") or {}
+    nxt = (watch_line(it) or {}).get("next")
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
          **({"link": it["url"]} if it.get("url") and not it.get("num") else {}),
-         "stage": it.get("stage"), "state": it.get("state"), "session": it.get("session"), "note": it.get("note"),
+         "stage": it.get("stage"), "state": it.get("state"),
+         **({"parked": True} if it.get("parked") else {}),
+         **({"next": nxt} if nxt else {}),
+         "session": it.get("session"), "note": it.get("note"),
          **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
          "card": {"n": c["n"], **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
@@ -229,6 +234,24 @@ def context_of(p):
     return out
 
 
+def parked_of(p):
+    """True stores the flag, false removes it, and leaving the field out leaves it as it is."""
+    if "parked" not in p:
+        return None
+    if not isinstance(p["parked"], bool):
+        raise CommandError("parked: true or false")
+    return p["parked"]
+
+
+def apply_parked(it, flag):
+    if flag is None:
+        return
+    if flag:
+        it["parked"] = True
+    else:
+        it.pop("parked", None)
+
+
 def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
@@ -248,17 +271,23 @@ def live_item(w, p):
 
 
 def put_item(w, p):
-    """Create an item for any job (no key), or change one's fields, stage, note and context."""
+    """Create an item for any job (no key), or change one's fields, stage, note and context.
+    parked true puts it in the page's Parked group; false takes it out. The stage stays."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
+    flag = parked_of(p)
     if p.get("key"):
         it = live_item(w, p)
         it.update({**item_fields(p, it), **context_of(p), "updatedAt": w.stamp()})
-        return {"ok": True, "key": it["key"], "stage": it.get("stage")}
+        apply_parked(it, flag)
+        return {"ok": True, "key": it["key"], "stage": it.get("stage"),
+                **({"parked": True} if it.get("parked") else {})}
     it = new_item(w, p)
+    apply_parked(it, flag)
     w.store.items[it["key"]] = it
     return {"ok": True, "key": it["key"], "stage": it["stage"],
-            "note": "write its card when it needs the maintainer, or plan a session for it"}
+            "note": "write its card when it needs the maintainer, or plan a session for it",
+            **({"parked": True} if it.get("parked") else {})}
 
 
 def end_item(w, p):

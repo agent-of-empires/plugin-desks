@@ -84,9 +84,12 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 **The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
 with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
-read is the PR, its reviews, its review comments, its conversation (since the watch began) and its
+read is the PR, its reviews, its review comments, its conversation (since the earliest deciding
+review, or since the watch began when there is none) and its
 head's check runs and commit status, each a conditional request with the last answer's ETag, so a
-PR where nothing changed costs no quota. The first read of a PR only records where it stands
+PR where nothing changed costs no quota. A store from before `moves` were kept drops those ETags
+once, on the next read of that PR, so the same six calls return their bodies and the ETags resume.
+The first read of a PR only records where it stands
 (`item.watch`); after that, what is new becomes one `github` event `{key, repo, pr, session?, new:
 [{what: review | review_comment | comment | ci | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
@@ -94,8 +97,12 @@ login are left out: the sessions post as them. A CI entry comes when the head's 
 success or failure (a failure names the failed checks). A merge, a close, a CI failure and a
 change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
-turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, at,
-error?}`, which the card's header shows in a line.
+turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, moves?,
+next?, at, error?}`. `moves` is each reviewer's latest deciding review `{by, state, at?, commit?,
+headMoved?, youPosted?}`: an approval, a changes request or a dismissal. A comment is not one, and
+a bot's comment is not one. `next`, on an open PR with a changes request, is the plain phrase for
+the card's header (who, whether the head has moved since that commit, whether the maintainer has
+posted since). A glance carries `next` and `parked`, not the moves list.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
@@ -113,7 +120,9 @@ rerun, research). It needs a title; repo, issue, PR, branch and link are optiona
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
 Markdown and the page's HTML, at most 1200, 400 and 400 characters. Its stage is a free label of
-at most 40 characters; the desk's `stages` are only suggestions and the page's order. Its
+at most 40 characters; the desk's `stages` are only suggestions and the page's order.
+`parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
+out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
 (no card), `done`, `dropped`. `<prefix>.item.end {key, as, why}` ends one (an open card is
 closed as `ended`; refused while an answer waits) and lists its sessions for purge.
@@ -169,7 +178,8 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page entry:
 the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`), In progress (`answered`, chip Sent, and `active`, subgrouped by stage) and
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
+Parked (`parked: true`, and not open or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then the item's conversation and message box, then its records.
@@ -210,9 +220,9 @@ maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, note?,
+instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
-{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line), `card: {n, body,
+{about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, cut?}` (replies cut to 400 characters each, with `cut`, when the
 payload would pass its cap), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an

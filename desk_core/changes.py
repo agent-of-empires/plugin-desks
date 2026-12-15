@@ -23,6 +23,9 @@ CHANGES = [
 - Purge lines carry --delete-worktree only for a worktree aoe made for the session; never add it yourself (a taken-on session may run in a project's own checkout).""", None),
     (5, """\
 - The version-4 note that a relayed answer tells the session to post, and to write posted.json, is withdrawn. The relay is the answer only. The desk instructions decide who posts, pushes, or merges. posted.json is optional: links from it still land on the item's feed.""", None),
+    (6, """\
+- Parked: {P}.item.put {"key", "parked": true} puts that item in the page's Parked group, after In progress and before Done, folded, and out of the in-progress count. {"parked": false} takes it out. Its stage stays. An open card still shows in Needs you.
+- An open PR's watch, on {P}.state and on the item's PR line, names each reviewer's latest deciding review: who, when, and which commit, whether the head has moved since that commit, and whether you have posted since. A comment is not a deciding review, and a bot's comment is not one.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

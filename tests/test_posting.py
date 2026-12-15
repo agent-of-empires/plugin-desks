@@ -131,6 +131,20 @@ class Posting(Case):
         self.assertIn("The relay is the answer only", v5)
         self.assertNotIn("post it yourself", v5)
         self.assertNotIn("the session posts itself", v5)
-        self.assertEqual(changes.VERSION, 5)
+        self.assertEqual(changes.VERSION, 6)
+        (v6, desks) = [(t, d) for v, t, d in changes.CHANGES if v == 6][0]
+        self.assertIsNone(desks)
+        self.assertIn("Parked group", v6)
+        self.assertIn("deciding review", v6)
+        self.assertIn("bot's comment is not one", v6)
+        for gone in ("after a day", "whose move", "nudge", "shelved", "24-hour", "wait a day"):
+            self.assertNotIn(gone, v6, gone)
+            self.assertNotIn(gone, RULES, gone)
+        self.assertIn('item.put "parked": true', RULES)
+        self.assertIn("deciding review", RULES)
+        self.assertNotIn("parked", build.RULES)
+        self.assertNotIn("deciding review", build.RULES)
+        self.assertNotIn("parked", review.RULES)
+        self.assertNotIn("deciding review", review.RULES)
         for want in ("GitHub watch", "session_stalled", "posted.json", '"replies": true'):
             self.assertIn(want, RULES)
