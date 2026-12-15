@@ -31,6 +31,9 @@ CHANGES = [
 - "again": true marks what an earlier reply held. Skip it if you handled it; a card's record in {P}.state {"key"} has your reports.
 - An answer no longer says "relayed": it goes to the card's session right after your read, and a relay_failed event ("card", "session", "why") says when it did not arrive.
 - Purge events say what to purge as things stand, in each reply until it is done; run only the latest reply's lines. A session_restored event means the maintainer took a session back from the trash: do not purge it.""", None),
+    (8, """\
+- The page has no message box any more: the maintainer types to you here. {P}.events has no "messages", and one left from before is a "message" event: answer on its item's feed. An item's feed shows your updates, read-only.
+- {P}.state "viewing" is the key of the card the maintainer has open on the page and asks you about; absent, they mean no card.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

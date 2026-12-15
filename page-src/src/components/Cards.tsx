@@ -1,6 +1,6 @@
 // The open item: its header, context, the orchestrator's body and media, then the ask (a form,
-// the buttons it named, or a reply alone) with a reply box, the item's conversation, a message
-// box and the closed cards. Every word on the card is the payload's.
+// the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
+// closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronRight, File as FileIcon, Image as ImageIcon, Undo2, Video } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -38,8 +38,8 @@ import { hasFolds } from "../sanitize";
 import { lift } from "../usePhone";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
-import { Feed, MessageBox } from "./Talk";
 import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
+import { Updates } from "./Updates";
 
 /** The header: the item's link and title, then its stage, state, card and session. */
 function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
@@ -73,8 +73,8 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
         {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
         {s.author && <span data-author>· {s.author}</span>}
         {s.session && !s.sessionGone && (
-          // on a phone the session button sits in the card's top bar (App Back)
-          <OpenSession d={d} id={s.session} className="ml-1.5 max-[719px]:hidden">
+          // on a phone the session button sits in the card's top bar (App Back) and opens it in place
+          <OpenSession d={d} id={s.session} newTab className="ml-1.5 phone:hidden">
             Open session
           </OpenSession>
         )}
@@ -458,7 +458,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
       disabled={busy?.action === id ? false : off || !enabled}
       pending={busy?.action === id ? "sending" : quiet}
       onClick={() => void d.answer(k, button)}
-      className="max-sm:h-auto! max-sm:min-h-11 max-sm:min-w-[40%] max-sm:flex-1 max-sm:py-1.5 max-sm:whitespace-normal!"
+      className="max-w-full stack:h-auto! stack:min-h-8 stack:py-1 stack:whitespace-normal! phone:h-auto! phone:min-h-11 phone:min-w-[40%] phone:flex-1 phone:py-1.5 phone:whitespace-normal!"
     >
       {label}
     </Button>
@@ -646,6 +646,43 @@ function History({ d, c }: { d: Desk; c: Item }) {
   );
 }
 
+/** What the orchestrator takes "this" to mean. It stays in view above the scrolling card, so it is
+ *  seen while typing in the split pane. It sends nothing to the orchestrator. Not on a phone, where
+ *  the orchestrator covers the desk and the card's bar has no room for it. */
+function About({ d }: { d: Desk }) {
+  if (!d.s.payload?.orch?.session) return null;
+  const aside = d.s.aside === d.sel.key;
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby="about-label"
+      data-about-switch
+      title="Sends nothing. It sets what the orchestrator takes “this” to mean, until you open another card."
+      className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden"
+    >
+      <span id="about-label">When you type to the orchestrator, you mean</span>
+      <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
+        {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
+          <label
+            key={label}
+            className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
+          >
+            <input
+              type="radio"
+              name="about"
+              className="sr-only"
+              checked={aside === on}
+              disabled={d.ro}
+              onChange={() => d.dispatch({ type: "aside", on })}
+            />
+            {label}
+          </label>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
   const F = d.full(s.key);
   const c = F || s;
@@ -657,6 +694,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
   return (
     <>
       {top}
+      <About d={d} />
       <div className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
         <article aria-label={`${refOf(s)} ${titleOf(s)}`}>
           <Head d={d} s={s} c={c} />
@@ -667,19 +705,8 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
           {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
           {asks && <Ask d={d} c={F} />}
           {sent && <Sent d={d} s={s} c={c} />}
-          {msg && (asks || sent || cut) && <Msg className="mt-2">{msg}</Msg>}
-          {F && (
-            <div className="mt-6 grid max-w-2xl gap-3 border-t border-surface-700 pt-4">
-              <Feed d={d} l={F.feed} id={s.key} label="Conversation" />
-              <MessageBox
-                d={d}
-                k={s.key}
-                label="Message the orchestrator about this item"
-                placeholder="A question, a change, anything"
-                refusal={asks || sent || cut ? undefined : msg}
-              />
-            </div>
-          )}
+          {msg && <Msg className="mt-2">{msg}</Msg>}
+          {F && <Updates d={d} c={F} />}
           {F && <History d={d} c={F} />}
         </article>
       </div>

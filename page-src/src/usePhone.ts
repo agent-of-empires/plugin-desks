@@ -1,22 +1,33 @@
 import { useSyncExternalStore, type FocusEvent } from "react";
 
-/** A phone: below App.tsx's max-[719px] sheet layout, or a touch screen too short for a
- * wrapped row of buttons (a phone in landscape). */
-const PHONE = "(max-width: 719px), (pointer: coarse) and (max-height: 500px)";
+// The page's three layouts. index.css has the same queries as the `phone` and `stack` variants
+// (usePhone.test.ts compares them); neither matches on a frame 720px wide or more with a mouse,
+// which shows the list beside the card.
 
-const media = () => (typeof matchMedia === "function" ? matchMedia(PHONE) : null);
+/** The list or the card, one at a time, with touch sizes: a narrow frame with touch or too short
+ *  to stack in, or a touch screen too short for a wrapped row of buttons (a phone on its side). */
+export const PHONE =
+  "(width < 720px) and (not (pointer: fine)), (width < 720px) and (height < 600px), (pointer: coarse) and (height <= 500px)";
+/** The list above the card: a narrow frame on a desktop, such as beside the split pane. */
+export const STACK = "(width < 720px) and (height >= 600px) and (pointer: fine)";
 
-export function usePhone() {
+const media = (q: string) => (typeof matchMedia === "function" ? matchMedia(q) : null);
+
+function useMedia(q: string) {
   return useSyncExternalStore(
     (cb) => {
-      const m = media();
+      const m = media(q);
       if (!m) return () => {};
       m.addEventListener("change", cb);
       return () => m.removeEventListener("change", cb);
     },
-    () => !!media()?.matches,
+    () => !!media(q)?.matches,
   );
 }
+
+export const isPhone = () => !!media(PHONE)?.matches;
+export const usePhone = () => useMedia(PHONE);
+export const useStacked = () => useMedia(STACK);
 
 /** On a phone the keyboard covers the frame's lower half, which the frame cannot see: a field
  *  that takes focus scrolls to the top of its pane. The pane keeps the room below it for as long
@@ -24,7 +35,7 @@ export function usePhone() {
 export function lift(e: FocusEvent<HTMLElement>) {
   const el = e.currentTarget;
   const box = el.closest<HTMLElement>(".scroll-box");
-  if (!box || !media()?.matches) return;
+  if (!box || !isPhone()) return;
   box.style.paddingBottom = "60vh";
   requestAnimationFrame(() => {
     box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;

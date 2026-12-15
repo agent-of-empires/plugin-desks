@@ -1,6 +1,7 @@
 // The desk as an app shell filling the frame: a top bar, then the card list and the shown
-// card side by side, each scrolling in its own box. Below 720px the list and the card are two
-// views with a back button. The page itself never scrolls.
+// card side by side, each scrolling in its own box; in a narrow frame on a desktop the list sits
+// above the card, and on a phone the two are views with a back button (usePhone.ts). The page
+// itself never scrolls.
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -17,7 +18,7 @@ import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { useDesk, type Desk } from "./useDesk";
-import { usePhone } from "./usePhone";
+import { isPhone, usePhone } from "./usePhone";
 
 /** The card pane's header on a phone: back to the list, the position in it, and the item's
  *  session when it has one. */
@@ -26,7 +27,7 @@ function Back({ d, session }: { d: Desk; session?: string }) {
   // a failed open is said under the bar, in full: beside the button it would crowd the bar
   const err = session ? d.s.msgs[`open:${session}`] : undefined;
   return (
-    <div data-card-bar className="flex-none min-[720px]:hidden">
+    <div data-card-bar className="hidden flex-none phone:block">
       <div className="flex items-center gap-2 border-b border-surface-700 px-2 py-1.5">
         <Button
           small
@@ -109,8 +110,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   );
 }
 
-const PHONE_SHEET =
-  "max-[719px]:rounded-t-[28px] max-[719px]:rounded-b-none max-[719px]:border-x-0 max-[719px]:border-b-0";
+const PHONE_SHEET = "phone:rounded-t-[28px] phone:rounded-b-none phone:border-x-0 phone:border-b-0";
 
 export default function App({ store }: { store: DeskStore }) {
   const d = useDesk(store);
@@ -149,7 +149,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       // [ hides or shows the card list on a desktop
       if (e.key === "[") {
-        if (typeof matchMedia === "function" && !matchMedia("(min-width: 720px)").matches) return;
+        if (isPhone()) return;
         e.preventDefault();
         const hide = !store.get().layout.collapsed;
         store.setLayout({ collapsed: hide });
@@ -188,25 +188,19 @@ export default function App({ store }: { store: DeskStore }) {
       <TopBar d={d} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       {off ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
+        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
           <DeskOff d={d} className={PHONE_SHEET} />
         </div>
       ) : ins ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
-          <InstructionsView
-            d={d}
-            className="max-[719px]:rounded-t-[28px] max-[719px]:rounded-b-none max-[719px]:border-x-0 max-[719px]:border-b-0"
-          />
+        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+          <InstructionsView d={d} className={PHONE_SHEET} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 max-[719px]:px-0 max-[719px]:pb-0">
+        <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
           <ListColumn d={d} cardOpen={card} />
           <Detail
             d={d}
-            className={clsx(
-              !card && "max-[719px]:hidden",
-              "max-[719px]:rounded-t-[28px] max-[719px]:rounded-b-none max-[719px]:border-x-0 max-[719px]:border-b-0",
-            )}
+            className={clsx(!card && "phone:hidden", PHONE_SHEET)}
           />
         </div>
       )}

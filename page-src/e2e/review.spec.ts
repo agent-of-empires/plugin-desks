@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import {
   artifacts, clickAndTimePending, deskCall, hostSessions, openDesk, PLUGIN, postAction, reviewAgent, reviewItem,
-  reviewsOf, RIG, rigSh, setSettings, shot, STATE, store, tellOrchestrator, until, writes, writesFor, type Item,
+  reviewsOf, RIG, rigSh, setSettings, shot, STATE, store, tellOrchestrator, until, viewing, writes, writesFor, type Item,
 } from "./rig";
 
 /** The fixture's PRs a review session reads. */
@@ -155,10 +155,9 @@ test("Change it: the reply reaches the review session, its redraft comes back on
   await expect(button(frame, "Approve")).toHaveCount(0);
   await shot(page, "review-2-redraft");
 
-  // a message about the item: answered on its feed, the card left as it is
-  const box = main(frame).getByRole("textbox", { name: "Message the orchestrator about this item" });
-  await box.fill("Why a comment and not an approval?");
-  await box.press("Enter");
+  // "this one", typed in the orchestrator's session: answered on the open card's feed, the card left as it is
+  await viewing(key, "review");
+  tellOrchestrator("This one: Why a comment and not an approval?", "review");
   await until(key, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text.startsWith("Noted: Why a comment")), "the reply on its feed", TURN_MS, "review");
   await expect(main(frame)).toContainText("Noted: Why a comment and not an approval?");
   expect(reviewItem(13)!.card?.n).toBe(2);

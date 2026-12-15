@@ -1,0 +1,60 @@
+// What the orchestrator reported on the item, oldest first and read-only: the maintainer talks to
+// it in its own session. Messages typed on the page before it had no box still show.
+import clsx from "clsx";
+import { updatesOf, when } from "../model";
+import type { FeedEntry, Item } from "../types";
+import type { Desk } from "../useDesk";
+import { Markdown } from "./Markdown";
+import { Chip, Fold } from "./ui";
+
+const SHOWN = 3;
+
+function Line({ e }: { e: FeedEntry }) {
+  const you = e.by === "you";
+  return (
+    <li data-feed={e.by} className="min-w-0 text-[13px]">
+      <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs">
+        <span className="font-medium text-text-primary">{you ? "You" : "Orchestrator"}</span>
+        <time dateTime={e.at} className="text-text-muted tabular-nums">
+          {when(e.at)}
+        </time>
+        {e.card ? (
+          <span data-about={e.card}>
+            <Chip className="mr-0">About card {e.card}</Chip>
+          </span>
+        ) : null}
+      </p>
+      <div className={clsx("mt-0.5 min-w-0 text-text-primary select-text [overflow-wrap:anywhere]", you && "border-l-2 border-accent-500/60 pl-2")}>
+        {you ? <p className="m-0 whitespace-pre-wrap">{e.text}</p> : <Markdown text={e.text} />}
+      </div>
+    </li>
+  );
+}
+
+/** The last few lines; the rest under a fold. */
+export function Updates({ d, c }: { d: Desk; c: Item }) {
+  const all = updatesOf(c);
+  if (!all.length) return null;
+  const cut = Math.max(0, all.length - SHOWN);
+  const key = `${c.key}:earlier`;
+  const list = (x: FeedEntry[]) => (
+    <ol className="m-0 list-none space-y-2.5 p-0">
+      {x.map((e, i) => (
+        <Line key={i} e={e} />
+      ))}
+    </ol>
+  );
+  return (
+    <section aria-label="Updates" className="mt-6 max-w-2xl space-y-2 border-t border-surface-700 pt-4">
+      <h4 className="m-0 text-xs font-medium text-text-secondary">Updates</h4>
+      {cut > 0 && (
+        <div className="[&>details]:border-t-0">
+          <Fold open={!!d.s.open[key]} onToggle={(o) => d.dispatch({ type: "toggle", key, open: o })} label={`${cut} earlier`}>
+            {list(all.slice(0, cut))}
+          </Fold>
+        </div>
+      )}
+      {list(all.slice(cut))}
+    </section>
+  );
+}

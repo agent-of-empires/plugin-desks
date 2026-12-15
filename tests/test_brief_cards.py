@@ -31,8 +31,16 @@ class Briefs(Case):
                          "It does not say who acts",
                          "First re-check what it depends on", "write a new card and ask again",
                          f'{did}.item.update {{"key", "card": its number, "text"}}', "Code attaches no meaning to an option",
-                         '["Done", "Can\'t do it"]', "New work reaches you here in your session or as a message on an item", f"{did}.events"):
+                         '["Done", "Can\'t do it"]', "New work reaches you here in your session: make its item", f"{did}.events",
+                         '"viewing": the card the maintainer has open on the page'):
                 self.assertIn(want, text, (did, want))
+
+    def test_no_brief_speaks_of_messages_from_the_page(self):
+        full, setup, _ = self.texts()
+        for name, text in [*full.items(), *(("setup " + k, v) for k, v in setup.items())]:
+            for gone in ("page message", "Messages from the page", '"messages"', "1 message", "typed on the page",
+                         "message on an item", "on the page)?", "answers and messages"):
+                self.assertNotIn(gone, text, (name, gone))
 
     def test_the_starters_hold_the_defaults_the_guards_enforced_as_instructions(self):
         _, setup, other = self.texts()

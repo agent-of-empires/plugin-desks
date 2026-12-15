@@ -240,7 +240,7 @@ describe("fullOf", () => {
     s = withPayload(p, s);
     expect(fullOf(s, "w2")).toBeNull();
   });
-  it("a new line in the item's conversation makes the cached item stale", () => {
+  it("a new line in the item's updates makes the cached item stale", () => {
     let s = withPayload(deskPayload("w8"));
     s = withPayload(deskPayload("w1", 2), s);
     expect(fullOf(s, "w8")?.feed).toHaveLength(4);
@@ -253,16 +253,14 @@ describe("fullOf", () => {
     s = withPayload(deskPayload("w1", 2), s);
     expect(fullOf(s, "w7")).toBeNull();
   });
-  it("clears a click's busy mark on a refusal or a move; a message box's waits for its call", () => {
+  it("clears a click's busy mark on a refusal or a move", () => {
     let s = withPayload(deskPayload("w2"));
     s = reducer(s, { type: "busy", key: "w2", busy: { at: 0, state: "open", updatedAt: FULL.w2.updatedAt, action: "Approve plan" } });
-    s = reducer(s, { type: "busy", key: "msg:", busy: { at: 0, action: "message" } });
     const p = deskPayload("w2", 2);
     p.ctx!.msgs = { w2: "The card changed since you read it." };
     p.ctx!.msgAt = { w2: 1 };
     s = withPayload(p, s);
     expect(s.busy.w2).toBeUndefined();
-    expect(s.busy["msg:"]).toBeDefined();
   });
   it("Fresh orchestrator stays busy until the handover shows, or the worker says why not", () => {
     let s = withPayload(deskPayload());

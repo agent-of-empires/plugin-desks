@@ -52,7 +52,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
   const fresh = o?.fresh;
   const freshMsg = d.s.msgs.fresh || p?.ctx?.msgs?.fresh;
   // a phone has room for icons only: each keeps its name for touch and screen readers
-  const phoneBtn = "max-sm:w-11 max-sm:px-0";
+  const phoneBtn = "phone:max-sm:w-11 phone:max-sm:px-0";
   const need = g.need.length;
   return (
     <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5">
@@ -92,7 +92,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
           title={`${need} need you, ${g.wait.length} in progress, ${parked} done`}
           aria-label={need ? `${need} need you: open the first` : "Nothing needs you"}
           className={clsx(
-            "inline-flex h-7 flex-none items-center gap-1.5 rounded-lg px-2 text-xs max-sm:hidden tap:h-11",
+            "inline-flex h-7 flex-none items-center gap-1.5 rounded-lg px-2 text-xs phone:max-sm:hidden tap:h-11",
             need
               ? "cursor-pointer border border-status-warning/45 bg-status-warning/10 text-status-warning hover:bg-status-warning/15 focus-visible:outline-2 focus-visible:outline-accent-500"
               : "text-text-secondary",
@@ -119,12 +119,12 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
             title={
               paused
                 ? `Paused at ${when(paused)}: the orchestrator gets no turns and no session starts. Resume catches up.`
-                : "Pause: no orchestrator turns and no new sessions; your answers and messages wait"
+                : "Pause: no orchestrator turns and no new sessions; your answers wait"
             }
             aria-label={paused ? "Resume" : "Pause"}
           >
             {paused ? <Play size={13} aria-hidden /> : <Pause size={13} aria-hidden />}
-            <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
+            <span className="phone:max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
           </Button>
           <Button
             small
@@ -135,11 +135,11 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
             aria-label="Instructions"
           >
             <FileText size={13} aria-hidden />
-            <span className="max-sm:hidden">Instructions</span>
+            <span className="phone:max-sm:hidden">Instructions</span>
           </Button>
           {o?.session && (
             <OpenSession d={d} id={o.session} label="Open orchestrator" buttonClass={phoneBtn}>
-              <span className="max-sm:hidden">Open orchestrator</span>
+              <span className="phone:max-sm:hidden">Open orchestrator</span>
             </OpenSession>
           )}
         </div>
@@ -171,7 +171,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
               </Button>
             </div>
           )}
-          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers and messages wait for it.</p>}
+          {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers wait for it.</p>}
           <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
           <div data-fresh className="flex flex-col gap-2 border-t border-surface-700 pt-2">
             {fresh ? (

@@ -1,0 +1,93 @@
+{
+ "feed": [],
+ "focus": null,
+ "instructions": "At most 3 sessions.",
+ "items": {
+  "w1": {
+   "about": "A change the maintainer asked for, built in a session.",
+   "createdAt": "2026-12-15T17:37:56Z",
+   "feed": [
+    {
+     "at": "2026-12-15T17:37:56Z",
+     "by": "you",
+     "text": "Use the v2 parser."
+    },
+    {
+     "at": "2026-12-15T17:37:56Z",
+     "by": "you",
+     "text": "And add a test."
+    }
+   ],
+   "history": [],
+   "key": "w1",
+   "lastFeed": "2026-12-15T17:37:56Z",
+   "origin": "Your message",
+   "stage": "new",
+   "state": "active",
+   "title": "Add a thing",
+   "updatedAt": "2026-12-15T17:37:56.852Z"
+  }
+ },
+ "listFolds": {},
+ "listLayout": {},
+ "nextId": 2,
+ "orch": {
+  "batch": 1,
+  "blocked": null,
+  "briefVersion": 7,
+  "briefed": true,
+  "changes": [],
+  "events": [
+   {
+    "at": "2026-12-15T17:37:56Z",
+    "key": "w1",
+    "now": true,
+    "text": "And add a test.",
+    "title": "Add a thing",
+    "type": "message"
+   }
+  ],
+  "fails": 0,
+  "failure": null,
+  "fresh": null,
+  "gen": 2,
+  "genStarted": null,
+  "lastCreate": null,
+  "memory": "",
+  "notes": [],
+  "nudged": null,
+  "old": [],
+  "order": [],
+  "pendingRefresh": false,
+  "reason": "",
+  "seen": null,
+  "sent": [
+   {
+    "batch": 1,
+    "entry": {
+     "at": "2026-12-15T17:37:56Z",
+     "key": "w1",
+     "text": "Use the v2 parser.",
+     "title": "Add a thing"
+    },
+    "kind": "messages"
+   }
+  ],
+  "session": "O1",
+  "settings": {},
+  "status": "idle",
+  "terminal": true,
+  "title": null,
+  "turns": 9
+ },
+ "paused": null,
+ "recent": [],
+ "relays": [],
+ "rulesHistory": [],
+ "sessions": {},
+ "status": {
+  "lastPass": null
+ },
+ "trashed": {},
+ "version": 2
+}

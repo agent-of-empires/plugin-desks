@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, writes } from "./rig";
+import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
@@ -52,7 +52,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await openItem(frame);
   const main = frame.getByRole("main", { name: "Card" });
   await expect(main.getByRole("region", { name: "Context" })).toContainText("The maintainer asked for: Fix #7");
-  await expect(main.getByRole("region", { name: "Conversation" })).toContainText("On it: w1");
+  await expect(main.getByRole("region", { name: "Updates" })).toContainText("On it: w1");
   await shot(page, "desktop-1-start");
 
   // Start: a real aoe session on its own build/ branch, its plan back as a question card
@@ -70,6 +70,26 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0]).toMatchObject({ n: 1, closed: "answered", answer: { button: "Start" } });
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
+
+  // Split view, aoe's own toggle: one click puts the orchestrator in the pane, which keeps it while
+  // the work session opens in a browser tab, and the desk stays where it is
+  await page.getByRole("button", { name: "Split view" }).click();
+  await frame.getByRole("button", { name: "Open orchestrator" }).click();
+  const pane = page.getByTestId("plugin-page-split-title");
+  await expect(pane).toHaveText("Build orchestrator");
+  await expect(frame.getByRole("button", { name: "Open orchestrator" })).toHaveCount(0);
+  const popup = page.waitForEvent("popup");
+  await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Open session" }).filter({ visible: true }).click();
+  const tab = await popup;
+  await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
+  await tab.close();
+  await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="home"]').click();
+  await expect(pane).toHaveText("Build orchestrator");
+  await openItem(frame);
+  await shot(page, "desktop-2-split");
+  await page.getByRole("button", { name: "Close session" }).click();
+  await expect(frame.getByRole("button", { name: "Open orchestrator" })).toBeVisible();
+  await page.getByRole("button", { name: "Split view" }).click();
 
   // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
@@ -92,13 +112,17 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(pr.body).toContain("Fixes #7.");
   expect(pr.body).toContain(NOTE);
 
-  // a message about the item: the orchestrator answers on its feed
+  // "this one", typed in the orchestrator's session: the card open on the page, answered on its feed
   const merging = await card(4, "the Merge card");
   expect(merging.pr).toBe(101);
   await openItem(frame);
-  const box = frame.getByRole("textbox", { name: "Message the orchestrator about this item" });
-  await box.fill("Squash it, please.");
-  await box.press("Enter");
+  await viewing(KEY);
+  const about = (name: string) => frame.getByRole("main", { name: "Card" }).getByText(name, { exact: true }).click();
+  await about("Anything else");
+  await viewing(undefined);
+  await about("This card");
+  await viewing(KEY);
+  tellOrchestrator("This one: Squash it, please.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text.startsWith("Noted: Squash")), "the reply on its feed");
   await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Squash it, please.");
   await shot(page, "desktop-4-merge");

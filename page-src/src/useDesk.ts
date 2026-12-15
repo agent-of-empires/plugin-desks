@@ -22,7 +22,6 @@ export function useDesk(store: DeskStore) {
     full: (key: string): Item | null => fullItem(s, key),
     answer: store.answer,
     undo: store.undo,
-    message: store.message,
     openSession: store.openSession,
     setPaused: store.setPaused,
     retryOrch: store.retryOrch,

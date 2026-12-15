@@ -8,8 +8,6 @@ import {
   fullOf,
   initialState,
   INSTRUCTIONS,
-  MESSAGE_MAX,
-  msgKey,
   pageEntries,
   reducer,
   selOf,
@@ -18,6 +16,7 @@ import {
   type GroupName,
 } from "./model";
 import type { Context, Item } from "./types";
+import { isPhone } from "./usePhone";
 
 export const POLL_MS = 3000;
 export const NOT_PUBLISHED =
@@ -34,9 +33,9 @@ export interface DeskStore {
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
-  /** send a message box's text to the orchestrator: about an item, or with no key the desk */
-  message(key?: string): Promise<void>;
-  openSession(id: string): void;
+  /** open a session: in the split pane when Split view is on, else in place of the page; with
+   *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
+  openSession(id: string, newTab?: boolean): void;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
@@ -58,29 +57,42 @@ export const fullItem = (s: DeskState, key: string): Item | null => fullOf(s, ke
 
 export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let state = initialState;
-  let focusSent = "";
+  // the last focus sent: a key (with " aside"), "" for none (Home), null before the first
+  let focusSent: string | null = null;
+  // the orchestrator session the split pane shows or was last given
+  let inPane = "";
   // the instructions version History shows, sent with the instructions focus
   let version: number | null = null;
   let layoutTimer: ReturnType<typeof setTimeout> | undefined;
   const subs = new Set<() => void>();
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
-  // view focuses "instructions", so the worker publishes the text only while it is shown
+  // view focuses "instructions", so the worker publishes the text only while it is shown; Home
+  // focuses nothing, so the orchestrator never reads a card that is no longer open
   const syncFocus = () => {
     if (!state.payload || !state.desk || isReadOnly(state)) return;
     const sel = selOf(state);
     const ins = state.page === "instructions";
     const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
-    if (!k || focusSent === k || (!ins && state.payload.focus?.key === k)) return;
+    // a phone has no switch: it always means the open card
+    const aside = !!k && state.aside === k && !isPhone();
+    const id = aside ? `${k} aside` : k;
+    if (focusSent === id) return;
+    // the worker may have it already; after a first focus only the last one sent says, since
+    // the payload can be older than it
+    const p = state.payload;
+    if (focusSent === null && !ins && (p.focus?.key || "") === k && !!p.ctx?.aside === aside) return;
     if (ins && state.payload.instructions) {
       focusSent = k;
       return;
     }
-    focusSent = k;
-    act("focus", ins ? { key: k, version } : { key: k }).then(
-      () => catchUp(k),
+    focusSent = id;
+    act("focus", ins ? { key: k, version } : { key: k || null, ...(aside ? { aside } : {}) }).then(
       () => {
-        focusSent = "";
+        if (k) void catchUp(k, id);
+      },
+      () => {
+        focusSent = null;
       },
     );
   };
@@ -89,12 +101,28 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // acknowledged, a few times over the next second, instead of waiting for the next poll
   // (about 10 s in all: a worker busy elsewhere still answers within it)
   const CATCH_UP = [0, 120, 250, 400, 600, 800, 1000, 1000, 1200, 1500, 1500, 2000];
-  const catchUp = async (k: string) => {
+  const catchUp = async (k: string, id = k) => {
     for (const wait of CATCH_UP) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
-      if (focusSent !== k || (k !== INSTRUCTIONS && fullOf(state, k))) return;
+      if (focusSent !== id || (k !== INSTRUCTIONS && fullOf(state, k))) return;
       if (k === INSTRUCTIONS && state.payload?.instructions) return;
       await poll();
+    }
+  };
+
+  // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
+  // failed session) takes the pane over from the last, and with Split view on an empty pane is
+  // filled once per session, so one the maintainer closes stays closed. An aoe that does not say
+  // whether Split view is on gets no call for an empty pane: with it off, that leaves the desk.
+  const syncPane = () => {
+    const orch = state.payload?.orch?.session;
+    const { session, on } = state.pane;
+    if (on === false) inPane = "";
+    if (!orch || on === false) return;
+    if (session === orch) inPane = orch;
+    else if (session ? session === inPane : on && inPane !== orch) {
+      inPane = orch;
+      openSession(orch);
     }
   };
 
@@ -108,6 +136,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     state = next;
     for (const fn of subs) fn();
     syncFocus();
+    syncPane();
   };
 
   const poll = async () => {
@@ -157,6 +186,19 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     follow(key, () => !state.busy[key]);
   };
 
+  const openSession = (id: string, newTab?: boolean) => {
+    // the failure shows beside the button that was clicked (OpenSession), for a while
+    const key = `open:${id}`;
+    dispatch({ type: "msg", key, text: null });
+    bridge.call("openSession", newTab ? { id, newTab } : { id }).catch((e) => {
+      const why = errText(e).replace(/\.$/, "");
+      dispatch({ type: "msg", key, text: `Couldn't open it: ${why}.` });
+      setTimeout(() => {
+        if (state.msgs[key]) dispatch({ type: "msg", key, text: null });
+      }, 10_000);
+    });
+  };
+
   return {
     get: () => state,
     subscribe(fn) {
@@ -171,6 +213,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const off = bridge.subscribe((event, data) => {
         if (event === "context") dispatch({ type: "context", ctx: (data || {}) as Partial<Context> });
         else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
+        else if (event === "selection") {
+          const x = (data || {}) as { sessionId?: string | null; splitView?: boolean };
+          dispatch({ type: "selection", pane: { session: x.sessionId ?? null, on: x.splitView } });
+        }
       });
       bridge.ready.then(
         () => {
@@ -202,24 +248,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       await send(key, "undo", { key }, "undo");
-    },
-    async message(key) {
-      const k = msgKey(key);
-      const text = (state.drafts[k] || "").trim().slice(0, MESSAGE_MAX);
-      if (!text || state.busy[k] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key: k, text: null });
-      dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "message" } });
-      const rev = state.lastRev;
-      try {
-        await act("message", key ? { key, text } : { text });
-      } catch (e) {
-        dispatch({ type: "busy", key: k, busy: null });
-        dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
-        return;
-      }
-      dispatch({ type: "busy", key: k, busy: null });
-      dispatch({ type: "draft", key: k, text: "" });
-      follow(k, () => state.lastRev !== rev, 15_000);
     },
     async retryOrch() {
       const key = "retry";
@@ -304,17 +332,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (later) layoutTimer = setTimeout(save, later);
       else save();
     },
-    openSession(id) {
-      // the failure shows beside the button that was clicked (OpenSession), for a while
-      const key = `open:${id}`;
-      dispatch({ type: "msg", key, text: null });
-      bridge.call("openSession", { id }).catch((e) => {
-        const why = errText(e).replace(/\.$/, "");
-        dispatch({ type: "msg", key, text: `Couldn't open it: ${why}.` });
-        setTimeout(() => {
-          if (state.msgs[key]) dispatch({ type: "msg", key, text: null });
-        }, 10_000);
-      });
-    },
+    openSession,
   };
 }

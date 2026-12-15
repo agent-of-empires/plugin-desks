@@ -87,6 +87,11 @@ export function tellOrchestrator(text: string, desk: DeskId = "build") {
   rigSh(`aoe send ${sid} '${text.replace(/'/g, "'\\''")}'`);
 }
 
+/** The desk's state names this card as the one the maintainer means (undefined: none). */
+export async function viewing(key: string | undefined, desk: DeskId = "build") {
+  await expect.poll(() => deskCall(`${desk}.state`).viewing, { timeout: 15_000 }).toBe(key);
+}
+
 export function item(key: string, desk: DeskId = "build"): Item | undefined {
   try {
     return store(desk).items[key];

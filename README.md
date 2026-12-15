@@ -45,7 +45,8 @@ quota floor. Every desk's sessions count toward the disk check, a desk that is o
 
 ```mermaid
 flowchart LR
-  You -- messages, answers --> P[Desk page]
+  You -- answers --> P[Desk page]
+  You -- new work, questions --> O
   P -- urgent event --> W[Plugin worker<br/>store, record, limits]
   W -- "Desk: 1 answer" --> O[Orchestrator<br/>terminal session]
   O -- desk commands --> W
@@ -55,20 +56,30 @@ flowchart LR
   W -- cards, feeds --> P
 ```
 
-**Talk to the orchestrator.** Ask for new work in the orchestrator's own session (Open
-orchestrator at the top of the page): "Fix #7", a link, or a sentence. Each item has a message
-box too: a message there becomes an urgent event naming the item, wakes the orchestrator at once,
-and it answers on that item's feed.
+**Talk to the orchestrator.** Type to it in its own session (Open orchestrator at the top of the
+page): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
+desk's state), so "this one" works. Asking about something else? Set the switch above the card
+from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
+it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
+messages wait and the status says so.
+
+**Split view.** On a wide screen, turn on aoe's *Split view* in the page's header: Open
+orchestrator then shows its session in a pane next to the cards, and the pane keeps it whichever
+card you pick. With an aoe that tells the page Split view is on, the orchestrator opens there by
+itself; close it and it stays closed. A card's *Open session* opens the work session in a new
+browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
+cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
 
 **The card list.** On a desktop, drag the list's right edge to resize it, or hide it with the
-button beside Home (or `[`); each desk remembers its width and whether it is hidden.
+button beside Home (or `[`); each desk remembers its width and whether it is hidden. When the page is
+narrower than 720 px, as it is next to a pane, the list sits above the card.
 
 **Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose
 items from before keep their `owner/repo#123` keys): a title, optional links (repository, issue, PR, branch, any URL), a stage label the
 orchestrator chooses, and its **context**: what the work is and why, where it came from, and
-what is happening now (with each session's aoe status). Its **feed** holds the conversation,
-newest last: your messages and answers, and the orchestrator's replies and reports, the last 30
-kept. An item ends as done or dropped and goes 14 days later.
+what is happening now (with each session's aoe status). Its **feed** holds your answers and
+the orchestrator's reports, newest last, the last 30 kept; the card shows them read-only under
+*Updates*. An item ends as done or dropped and goes 14 days later.
 
 **Cards.** There is one kind of card, written whole by the orchestrator: the item's context, a
 body (Markdown and a short list of HTML tags, sanitized on the page), and either up to four
@@ -87,8 +98,8 @@ card.
 **The record.** Each closed card is kept on its item: what it showed, what you answered and
 when, when the orchestrator read it, and what it reported doing. The last 30 per item.
 
-**Who can answer.** The worker refuses an answer, an Undo or a message whose host-set `origin` is
-not `dashboard`, so an agent on the daemon socket cannot answer for you. Serve aoe with `--auth
+**Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
+`dashboard`, so an agent on the daemon socket cannot answer for you. Serve aoe with `--auth
 passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
 arrives as `token` and the desk refuses it, saying so.
 
@@ -100,8 +111,8 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.27.0 or later
-(`aoe_version`; the manifest's `api_version` is 41, for the sidebar pages), a container
+`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.29.0 or later,
+or a build of its main with plugin API 43 (the manifest's `api_version`, for Split view), a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
@@ -138,8 +149,8 @@ each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk
 | Command | What it does |
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
-| `build.events` | What is new: `answers`, `messages`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
-| `build.state` | The desk: projects, items, sessions (`byTool`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
+| `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
+| `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory. |
 | `build.item.put` | Make or change an item: title, links, stage, note, context. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
@@ -206,9 +217,9 @@ listings, long files in parts) and to read the brief once.
   memory; the status shows *Handing over*, then *Starting*. Archiving or removing the session
   yourself does the same, without the handover.
 
-- **Messages are batched**: "Desk: 1 answer, 2 messages, 3 events" at most once every 5 minutes,
-  and "Desk refresh HH:MM" about every 15 minutes, when it looks for new work. An answer, a
-  message from the page and a session's question file wake it at once. Two failed creates or
+- **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
+  and "Desk refresh HH:MM" about every 15 minutes, when it looks for new work. An answer and a
+  session's question file wake it at once. Two failed creates or
   sessions in a row stop it until you click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
   orchestrator starts the session its own way, as your instructions say (the aoe profile,

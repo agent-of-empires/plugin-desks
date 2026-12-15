@@ -54,7 +54,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
         className,
       )}
     >
-      <div className="flex flex-none items-center gap-2 border-b border-surface-700 px-2 py-1.5 min-[720px]:hidden">
+      <div className="hidden flex-none items-center gap-2 border-b border-surface-700 px-2 py-1.5 phone:flex">
         <Button small onClick={() => d.dispatch({ type: "view", view: "list" })} aria-label="All cards">
           <ChevronLeft size={15} aria-hidden />
           Cards
@@ -80,21 +80,16 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
             </p>
           </div>
           {!calm && (
-            <Button main onClick={() => open(h.need[0].key)} className="flex-none max-sm:hidden">
+            <Button main onClick={() => open(h.need[0].key)} className="flex-none">
               Open the first
             </Button>
           )}
         </header>
-        {!calm && (
-          <Button main onClick={() => open(h.need[0].key)} className="w-full sm:hidden">
-            Open the first
-          </Button>
-        )}
         {p?.ctx?.setup ? (
           <SetUp d={d} />
         ) : nothing ? (
           <p data-empty className="m-0 px-2 text-[13px] text-text-secondary">
-            Nothing here yet. Ask the orchestrator for new work in the box beside the list.
+            Nothing here yet. Open the orchestrator and ask it for new work.
           </p>
         ) : (
           <>

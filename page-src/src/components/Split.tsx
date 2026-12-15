@@ -1,12 +1,14 @@
 // The card list's column. On a desktop the list keeps the width it was dragged to, with a handle
 // on its right edge, or hides to a narrow strip; the worker keeps both per desk (the page's frame
-// has no storage). Below 720px the list is a full-width view, as before, and neither shows.
+// has no storage). Stacked, it sits above the card, at most a third of the height, or hides to a
+// thin row. On a phone the list is a full-width view, and neither shows.
 import clsx from "clsx";
-import { PanelLeftOpen } from "lucide-react";
+import { PanelLeftOpen, PanelTopOpen } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { toggleList } from "../listLayout";
 import { clampWidth, LIST_MIN, LIST_SNAP, listMax } from "../model";
 import type { Desk } from "../useDesk";
+import { useStacked } from "../usePhone";
 import { ListPane } from "./List";
 
 const STEP = 16;
@@ -17,7 +19,7 @@ const frameWidth = () => window.innerWidth;
 function Rail({ d }: { d: Desk }) {
   const need = d.all.filter((e) => e.group === "need").length;
   return (
-    <div data-list-rail className="hidden w-10 flex-none flex-col items-center gap-2 pt-1 min-[720px]:flex">
+    <div data-list-rail className="flex w-10 flex-none flex-col items-center gap-2 pt-1 stack:w-full stack:flex-row stack:pt-0 phone:hidden">
       <button
         type="button"
         data-list-show
@@ -27,7 +29,8 @@ function Rail({ d }: { d: Desk }) {
         onClick={() => toggleList(d)}
         className="grid size-8 cursor-pointer place-items-center rounded-lg text-text-secondary hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
       >
-        <PanelLeftOpen size={16} aria-hidden />
+        <PanelLeftOpen size={16} aria-hidden className="stack:hidden" />
+        <PanelTopOpen size={16} aria-hidden className="hidden stack:block" />
       </button>
       {need > 0 && (
         <span
@@ -104,7 +107,7 @@ function Handle({ d, width, live, setLive, snap, setSnap }: { d: Desk; width: nu
       onPointerCancel={up}
       onDoubleClick={() => !dragged.current && d.setLayout({ width: null })}
       onKeyDown={key}
-      className="group relative -mx-2 w-2 flex-none cursor-col-resize touch-none outline-none max-[719px]:hidden"
+      className="group relative -mx-2 w-2 flex-none cursor-col-resize touch-none outline-none stack:hidden phone:hidden"
     >
       <span
         aria-hidden
@@ -117,7 +120,7 @@ function Handle({ d, width, live, setLive, snap, setSnap }: { d: Desk; width: nu
   );
 }
 
-/** The list (hidden on a phone while a card is open), then its handle, or the strip while hidden. */
+/** The list (gone on a phone while a card is open), then its handle, or the strip while hidden. */
 export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   const { width, collapsed } = d.s.layout;
   const box = useRef<HTMLDivElement>(null);
@@ -133,6 +136,11 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
     ro.observe(nav);
     return () => ro.disconnect();
   }, [collapsed]);
+  // the stacked list is short: the open card's row is scrolled into it
+  const stacked = useStacked();
+  useEffect(() => {
+    if (stacked) box.current?.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [stacked]);
   // the width shown: the saved one as the frame bounds it (known at once, for quick key steps),
   // else the default as laid out
   const now = width !== null ? clampWidth(width, frameWidth()) : Math.round(shown) || LIST_MIN;
@@ -144,10 +152,10 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
         d={d}
         style={style}
         className={clsx(
-          "flex-none max-[719px]:w-full max-[719px]:flex-1 max-[719px]:px-2",
+          "flex-none stack:max-h-1/3 stack:w-full phone:w-full phone:flex-1 phone:px-2",
           w !== null ? "w-[min(var(--list-w),50vw)]" : "w-[clamp(18rem,28vw,24rem)]",
-          cardOpen && "max-[719px]:hidden",
-          collapsed && "min-[720px]:hidden",
+          collapsed && "hidden",
+          cardOpen ? "phone:hidden" : "phone:block",
           snap && "opacity-50",
         )}
       />

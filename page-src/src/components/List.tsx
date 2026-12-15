@@ -1,7 +1,7 @@
 // The left pane: the items by group, one compact row each; In progress is split by stage. The
-// selected row is a soft filled pill, as in aoe's sidebar. Messages go on an item, in its card.
+// selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, PanelLeftClose } from "lucide-react";
+import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
 import { GROUPS, HOME, homeOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
@@ -123,9 +123,10 @@ function Items({ d }: { d: Desk }) {
             aria-keyshortcuts="["
             title="Hide the card list ( [ )"
             onClick={() => toggleList(d)}
-            className="grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 max-[719px]:hidden"
+            className="grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
           >
-            <PanelLeftClose size={14} aria-hidden />
+            <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
+            <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
           </button>
         </div>
       )}

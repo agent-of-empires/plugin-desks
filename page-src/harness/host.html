@@ -6,19 +6,29 @@
 <title>Desk harness</title>
 <style>
   html, body { margin: 0; height: 100%; }
-  body { background: var(--color-surface-950, #111); }
-  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  body { background: var(--color-surface-950, #111); display: flex; flex-direction: column; }
+  body.beside { flex-direction: row; }
+  iframe { display: block; flex: 1 1 0; min-width: 0; min-height: 0; width: 100%; border: 0; }
+  #pane { flex: none; height: 45%; overflow: auto; box-sizing: border-box; border-top: 4px solid var(--color-surface-700, #333); background: var(--term-background, #111); color: var(--term-foreground, #ddd); font: 13px/1.5 ui-monospace, "DejaVu Sans Mono", monospace; }
+  body.beside #pane { height: auto; width: var(--pane-w, 50%); border-top: 0; border-left: 4px solid var(--color-surface-700, #333); }
+  #pane[hidden] { display: none; }
+  #pane b { display: block; padding: 6px 12px; font-weight: 500; border-bottom: 1px solid var(--color-surface-700, #333); }
+  #pane pre { margin: 0; padding: 10px 12px; font: inherit; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts
      allow-downloads and nothing else, a fresh nonce in the fragment. -->
 <iframe id="page" title="Desk" sandbox="allow-scripts allow-downloads"></iframe>
+<!-- aoe's Split view: the session the page opened, below the page or beside it -->
+<section id="pane" aria-label="Session pane" hidden><b></b><pre></pre></section>
 <script>
 // window.__HARNESS = { payload, full, media?, theme, ctx, review?, desks } is set by the
 // Playwright test before load. payload and full are the Build desk's; review is a second desk's
 // { payload, full }; desks = { meta: [{ id, title, icon }], on }. A desk that is off publishes
-// { off: true, title, setting } instead of its payload, as the worker does.
+// { off: true, title, setting } instead of its payload, as the worker does. split = { on, side:
+// "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
+// of the selection push, as an aoe without it does.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
 // the desk an action is for (params.desk): its payload and full items
@@ -52,6 +62,26 @@ document.documentElement.style.colorScheme = H.theme.appearance;
 const push = (event, data) => port.postMessage({ aoeBridge: 1, event, data });
 window.__push = push;
 
+// Split view: with it on, openSession fills the pane and the page hears of it; with it off, the
+// dashboard goes to the session (only recorded here)
+H.split = H.split || { on: false, mute: true };
+let shown = H.split.session || null;
+function select(id) {
+  shown = H.split.on ? id : null;
+  const pane = document.getElementById("pane");
+  pane.hidden = !H.split.on;
+  document.body.classList.toggle("beside", H.split.side === "beside");
+  if (H.split.width) document.body.style.setProperty("--pane-w", `${H.split.width}px`);
+  pane.querySelector("b").textContent = shown ? (H.split.titles || {})[shown] || shown : "No session selected";
+  pane.querySelector("pre").textContent = (shown && (H.split.text || {})[shown]) || "";
+  push("selection", { sessionId: shown, ...(H.split.mute ? {} : { splitView: !!H.split.on }) });
+}
+window.__select = select;
+window.__split = (on) => {
+  H.split.on = on;
+  select(null);
+};
+
 const reply = (id, result, error) => port.postMessage(error ? { aoeBridge: 1, id, error } : { aoeBridge: 1, id, result });
 
 // the worker's instructions history (desk_core/rules.py), with a naive line diff
@@ -77,7 +107,7 @@ function syncRules() {
   };
 }
 
-// the worker's page handlers (answer, undo, message), cut down
+// the worker's page handlers (answer, undo), cut down
 function say(key, text) {
   const p = D.payload;
   p.ctx.msgs = { ...(p.ctx.msgs || {}), [key]: text };
@@ -137,21 +167,6 @@ function undo(q) {
   else setItem(q.key, { state: "open", answer: undefined });
   D.payload.ctx.rev += 1;
 }
-function message(q) {
-  const p = D.payload;
-  const text = String(q.text || "").trim();
-  const k = q.key || "_";
-  if (!q.key) say(k, "A message goes on an item: open its card and write there.");
-  else if (!text) say(k, "Write a message first.");
-  else if (text.length > 2000) say(k, "That message is too long.");
-  else if (q.key && !D.full[q.key]) say(k, "That item is gone.");
-  else {
-    const e = { at: new Date().toISOString(), by: "you", text };
-    setItem(q.key, { feed: [...(D.full[q.key].feed || []), e].slice(-30), lastFeed: e.at });
-  }
-  p.ctx.rev += 1;
-}
-
 function onRequest({ data: m }) {
   if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
   window.__calls.push(m.method);
@@ -179,6 +194,7 @@ function onRequest({ data: m }) {
         // focusDelay stands in for that push's latency
         const apply = () => {
           p.focus = D.full[k] ? structuredClone(D.full[k]) : null;
+          p.ctx.aside = !!m.params.params.aside;
           if ((H.media || {})[k]) p.media = H.media[k];
           else delete p.media;
           if (H.details) {
@@ -200,7 +216,6 @@ function onRequest({ data: m }) {
       }
       if (m.params.method === "answer" && p) answer(m.params.params);
       if (m.params.method === "undo" && p) undo(m.params.params);
-      if (m.params.method === "message" && p) message(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
         p.ctx.rev += 1;
@@ -233,10 +248,11 @@ function onRequest({ data: m }) {
       return reply(m.id, { baselineRevision: 1 });
     }
     case "openSession":
-      window.__actions.push({ openSession: m.params.id });
+      window.__actions.push({ openSession: m.params.id, ...(m.params.newTab ? { newTab: true } : {}) });
       // the dashboard's refusal for a session sessions.list no longer has
       if ((H.goneSessions || []).includes(m.params.id))
         return reply(m.id, null, { code: "invalid_params", message: `No session ${m.params.id} in this profile.` });
+      if (H.split.on && !m.params.newTab) select(m.params.id);
       return reply(m.id, null);
     default:
       return reply(m.id, null, { code: "unknown_method", message: m.method });
@@ -254,7 +270,7 @@ addEventListener("message", (e) => {
   reply(m.id, null);
   push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: H.ctx.pageId ?? "build", bridgeVersion: 1, link: H.ctx.link ?? null });
   push("theme", H.theme);
-  push("selection", { sessionId: null });
+  select(shown);
 });
 
 document.getElementById("page").src = "desk.html#" + NONCE;

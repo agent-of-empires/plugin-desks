@@ -25,17 +25,19 @@ the home pane its count across desks.
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-notes and events are capped, but an answer or a message is never dropped, and of a session's
+notes and events are capped, but an answer is never dropped, and of a session's
 statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), and the GitHub watch below.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
-("Desk: 1 answer, 2 messages, 3 events"), and a refresh about every 15 minutes. An answer, a
-message from the page and an urgent event (a session's question file) wake it at once. Two
+("Desk: 1 answer, 3 events"), and a refresh about every 15 minutes. An answer and an urgent
+event (a session's question file) wake it at once. When aoe refuses the line because its input box
+holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
+tick tries again. Two
 failed creates or sessions in a row stop it until Retry. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
-Restore on the page. Its brief is the core's rules (acting with its own tools, messages, items,
+Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,
 cards, answers, sessions, page text, instructions, missing features, small output), the desk's
 rules, card writing, the instructions and its memory.
 
@@ -166,12 +168,14 @@ optional.
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
 batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
 what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
-went out once again, and clears what went out twice.
+went out once again, and clears what went out twice. A message typed on the page before version 8,
+when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
-**Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
-item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
-is refused, as the page has no desk-wide conversation (new work goes to the orchestrator in its
-session or as a message on an item). `<prefix>.item.update {key, card?, text}` is the
+**Feeds.** The page takes no messages: the maintainer types to the orchestrator in its session.
+`<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
+item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
+with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
+again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
 text, card?}`, newest last, the last 30 kept.
@@ -180,7 +184,7 @@ text, card?}`, newest last, the last 30 kept.
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, `message`, Pause, Restore, Retry and Fresh orchestrator are accepted only
+**The origin guard.** `answer`, `undo`, Pause, Restore, Retry and Fresh orchestrator are accepted only
 with the host-set origin `dashboard`.
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
@@ -195,9 +199,24 @@ Needs you (`open`, including a parked item with an open card), In progress (`ans
 Parked (`parked: true`, and not open or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
-with Undo; then the item's conversation and message box, then its records.
+with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
+rest folded), then its records.
 
-**The list's layout.** On a desktop (720 px and wider) the list's right edge drags to resize it,
+**Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
+Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
+A work session opens with `newTab: true` from a card, and in place on a phone. The host's
+`selection` event says which session the pane shows; the page then hides the button that would
+open it again. `splitView: true` in that event means the toggle is on: with an empty pane the page
+opens the orchestrator once per orchestrator session, so closing the pane keeps it closed, and
+turning Split view off and on again opens it again. A host that omits `splitView` gets no automatic
+open.
+
+**Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
+`usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at
+a time, the list or the card. Stack: the list above the card, when the page is narrower than 720 px
+with a mouse, as next to a pane. Wide: the list beside the card.
+
+**The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
 from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
 double-click goes back to the default width. "Hide the card list" beside Home folds it to a strip
 with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
@@ -205,7 +224,7 @@ with Show and the Needs you count. The edge is a focusable separator: arrows res
 field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
 listCollapsed?}` saves the layout in the worker's store per desk (bounded; null goes back to the
 default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
-Below 720 px the list and the card stay two full-width views and neither control shows.
+Stacked, the list can be hidden but not resized; on a phone neither control shows.
 
 ## What a desk declares
 
@@ -232,7 +251,7 @@ the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts wha
 maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,

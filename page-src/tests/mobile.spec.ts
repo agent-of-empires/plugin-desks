@@ -1,8 +1,8 @@
-// The phone layout (390x844): the list is the home, a card is its own view with Back, and a
+// The phone layout (390x844 with touch, and frames too short to stack in): the list is the home, a card is its own view with Back, and a
 // field that takes focus lifts clear of the keyboard.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, loaded, open, opened, pageFrame } from "./harness";
+import { card, loaded, open, opened, pageFrame } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 
@@ -23,25 +23,12 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   await expect(nav).toBeVisible();
 });
 
-test("the session button sits in the card's top bar", async ({ page }) => {
+test("the session button sits in the card's top bar, and opens the session in place of the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
   await main.locator("[data-card-bar]").getByRole("button", { name: "Open session" }).click();
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
-});
-
-test("Enter is a new line on a phone; Send sends", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, link: "w8" });
-  const main = await loaded(frame);
-  const box = main.getByRole("textbox", { name: "Message the orchestrator about this item" });
-  await box.fill("one");
-  await box.press("Enter");
-  await box.pressSequentially("two");
-  expect(await actions(page, "message")).toEqual([]);
-  const send = main.locator('[data-message="w8"]').getByRole("button", { name: "Send" });
-  expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await send.click();
-  await expect.poll(() => actions(page, "message")).toEqual([{ key: "w8", text: "one\ntwo" }]);
+  expect(await opened(page, true)).toEqual([]);
 });
 
 test("a reply box that takes focus moves to the top of the card, clear of the keyboard", async ({ page }) => {
@@ -50,9 +37,12 @@ test("a reply box that takes focus moves to the top of the card, clear of the ke
   const box = main.getByRole("textbox", { name: /Reply on/ });
   await box.click();
   await expect.poll(async () => (await box.boundingBox())!.y).toBeLessThan(PHONE.height / 3);
-  const msg = main.getByRole("textbox", { name: "Message the orchestrator about this item" });
-  await msg.click();
-  await expect.poll(async () => (await msg.boundingBox())!.y).toBeLessThan(PHONE.height / 3);
+});
+
+test("no This card switch: the orchestrator covers the desk, and the card's bar is full", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w1" });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-about-switch]")).toBeHidden();
 });
 
 test("no sideways scroll on any card", async ({ page }) => {
@@ -68,3 +58,21 @@ test("no sideways scroll on any card", async ({ page }) => {
     await card(frame).getByRole("button", { name: "Back to the cards" }).click();
   }
 });
+
+for (const [what, o] of [
+  ["a phone on its side", { width: 844, height: 390, touch: true }],
+  ["a narrow, short frame with a mouse", { width: 600, height: 420 }],
+] as const)
+  test(`${what}: the list or the card, with touch sizes`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...o, link: "w2" });
+    const main = await loaded(frame);
+    const nav = frame.getByRole("navigation", { name: "Cards" });
+    await expect(nav).toBeHidden();
+    const b = main.getByRole("button", { name: "Approve plan" });
+    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await main.getByRole("button", { name: "Back to the cards" }).click();
+    await expect(nav).toBeVisible();
+    await expect(main).toBeHidden();
+    await expect(nav.locator('[data-key="home"]')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });

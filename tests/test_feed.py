@@ -1,0 +1,103 @@
+"""An item's feed is the orchestrator's progress, read-only on the page: the maintainer talks to it
+in its own session. Which card they have open is in <prefix>.state, so "this one" needs no key."""
+import io
+
+from desk_core import changes, commands
+from desk_core.commands import FEED_MAX
+from desk_core.config import Config
+from desk_core.store import Store
+from desk_core.worker import PAGE_ACTIONS, Worker
+from desks.review import DESK as REVIEW
+from tests.base import CONTEXT, Case
+from tests.helpers import FakeGh
+
+
+class Feed(Case):
+    def page(self):
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+
+    def test_a_feed_line_needs_an_item_and_nothing_lands_on_a_desk_feed(self):
+        out = self.run_("item.update", text="Looking: w1 follows it.")
+        self.assertIn("feeds on items only", out["error"])
+        self.assertEqual(self.w.store.data["feed"], [])
+        self.w.push()
+        self.assertNotIn("feed", self.page())
+        self.assertNotIn("feed", self.run_("state"))
+
+    def test_the_page_sends_no_messages(self):
+        self.assertNotIn("message", PAGE_ACTIONS)
+        key = self.run_("item.put", title="t", **CONTEXT)["key"]
+        self.w.handle("message", {"key": key, "text": "hi", "origin": "dashboard"})  # an old page's
+        self.assertFalse(self.item(key).get("feed"))
+        self.assertEqual(self.w.store.data["orch"]["events"], [])
+
+    def test_a_message_kept_from_before_the_update_still_shows_and_reaches_the_orchestrator(self):
+        key = self.run_("item.put", title="Add a thing", **CONTEXT)["key"]
+        at = "2026-12-14T10:00:00Z"
+        commands.add_feed(self.item(key).setdefault("feed", []), {"at": at, "by": "you", "text": "Use the v2 parser."})
+        self.w.store.data["orch"]["events"] = [{"type": "message", "key": key, "title": "Add a thing",
+                                                "text": "Use the v2 parser.", "at": at, "now": True}]
+        out = self.run_("events")
+        self.assertNotIn("messages", out)
+        (m,) = out["events"]
+        self.assertEqual((m["type"], m["key"], m["text"]), ("message", key, "Use the v2 parser."))
+        self.run_("item.update", key=key, text="Switched the session to the v2 parser.")
+        self.w.focus({"key": key, "origin": "dashboard"})
+        self.assertEqual([(f["by"], f["text"]) for f in self.page()["focus"]["feed"]],
+                         [("you", "Use the v2 parser."), ("orch", "Switched the session to the v2 parser.")])
+
+    def test_the_feed_keeps_the_last_lines_newest_last(self):
+        key = self.run_("item.put", title="t", **CONTEXT)["key"]
+        for i in range(FEED_MAX + 5):
+            self.run_("item.update", key=key, text=f"m{i}")
+        feed = self.item(key)["feed"]
+        self.assertEqual(len(feed), FEED_MAX)
+        self.assertEqual((feed[0]["text"], feed[-1]["text"]), ("m5", f"m{FEED_MAX + 4}"))
+
+    def test_the_change_note_for_a_running_orchestrator(self):
+        (note,) = changes.since(7, "review")
+        self.assertIn("no message box", note["text"])
+        self.assertIn('"viewing"', note["text"])
+
+
+class Viewing(Case):
+    """<prefix>.state "viewing": the stored focus, when it is an item."""
+
+    def desk(self, which):
+        if which == "build":
+            return self.w, self.calls
+        w = Worker(REVIEW, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(self.tmp.name + "/r.json"))
+        w.cfg = Config({"maintainer": "alice", "group": REVIEW.group, "desk_instructions": "Rules."})
+        calls = []
+        w.call = lambda m, p=None, **kw: calls.append((m, p)) or {}
+        w.orch = w.make_orch()
+        w.disk_free_gb = lambda: 500.0
+        return w, calls
+
+    def test_it_follows_the_open_card_and_wakes_nobody(self):
+        for which in ("build", "review"):
+            with self.subTest(desk=which):
+                w, calls = self.desk(which)
+                run = lambda name, **p: commands.run(w, f"{which}.{name}", p)
+                a, b = (run("item.put", title=t, **CONTEXT)["key"] for t in ("One", "Two"))
+                self.assertNotIn("viewing", run("state"))
+                w.focus({"key": a, "origin": "dashboard"})
+                self.assertEqual(run("state")["viewing"], a)
+                w.focus({"key": b, "origin": "dashboard"})
+                self.assertEqual(run("state")["viewing"], b)
+                w.focus({"key": "instructions", "origin": "dashboard"})
+                self.assertNotIn("viewing", run("state"))
+                w.focus({"key": a, "origin": "dashboard"})
+                w.focus({"key": None, "origin": "dashboard"})  # Home
+                self.assertNotIn("viewing", run("state"))
+                w.focus({"key": a, "aside": True, "origin": "dashboard"})  # "Anything else"
+                self.assertNotIn("viewing", run("state"))
+                w.focus({"key": a, "origin": "dashboard"})  # back to "This card"
+                self.assertEqual(run("state")["viewing"], a)
+                w.focus({"key": a, "aside": True, "origin": "dashboard"})
+                w.focus({"key": b, "origin": "dashboard"})  # another card
+                self.assertEqual(run("state")["viewing"], b)
+                del w.store.items[b]  # gone since
+                self.assertNotIn("viewing", run("state"))
+                self.assertEqual(w.store.data["orch"]["events"], [])
+                self.assertEqual([m for m, _ in calls if m == "sessions.message.send"], [])

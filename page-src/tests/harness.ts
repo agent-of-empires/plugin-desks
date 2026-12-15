@@ -30,9 +30,11 @@ export type Opts = {
   theme?: "dark" | "light";
   width?: number;
   height?: number;
+  /** a touch screen; default: a frame as narrow as a phone's */
+  touch?: boolean;
   readOnly?: boolean;
   data?: { payload: Payload; full: Record<string, Item> };
-  /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions */
+  /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split */
   extra?: Record<string, unknown>;
   /** the page entry the dashboard opened, a desk id; default "build" */
   pageId?: string;
@@ -59,7 +61,13 @@ export async function open(page: Page, o: Opts = {}) {
       body: readFileSync(here("../../page/desk.html"), "utf8"),
     }),
   );
-  await page.setViewportSize({ width: o.width || 1440, height: o.height || 844 });
+  const width = o.width || 1440;
+  await page.setViewportSize({ width, height: o.height || 844 });
+  if (o.touch ?? width < 480) {
+    // as the hasTouch option does, so one file can test a phone and a desktop
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  }
   const data = o.data ?? { payload: payloadFor(o.payload || "desk"), full: structuredClone(FULL) };
   const harness = {
     media: MEDIA,
@@ -96,9 +104,15 @@ export const actions = async (page: Page, method: string, desk = "build") =>
       return rest;
     });
 
-export const opened = (page: Page) =>
-  page.evaluate(() =>
-    (window as unknown as { __actions: { openSession?: string }[] }).__actions.filter((a) => a.openSession).map((a) => a.openSession),
+type Opened = { openSession?: string; newTab?: boolean };
+/** The sessions the page asked for: in its place or the split pane, or in a browser tab. */
+export const opened = (page: Page, tab = false) =>
+  page.evaluate(
+    (tab) =>
+      (window as unknown as { __actions: Opened[] }).__actions
+        .filter((a) => a.openSession && !!a.newTab === tab)
+        .map((a) => a.openSession),
+    tab,
   );
 
 export const card = (frame: FrameLocator) => frame.getByRole("main", { name: "Card" });

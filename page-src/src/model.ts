@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskOffBody, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
+import type { CardReply, DeskOffBody, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The desk home: what the right pane shows when no card is open. */
@@ -187,14 +187,20 @@ export function resolveSel(list: Entry[], cur: string, idx: number, fromNeed = t
 // ---- an answer -------------------------------------------------------------------------------
 
 export const CUT_MSG = "The card was cut to fit the page; open the session to read it.";
-/** At most this many characters in a message to the orchestrator. */
-export const MESSAGE_MAX = 2000;
 
 /** Where a card's reply and form answers are kept as typed: per item and card, so a new card
  *  starts empty and Undo finds the answer as it was. */
 export const draftKey = (it: Item) => `${it.key}@${it.card?.n ?? 0}`;
-/** Where a message box's text is kept: the item's, or the desk's with no key. */
-export const msgKey = (key?: string) => `msg:${key || ""}`;
+
+/** The item's feed without the lines a closed card's record already shows: what was answered on
+ *  it and what the orchestrator reported doing. */
+export function updatesOf(it: Item): FeedEntry[] {
+  const recorded = (e: FeedEntry) => {
+    const h = e.card ? arr(it.history).find((x) => x.n === e.card) : undefined;
+    return !!h && (e.by === "you" ? !!h.answer : arr(h.reports).some((r) => r.at === e.at));
+  };
+  return arr(it.feed).filter((e) => e && e.text && !recorded(e));
+}
 
 /** A drafted reply as the maintainer left it so far: edited text (undefined: as drafted), skipped. */
 export interface ReplyDraft {
@@ -364,6 +370,11 @@ export const listMax = (frame: number) => Math.round(Math.max(LIST_MIN, Math.min
 /** A width the list may take in a frame this wide. */
 export const clampWidth = (w: number, frame: number) => Math.round(Math.min(Math.max(w, LIST_MIN), listMax(frame)));
 
+export interface Pane {
+  session: string | null;
+  on?: boolean;
+}
+
 export interface DeskState {
   /** the desk this page entry shows (the bridge's pageId) */
   desk: string;
@@ -377,7 +388,7 @@ export interface DeskState {
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
-  /** text typed in a reply box (draftKey) or a message box (msgKey) */
+  /** text typed in a reply box, per draftKey */
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
   forms: Record<string, Record<string, FormAnswer>>;
@@ -391,8 +402,14 @@ export interface DeskState {
   folded: Partial<Record<GroupName, boolean>>;
   /** the card list on a desktop: its width (null: the default) and whether it is hidden */
   layout: ListLayout;
-  /** below 720px the list and the card are two views */
+  /** on a phone the list and the card are two views */
   view: "list" | "card";
+  /** aoe's Split view: the session its pane shows, and whether it is on (undefined: an aoe that
+   *  does not say) */
+  pane: Pane;
+  /** the open card's key while what the maintainer types to the orchestrator is not about it;
+   *  "" otherwise, and again once another card is open */
+  aside: string;
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
@@ -420,6 +437,8 @@ export const initialState: DeskState = {
   folded: DEFAULT_FOLDS,
   layout: { width: null, collapsed: false },
   view: "list",
+  pane: { session: null },
+  aside: "",
   page: "desk",
   cache: [],
 };
@@ -454,6 +473,8 @@ export type Action =
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
+  | { type: "selection"; pane: Pane }
+  | { type: "aside"; on: boolean }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
   | { type: "go"; to: "prev" | "next" }
@@ -501,6 +522,11 @@ function jump(s: DeskState, link: string | null | undefined): DeskState {
 export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
 
 export function reducer(s: DeskState, a: Action): DeskState {
+  const next = step(s, a);
+  return next.aside && next.aside !== selOf(next).key ? { ...next, aside: "" } : next;
+}
+
+function step(s: DeskState, a: Action): DeskState {
   switch (a.type) {
     case "connected":
       return { ...s, connected: true };
@@ -512,12 +538,16 @@ export function reducer(s: DeskState, a: Action): DeskState {
     }
     case "link":
       return jump(s, a.link);
+    case "selection":
+      return { ...s, pane: a.pane };
+    case "aside":
+      return { ...s, aside: a.on ? selOf(s).key : "" };
     case "entry": {
       const off = offOf(a.body);
       if (off) return { ...s, off, payload: null, err: "" };
       if (!a.body) return { ...s, err: a.err };
       const x = s.off ? { ...s, off: null } : s;
-      return reducer(x, { type: "payload", payload: a.body as Payload, err: "", now: a.now });
+      return step(x, { type: "payload", payload: a.body as Payload, err: "", now: a.now });
     }
     case "error":
       return { ...s, err: a.err };
@@ -541,7 +571,6 @@ export function reducer(s: DeskState, a: Action): DeskState {
         const said = (k: string) => (p.ctx?.msgAt?.[k] ?? 0) !== (s.payload?.ctx?.msgAt?.[k] ?? 0);
         for (const [k, b] of Object.entries(busy)) {
           const old = a.now - b.at > 15000;
-          if (k.startsWith("msg:")) continue; // a message box is busy while its call is out
           if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "fresh") {
@@ -634,6 +663,7 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };
+  if (o.status === "unsent") return { tone: "warn", label: "Orchestrator waits", sub: "for your unsent text" };
   const q = p.status?.github;
   if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `resets ${clock(q.resetAt)}` };
   if (o.status === "starting") return { tone: "busy", label: "Starting", sub: "the orchestrator" };

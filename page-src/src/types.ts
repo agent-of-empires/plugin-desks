@@ -1,5 +1,5 @@
 // The page payload desk_core pushes (one desk's `ui.state.set` slot `page`). The orchestrator
-// writes every card; the page shows it and sends the maintainer's answer and messages.
+// writes every card; the page shows it and sends the maintainer's answer.
 
 /** open: a card waits on the maintainer. answered: the maintainer answered and the orchestrator has not
  *  read it yet (Undo). active: no open card. done, dropped: ended. */
@@ -84,7 +84,7 @@ export interface Answer {
   replies?: ReplyEdit[];
 }
 
-/** One line of a conversation: the maintainer's message or the orchestrator's reply. */
+/** One line of an item's feed: the orchestrator's report, or an old message of the maintainer's. */
 export interface FeedEntry {
   at: string;
   by: "you" | "orch";
@@ -207,7 +207,7 @@ export interface Status {
   disk?: { freeGB: number; floorGB: number; low: boolean } | null;
 }
 
-export type OrchStatus = "starting" | "thinking" | "idle" | "waiting" | "unavailable" | "blocked" | "no_projects";
+export type OrchStatus = "starting" | "thinking" | "idle" | "waiting" | "unsent" | "unavailable" | "blocked" | "no_projects";
 
 export interface Failure {
   code?: string;
@@ -269,6 +269,8 @@ export interface PayloadCtx {
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
   layout?: { listWidth?: number; listCollapsed?: boolean };
+  /** what the maintainer types to the orchestrator is not about the focused card */
+  aside?: boolean;
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
 }

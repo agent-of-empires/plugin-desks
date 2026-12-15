@@ -1,5 +1,5 @@
 """The page state pushed with ui.state.set: every item's summary in the orchestrator's order,
-the focused item in full (its context, its card, its conversation and its cards' records),
+the focused item in full (its context, its card, its feed and its cards' records),
 kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
 import json
 

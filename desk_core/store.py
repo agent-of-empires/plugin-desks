@@ -35,6 +35,7 @@ def empty():
         "orch": None,     # the orchestrator's state (orchestrator.empty_state)
         "status": {"lastPass": None},
         "focus": None,
+        "aside": False,   # the maintainer says what they type is not about the focused card
         "recent": [],
         "feed": [],       # the desk's old conversation, from before the page dropped it: kept, not shown
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running

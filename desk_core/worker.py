@@ -4,7 +4,7 @@ transport, the queues and the lock, shared by every desk).
 A terminal aoe session (the orchestrator) finds the work, writes the cards, starts the sessions
 and carries out the maintainer's answers with its own gh, git and aoe; this process relays. It
 creates that session, types short messages into it, keeps the events it reads (the maintainer's
-answers and messages from the page among them), watches the result files of the sessions it
+answers from the page among them), watches the result files of the sessions it
 tracks, keeps each card's record, and pushes the page state. It writes nothing to GitHub.
 
 The host's reader thread owns stdin (rpc.Transport). Its one job thread runs everything else in
@@ -39,14 +39,13 @@ ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = ("need", "wait", "park", "done")
-MESSAGE_MAX = 2000  # a message typed on the page
 POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
-PAGE_ACTIONS = {"focus", "answer", "undo", "message", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -214,7 +213,7 @@ class Worker:
 
     def take_answer(self, it):
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
-        go into the card's session when it names one (relay), and the conversation shows it."""
+        go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
@@ -455,7 +454,7 @@ class Worker:
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
-        elif method in ("focus", "answer", "undo", "message"):
+        elif method in ("focus", "answer", "undo"):
             getattr(self, method)(params)
 
     def start(self):
@@ -605,6 +604,7 @@ class Worker:
             self.store.data["focusVersion"] = params.get("version") if isinstance(params.get("version"), int) else None
         if key is None or key in self.store.items or key == "instructions":
             self.store.data["focus"] = key
+            self.store.data["aside"] = key in self.store.items and params.get("aside") is True
             if key in self.store.items:
                 recent = [k for k in self.store.data["recent"] if k != key and k in self.store.items]
                 self.store.data["recent"] = (recent + [key])[-RECENT:]
@@ -671,31 +671,6 @@ class Worker:
         self.save()
         self.push()
 
-    def message(self, params):
-        """A message typed on an item's card: on its feed, and to the orchestrator at once. The page has
-        no desk-wide box: new work goes to the orchestrator in its session or on an item."""
-        key = str(params.get("key") or "")
-        text = re.sub(r"\n{3,}", "\n\n", str(params.get("text") or "").strip())
-        it = self.store.items.get(key) if key else None
-        where = key or "_"
-        if params.get("origin") != "dashboard":
-            self.msg(where, not_signed_in(params, "Messages go"))
-        elif not key:
-            self.msg(where, "A message goes on an item: open its card and write there. Ask for new work in the orchestrator's session.")
-        elif not it:
-            self.msg(where, "That item is gone.")
-        elif not text:
-            self.msg(where, "Write the message first.")
-        elif len(text) > MESSAGE_MAX:
-            self.msg(where, f"Nothing sent: at most {MESSAGE_MAX} characters ({len(text)} written).")
-        else:
-            at = iso(now())
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text})
-            it["lastFeed"] = at
-            self.event({"type": "message", "key": key, "title": it.get("title"), "text": text})
-        self.save()
-        self.push()
-
     def set_paused(self, params):
         """Paused: no orchestrator messages and no new session. Resume sends one catch-up refresh."""
         if params.get("origin") != "dashboard":
@@ -749,7 +724,7 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"],
+               "layout": data["listLayout"], "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         st = data.get("orchStall")

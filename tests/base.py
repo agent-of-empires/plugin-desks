@@ -100,12 +100,6 @@ class Case(unittest.TestCase):
         self.w.answer({"key": key, "origin": "dashboard", "card": (it.get("card") or {}).get("n"), **kw})
         return self.w.msgs.get(key, ("",))[0]
 
-    def message(self, text, key=None, origin="dashboard"):
-        where = key or "_"
-        self.w.msgs.pop(where, None)
-        self.w.message({"text": text, "origin": origin, **({"key": key} if key else {})})
-        return self.w.msgs.get(where, ("",))[0]
-
     def events(self):
         return self.w.orch.take()
 
