@@ -57,7 +57,8 @@ the maintainer archives or removes by hand is replaced the same way. The page se
 as `{state: handover | starting, at}`.
 
 **Sessions.** `<prefix>.session.plan` holds what the desk owns of a start (the item, project,
-title, branch and base, the brief filled from the role's template, the attach params) and an
+title, branch and base, the brief filled from the role's template in a file of this plan's own, the
+attach params) and an
 example `aoe add` marked as a suggestion: how a session starts (profile, sandbox, harness,
 model, any flag) is the orchestrator's choice, from the desk instructions. The attach names the
 session's profile, sandbox and tool; the desk checks aoe lists it there, stores them on the

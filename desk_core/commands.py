@@ -6,6 +6,7 @@ is a result with ok false and the reason, since aoe drops the text of an error r
 arrange the desk: items, cards, feeds and sessions. None of them writes to GitHub; the
 orchestrator does that with its own gh."""
 import re
+import secrets
 import shlex
 
 from . import card as cards
@@ -440,7 +441,10 @@ def session_plan(w, p):
         files=", ".join(f.name + ".json" for f in role.watched),
         extra=f"\nFrom the orchestrator:\n{extra}\n" if extra else "") if role.brief else extra
     title = clip(str(p.get("title") or f"{item['key']}: {item.get('title') or branch or role.name}"), 80)
-    plan = w.start_plan(item, role.name, title, project, text, f"{role.name}-{item['key']}", branch, base, opts)
+    # its own for each plan, so a later plan never changes the job of an earlier one; a key from
+    # before ("owner/repo#12") is no file name
+    brief_id = f"{role.name}-{SLUG.sub('-', item['key'].lower()).strip('-')[:60]}-{secrets.token_hex(4)}"
+    plan = w.start_plan(item, role.name, title, project, text, brief_id, branch, base, opts)
     item.update({**({"branch": branch} if branch else {}), **({"base": base} if base else {}),
                  **({"repo": repo} if repo else {})})
     return {"ok": True, "plan": plan,
