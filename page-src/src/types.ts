@@ -139,12 +139,14 @@ export interface PrMove {
 export interface PrWatch {
   pr: number;
   state: "open" | "closed" | "merged";
-  ci?: "success" | "failure" | "approval" | "pending" | "none";
+  ci?: "success" | "failure" | "approval" | "cancelled" | "pending" | "none";
   approved?: number;
   changes?: number;
   /** each reviewer's latest deciding review */
   moves?: PrMove[];
-  /** the plain phrase for an open PR with a changes request */
+  /** it conflicts with its base branch, whatever its CI says */
+  conflict?: boolean;
+  /** the plain phrase for what else stands between an open PR and its merge */
   next?: string;
   at?: string;
   /** the last read failed: why */

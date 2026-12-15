@@ -92,24 +92,36 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 **The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
 with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
-read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments and its
-head's check runs and commit status, each a conditional request with the last answer's ETag, so a
-PR where nothing changed costs no quota.
+read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
+nothing changed costs no quota. Its checks and its merge state come from one GraphQL query for all
+the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour.
+
+A desk with 25 open PRs sends 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
+more than 100 comments or reviews one more for each further 100), of which only the changed ones
+count against the REST quota, and 60 GraphQL queries (60 points).
+
+The CI word judges the latest run of each check (an older cancelled or failed run was superseded)
+and, when the base branch's rules require checks, only those; the others that failed are named in
+`optional`. It is `failure`, `approval` (a fork's held workflow: it has no check runs, only a check suite
+that says `action_required`; it counts while a required check has not reported and nothing runs),
+`pending` (a required check that has not reported too), `cancelled`, `success` or `none`. Whether the
+PR can merge is told apart from it: `conflict`, `left_queue` (by someone else than the maintainer, with GitHub's reason) and
+`auto_merge_waiting` (auto-merge on, the same on two reads, with no check, conflict or review that
+explains it).
 The first read of a PR only records where it stands
 (`item.watch`). News is what has an id past the last one seen, so reading more of the conversation
 (for "you posted since") never makes an old comment new. A watch from before `shape` 2 is read
 afresh once; what that finds from before its last read raises nothing. After the first read, what is new becomes one `github` event `{key, repo, pr, session?, new:
-[{what: review | review_comment | comment | ci | merged | closed | reopened, by?, state?, id?,
+[{what: review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
-login are left out: the sessions post as them. A CI entry comes when the head's checks settle on
-success or failure (a failure names the failed checks). A merge, a close, a CI failure and a
+login are left out: the sessions post as them. A CI entry comes when the head's checks settle (a failure names the failed checks). A merge, a close, a CI failure and a
 change request wake the orchestrator at once; the rest go in the next batch. A merged or closed
 PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
-turn. The full item carries the last read as `watch: {pr, state, ci?, approved, changes, moves?,
+turn. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
 headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
-a bot's comment is not one. `next`, on an open PR with a changes request, is the plain phrase for
-the card's header (who, whether the head has moved since that commit, whether the maintainer has
+a bot's comment is not one. `next`, on an open PR, is the plain phrase for
+the card's header (a conflict, the merge queue or auto-merge, then each changes request: who, whether the head has moved since that commit, whether the maintainer has
 posted since). A glance carries `next` and `parked`, not the moves list.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,

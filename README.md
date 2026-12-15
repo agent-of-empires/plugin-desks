@@ -243,8 +243,9 @@ listings, long files in parts) and to read the brief once.
   page shows a warning with Open session.
 - **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
-  comments, a CI result, a merge or a close; a failure, a change request, a merge or a close
-  wakes it at once. The card's header shows the PR's line (state, CI, reviews).
+  comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
+  wakes it at once. The card's header shows the PR's line (state, CI, what keeps it from merging,
+  reviews). CI means the latest run of each check the branch rules require.
 
 ## Trust
 

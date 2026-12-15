@@ -71,6 +71,21 @@ class Gh:
             raise GhError((err or body or "").strip()[:400] or f"gh exit {code}", status)
         return status, json.loads(body) if body.strip() else None, headers.get("etag")
 
+    def graphql(self, query):
+        """A GraphQL read's data. Its points are a quota of their own, not the core one. One part that
+        failed (a PR that is gone) leaves the others; no data at all is an error."""
+        with self.waiting():
+            code, out, err = self.executor(["api", "-i", "graphql", "-f", f"query={query}"])
+        _, headers, body = parse_http(out)
+        self.note_rate(headers)
+        try:
+            data = (json.loads(body) or {}).get("data")
+        except (ValueError, AttributeError):
+            data = None
+        if not data:
+            raise GhError((err or body or "").strip()[:400] or f"gh exit {code}")
+        return data
+
     def note_rate(self, headers):
         if headers.get("x-ratelimit-resource", "core") == "core" and "x-ratelimit-remaining" in headers:
             try:

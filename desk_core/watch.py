@@ -1,11 +1,13 @@
-"""The GitHub watch on each item's PR (docs/framework.md "The GitHub watch"): the worker reads the
-PR, its reviews, its review comments, its conversation and its head's checks every WATCH_EVERY
-with conditional requests (a 304 costs no quota), and raises one `github` event per item for what
-is new since the last read: a review, a comment, a CI conclusion, a merge or a close. The first
+"""The GitHub watch on each item's PR (docs/framework.md "The GitHub watch"): every WATCH_EVERY the
+worker reads the PR, its reviews, its review comments and its conversation with conditional
+requests (a 304 costs no quota), and its checks and whether it can merge with one GraphQL query for
+all of them (picture.py), and raises one `github` event per item for what is new since the last
+read: a review, a comment, a CI conclusion, a conflict, a merge or a close. The first
 read of a PR only records where it stands. The maintainer's own posts (and so the sessions',
 which post as them) raise nothing. It reads; it writes nothing to GitHub."""
 import time
 
+from . import picture
 from .gh import GhError, short_reason
 from .times import iso
 
@@ -17,9 +19,6 @@ TEXT_MAX = 200
 SEEN_REVIEWERS = 20
 FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
 SHAPE = 2  # of item["watch"]; one from before is read afresh once (upgrade)
-FAILED = {"failure", "timed_out", "cancelled", "startup_failure", "stale"}
-# a run waiting for a maintainer to approve it (a fork PR's workflows): not a failure
-AWAITING = {"action_required"}
 # what wakes the orchestrator at once rather than in the next batch
 URGENT_WHAT = {"merged", "closed"}
 
@@ -27,36 +26,6 @@ URGENT_WHAT = {"merged", "closed"}
 def clip(s, n=TEXT_MAX):
     s = " ".join(str(s or "").split())
     return s if len(s) <= n else s[: n - 1] + "…"
-
-
-def ci_of(runs, status):
-    """The head's checks and its commit statuses in one word: failure, approval (a run waits for a
-    maintainer's approval), pending, success, or none; and the names of the failed or waiting ones.
-    A failure wins over approval, approval over pending."""
-    states, failed, waiting = [], [], []
-    for r in (runs or {}).get("check_runs") or []:
-        if r.get("status") != "completed":
-            states.append("pending")
-        elif r.get("conclusion") in FAILED:
-            states.append("failure")
-            failed.append(r.get("name") or "a check")
-        elif r.get("conclusion") in AWAITING:
-            states.append("approval")
-            waiting.append(r.get("name") or "a check")
-        else:
-            states.append("success")
-    for s in (status or {}).get("statuses") or []:
-        st = s.get("state")
-        states.append({"error": "failure", "failure": "failure", "pending": "pending"}.get(st, "success"))
-        if st in ("error", "failure"):
-            failed.append(s.get("context") or "a status")
-    if not states:
-        return "none", []
-    if "failure" in states:
-        return "failure", failed
-    if "approval" in states:
-        return "approval", waiting
-    return ("pending" if "pending" in states else "success"), []
 
 
 def due(w, it, now):
@@ -84,14 +53,19 @@ def tick(w):
     now = time.time()
     items = sorted((it for it in w.store.items.values() if due(w, it, now)),
                    key=lambda it: (it.get("watch") or {}).get("t") or 0)
-    for it in items[:WATCH_PER_TICK]:
+    items = items[:WATCH_PER_TICK]
+    if not items:
+        return
+    pics, why = picture.read(w.gh, list({(it["repo"], int(it["pr"])): None for it in items}))
+    for it in items:
         if low(w):
             break
-        poll(w, it)
+        poll(w, it, pics.get((it["repo"], int(it["pr"]))), why)
 
 
-def poll(w, it):
-    """One read of the item's PR: what changed since the last read becomes one github event."""
+def poll(w, it, pic=None, pic_error=None):
+    """One read of the item's PR: what changed since the last read becomes one github event. `pic`:
+    its checks and merge state (picture.py), None when that read failed."""
     repo, n = it["repo"], int(it["pr"])
     pr_id = f"{repo}#{n}"
     st = it.get("watch") or {}
@@ -123,11 +97,11 @@ def poll(w, it):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
                             **({"by": by} if by else {})})
-            if head != st.get("head"):
-                etags.pop("checks", None)
-                etags.pop("status", None)
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or ""})
         if st.get("state") not in ("merged", "closed"):
+            # the PR may have been pushed to between the two reads: then the next one tells
+            if pic and pic["head"] == st.get("head"):
+                note_picture(st, pic, me, new)
             got = pages(get, st, "reviews", f"repos/{repo}/pulls/{n}/reviews?per_page=100")
             if got is not None:
                 st["moves"] = moves_of(got, me, st.get("moves"))
@@ -139,26 +113,15 @@ def poll(w, it):
             got = pages(get, st, "ic", f"repos/{repo}/issues/{n}/comments?per_page=100")
             comments(st, "comment", "ic", got, me, new)
             note_you(st, got, me, "comment")
-            if st.get("head"):
-                runs = get("checks", f"repos/{repo}/commits/{st['head']}/check-runs?per_page=100")
-                status = get("status", f"repos/{repo}/commits/{st['head']}/status")
-                if runs is not None or status is not None:
-                    st["runs"] = runs if runs is not None else st.get("runs")
-                    st["statuses"] = status if status is not None else st.get("statuses")
-                ci, failed = ci_of(st.get("runs"), st.get("statuses"))
-                if not first and ci != st.get("ci") and ci in ("success", "failure", "approval"):
-                    new.append({"what": "ci", "state": ci, **({"text": clip(", ".join(failed))} if failed else {})})
-                st["ci"] = ci
         st.pop("error", None)
+        if pic_error:
+            st["error"] = pic_error
     except GhError as e:  # what was read before it still counts; the rest is read next time
         st["error"] = short_reason(e)
         from .rpc import log
         log(f"watch {pr_id}: {st['error']}")
     finally:
         refresh_moves(st)
-        # bulky bodies are not kept: only what the next comparison needs
-        st["runs"] = slim_runs(st.get("runs"))
-        st["statuses"] = slim_status(st.get("statuses"))
     if new and not first:
         urgent = any(x["what"] in URGENT_WHAT or (x["what"] == "ci" and x.get("state") == "failure")
                      or (x["what"] == "review" and x.get("state") == "CHANGES_REQUESTED") for x in new)
@@ -171,11 +134,46 @@ def poll(w, it):
 def upgrade(st):
     """A watch from an earlier version: its etags go, so one poll reads everything again. What that
     read finds from before its last read is old, seen then or not, and raises nothing."""
-    for k in ("etags", "since"):
+    for k in ("etags", "since", "runs", "statuses"):
         st.pop(k, None)
     st["from"] = iso_at(st.get("t")) or ""
     for k in ("review", "rc", "ic"):
         st.setdefault(k, 0)
+
+
+CI_TOLD = ("success", "failure", "approval", "cancelled")
+
+
+def note_picture(st, pic, me, new):
+    """The PR's checks and merge state as GitHub shows them now, and what of it is news. Its first
+    reading is the baseline; on a watch from before pictures (it has a CI word, whose old rule called a
+    cancelled run a failure) only what went wrong is news: a failure, a conflict."""
+    first, known = "merge" not in st, "ci" in st
+    ci = pic["ci"]
+    if ci != st.get("ci") and ci in CI_TOLD and (not first or (known and ci == "failure")):
+        new.append({"what": "ci", "state": ci, **({"text": clip(", ".join(pic["failed"]))} if pic["failed"] else {}),
+                    **({"optional": clip(", ".join(pic["optional"]))} if pic["optional"] else {})})
+    if pic["conflict"] is not None:  # None: GitHub is working it out; what it said last stands
+        if pic["conflict"] and not st.get("conflict") and (not first or known):
+            new.append({"what": "conflict"})
+        st["conflict"] = pic["conflict"]
+    left = pic["left"] if pic["left"] and not pic["queued"] and pic["left"]["by"].lower() != me else None
+    if left and left["at"] > st.get("leftAt", "") and not first:
+        new.append({"what": "left_queue", "text": left["why"]})
+    if left:
+        st["leftAt"] = left["at"]
+    # auto-merge that no check, conflict or review explains, the same on two reads in a row
+    standing = f"{st['head']} {pic['merge']}"
+    idle = (pic["auto"] and not pic["queued"] and ci in ("success", "none") and not st.get("conflict")
+            and pic["review"] not in ("changes_requested", "review_required")
+            and pic["merge"] not in ("", "unknown", "clean"))
+    if idle and st.get("autoIdle") == standing and not st.get("autoTold"):
+        new.append({"what": "auto_merge_waiting", "merge": pic["merge"]})
+        st["autoTold"] = True
+    elif not idle or st.get("autoIdle") != standing:
+        st["autoTold"] = False
+    st.update({"ci": ci, "failed": pic["failed"], "optional": pic["optional"], "merge": pic["merge"],
+               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else ""})
 
 
 def pages(get, st, name, path):
@@ -338,6 +336,13 @@ def is_new(st, name, rid, at):
     return name in st and rid > st[name] and not (at and at <= st.get("from", ""))
 
 
+def merge_phrase(st):
+    """Plain words for what keeps an open PR from merging besides its checks and reviews."""
+    return " · ".join([*(["conflicts with its base branch"] if st.get("conflict") else []),
+                       *([f"left the merge queue ({st['left']})"] if st.get("left") else []),
+                       *(["auto-merge is on but not moving"] if st.get("autoTold") else [])])
+
+
 def reviews(st, got, me, new):
     last = st.get("review", 0)
     latest = dict(st.get("reviewers") or {})
@@ -371,18 +376,6 @@ def comments(st, what, name, got, me, new):
     st[name] = last
 
 
-def slim_runs(runs):
-    if not isinstance(runs, dict):
-        return None
-    return {"check_runs": [{k: r.get(k) for k in ("name", "status", "conclusion")} for r in runs.get("check_runs") or []][:100]}
-
-
-def slim_status(status):
-    if not isinstance(status, dict):
-        return None
-    return {"statuses": [{k: s.get(k) for k in ("context", "state")} for s in status.get("statuses") or []][:100]}
-
-
 def public_move(m):
     out = {"by": m.get("by") or "", "state": m.get("state") or ""}
     if m.get("at"):
@@ -400,7 +393,8 @@ def public_move(m):
 
 def line(it):
     """The PR's state for the page: {pr, state, ci?, approved, changes, moves?, next?, at} from the
-    last read. next is the plain phrase for an open PR with a changes request."""
+    last read. next is the plain phrase for an open PR that conflicts, left the merge queue, waits on
+    auto-merge or has a changes request."""
     st = it.get("watch") or {}
     if not st.get("state") or st.get("pr") != f"{it.get('repo')}#{it.get('pr')}":
         return None
@@ -412,7 +406,9 @@ def line(it):
     if moves:
         out["moves"] = [public_move(m) for m in moves]
     if st.get("state") == "open":
-        nxt = phrase(moves)
+        if st.get("conflict"):
+            out["conflict"] = True
+        nxt = " · ".join(x for x in (merge_phrase(st), phrase(moves)) if x)
         if nxt:
             out["next"] = nxt
     return out

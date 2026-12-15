@@ -35,7 +35,9 @@ CHANGES = [
 - The page has no message box any more: the maintainer types to you here. {P}.events has no "messages", and one left from before is a "message" event: answer on its item's feed. An item's feed shows your updates, read-only.
 - {P}.state "viewing" is the key of the card the maintainer has open on the page and asks you about; absent, they mean no card.""", None),
     (9, """\
-- The watch on an open PR follows the maintainer's own changes request too ("changes requested by you", "you": true), and it reads every page of a long conversation.""", None),
+- The watch on an open PR follows the maintainer's own changes request too ("changes requested by you", "you": true), and it reads every page of a long conversation.
+- A CI entry counts the latest run of each check, and only the checks the branch rules require when they require any; "optional" names others that failed. "approval": the fork's workflows wait for a maintainer's approval. "cancelled": a required check was cancelled and not run again.
+- Passing CI does not mean it can merge. New github entries: "conflict" (with the base branch), "left_queue" (out of the merge queue, "text" says why), "auto_merge_waiting" (auto-merge is on, nothing above explains the wait; "merge" is GitHub's merge state).""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

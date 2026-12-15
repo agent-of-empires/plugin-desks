@@ -126,6 +126,18 @@ def read(data, p):
     not_found(p)
 
 
+def pictures(data, q):
+    """The desk's GraphQL read of its PRs' checks and merge state: one passing check, no conflict."""
+    out = {}
+    for alias, owner, name, n in re.findall(r'(p\d+):repository\(owner:"(.*?)",name:"(.*?)"\)\{pullRequest\(number:(\d+)', q):
+        pr = ((data["repos"].get(f"{owner}/{name}") or {}).get("pulls") or {}).get(n)
+        ok = {"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": now()}
+        out[alias] = {"pullRequest": pr and {
+            "headRefOid": pr["head"]["sha"], "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [ok]}}}}]}}}
+    return out
+
+
 def open_pr(data, repo, body):
     r = data["repos"][repo]
     branch = (body or {}).get("head") or ""
@@ -263,7 +275,9 @@ def main():
         raw = sys.stdin.read()
         body = json.loads(raw) if raw.strip() else None
     if p == "graphql":
-        print('HTTP/2.0 200 OK\r\n\r\n{"data": null, "errors": [{"message": "fake gh: no GraphQL in the rig"}]}')
+        with github() as data:
+            out = pictures(data, next(a for a in args if a.startswith("query=")))
+        print("HTTP/2.0 200 OK\r\nX-Ratelimit-Resource: graphql\r\n\r\n" + json.dumps({"data": out}))
         return
     if method == "GET":
         with github() as data:

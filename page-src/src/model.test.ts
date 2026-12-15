@@ -456,6 +456,7 @@ describe("the PR's line from the desk's watch", () => {
     expect(open({ moves: [{ ...asked, headMoved: true, youPosted: false }] })).toBe(false);
     expect(open({ moves: [{ ...asked, headMoved: false, youPosted: true }] })).toBe(false);
     expect(open({ moves: [{ ...asked, you: true, headMoved: false, youPosted: false }] })).toBe(false);
+    expect(open({ ci: "success", conflict: true, moves: [] })).toBe(true);
     expect(open({ ci: "failure", moves: [{ ...asked, headMoved: true }] })).toBe(true);
   });
   it("says the state, CI while open, and the reviews", () => {
@@ -465,6 +466,9 @@ describe("the PR's line from the desk's watch", () => {
     );
     expect(watchLine({ pr: 12, state: "open", ci: "none" })).toBe("PR #12: open");
     expect(watchLine({ pr: 12, state: "open", ci: "approval" })).toBe("PR #12: open · CI awaiting approval");
+    expect(watchLine({ pr: 12, state: "open", ci: "success", conflict: true, next: "conflicts with its base branch" })).toBe(
+      "PR #12: open · CI passing · conflicts with its base branch",
+    );
     expect(watchLine({ pr: 12, state: "merged", ci: "success", approved: 2 })).toBe("PR #12: merged · 2 approvals");
     expect(
       watchLine({
