@@ -119,14 +119,14 @@ def command(cfg, desk, name, params="{}"):
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers and messages, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
-- Wake-ups: the desk types one-line messages here. An answer, a page message and a session's question wake you at once; other events come batched ("Desk: 2 answers, 1 message, 3 events", at most every 5 minutes), and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work. Each time, run {P}.events once and handle all of it in one turn. When the maintainer types to you here, answer here, then carry on.
+- Wake-ups: the desk types one-line messages here. An answer, a page message and a session's question wake you at once; other events come batched ("Desk: 2 answers, 1 message, 3 events", at most every 5 minutes), and "Desk refresh HH:MM" (about every 15 minutes) asks you to look for new work. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
 - Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key"}}, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository.
 - GitHub watch: the desk reads each live item's PR (its "repo" and "pr") about every 5 minutes, at no quota cost while nothing changed, and raises a github event for what is new: reviews, review comments (with their "id", for a reply in the thread), PR comments, a CI conclusion, a merge or a close; not the maintainer's own login. A merge, a close, a CI failure and a change request wake you at once. Tell the item's session what it must act on (its "send" line); you need not poll a PR the desk watches. On an open PR the item's watch names each reviewer's latest deciding review (who, when, which commit), whether the head has moved since, and whether you have posted since; {P}.state and the PR line show that. A comment is not a deciding review, and a bot's comment is not one.
 - Items: an item is any job the desk follows (its own kind of work, a release, a CI rerun, research). {P}.item.put with no key makes one; with a key it changes it. Its stage is any short label (the desk's suggestions are below; nothing checks an order). {P}.item.put "parked": true puts it in the page's Parked group (after In progress, folded, not in the in-progress count) and false takes it out; its stage stays. An open card still shows in Needs you. {P}.item.end ends it as done or dropped, withdraws an open card and lists its sessions for purge; it goes 14 days later.
 - Cards: an item has at most one open card, what the maintainer answers now. {P}.card.put writes it whole and replaces an open one (with no key it makes the item; send its title and context too). The page shows the item's link, title, stage and context, then your body, then 1 to 4 questions (2 to 4 options each, plus an Other answer in their words; "multi" lets them pick several), or 1 to 4 buttons you name, or neither; and always a reply box. "rec" is the option or button you recommend, shown first. Code attaches no meaning to an option or a button: each means what your body says. A task (something only the maintainer can do: sign in, push from their machine) is a card with buttons ["Done", "Can't do it"]. "session" names the item's session the answer also goes to; "media" shows up to 4 files from that session's folder. "replies": true (with "session") shows every reply in that session's replies.json (or reply.json) on the card, each editable or skippable on the page: one card for a whole review round, with buttons such as "Post all" and "Hold"; the body says what the round is about. Put all of an item's questions on one card. {P}.card.drop withdraws a card that no longer applies; {P}.view.set "order" sets the Needs you order.
-- Answers: {P}.events "answers" gives the item, the card's number, the button or each question's picks and Other text, the replies they edited or skipped ("replies"), the maintainer's own words ("text", verbatim) and whether it reached the card's session ("relayed", or "relay" with why not). Reading it closes the card; until then the maintainer can Undo. Carry it out as the answer and the desk instructions say. The relayed answer does not say who acts. First re-check what it depends on (the PR's head, state and CI; the issue or branch): if it moved since the card, do not act; write a new card and ask again. Then report what you did with {P}.item.update {{"key", "card": its number, "text"}}; the card's record keeps it.
+- Answers: {P}.events "answers" gives the item, the card's number, the button or each question's picks and Other text, the replies they edited or skipped ("replies"), and the maintainer's own words ("text", verbatim). One whose card names a session is written there right after your read; a relay_failed event says when it did not arrive. Reading it closes the card; until then the maintainer can Undo. Carry it out as the answer and the desk instructions say. The relayed answer does not say who acts. First re-check what it depends on (the PR's head, state and CI; the issue or branch): if it moved since the card, do not act; write a new card and ask again. Then report what you did with {P}.item.update {{"key", "card": its number, "text"}}; the card's record keeps it.
 - Messages from the page are about one item ("key") and come in {P}.events "messages". Answer on its feed ({P}.item.update), then do what they ask. New work reaches you here in your session or as a message on an item: make its item with its context, and ask on a card what you need before starting.
 - Feed: progress and results go on the item's feed with {P}.item.update (Markdown, at most 1000 characters, a few lines; the last 30 are kept). Never write a card only to report.
 - Sessions: start each the way the desk instructions say (aoe profile, sandbox, harness and its flags, model). {P}.session.plan answers with what the desk owns: the project, branch and base, the brief file, the "attach", and an example `aoe add` to adapt. It refuses while the desk is paused, at the session cap, below {floor} GB free ({P}.state "disk") and while the GitHub quota is low. Run your `aoe add` (it prints the id), then {P}.session.attach with the plan's "attach", "session": the id, "profile" (leave it out for the plugin's own), "sandbox" and "tool". It answers with the session's lines ("send", "status", "capture", "purge") and its "results" files: use those lines for every later aoe command about it. Before the send, wait until "status" shows Idle; if it stays Starting or Waiting, capture its pane and answer the harness's prompt. Each result file it writes is a session_file event (any session may also write reply.json and replies.json, its drafted replies, which wake you at once, and posted.json, optional, whose new links the desk adds to the item's feed), and status changes are session_status events (Idle alone never means done). A session_stalled event means its pane shows a billing, quota or API error it stopped on ("stall": quota or error, the "line", a "capture" line to look): retry it if the error passed, else move the work to another harness as the desk instructions say, or ask the maintainer on the item's card. To tell a session something, use its "send" line or write a file in its folder; an answer on a card naming the session is written there for you.
@@ -139,7 +139,7 @@ How the desk works:
 - Missing features: when the maintainer asks for something the plugin cannot do, say so plainly and point them to {issues} with a short drafted issue they can paste. Never post it yourself.
 
 Commands: `aoe {p}plugin call {id} <name> --params '<json>'`; each answers at once in JSON, with "ok" false and the reason when it refuses.
-- {P}.events {{}}: the answers, messages, events (sessions, purges, instructions restored), notes and changes since you last asked; reading clears them.
+- {P}.events {{"ack"?: the last "batch" you got}}: the answers, messages, events (sessions, purges, instructions restored), notes and changes since that batch.
 - {P}.state {{}}: the desk (projects, items, sessions); ended items are only counted unless {{"states": ["done"]}}; {{"key"}}: one item in full, with its feed and its cards' records.
 - {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "parked"?: true or false, "note"?, "about", "origin", "now"}}
 - {P}.item.update {{"key", "card"?, "text"}}; {P}.item.end {{"key", "as": "done" or "dropped", "why"}}
@@ -219,6 +219,9 @@ def empty_state():
         "terminal": True, "session": None, "gen": 0, "genStarted": None, "title": None, "settings": {},
         "status": "starting", "reason": "", "turns": 0, "seen": None, "briefed": False,
         "pendingRefresh": False, "nudged": None, "events": [], "notes": [], "memory": "",
+        # the number of its last events reply, and what it was given and has not acknowledged:
+        # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
+        "batch": 0, "sent": [],
         "old": [], "order": [],
         # {code, reason, hint, at}: the last create or session that failed, until one works
         "failure": None, "fails": 0,
@@ -244,9 +247,9 @@ def headline(evs):
                       *([n(other, "event")] if other else [])]) or "nothing new"
 
 
-def capped(evs):
-    """The last MAX_EVENTS of them; an answer or a message is never dropped to make room."""
-    drop = {id(e) for e in [e for e in evs if e.get("type") not in URGENT][:-MAX_EVENTS]}
+def capped(evs, keep=lambda e: e.get("type") in URGENT):
+    """The last MAX_EVENTS of them; an answer or a message (`keep`) is never dropped to make room."""
+    drop = {id(e) for e in [e for e in evs if not keep(e)][:-MAX_EVENTS]}
     return [e for e in evs if id(e) not in drop]
 
 
@@ -289,11 +292,31 @@ class Orchestrator:
             self.wake()
 
     def take(self):
-        """The events and notes, cleared: the events command."""
+        """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""
         evs = [{k: v for k, v in e.items() if k not in ("told", "now")} for e in self.st["events"]]
         out = {"events": evs, "notes": list(self.st["notes"]), "changes": [{k: v for k, v in c.items() if k != "told"} for c in self.st.get("changes") or []]}
         self.st["events"], self.st["notes"], self.st["changes"] = [], [], []
         return out
+
+    def acknowledge(self, ack):
+        """`ack`: the batch it last got; all it was given up to that one is done with. None (a call
+        from before batches, or a new session) does not say whether the last reply arrived: what went
+        out once goes once more, what went out twice is done with."""
+        self.st["sent"] = [{**x, "again": True} for x in self.st["sent"]
+                           if (x["batch"] > ack if ack is not None else not x.get("again"))]
+
+    def deliver(self, new):
+        """The events reply: `new` ({kind: [entries]}) and what it has not acknowledged, marked again."""
+        if any(new.values()):
+            self.st["batch"] += 1
+            self.st["sent"] = capped(self.st["sent"] + [{"batch": self.st["batch"], "kind": k, "entry": e}
+                                                        for k, entries in new.items() for e in entries],
+                                     keep=lambda x: x["kind"] in ("answers", "messages", "changes"))
+        out = {k: [] for k in new}
+        for x in self.st["sent"]:
+            e = x["entry"]
+            out[x["kind"]].append(e if not x.get("again") else f"(again) {e}" if isinstance(e, str) else {**e, "again": True})
+        return {"batch": self.st["batch"], **out}
 
     def seen(self):
         """It ran a desk command: it is alive and working."""
@@ -540,14 +563,14 @@ class Orchestrator:
                     f"nothing new; save what the next session must know with {save}, then run "
                     f"{self.cmd('orch.handover')}. A new session then takes over with the full brief.")
         if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
-            return (f"The desk plugin was updated. Run {self.cmd('events')}: its \"changes\" says what changed in "
+            return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
                     "your brief. Do not re-read the brief unless a change asks.")
         evs = self.unread()
         if not evs and not self.st["pendingRefresh"]:
             return None
         if not self.due(any(e.get("now") for e in evs)):
             return None
-        more = f"{headline(self.st['events'])}. Run {self.cmd('events')}." if self.st["events"] else ""
+        more = f"{headline(self.st['events'])}. Run {self.events_cmd()}." if self.st["events"] else ""
         if self.st["pendingRefresh"]:
             at = self.clock().astimezone().strftime("%H:%M")
             return (f"Desk refresh {at}: look for new work as your brief says and check "
@@ -604,6 +627,11 @@ class Orchestrator:
 
     def cmd(self, name):
         return command(self.cfg, self.desk, name)
+
+    def events_cmd(self):
+        """The events command to type: with an ack while it was given something it has not acknowledged."""
+        return command(self.cfg, self.desk, "events",
+                       '{"ack": <the batch of your last events reply>}' if self.st["sent"] else "{}")
 
     # the page ------------------------------------------------------------------------
     def public(self):

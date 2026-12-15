@@ -404,7 +404,7 @@ class Commands(Desk):
         self.assertEqual(out["bytes"], len(text.encode()))
         self.assertTrue(self.o["briefed"])
 
-    def test_events_are_read_once_with_notes_and_messages_apart(self):
+    def test_events_come_once_when_acknowledged_with_notes_and_messages_apart(self):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
         self.w.orch.event({"type": "message", "text": "Look at the flaky test."}, wake=False)
         self.w.orch.note("aoe -p work list: daemon down")
@@ -412,7 +412,7 @@ class Commands(Desk):
         self.assertEqual([e["type"] for e in out["events"]], ["session_status"])
         self.assertEqual([m["text"] for m in out["messages"]], ["Look at the flaky test."])
         self.assertEqual(out["notes"], ["aoe -p work list: daemon down"])
-        again = commands.run(self.w, "build.events", {})
+        again = commands.run(self.w, "build.events", {"ack": out["batch"]})
         self.assertEqual((again["events"], again["messages"], again["answers"], again["notes"]), ([], [], [], []))
         self.assertNotIn("instructions", again)
 

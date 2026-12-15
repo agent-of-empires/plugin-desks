@@ -50,19 +50,30 @@ def brief(w, p):
 
 
 def events(w, p):
-    """What happened since the last read. Reading an answer closes its card (the maintainer can
-    no longer Undo it) and writes it into the session the card names."""
+    """What happened since the batch it acknowledges ("ack"), and what it has not acknowledged, so a
+    reply that got lost is given again. Reading an answer closes its card (the maintainer can no
+    longer Undo it); it goes into the session the card names after this reply."""
+    ack = p.get("ack")
+    if ack is not None:
+        if not re.fullmatch(r"\d{1,12}", str(ack)) or int(ack) > w.orch.st["batch"]:
+            raise CommandError('ack: the "batch" number of the last events reply you got, or leave it out to get '
+                               "that reply once more")
+        ack = int(ack)
+    w.orch.acknowledge(ack)
     out = w.orch.take()
     answers = [w.take_answer(it) for it in w.answered()]
     messages = [{k: v for k, v in e.items() if k != "type"} for e in out["events"] if e.get("type") == "message"]
     rest = [e for e in out["events"] if e.get("type") not in ("answer", "message")]
-    res = {"ok": True, "answers": answers, "messages": messages, "events": rest, "notes": out["notes"],
-           **({"changes": out["changes"]} if out["changes"] else {})}
-    if answers:
+    res = {"ok": True, **w.orch.deliver({"answers": answers, "messages": messages, "events": rest,
+                                         "notes": out["notes"], "changes": out["changes"]})}
+    if not res["changes"]:
+        del res["changes"]
+    if res["answers"]:
         res["note"] = ("carry out each answer yourself as it and the desk instructions say, after re-checking what "
                        "it depends on; then report what you did with item.update {key, card, text}")
-    if any(e.get("type") == "rules_changed" for e in rest):
+    if any(e.get("type") == "rules_changed" for e in res["events"]):
         res["instructions"] = w.cfg["desk_instructions"]
+    w.relay_soon()
     return res
 
 

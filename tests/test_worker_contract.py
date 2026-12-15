@@ -46,6 +46,7 @@ class FakeHost:
     def __init__(self, proc, project):
         self.proc, self.project = proc, project
         self.created = []
+        self.stuck = set()  # sessions whose message send never gets its reply
         self.requests = queue.Queue()
         self.lines = []
         threading.Thread(target=self.read, daemon=True).start()
@@ -63,7 +64,8 @@ class FakeHost:
         for line in self.proc.stdout:
             msg = json.loads(line)
             self.lines.append(msg)
-            if msg.get("method") and msg.get("id") is not None:
+            if msg.get("method") and msg.get("id") is not None and not (
+                    msg["method"] == "sessions.message.send" and msg["params"]["session_id"] in self.stuck):
                 self.send({"jsonrpc": "2.0", "id": msg["id"], "result": self.answer(msg["method"], msg["params"])})
             self.requests.put(msg)
 
@@ -300,8 +302,9 @@ class WorkerContract(unittest.TestCase):
         mark = len(host.lines)
         self.act(host, "answer", key="w1", card=2, answers={"q1": {"picks": ["One"]}})
         self.told(host, lambda m: "Desk: 1 answer" in m, mark)
+        host.stuck.add("sess-1")  # it never takes its message: the reply does not wait for it
         (a,) = host.command("build.events", {}, "h-ev4")["answers"]
-        self.assertTrue(a["relayed"].endswith("answers/1-card-2.md"), a)
+        self.assertEqual((a["card"], a["session"]), (2, "sess-1"))
         host.seen(lambda m: m.get("method") == "sessions.message.send" and m["params"]["session_id"] == "sess-1"
                   and "answers/1-card-2.md" in m["params"]["message"])
 

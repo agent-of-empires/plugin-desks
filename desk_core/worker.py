@@ -213,18 +213,16 @@ class Worker:
                       key=lambda it: it["answer"].get("at") or "")
 
     def take_answer(self, it):
-        """The orchestrator read an item's answer: the card closes into its record, the answer goes
-        into the card's session when it names one, and the conversation shows it."""
+        """The orchestrator read an item's answer: the card closes into its record, the answer waits to
+        go into the card's session when it names one (relay), and the conversation shows it."""
         c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies") if a.get(k)}}
         sid = c.get("session")
         if sid:
-            out["session"] = sid
-            try:
-                out["relayed"] = self.tell(sid, cards.session_text(c, a), f"card-{a['n']}")
-            except CommandError as e:
-                out["relay"] = f"not written into the session: {e}; tell it yourself"
+            out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
+                                              "text": cards.session_text(c, a)})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
         line = cards.summary(a)
         if a.get("text") and not line.startswith("Reply: "):
@@ -232,6 +230,28 @@ class Worker:
         add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": clip(line, 4300), "card": a["n"]})
         it["lastFeed"] = iso(now())
         return out
+
+    def relay_soon(self):
+        """The waiting answers into their sessions, after the reply that gave them: a session can be
+        slow to take one."""
+        if self.threaded:
+            self.jobs.put(("__relay__", {"desk": self.desk.id}))
+        else:
+            self.relay()
+
+    def relay(self):
+        """Each waiting answer into its card's session. One that does not arrive is an event; one a
+        restart or a failed save left waiting goes at the next tick."""
+        waiting = self.store.data["relays"]
+        while waiting:
+            self.save()  # the answer is read for good before its session hears of it
+            r = waiting[0]
+            try:
+                self.tell(r["session"], r["text"], f"card-{r['card']}")
+            except Exception as e:  # whatever went wrong, the orchestrator can still tell it
+                self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
+                            "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
+            waiting.pop(0)
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""
@@ -267,14 +287,13 @@ class Worker:
                 if re.search(r"not found|no session|trash|archived", why, re.I):
                     raise CommandError(f"the session can't take it ({why})")
                 raise CommandError(f"aoe send did not take it ({why})")
-            return str(path)
+            return
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": message})
         except HostError as e:
             if e.kind in ("session_not_found", "session_trashed", "session_archived", "ignored"):
                 raise CommandError(f"the session can't take it ({e.kind})") from None
             raise CommandError(f"the session did not take the message ({e.kind or e.message})") from None
-        return str(path)
 
     def session_guard(self):
         """Refused when no session may start: paused, the cap, the disk floor, the quota floor."""
@@ -411,6 +430,10 @@ class Worker:
             self.push()
         elif method == "__refresh__":
             self.refresh(force=True)
+        elif method == "__relay__":
+            self.relay()
+            self.save()
+            self.push()
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "folds.set":
@@ -765,6 +788,7 @@ class Worker:
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
+        self.relay()
         self.watch_files()
         watch.tick(self)
         self.orch.ensure()

@@ -88,7 +88,7 @@ class Answer(Case):
                          [("Scope", "One file or two?", ["One"]), ("Tests", "Which tests?", ["Unit", "e2e"])])
         self.run_("card.put", key="w1", body="Again.", questions=QS)
         self.assertEqual(self.answer(**answers({"other": "Three files"}), text="Skip the tests question."), "")
-        (a,) = self.run_("events")["answers"]
+        (a,) = self.read()["answers"]
         self.assertEqual(([x["header"] for x in a["answers"]], a["answers"][0]["other"], a["text"]),
                          (["Scope"], "Three files", "Skip the tests question."))  # Tests left to the reply
 
@@ -128,7 +128,6 @@ class Relay(Case):
         (a,) = self.run_("events")["answers"]
         self.assertEqual(a["session"], "S1")
         path = self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md"
-        self.assertEqual(a["relayed"], str(path))
         text = path.read_text()
         self.assertIn("One file or two?", text)
         self.assertIn("Two", text)
@@ -145,8 +144,11 @@ class Relay(Case):
             {"message": "session not found", "data": {"kind": "session_not_found"}})
         self.answer(button="Go")
         (a,) = self.run_("events")["answers"]
-        self.assertIn("tell it yourself", a["relay"])
         self.assertEqual(a["button"], "Go")
+        (ev,) = self.read()["events"]
+        self.assertEqual((ev["type"], ev["key"], ev["card"], ev["session"]), ("relay_failed", "w1", 1, "S1"))
+        self.assertIn("session_not_found", ev["why"])
+        self.assertIn("tell it yourself", ev["why"])
 
 
 class Record(Case):

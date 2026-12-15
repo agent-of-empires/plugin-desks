@@ -44,8 +44,7 @@ class OtherProfile(Case):
         self.write_file("plan", {"summary": "s", "plan": "p"})
         self.run_("card.put", key="w1", body="b", session="S1", questions=[PLAN_Q])
         self.answer(**answers("Approve plan"))
-        (a,) = self.run_("events")["answers"]
-        self.assertTrue(a["relayed"].endswith("answers/1-card-1.md"), a)
+        self.run_("events")
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S1"])
         self.assertIn("/aoe/artifacts/answers/1-card-1.md", send[4])
@@ -166,7 +165,7 @@ class Harnesses(Case):
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.item()["card"]["session"], "S2")
         self.answer(**answers("Yes"))
-        self.assertIn("relayed", self.run_("events")["answers"][0])
+        self.assertEqual(self.run_("events")["answers"][0]["session"], "S2")
         (send,) = [a for a in self.aoe_calls if a[2:3] == ["send"]]
         self.assertEqual(send[:4], ["-p", "aoe", "send", "S2"])
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] in ("S1", "S2")])

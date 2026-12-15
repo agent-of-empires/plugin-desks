@@ -252,7 +252,7 @@ class Host:
         elif method == "__tick__":
             self.each(lambda w: w.tick(), "tick")
             self.push_home()
-        elif method in ("__nudge__", "__spawned__", "__refresh__"):
+        elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):

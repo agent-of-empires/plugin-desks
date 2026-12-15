@@ -149,12 +149,19 @@ only the replies the maintainer edited or skipped (an emptied one is refused); t
 drafted. It is kept on the item (`answered`) with an urgent
 `answer` event; `undo` takes it back, and its event, until the orchestrator reads it.
 `<prefix>.events` gives each answer (the card's number, the button or each question with its
-picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, writes the
-answer into the card's session (a file in its folder and one line pointing there; `relayed` or
-`relay` with why not) and puts it on the item's feed. For a replies card it lists every reply
+picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, puts the
+answer on the item's feed and, after the reply, writes it into the card's session (a file in its
+folder and one line pointing there; kept in the store's `relays` until done; one that does not
+arrive is a `relay_failed` event, `{key, card, session, why}`). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
 optional.
+
+**Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
+call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
+batch n or before, and the rest comes again with `again: true` (a note as `(again) ...`) beside
+what is new. A call with no `ack` (an orchestrator from before batches, a new session) gets what
+went out once again, and clears what went out twice.
 
 **Messages and feeds.** The page's `message {key, text}` (at most 2000 characters) goes on the
 item's feed and wakes the orchestrator with a `message` event naming the item; one with no key
