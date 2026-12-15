@@ -49,7 +49,11 @@ CHANGES = [
     (11, """\
 - The session cap is a setting now, which only the maintainer changes (the plugin's settings in aoe); a line in the desk instructions no longer sets it. A note in {P}.events says what this desk keeps and where it was read: tell the maintainer, and drop the old line from the instructions when they agree. {P}.state "sessionCap" is the number. {P}.session.attach refuses at the cap too.
 - Purge events and {P}.state "purge" list earlier orchestrator sessions too (no "key"): one that failed or was replaced.
-- A command refuses a field it does not take and a value of the wrong type (true, not "true"), names it and changes nothing; the fields in your brief are all taken. A refused {P}.card.put leaves the item as it was. "warnings" in a reply says what was left out, such as a plan's "brief" past 8000 characters.""", None),
+- A command refuses a field it does not take and a value of the wrong type (true, not "true"), names it and changes nothing; the fields in your brief are all taken. A refused {P}.card.put leaves the item as it was. "warnings" in a reply says what was left out, such as a plan's "brief" past 8000 characters.
+- Send a command's JSON in a quoted heredoc from now on, so that no apostrophe or quote in it can break the line:
+{ aoe {p}plugin call {id} {P}.item.update --params "$(cat)"; } <<'JSON'
+{{"key": "w1", "text": "CI is green; it's ready."}}
+JSON""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

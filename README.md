@@ -144,8 +144,16 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
-the desk's prefix: `aoe [-p PROFILE] plugin call dev.njbrake.desks <name> --params '<json>'`,
-each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Each desk has the same 14:
+the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
+JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
+
+```sh
+{ aoe plugin call dev.njbrake.desks build.item.update --params "$(cat)"; } <<'JSON'
+{"key": "w1", "text": "CI is green; it's ready."}
+JSON
+```
+
+Each desk has the same 14:
 
 | Command | What it does |
 |---|---|

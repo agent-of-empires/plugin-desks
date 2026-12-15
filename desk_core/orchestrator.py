@@ -117,6 +117,15 @@ def command(cfg, desk, name, params="{}"):
 
 # ---- the brief ---------------------------------------------------------------------------
 
+# a command whose JSON no quote in it can break. The heredoc stays outside "$( )": some shells misread an
+# apostrophe in one that is inside
+HEREDOC = """\
+{ aoe {p}plugin call {id} {P}.%s --params "$(cat)"; } <<'JSON'
+%s
+JSON"""
+CARD_CALL = HEREDOC % ("card.put", '''{{"key": "w1", "body": "I can't sign in to the registry. Can you?", "buttons": ["Done", "Can't do it"]}}''')
+RULES_CALL = HEREDOC % ("instructions.put", '''{{"text": "## Asking first\\n- Don't merge without my answer.", "why": "Set up with the maintainer"}}''')
+
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
@@ -139,7 +148,9 @@ How the desk works:
 - Memory: keep what a new session of yours must know (preferences, open threads) with {P}.view.set "memory", at most 4 KB.
 - Missing features: when the maintainer asks for something the plugin cannot do, say so plainly and point them to {issues} with a short drafted issue they can paste. Never post it yourself.
 
-Commands: `aoe {p}plugin call {id} <name> --params '<json>'`; each answers at once in JSON, with "ok" false and the reason when it refuses, and "warnings" when it left something out. A field it does not take, or a value of the wrong type (true, not "true"), is refused and changes nothing.
+Commands: send the JSON in a quoted heredoc, so that no apostrophe or quote in it can break the line:
+""" + CARD_CALL + """
+Each answers at once in JSON, with "ok" false and the reason when it refuses, and "warnings" when it left something out. A field it does not take, or a value of the wrong type (true, not "true"), is refused and changes nothing.
 - {P}.events {{"ack"?: the last "batch" you got}}: the answers, events (sessions, purges, instructions restored), notes and changes since that batch.
 - {P}.state {{}}: the desk (projects, items, sessions; "viewing": the card the maintainer has open on the page and asks you about; absent, they mean no card); ended items are only counted unless {{"states": ["done"]}}; {{"key"}}: one item in full, with its feed and its cards' records.
 - {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "branch"?, "link"?, "stage"?, "parked"?: true or false, "note"?, "about", "origin", "now"}}
@@ -168,7 +179,8 @@ Once they agree, and only then: run {P}.instructions.put {{"text": the document,
 
 When the maintainer asks for something the desk cannot do because the plugin lacks it, say so plainly and point them to request it at {issues}, with a short drafted issue they can paste. Never post it yourself.
 
-Commands while setting up: run them as `aoe {p}plugin call {id} <name> --params '<json>'`.
+Commands while setting up: send the JSON in a quoted heredoc, so that no apostrophe or quote in it can break the line:
+""" + RULES_CALL + """
 - {P}.state {{}}: the projects and what the desk knows.
 - {P}.instructions.put {{"text": "...", "why": "one line"}}: saves the instructions.
 - {P}.view.set {{"memory": "..."}}: what a new session of yours must know.
@@ -574,9 +586,9 @@ class Orchestrator:
         if f and f.get("from") == self.st["session"]:
             if f["state"] != "asked" or not self.due(True):
                 return None  # told: everything else waits for the new session
-            save = command(self.cfg, self.desk, "view.set", '{"memory": "..."}')
             return ("The maintainer asked for a fresh orchestrator session. Finish the step you are on and start "
-                    f"nothing new; save what the next session must know with {save}, then run "
+                    f"nothing new; save what the next session must know with {self.desk.prefix}.view.set "
+                    "{\"memory\"}, then run "
                     f"{self.cmd('orch.handover')}. A new session then takes over with the full brief.")
         if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
