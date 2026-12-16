@@ -101,6 +101,7 @@ function Handle({ d, width, live, setLive, snap, setSnap }: { d: Desk; width: nu
       aria-valuenow={Math.round(live ?? width)}
       tabIndex={0}
       data-list-handle
+      data-aoe-gesture="off"
       data-snap={snap || undefined}
       title="Drag to resize; double-click for the default width"
       onPointerDown={down}

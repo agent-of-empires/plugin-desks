@@ -12,6 +12,10 @@
   #pane { flex: none; height: 45%; overflow: auto; box-sizing: border-box; border-top: 4px solid var(--color-surface-700, #333); background: var(--term-background, #111); color: var(--term-foreground, #ddd); font: 13px/1.5 ui-monospace, "DejaVu Sans Mono", monospace; }
   body.beside #pane { height: auto; width: var(--pane-w, 50%); border-top: 0; border-left: 4px solid var(--color-surface-700, #333); }
   #pane[hidden], #header[hidden] { display: none; }
+  #strip { flex: none; height: 92px; box-sizing: border-box; padding: 16px 24px 0; background: var(--color-surface-900); color: var(--color-text-primary); font: 600 15px sans-serif; }
+  #strip[hidden] { display: none; }
+  #strip span { float: right; }
+  #strip div { margin-top: 18px; text-align: center; font-size: 17px; }
   #header { display: flex; flex: none; gap: 4px; padding: 8px; overflow: hidden; }
   #header button { font: 13px sans-serif; padding: 4px 8px; white-space: nowrap; }
   #header [aria-selected="true"] { font-weight: 600; }
@@ -20,6 +24,8 @@
 </style>
 </head>
 <body>
+<!-- what aoe draws above a page on a phone, in its colour: the strip under the clock, and its header -->
+<div id="strip" hidden>9:41<span>100%</span><div>Desks</div></div>
 <!-- aoe's header, where it takes a page's tabs -->
 <header id="header" role="tablist" aria-label="Desks" hidden></header>
 <!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts
@@ -195,6 +201,7 @@ function setLayout(p, q, id) {
 const NONCE = "n" + Math.random().toString(36).slice(2);
 window.__calls = [];
 window.__actions = [];
+window.__hints = []; // what aoe's script in the page sent: touches, shortcuts, focus
 let port = null;
 
 // paint the host in the same theme, as the dashboard would be
@@ -336,6 +343,7 @@ function undo(q) {
   D.payload.ctx.rev += 1;
 }
 function onRequest({ data: m }) {
+  if (m && m.aoeBridge === 1 && /^input\./.test(m.method)) return void window.__hints.push({ method: m.method, ...m.params });
   if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
   window.__calls.push(m.method);
   D = deskOf((m.params && m.params.params && m.params.params.desk) || "build") || H;
@@ -491,6 +499,7 @@ addEventListener("message", (e) => {
   select(shown);
 });
 
+document.getElementById("strip").hidden = !H.strip;
 document.getElementById("page").src = "desk.html#" + NONCE;
 </script>
 </body>

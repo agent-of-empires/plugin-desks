@@ -9,7 +9,12 @@
          surface until the theme push. -->
     <style>
       html { color-scheme: dark; background: var(--color-surface-950, #111111); color: var(--color-text-primary, #e5e5e5); }
+      /* --color-page in index.css */
+      @media (width < 768px) and (not (pointer: fine)) { html { background: var(--color-surface-900, #1f1f1f); } }
     </style>
+    <!-- aoe puts its script here, which forwards touches (its session drawer opens with a swipe), its shortcuts
+         and focus. An aoe without it leaves the tag, which the frame's policy blocks. -->
+    <script vite-ignore src="/plugin-page-bridge.js"></script>
     <!-- `ready` before the bundle downloads: the dashboard answers with its theme, so a light theme
          replaces the dark first paint at once. bridge.ts adopts this channel (id 1 is `ready`). -->
     <script>
@@ -24,6 +29,7 @@
           for (var k in v) if (/^--[\w-]+$/.test(k)) r.style.setProperty(k, String(v[k]));
         };
         window.__deskBridge = { port: c.port1, queue: q };
+        if (window.aoePageBridge) window.aoePageBridge.attach(c.port1);
         parent.postMessage({ aoeBridge: 1, id: 1, method: "ready", params: { nonce: location.hash.slice(1) } }, "*", [c.port2]);
       })();
     </script>

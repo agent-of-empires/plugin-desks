@@ -9,6 +9,14 @@ import type { DeskDraft, Item, Payload } from "../src/types";
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export const THEMES = JSON.parse(readFileSync(here("../harness/aoe-themes.json"), "utf8"));
 const HOST = readFileSync(here("../harness/host.html"), "utf8");
+/** aoe's web/public/plugin-page-bridge.js at f0d235e411, unchanged. */
+const BRIDGE = readFileSync(here("../harness/plugin-page-bridge.js"), "utf8");
+const BRIDGE_TAG = /<script\s+src="\/plugin-page-bridge\.js"><\/script>/;
+/** The page as aoe serves it: its script in place of the tag. */
+export function served(html: string) {
+  if (!BRIDGE_TAG.test(html)) throw new Error("the page has no tag for aoe's script");
+  return html.replace(BRIDGE_TAG, () => `<script>${BRIDGE}</script>`);
+}
 export const SHOTS = here("../../screenshots");
 
 // The host's headers for a page (plugin-api.md "Pages"): sandboxed, inline script and style only.
@@ -35,7 +43,9 @@ export type Opts = {
   touch?: boolean;
   readOnly?: boolean;
   data?: { payload: Payload; full: Record<string, Item> };
-  /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split */
+  /** an aoe from before its page script, which leaves the tag as it is */
+  oldAoe?: boolean;
+  /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split, strip */
   extra?: Record<string, unknown>;
   /** the desk the page is opened on, as a link to it does; null: none, so the overview; default "build" */
   desk?: string | null;
@@ -98,7 +108,7 @@ export async function open(page: Page, o: Opts = {}) {
     r.fulfill({
       contentType: "text/html",
       headers: { "content-security-policy": PAGE_CSP, "cache-control": "no-store" },
-      body: readFileSync(here("../../page/desk.html"), "utf8"),
+      body: (o.oldAoe ? String : served)(readFileSync(here("../../page/desk.html"), "utf8")),
     }),
   );
   const width = o.width || 1440;

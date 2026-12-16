@@ -61,6 +61,8 @@
   --color-surface-850: #2a2a2a;
   --color-surface-900: #1f1f1f;
   --color-surface-950: #111111;
+  /* behind everything */
+  --color-page: var(--color-surface-950);
 
   --color-text-primary: #e5e5e5;
   --color-text-secondary: #a3a3a3;
@@ -89,6 +91,13 @@
 
 html {
   color-scheme: dark;
+}
+/* Where aoe draws its phone layout, which paints its header and the strip under the clock in this
+   colour. Its limit is 768px, and a phone on its side gets its desktop layout. desk.html has the same query. */
+@media (width < 768px) and (not (pointer: fine)) {
+  :root {
+    --color-page: var(--color-surface-900);
+  }
 }
 
 /* Card elevation from aoe's shadow-md; a light page needs far less (aoe's index.css, light root). */
@@ -124,7 +133,7 @@ html {
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: var(--color-surface-950);
+  background: var(--color-page);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

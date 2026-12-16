@@ -139,7 +139,11 @@ class Manifest(unittest.TestCase):
 
     def test_page_is_self_contained_and_uses_the_bridge(self):
         html = (ROOT / M["ui"][0]["entry"]).read_text()
-        self.assertNotRegex(html, r"<(script|img|link|iframe|video)[^>]+(src|href)=")
+        # aoe puts its script in place of this tag, which has to come before the page's own scripts
+        tags = re.findall(r'<script\s+src="/plugin-page-bridge\.js"></script>', html)
+        self.assertEqual(len(tags), 1)
+        self.assertEqual(html.index(tags[0]), html.index("<script"))
+        self.assertNotRegex(html.replace(tags[0], ""), r"<(script|img|link|iframe|video)[^>]+(src|href)=")
         self.assertNotRegex(html, r"url\(\s*['\"]?https?:")
         self.assertNotIn("fetch(", html)
         self.assertTrue(html.lower().startswith("<!doctype html>"))
