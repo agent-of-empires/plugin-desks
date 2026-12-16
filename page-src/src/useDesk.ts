@@ -32,7 +32,6 @@ export function useDesk(store: DeskStore) {
     setCap: store.setCap,
     setOn: store.setOn,
     retryOrch: store.retryOrch,
-    freshOrch: store.freshOrch,
     setFold: store.setFold,
     setLayout: store.setLayout,
     showVersion: store.showVersion,

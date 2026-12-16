@@ -34,7 +34,6 @@ COMMANDS = {
     "session.attach": {**of("key session role profile tool brief", flag="sandbox"), **ITEM},
     "session.forget": of("key session"),
     "instructions.put": of("text why"),
-    "orch.handover": {},
 }
 # inside a card.put and an item's context
 QUESTION = of("header question text rec", list_="options", flag="multi")

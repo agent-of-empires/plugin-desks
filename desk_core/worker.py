@@ -26,7 +26,7 @@ from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
-from .desk import File
+from .desk import STAGE_GROUPS, File
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
@@ -39,7 +39,7 @@ DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
-FOLD_GROUPS = ("need", "wait", "park", "done")
+FOLD_GROUPS = ("need", "wait", *STAGE_GROUPS, "park", "done")
 POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
@@ -442,8 +442,6 @@ class Worker:
             self.restore_instructions(params)
         elif method == "orch.retry":
             self.retry_orchestrator(params)
-        elif method == "orch.fresh":
-            self.fresh_orchestrator(params)
         elif method == "plugin.settings.changed":
             self.settings_changed(params)
         elif method == "session.status.changed":
@@ -607,14 +605,6 @@ class Worker:
             return self.push()
         if self.orch.retry():
             log("orchestrator: Retry clicked; creates may start again")
-        self.save()
-        self.push()
-
-    def fresh_orchestrator(self, params):
-        """Fresh orchestrator: the session hands over, then a new one starts with the full brief."""
-        why = not_signed_in(params, "A fresh orchestrator") if params.get("origin") != "dashboard" else self.orch.fresh()
-        if why:
-            self.msg("fresh", why)
         self.save()
         self.push()
 
@@ -876,9 +866,11 @@ class Worker:
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
     def under_way(self):
-        """The items in progress, as the page groups them: sent answers too, parked ones not."""
+        """The items in progress, as the page groups them (groupOf in model.ts): sent answers too; parked ones and
+        those in a stage with a group of its own not."""
         return [it for it in ordered(self.store.items, self.store.data["orch"]["order"])
-                if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked"))]
+                if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked")
+                                                    and not self.desk.stage_group(it.get("stage")))]
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):

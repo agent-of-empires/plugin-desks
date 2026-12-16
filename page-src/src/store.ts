@@ -51,7 +51,7 @@ export interface DeskStore {
   undo(key: string): Promise<void>;
   /** the same from the toast, for the answer sent last: its card opens again */
   undoSent(): Promise<void>;
-  /** open a session: in the split pane when Split view is on, else in place of the page; with
+  /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
   /** open a web address in a new tab, from the click itself; false when the dashboard refused */
@@ -72,8 +72,6 @@ export interface DeskStore {
   setOn(on: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
-  /** Fresh orchestrator: the session hands over, then a new one starts with the full brief */
-  freshOrch(): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -193,20 +191,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     );
   };
 
-  // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
-  // failed session) takes the pane over from the desk's last; going to another desk leaves the pane as
-  // it is. With Split view on an empty pane is filled once per session, so one the maintainer closes
-  // stays closed. An aoe that does not say whether Split view is on gets no call for an empty pane: with
-  // it off, that leaves the desk.
+  // While the split pane shows the desk's orchestrator, a session that replaces it takes the pane over. Nothing
+  // else opens by itself: where there is no pane, that would leave the desk.
   const syncPane = () => {
     const orch = state.payload?.orch?.session;
     const { desk } = state;
-    const { session, on } = state.pane;
-    if (on === false) given.clear();
-    if (!orch || on === false) return;
-    const last = given.get(desk);
+    const { session } = state.pane;
+    if (!orch || !session) return;
     if (session === orch) given.set(desk, orch);
-    else if (session ? session === last : on && last !== orch) {
+    else if (session === given.get(desk)) {
       given.set(desk, orch);
       openSession(orch);
     }
@@ -337,8 +330,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           syncTabs();
         } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
-          const x = (data || {}) as { sessionId?: string | null; splitView?: boolean };
-          dispatch({ type: "selection", pane: { session: x.sessionId ?? null, on: x.splitView } });
+          const { sessionId } = (data || {}) as { sessionId?: string | null };
+          dispatch({ type: "selection", pane: { session: sessionId ?? null } });
         }
       });
       const seen = () => {
@@ -416,21 +409,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: "retry" } });
       try {
         await act("orch.retry", {});
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
-      }
-      follow(key, () => !state.busy[key], 15_000);
-    },
-    async freshOrch() {
-      const key = "fresh";
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      // busy until a push shows the handover (or the worker says why not)
-      dispatch({ type: "busy", key, busy: { at: Date.now(), action: "fresh" } });
-      try {
-        await act("orch.fresh", {});
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });

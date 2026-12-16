@@ -81,8 +81,6 @@ class Documented(Case):
                 if cmd == "session.attach" and p["session"] == "N1":
                     for name, body in (("replies", [{"pr": 12, "body": "b"}]), ("result", {"draft": "d", "inline": [], "head": "a" * 40})):
                         self.write_file(name, body, sid="N1")
-            w.store.data["orch"]["fresh"] = {"state": "told", "at": "2026-12-15T00:00:00Z", "from": "orch-1"}
-            self.assertTrue(run("orch.handover")["ok"])
 
 
 class Refused(Case):
@@ -100,7 +98,7 @@ class Refused(Case):
                 ("view.set", {"order": ["w1"], "memory": ["x"]}, '"memory" is a string'),
                 ("view.set", {"order": [1]}, "order: a list of item keys"),
                 ("card.drop", {"key": "w1", "why": "x"}, 'no field "why"; it takes key, card'),
-                ("orch.handover", {"memory": "x"}, "it takes none"),
+                ("brief", {"memory": "x"}, "it takes none"),
                 ("card.put", {"key": "w1", "body": "b", "questions": [{**ask("H", "q", "a", "b"), "multi": "true"}]},
                  'questions[1]: "multi" is true or false, not "true"; it takes header, question'),
                 ("card.put", {"key": "w1", "body": "b", "questions": [ask("H", "q", {"label": "a", "desc": "x"}, "b")]},

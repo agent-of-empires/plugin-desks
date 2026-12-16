@@ -46,8 +46,8 @@ up. When the names don't fit, the other desks are icons, and the ones left over 
 is **Manage desks**, where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions, Fresh
-orchestrator, Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
+The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions,
+Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section counts what needs you across the desks that are on,
@@ -71,7 +71,7 @@ and starts a new orchestrator session with the desk's memory.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
-session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry and Fresh orchestrator, its `<desk>.*` commands and
+session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floor and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
@@ -97,14 +97,15 @@ from *This card* to *Anything else*: it sends nothing, the orchestrator just see
 it goes back to *This card* when you open another. A phone has no switch, and its button is **Ask**, under the card. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Split view.** On a wide screen, turn on aoe's *Split view* in the page's header: Open
-orchestrator then shows its session in a pane next to the cards, and the pane keeps it whichever
-card you pick. On another desk it stays too, until you click *Show the Review orchestrator*. With an aoe that tells the page Split view is on, the orchestrator opens there by
-itself; close it and it stays closed. A card's *Open session* opens the work session in a new
+**Split view.** On a wide screen, Open orchestrator shows its session in a pane below or beside the cards,
+and the pane keeps it whichever card you pick; close it and the desk has the whole page again. On another desk
+it stays too, until you click *Show the Review orchestrator*. If the page's header has a *Split view* button (aoe 1.29.0),
+turn that on first: with it off, Open orchestrator opens the session in place of the desk. A card's *Open session* opens the work session in a new
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
 cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
 
-**The card list.** On a desktop, drag the list's right edge to resize it, or hide it with the
+**The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
+started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the
 button beside the status (or `[`); each desk remembers its width and whether it is hidden. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 
@@ -210,7 +211,6 @@ Each desk has the same 14:
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
-| `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
 The Review desk's are the same under `review.`. `desk.<command>` is the same command for the desk its
 params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of your own has only those.
@@ -261,12 +261,8 @@ listings, long files in parts) and to read the brief once.
 - **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
   session gets the whole brief.
-- **Fresh orchestrator** (in the desk's menu, with a confirm step): the desk asks the
-  orchestrator to finish its step and save its memory, and waits for `build.orch.handover` (or
-  5 minutes). Then it archives the session and starts a new one with the full brief and that
-  memory; the status shows *Handing over*, then *Starting*. Archiving or removing the session
-  yourself does the same, without the handover.
-
+- **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
+  in aoe: it gets the full brief and the memory the last one saved.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: about every 15 minutes while issues or PRs
   change in your projects' repositories, else every 2 hours. An answer and a

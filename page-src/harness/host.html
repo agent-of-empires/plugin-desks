@@ -37,8 +37,8 @@
 // desks.starters to add, desks.removed and desks.counts; allRefused is what it says to a click; and any other desk than these two has an empty payload
 // (desks.waiting has cards for it); setRefused is what it says to Turn on and Turn off. ctx.headerTabs draws the page's
 // tabs in this host's own header, as an aoe with `header.tabs` does. split = { on, side:
-// "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
-// of the selection push, as an aoe without it does. files = { id: base64 } are the large pictures the worker
+// "below" | "beside", width?, toggle?, session?, titles?, text? } is aoe's split view; toggle plays an aoe that still has
+// the button for it: its pane stays while empty, and the selection push has no splitView. files = { id: base64 } are the large pictures the worker
 // sends in pieces of pieceBytes (a multiple of 3), each pieceDelay ms after it is asked for.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
@@ -134,7 +134,7 @@ function deskList() {
   const all = H.desks.meta.map((m) => {
     const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] : "off";
     const need = waiting().filter((c) => c.desk === m.id).length;
-    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => ["active", "answered"].includes(x.state) && !x.parked);
+    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.state === "answered" || (x.state === "active" && !x.parked && !deskOf(m.id).payload.desk?.stages?.some((s) => s.group && s.id === x.stage)));
     return {
       id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
@@ -209,27 +209,23 @@ function drawTabs({ tabs, selected }) {
 const push = (event, data) => port.postMessage({ aoeBridge: 1, event, data });
 window.__push = push;
 
-// Split view: with it on, openSession fills the pane and the page hears of it; with it off, the
+// Split view: with it on, openSession opens the pane and the page hears of it; with it off, the
 // dashboard goes to the session (only recorded here)
-H.split = H.split || { on: false, mute: true };
+H.split = H.split || { on: false, toggle: true };
 let shown = H.split.session || null;
 function select(id) {
   shown = H.split.on ? id : null;
   const pane = document.getElementById("pane");
-  pane.hidden = !H.split.on;
+  pane.hidden = !H.split.on || !(shown || H.split.toggle);
   document.body.classList.toggle("beside", H.split.side === "beside");
   if (H.split.width) document.body.style.setProperty("--pane-w", `${H.split.width}px`);
   pane.querySelector("b").textContent = shown ? (H.split.titles || {})[shown] || shown : "No session selected";
   pane.querySelector("pre").textContent = (shown && (H.split.text || {})[shown]) || "";
-  push("selection", { sessionId: shown, ...(H.split.mute ? {} : { splitView: !!H.split.on }) });
+  push("selection", { sessionId: shown, ...(H.split.toggle ? {} : { splitView: !!H.split.on }) });
 }
 window.__select = select;
 // another page opens a desk, as a second window does
 window.__openElsewhere = (desk) => opened(desk, "other.1");
-window.__split = (on) => {
-  H.split.on = on;
-  select(null);
-};
 
 const reply = (id, result, error) => port.postMessage(error ? { aoeBridge: 1, id, error } : { aoeBridge: 1, id, result });
 
@@ -397,15 +393,6 @@ function onRequest({ data: m }) {
       if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
-        p.ctx.rev += 1;
-      }
-      if (m.params.method === "orch.fresh" && p && !H.freshRefused) {
-        p.orch = { ...p.orch, fresh: { state: "handover", at: new Date().toISOString() } };
-        p.ctx.rev += 1;
-      }
-      if (m.params.method === "orch.fresh" && p && H.freshRefused) {
-        p.ctx.msgs = { ...(p.ctx.msgs || {}), fresh: H.freshRefused };
-        p.ctx.msgAt = { ...(p.ctx.msgAt || {}), fresh: Date.now() / 1000 };
         p.ctx.rev += 1;
       }
       if (m.params.method === "desk.open") {

@@ -10,7 +10,6 @@ CHANGES = [
     (2, """\
 - Plugin updates now come as a short note like this one. Do not re-read your brief ({P}.brief) unless a note asks.
 - Keep output small: {P}.state {{"key"}} for one item, or pipe state through jq for the fields you need; capture at most 40 pane lines; cap greps and listings with head; read long files in parts; never cat your brief or the instructions.
-- Fresh orchestrator: when the maintainer asks for one, a desk message asks you to finish your step, save your memory with {P}.view.set, then run {P}.orch.handover {{}}. A new session takes over with the full brief.
 - The brief was shortened; nothing else changed in how the desk works.""", None),
     (3, """\
 - The desk page has no desk-wide conversation any more. Messages from the page are about one item ("key"): answer on its feed.
@@ -59,6 +58,11 @@ JSON
 - {P}.card.put looks at each file before it answers: "warnings" name each one that can't be shown or is shortened, and why. Have the session fix it, then put the card again. A media_failed event ("key", "card", "file", "why") names one that failed after the reply.""", None),
     (13, """\
 - The page gives the maintainer no notice any more when the desk instructions change: the History on its Instructions view lists each change. So whenever you change the instructions, tell the maintainer here in your session what you changed and why.""", None),
+    (14, """\
+- Fresh orchestrator is gone, and the command that handed over with it. If the desk had asked you to hand over, carry on instead.
+- A new session still takes over, without notice, when yours fails or is archived: it gets the full brief and your memory. Keep the memory current with {P}.view.set as you work.""", None),
+    (15, """\
+- The page has two more groups, folded and out of the in-progress count: Waiting and Queued. An item is there by its stage: "waiting", while it waits on someone else, or "queued", while nobody has started it. Any other stage stays under In progress, so set these two where they fit, also on the items you have now; give an item its working stage back when work goes on.""", ("build", "review")),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

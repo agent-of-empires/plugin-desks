@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deskPayload, FULL, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, groupedPayload, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
   ALL,
   answerParams,
@@ -41,6 +41,7 @@ import {
   resolveSel,
   selOf,
   stageLabel,
+  stateWord,
   subgroups,
   unanswered,
   type DeskState,
@@ -57,8 +58,8 @@ describe("groups", () => {
     expect(g.need.map((x) => x.key)).toEqual(["w1", "w2", "w3", "w6", "w7"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11", "w12"]);
     expect(g.wait.map((x) => x.key)).toEqual(["w9", "w5", "w8", "w10", "w4"]);
-    expect(groupOf({ key: "x" })).toBe("need");
-    expect(groupOf({ key: "x", state: "answered" })).toBe("wait");
+    expect(groupOf({ key: "x" }, null)).toBe("need");
+    expect(groupOf({ key: "x", state: "answered" }, null)).toBe("wait");
   });
 
   it("parks on the flag, not on a stage named parked", () => {
@@ -67,12 +68,31 @@ describe("groups", () => {
     expect(g.wait.map((x) => x.key)).toEqual(["w8", "w32"]);
     expect(g.park.map((x) => x.key)).toEqual(["w30"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11"]);
-    expect(groupOf({ key: "x", state: "active", stage: "parked" })).toBe("wait");
-    expect(groupOf({ key: "x", state: "active", parked: true })).toBe("park");
-    expect(groupOf({ key: "x", state: "open", parked: true })).toBe("need");
-    expect(groupOf({ key: "x", state: "done", parked: true })).toBe("done");
-    expect(groupOf({ key: "x", state: "answered", parked: true })).toBe("wait");
+    expect(groupOf({ key: "x", state: "active", stage: "parked" }, null)).toBe("wait");
+    expect(groupOf({ key: "x", state: "active", parked: true }, null)).toBe("park");
+    expect(groupOf({ key: "x", state: "open", parked: true }, null)).toBe("need");
+    expect(groupOf({ key: "x", state: "done", parked: true }, null)).toBe("done");
+    expect(groupOf({ key: "x", state: "answered", parked: true }, null)).toBe("wait");
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
+  });
+
+  it("lists a stage the desk marks in its own group, folded; an answer not read yet stays in In progress", () => {
+    const p = groupedPayload();
+    const g = groups(p);
+    expect([g.wait, g.waiting, g.queued, g.park].map((x) => x.map((it) => it.key))).toEqual([["w8", "w10"], ["w40", "w41"], ["w42"], ["w30"]]);
+    expect(entries(p, DEFAULT_FOLDS).map((e) => e.key)).toEqual(["w1", "w2", "w8", "w10"]);
+    const waiting = { key: "x", state: "active", stage: "Waiting" } as const;
+    expect(groupOf(waiting, p)).toBe("waiting");
+    expect(groupOf({ ...waiting, parked: true }, p)).toBe("park");
+    expect(groupOf({ ...waiting, state: "answered" }, p)).toBe("wait");
+    expect(groupOf({ ...waiting, state: "open" }, p)).toBe("need");
+    expect(stateWord(waiting, p)).toBe("Waiting");
+    const h = homeOf(p);
+    expect([h.line, h.waiting.length, h.queued.length]).toEqual(["2 in progress.", 2, 1]);
+    // a desk that marks no stage
+    p.desk!.stages = p.desk!.stages!.map(({ id, label }) => ({ id, label }));
+    expect(groups(p).wait).toHaveLength(5);
+    expect(subgroups(p).map((x) => x.label)).toEqual(["Build", "Review", "Waiting", "Queued"]);
   });
 
   it("splits In progress by the desk's stage order", () => {
@@ -299,7 +319,7 @@ describe("selection", () => {
     const p = deskPayload();
     p.ctx!.folds = { need: true };
     const s = withPayload(p);
-    expect(s.folded).toEqual({ done: true, park: true, need: true });
+    expect(s.folded).toEqual({ waiting: true, queued: true, done: true, park: true, need: true });
   });
   it("takes the saved layout from the worker, and keeps a change made here until it comes back", () => {
     const p = deskPayload();
@@ -360,22 +380,6 @@ describe("fullOf", () => {
     p.ctx!.msgAt = { w2: 1 };
     s = withPayload(p, s);
     expect(s.busy.w2).toBeUndefined();
-  });
-  it("Fresh orchestrator stays busy until the handover shows, or the worker says why not", () => {
-    let s = withPayload(deskPayload());
-    s = reducer(s, { type: "busy", key: "fresh", busy: { at: Date.now(), action: "fresh" } });
-    s = withPayload(deskPayload(null, 2), s);
-    expect(s.busy.fresh).toBeDefined();
-    const p = deskPayload(null, 3);
-    p.orch = { ...p.orch, fresh: { state: "handover", at: "2026-12-10T14:00:00Z" } };
-    s = withPayload(p, s);
-    expect(s.busy.fresh).toBeUndefined();
-    s = reducer(s, { type: "busy", key: "fresh", busy: { at: Date.now(), action: "fresh" } });
-    const q = deskPayload(null, 4);
-    q.ctx!.msgs = { fresh: "Resume the desk first." };
-    q.ctx!.msgAt = { fresh: 9 };
-    s = withPayload(q, s);
-    expect(s.busy.fresh).toBeUndefined();
   });
 });
 
@@ -440,13 +444,6 @@ describe("words", () => {
     expect(deskStatus(payloadFor("warnings")).label).toBe("Stopped");
     expect(deskStatus(payloadFor("paused")).label).toBe("Paused");
     expect(deskStatus(payloadFor("thinking")).label).toBe("Orchestrator thinking");
-  });
-  it("says a fresh orchestrator is handing over, then starting", () => {
-    const p = deskPayload(null, 1, "thinking");
-    p.orch = { ...p.orch, fresh: { state: "handover", at: "2026-12-10T14:00:00Z" } };
-    expect(deskStatus(p)).toEqual({ tone: "busy", label: "Handing over", sub: "to a fresh orchestrator" });
-    p.orch = { status: "starting", session: null, fresh: { state: "starting", at: "2026-12-10T14:00:00Z" } };
-    expect(deskStatus(p)).toEqual({ tone: "busy", label: "Starting", sub: "a fresh orchestrator" });
   });
   it("sums up the home", () => {
     const h = homeOf(deskPayload());

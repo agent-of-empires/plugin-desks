@@ -19,6 +19,8 @@ export const DESK: DeskSchema = {
     { id: "demo", label: "Demo" },
     { id: "review", label: "Review" },
     { id: "merge", label: "Merge" },
+    { id: "waiting", label: "Waiting", group: "waiting" },
+    { id: "queued", label: "Queued", group: "queued" },
     { id: "done", label: "Done" },
   ],
 };
@@ -280,6 +282,20 @@ export const FULL: Record<string, Item> = {
     key: "w12", title: "Rewrite the TUI in a new toolkit", stage: "done", state: "dropped", result: "Dropped: out of scope.",
     updatedAt: "2026-12-10T08:00:00Z", closedAt: "2026-12-10T08:00:00Z", feed: [], history: [],
   },
+  w40: {
+    key: "w40", title: "Keep the old config keys for a release", num: 150, repo: R, url: `${URL}/pull/150`, author: "heidi", stage: "waiting",
+    state: "active", note: "Heidi answers the review.", updatedAt: "2026-12-10T12:10:00Z",
+    context: { about: "A contributor's PR that keeps the old keys working.", now: "Waiting for Heidi's next push." },
+    feed: [], history: [],
+  },
+  w41: {
+    key: "w41", title: "Publish the package on a new index", num: 151, repo: R, url: `${URL}/issues/151`, stage: "waiting",
+    state: "active", note: "The index reviews the name.", updatedAt: "2026-12-10T11:50:00Z", feed: [], history: [],
+  },
+  w42: {
+    key: "w42", title: "Sort the plugin list by last use", num: 152, repo: R, url: `${URL}/issues/152`, stage: "queued",
+    state: "active", note: "After the config PR.", updatedAt: "2026-12-10T11:40:00Z", feed: [], history: [],
+  },
   w30: {
     key: "w30", title: "Shelved parser split", num: 140, repo: R, url: `${URL}/pull/140`, author: "sam", stage: "review",
     state: "active", parked: true, note: "Waiting on the author.", updatedAt: "2026-12-10T13:40:00Z",
@@ -390,6 +406,10 @@ export const ORCH_STATES: Record<string, Orch> = {
 export function parkedPayload(focus: string | null = "w31") {
   return deskPayload(focus, 1, "idle", ["w31", "w8", "w32", "w30", "w11"]);
 }
+
+export const GROUPED = ["w1", "w2", "w8", "w10", "w40", "w41", "w42", "w30", "w11"];
+/** A desk with items in every group. */
+export const groupedPayload = (focus: string | null = null) => deskPayload(focus, 1, "idle", GROUPED);
 
 export function deskPayload(focus: string | null = null, rev = 1, orch: keyof typeof ORCH_STATES = "idle", keys = ORDER): Payload {
   const f = focus ? FULL[focus] : undefined;

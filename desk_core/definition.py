@@ -12,7 +12,7 @@ import string
 import unicodedata
 from pathlib import Path
 
-from .desk import SHARED, Desk, File, Role
+from .desk import SHARED, STAGE_GROUPS, Desk, File, Role, stage_fields
 from .fields import shown
 from .store import write_json
 
@@ -79,7 +79,7 @@ def full(desk, enabled, templates):
         "icon": desk.icon, "about": desk.about, "orchTitle": desk.orch_title, "group": desk.group,
         "issuesUrl": desk.issues_url, "itemPrefix": desk.item_prefix,
         "convert": next(n for n, t in templates.items() if t.convert is desk.convert) if desk.convert else None,
-        "stages": [{"id": s, "label": label} for s, label in desk.stages],
+        "stages": [stage_fields(s) for s in desk.stages],
         "roles": [{"name": r.name, "brief": r.brief, "branch": r.branch,
                    "files": [{"name": f.name, "urgent": f.urgent} for f in r.files]} for r in desk.roles],
         "rules": desk.rules, "setup": desk.setup}
@@ -118,7 +118,7 @@ def desk_of(d, did, templates):
     if "\n---\n" not in d["setup"]:
         raise Bad('"setup" has no line "---" between the questions and what the instructions hold')
     stages = [stage(s, f"stages[{i}]") for i, s in enumerate(rows("stages", d["stages"], STAGES_MAX))]
-    unique("stages", [s for s, _ in stages])
+    unique("stages", [s[0] for s in stages])
     roles = [role(r, f"roles[{i}]") for i, r in enumerate(rows("roles", d["roles"], len(ROLES)))]
     unique("roles", [r.name for r in roles])
     return Desk(id=did, title=d["title"], prefix=prefix, icon=d["icon"], orch_title=d["orchTitle"], group=d["group"],
@@ -128,10 +128,15 @@ def desk_of(d, did, templates):
 
 
 def stage(s, what):
-    has(s, what, ("id", "label"))
+    grouped = isinstance(s, dict) and "group" in s
+    has(s, what, ("id", "label", *(["group"] if grouped else [])))
     matches(f"{what}.id", s["id"], ID, "a lower case name")
     line(f"{what}.label", s["label"], LABEL_MAX)
-    return s["id"], s["label"]
+    if not grouped:
+        return s["id"], s["label"]
+    if s["group"] not in STAGE_GROUPS:
+        raise Bad(f'"{what}.group" is {shown(s["group"])}, not {" or ".join(json.dumps(g) for g in STAGE_GROUPS)}')
+    return s["id"], s["label"], s["group"]
 
 
 def role(r, what):

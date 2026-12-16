@@ -114,6 +114,7 @@ class Store:
                 base[k] = v
         from .orchestrator import empty_state
         orch = base["orch"] if isinstance(base.get("orch"), dict) else {}
+        orch.pop("fresh", None)  # a handover under way when the plugin still had Fresh orchestrator
         base["orch"] = {**empty_state(), **orch}
         for k, v in empty_state().items():
             if v is not None and not isinstance(base["orch"].get(k), type(v)):

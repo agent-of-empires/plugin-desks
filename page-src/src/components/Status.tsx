@@ -1,7 +1,7 @@
 // The open desk's status, with its menu.
 import clsx from "clsx";
 import {
-  ChevronDown, FileText, LoaderCircle, Pause, Play, Power, RotateCcw, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
+  ChevronDown, FileText, LoaderCircle, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
 import { age, deskStatus, deskTitle, draftsText, manyDesks, MANAGE, when } from "../model";
@@ -63,11 +63,10 @@ function Cap({ d, cap }: { d: Desk; cap: number }) {
 }
 
 /** What the open desk is doing now, at the top of its cards (`bare`: its dot alone, beside the hidden list). A click
- *  opens its menu: the details, Retry when it stopped, and what can be done with the desk; Fresh orchestrator and
- *  Turn off ask first. */
+ *  opens its menu: the details, Retry when it stopped, and what can be done with the desk; Turn off asks first. */
 export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<"fresh" | "off" | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const statusRef = useRef<HTMLButtonElement>(null);
   const o = p.orch;
   const paused = p.ctx?.paused || null;
@@ -81,15 +80,13 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
     .filter(Boolean)
     .join(". ");
   const stopped = o?.status === "blocked";
-  const fresh = o?.fresh;
-  const freshMsg = d.s.msgs.fresh || p.ctx?.msgs?.fresh;
   const offMsg = d.s.msgs.power || p.ctx?.msgs?.power;
   const off = d.ro || !d.s.connected;
   const pauseMsg = d.s.msgs.pause || p.ctx?.msgs?.pause;
   const orchMsg = o?.session && d.s.msgs[`open:${o.session}`];
   const close = useCallback(() => {
     setOpen(false);
-    setConfirm(null);
+    setConfirm(false);
   }, []);
   const go = (then: () => void) => () => {
     close();
@@ -137,14 +134,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             )}
             {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers wait for it.</p>}
             <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
-            {fresh && (
-              <p className="m-0 text-text-secondary" role="status">
-                {fresh.state === "handover"
-                  ? "Handing over: the orchestrator finishes its step and saves its memory, then a new session takes over."
-                  : "Starting a fresh orchestrator with the full brief."}
-              </p>
-            )}
-            {[pauseMsg, freshMsg, offMsg, orchMsg].filter(Boolean).map((m) => (
+            {[pauseMsg, offMsg, orchMsg].filter(Boolean).map((m) => (
               <Msg key={m}>{m}</Msg>
             ))}
           </div>
@@ -152,22 +142,20 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
           {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">
-                {confirm === "fresh"
-                  ? "Start a fresh orchestrator? This one finishes its step and saves its memory; then it is archived and a new session starts with the full brief."
-                  : `Turn the ${deskTitle(p)} off? The orchestrator gets no messages and can start no sessions. Its session and the desk's data stay, and this page turns it on again.`}
+                Turn the {deskTitle(p)} off? The orchestrator gets no messages and can start no sessions. Its session and the desk&apos;s data
+                stay, and this page turns it on again.
               </p>
               <div className="flex gap-2">
                 <Button
                   small
-                  main={confirm === "fresh"}
                   onClick={() => {
-                    setConfirm(null);
-                    void (confirm === "fresh" ? d.freshOrch() : d.setOn(false));
+                    setConfirm(false);
+                    void d.setOn(false);
                   }}
                 >
-                  {confirm === "fresh" ? "Start fresh" : "Turn off"}
+                  Turn off
                 </Button>
-                <Button small onClick={() => setConfirm(null)}>
+                <Button small onClick={() => setConfirm(false)}>
                   Cancel
                 </Button>
               </div>
@@ -186,19 +174,8 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
               <Item icon={FileText} onClick={go(() => d.dispatch({ type: "page", page: "instructions" }))}>
                 Instructions
               </Item>
-              {!fresh && (
-                <Item
-                  icon={RotateCcw}
-                  busy={!!d.s.busy.fresh}
-                  disabled={off || !o?.session || !!paused || !!d.s.busy.fresh}
-                  title={paused ? "Resume the desk first" : !o?.session ? "No orchestrator session now" : "A new session with the full brief, when this one's context is full"}
-                  onClick={() => setConfirm("fresh")}
-                >
-                  Fresh orchestrator
-                </Item>
-              )}
               <hr className="my-1 border-0 border-t border-surface-700" />
-              <Item icon={Power} busy={!!d.s.busy.power} disabled={off || !!d.s.busy.power} onClick={() => setConfirm("off")}>
+              <Item icon={Power} busy={!!d.s.busy.power} disabled={off || !!d.s.busy.power} onClick={() => setConfirm(true)}>
                 Turn off
               </Item>
               <Item icon={Settings2} disabled={d.ro} onClick={go(() => d.openDesk(MANAGE))}>

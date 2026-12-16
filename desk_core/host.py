@@ -652,7 +652,7 @@ class Host:
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
-        elif method in PAGE_ACTIONS or method in ("orch.retry", "orch.fresh"):
+        elif method in PAGE_ACTIONS or method == "orch.retry":
             self.page_action(method, params)
 
     def page_action(self, method, params):

@@ -50,7 +50,7 @@ itself, checked whole (an unknown or missing field, a wrong type or a text past 
 refused by name); an approved draft is written as one. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
 `issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
-stores), `stages` (1 to 12 `{id, label}`), `roles` (`work`, `review` or both: `{name, brief, branch,
+stores), `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
 files: [{name, urgent}]}`), `rules` and `setup`.
 
 A starter with no definition gets one at start, its `enabled` from the setting that did this
@@ -85,7 +85,8 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 event (a session's question file) wake it at once. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
 tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
-failed creates or sessions in a row stop it until Retry. With no instructions its brief is the
+failed creates or sessions in a row stop it until Retry. A session that fails, or that the maintainer archives or
+removes in aoe, is replaced by a new one with the full brief and the memory. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,
 cards, answers, sessions, page text, instructions, missing features, small output), the desk's
@@ -97,16 +98,6 @@ given (`orch.briefVersion`; none means 1). At start the worker queues the entrie
 a briefed session and types one line asking it to run `<prefix>.events`, which returns them under
 `changes`; it does not send the brief again. A new session gets the whole brief. Every change
 that alters the brief adds an entry and raises the version.
-
-**Fresh orchestrator.** The page action `orch.fresh` (refused while paused or with no session)
-sets `orch.fresh` to `asked`; at its next Idle the session is told to finish its step, save its
-memory with `view.set` and run `<prefix>.orch.handover` (`told`, then `handed`). Once it handed
-over and is Idle again, or `HANDOVER_WAIT` (5 minutes) after it was told (twice that if it never
-was), the desk runs `aoe session archive` on it (a failed archive lists it for removal), drops
-it, and creates a new session (`starting`) that gets the full brief; `fresh` clears when that
-session runs its first command. Events that arrive meanwhile wait for the new session. A session
-the maintainer archives or removes by hand is replaced the same way. The page sees `orch.fresh`
-as `{state: handover | starting, at}`.
 
 **Sessions.** `<prefix>.session.plan` holds what the desk owns of a start (the item, project,
 title, branch and base, the brief filled from the role's template in a file of this plan's own, the
@@ -268,7 +259,7 @@ text, card?}`, newest last, the last 30 kept.
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Fresh orchestrator, Turn on and Turn off are accepted only
+**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Turn on and Turn off are accepted only
 with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof that a
 person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
 the store says `by: "orchestrator"` for every change `instructions.put` saves.
@@ -285,9 +276,9 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
-Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
-Done. The card view shows the item's link, title, stage and state, its context, the body, the
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage), Waiting and Queued (`active` in a stage
+the desk gives that `group`), Parked (`parked: true`, and not open, answered or ended) and
+Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records.
@@ -351,10 +342,9 @@ push or turn the address beside it. An item's own links follow the same rule: in
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
 A work session opens with `newTab: true` from a card, and in place on a phone. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
-open it again. `splitView: true` in that event means the toggle is on: with an empty pane the page
-opens the orchestrator once per orchestrator session, so closing the pane keeps it closed, and
-turning Split view off and on again opens it again. A host that omits `splitView` gets no automatic
-open.
+open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
+does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
+an aoe with a Split view button in its header leaves out.
 
 **Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
 `usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at
@@ -384,7 +374,7 @@ store (3 until the page action `cap.set {n}`).
 | `id`, `title`, `prefix`, `icon` | Desk id (its data folder), title, command prefix (`build`), icon. |
 | `about` | One line on what the desk does. |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
-| `stages` | `[(id, label)]`: suggested stage labels, in the In progress order. |
+| `stages` | `[(id, label, group?)]`: suggested stage labels, in the In progress order. `group` is `waiting` or `queued`: the stage's items are listed in that group instead. A desk that marks none has all its stages under In progress. |
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
 | `rules`, `setup` | The desk's part of the brief, and the onboarding interview's questions, then `---` and what the proposed instructions hold, with the starter instructions. |
 | `item_prefix` | The letter of new item keys (`w12`, the Review desk's `j12`). |

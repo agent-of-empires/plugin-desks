@@ -76,9 +76,11 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // Split view, aoe's own toggle: one click puts the orchestrator in the pane, which keeps it while
-  // the work session opens in a browser tab, and the desk stays where it is
-  await page.getByRole("button", { name: "Split view" }).click();
+  // one click puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
+  // a browser tab, and the desk stays where it is; aoe 1.29.0 has a button that turns the pane on first
+  const toggle = page.getByRole("button", { name: "Split view" });
+  const toggled = (await toggle.count()) > 0;
+  if (toggled) await toggle.click();
   await frame.getByRole("button", { name: "Open orchestrator" }).click();
   const pane = page.getByTestId("plugin-page-split-title");
   await expect(pane).toHaveText("Build orchestrator");
@@ -94,7 +96,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
   await expect(frame.getByRole("button", { name: "Open orchestrator" })).toBeVisible();
-  await page.getByRole("button", { name: "Split view" }).click();
+  if (toggled) await toggle.click();
 
   // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
