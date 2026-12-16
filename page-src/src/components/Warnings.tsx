@@ -1,5 +1,5 @@
 // The warnings. Those that need the maintainer are one banner across the top of the page: one
-// line each, worst first. Those that pass by themselves are one small badge in the top bar that
+// line each, worst first. Those that pass by themselves are one small badge beside the desk's status that
 // opens to their text. Nothing to dismiss: a warning goes when what it says is no longer true.
 import clsx from "clsx";
 import { CircleAlert, TriangleAlert } from "lucide-react";
@@ -53,7 +53,7 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
   );
 }
 
-export function WarningBadge({ warnings }: { warnings: Warning[] }) {
+export function WarningBadge({ warnings, short }: { warnings: Warning[]; short?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   if (!warnings.length) return null;
@@ -69,10 +69,10 @@ export function WarningBadge({ warnings }: { warnings: Warning[] }) {
         aria-controls="warning-details"
         aria-label={`${words}. Details`}
         onClick={() => setOpen(!open)}
-        className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
+        className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
       >
         <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
-        <span className="max-lg:hidden">{words}</span>
+        {!short && <span className="truncate">{words}</span>}
       </button>
       <Popover
         anchor={ref}

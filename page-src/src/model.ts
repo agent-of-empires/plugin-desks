@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { AllDesksBody, CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Frame, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Frame, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -42,9 +42,10 @@ export function pageEntries(v: unknown, pid: string | null, out: Record<string, 
   return out;
 }
 
-/** In place of a desk's id, which no desk may have: the page on all the desks. */
-export const ALL = "desks";
-const allOf = (body: unknown): AllDesksBody | null => ((body as AllDesksBody | null)?.all === true ? (body as AllDesksBody) : null);
+/** In place of a desk's id, which no desk may have: the overview of them all, and Manage desks. */
+export const ALL = "all";
+export const MANAGE = "manage";
+const manageOf = (body: unknown): ManageBody | null => ((body as ManageBody | null)?.manage === true ? (body as ManageBody) : null);
 
 /** A desk that is off: its entry says so. */
 export const offOf = (p: unknown): DeskOffBody | null =>
@@ -79,10 +80,10 @@ export const stageLabel = (p: Payload | null, id?: string) =>
   (id && stagesOf(p).find((s) => s.id === id)?.label) || id || "";
 
 /** The item's title, or its key when it has none. */
-export const titleOf = (it: Item) => String(it.title || "").trim() || it.key;
+export const titleOf = (it: Pick<Item, "key" | "title">) => String(it.title || "").trim() || it.key;
 
 /** "widgets#17", or the key: how a row names its item. */
-export function refOf(it: Item) {
+export function refOf(it: Pick<Item, "key" | "num" | "repo">) {
   if (it.num === undefined || it.num === null || it.num === "") return it.key;
   return `${repoName(it.repo)}#${it.num}`;
 }
@@ -391,10 +392,16 @@ export interface Pane {
 }
 
 export interface DeskState {
-  /** the desk this page shows; "" until a link or the worker names one */
+  /** the desk this page shows, or ALL or MANAGE; "" until a link or the worker names one */
   desk: string;
-  /** every desk, for the tabs */
+  /** every desk, for the tabs and the overview */
   desks: DeskList | null;
+  /** the cards that wait on every desk, the longest waiting first */
+  waiting: WaitingCard[];
+  /** the open card was opened from the overview, so Back leads there */
+  fromAll: boolean;
+  /** the answer sent last, while its Undo shows */
+  sent: { desk: string; key: string; at: number } | null;
   /** the desks as the worker last sent them, and the ones it keeps up to date for an open page */
   bodies: NonNullable<Frame["bodies"]>;
   viewed: string[];
@@ -404,8 +411,8 @@ export interface DeskState {
   kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
   off: DeskOffBody | null;
-  /** the page on all the desks, in place of a payload */
-  all: AllDesksBody | null;
+  /** Manage desks, in place of a payload */
+  manage: ManageBody | null;
   /** the desk's payload */
   payload: Payload | null;
   ctx: import("./types").Context;
@@ -446,12 +453,15 @@ export interface DeskState {
 export const initialState: DeskState = {
   desk: "",
   desks: null,
+  waiting: [],
+  fromAll: false,
+  sent: null,
   bodies: {},
   viewed: [],
   asked: "",
   kept: {},
   off: null,
-  all: null,
+  manage: null,
   payload: null,
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
@@ -502,10 +512,14 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
-  | { type: "entry"; body: unknown; err: string; now: number; phone?: boolean }
+  | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
   | { type: "desk"; id: string }
+  | { type: "card"; desk: string; key: string; fromAll?: boolean }
+  | { type: "back" }
+  | { type: "step"; by: 1 | -1 }
+  | { type: "sent"; sent: null }
   | { type: "asked"; by: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
@@ -550,7 +564,7 @@ function pick(s: DeskState, key: string): DeskState {
 
 /** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
 const PER_DESK = [
-  "off", "all", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
+  "off", "manage", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
   "view", "page", "cache",
 ] as const satisfies readonly (keyof DeskState)[];
 const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
@@ -559,25 +573,55 @@ const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k
 function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
   if (id === s.desk) return s;
   const kept = s.desk ? { ...s.kept, [s.desk]: perDesk(s) } : s.kept;
-  const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, aside: "", armed: undefined, err: "" };
+  const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, fromAll: false, aside: "", armed: undefined, err: "" };
   return x.bodies[id] ? { ...show(x, x.bodies[id], now), armed: undefined } : x;
 }
 
 /** The desk's row in the list of them. */
 export const deskRow = (s: DeskState): DeskRow | undefined => arr(s.desks?.rows).find((r) => r.id === s.desk);
 
+/** With one desk the overview is that desk, and with none it is Manage desks. */
+const place = ({ desks }: DeskState, id: string) => (id !== ALL || !desks || desks.total > 1 ? id : arr(desks.rows)[0]?.id || MANAGE);
+
+/** A card opens on its desk. One this page has not seen yet is looked for in what the worker sends next. */
+function openCard(s: DeskState, desk: string, key: string, fromAll = false): DeskState {
+  const x = toDesk(s, desk);
+  const here = x.payload && entries(x.payload).some((e) => sameKey(e.key, key));
+  return { ...pick(here || desk === s.desk ? x : { ...x, payload: null }, key), view: "card", page: "desk", fromAll };
+}
+
 /** A deep link names a desk, and an item of it or its Instructions. */
 function jump(s: DeskState, link: string | null | undefined): DeskState {
   if (!link) return s;
   const [id, item] = splitLink(String(link));
-  // the item is looked for in what the worker sends next, not in what this page last saw of the desk
-  if (id !== s.desk) s = { ...toDesk(s, id), ...(item ? { payload: null } : {}) };
-  if (!item) return s;
-  if (item === INSTRUCTIONS) return { ...s, page: "instructions" };
-  return { ...pick(s, item), view: "card", page: "desk" };
+  if (item === INSTRUCTIONS) return { ...toDesk(s, id), page: "instructions" };
+  return item ? openCard(s, id, item) : toDesk(s, id);
 }
 
 export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
+
+export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
+
+/** What waits, in the order the page goes through it: over every desk, or in the one desk's own order. */
+export const queueOf = (s: DeskState): { desk: string; key: string }[] =>
+  manyDesks(s) ? s.waiting : groups(s.payload).need.map((it) => ({ desk: s.desk, key: it.key }));
+export const placeIn = (q: { desk: string; key: string }[], desk: string, key: string) => q.findIndex((c) => c.desk === desk && c.key === key);
+
+/** Once the worker took an answer, the next card that waits opens, whatever desk it is from, with Undo for the one
+ *  sent; after the last one, the overview. */
+function onward(was: DeskState, s: DeskState, now: number): DeskState {
+  const key = Object.keys(was.busy).find((k) => {
+    const b = was.busy[k];
+    return !s.busy[k] && b.state === "open" && b.action !== "undo" && summaryOf(s.payload, k)?.state === "answered";
+  });
+  if (!key) return s;
+  s = { ...s, sent: { desk: s.desk, key, at: now } };
+  if (key !== selOf(was).key || s.page !== "desk") return s;
+  const q = queueOf(s);
+  const next = q[Math.min(Math.max(0, placeIn(queueOf(was), was.desk, key)), q.length - 1)];
+  if (next) return { ...openCard(s, next.desk, next.key, s.fromAll), armed: { key: next.key, at: now } };
+  return manyDesks(s) ? toDesk(s, ALL, now) : { ...s, cur: HOME, view: "list" };
+}
 
 export function reducer(s: DeskState, a: Action): DeskState {
   if ((a.type === "msg" || a.type === "busy") && a.desk && a.desk !== s.desk) {
@@ -591,21 +635,21 @@ export function reducer(s: DeskState, a: Action): DeskState {
 /** The desk's body, as the worker sent it. */
 function show(s: DeskState, body: unknown, now: number): DeskState {
   const off = offOf(body);
-  const all = allOf(body);
-  if (all) {
+  const manage = manageOf(body);
+  if (manage) {
     // a click here is answered when its token comes back, or by a refusal
-    const b = s.busy.all;
-    const done = b && (all.msgAt !== s.all?.msgAt || now - b.at > 15000);
-    return { ...s, all, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "all") : s.busy };
+    const b = s.busy[MANAGE];
+    const done = b && (manage.msgAt !== s.manage?.msgAt || now - b.at > 15000);
+    return { ...s, manage, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, MANAGE) : s.busy };
   }
   if (off) {
     // a Turn on or Turn off is answered by the desk's new state or a refusal
     const b = s.busy.power;
     const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || now - b.at > 15000);
     // a worker that starts later counts its revisions afresh
-    return { ...s, off, all: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
+    return { ...s, off, manage: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
   }
-  const x = s.off || s.all ? { ...s, off: null, all: null } : s;
+  const x = s.off || s.manage ? { ...s, off: null, manage: null } : s;
   return step(x, { type: "payload", payload: body as Payload, err: "", now });
 }
 
@@ -617,12 +661,29 @@ function step(s: DeskState, a: Action): DeskState {
       const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
       return "link" in a.ctx ? jump(x, a.ctx.link) : x;
     }
-    case "desk":
-      return toDesk(s, a.id);
+    // a tab, or a row of the overview: the desk's list on a phone, with the card it had beside it elsewhere
+    case "desk": {
+      const id = place(s, a.id);
+      // what was asked of the worker is not to lead back from the overview
+      return { ...toDesk(s, id), view: "list", ...(id === ALL ? { asked: "" } : {}) };
+    }
+    case "card":
+      return openCard(s, a.desk, a.key, a.fromAll);
+    case "back":
+      return s.fromAll ? step(s, { type: "desk", id: ALL }) : { ...s, view: "list" };
+    case "step": {
+      const q = queueOf(s);
+      const at = placeIn(q, s.desk, selOf(s).key);
+      const to = at < 0 ? undefined : q[at + a.by];
+      return to ? openCard(s, to.desk, to.key, s.fromAll) : s;
+    }
+    case "sent":
+      return { ...s, sent: a.sent };
     case "asked":
       return { ...s, asked: a.by };
+    // none: aoe's Desks row, while the page was open on a link
     case "link":
-      return jump(s, a.link);
+      return a.link ? jump(s, a.link) : step(s, { type: "desk", id: ALL });
     case "selection":
       return { ...s, pane: a.pane };
     case "aside":
@@ -630,14 +691,15 @@ function step(s: DeskState, a: Action): DeskState {
     case "entry": {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;
-      s = { ...s, desks: f.desks || s.desks, bodies: f.bodies || {}, viewed: arr(f.viewed), err: "" };
+      const was = s;
+      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), bodies: f.bodies || {}, viewed: arr(f.viewed), err: "" };
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
-      if (led) s = { ...s, asked: "", busy: without(s.busy, "all") };
-      const to = led || s.desk || (a.phone ? f.first?.phone : f.first?.wide) || "";
+      if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
+      const to = place(s, led || s.desk || ALL);
       if (to !== s.desk) return toDesk(s, to, a.now);
       const body = s.bodies[s.desk];
-      return body ? show(s, body, a.now) : s;
+      return body ? onward(was, show(s, body, a.now), a.now) : s;
     }
     case "error":
       return { ...s, err: a.err };
@@ -693,10 +755,10 @@ function step(s: DeskState, a: Action): DeskState {
     case "home": {
       if (s.page === "instructions") return { ...s, page: "desk" };
       const first = groups(s.payload).need[0];
-      return { ...(first ? pick(s, first.key) : s), view: "list" };
+      return { ...(first ? pick(s, first.key) : s), view: "list", fromAll: false };
     }
     case "select":
-      return { ...pick(s, a.key), view: a.view ? "card" : s.view };
+      return { ...pick(s, a.key), view: a.view ? "card" : s.view, fromAll: false };
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":
@@ -860,4 +922,56 @@ export function fitTabs(full: number[], small: number[], at: number, room: numbe
     shown.push(i);
   }
   return { names: false, shown: shown.sort((x, y) => x - y) };
+}
+
+/** What a desk's row says besides its count, whether it waits for the maintainer, and its icon on the tab. */
+export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; waits?: boolean; mark?: string }> = {
+  off: { word: "Off", mark: "power" },
+  held: { word: "Can't start", waits: true, mark: "triangle-alert" },
+  setup: { word: "Not set up", waits: true, mark: "circle-dashed" },
+  paused: { word: "Paused", mark: "pause" },
+  stopped: { word: "Stopped", waits: true, mark: "octagon-alert" },
+  waits: { word: "Orchestrator waits", waits: true, mark: "circle-alert" },
+  busy: { word: "Working" },
+};
+
+export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you` : "Nothing needs you");
+
+/** The page's tabs, as aoe's header takes them, and the open one: All, each desk, and Manage desks. One desk is
+ *  a heading, with no All. */
+export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
+  const { desks, desk } = s;
+  const manage: Tab = { id: MANAGE, title: "Manage desks", icon: "settings-2" };
+  if (!desks?.total) return { tabs: [], selected: "" };
+  const part = arr(desks.rows);
+  const title = s.payload?.desk?.title || s.off?.title;
+  // the open desk has its tab, also when the list is so long that another part of it is here
+  const rows = desk === ALL || desk === MANAGE || !title || part.some((r) => r.id === desk) ? part : [{ id: desk, title, icon: s.payload?.desk?.icon }, ...part];
+  if (desks.total === 1) return { tabs: [desk === MANAGE ? manage : { id: rows[0].id, title: rows[0].title, icon: rows[0].icon }], selected: desk };
+  const all: Tab = { id: ALL, title: "All", icon: "layout-grid", count: desks.need, label: `All desks, ${needText(desks.need).toLowerCase()}` };
+  const of = (r: DeskRow): Tab => {
+    const w = r.state && DESK_WORDS[r.state];
+    return {
+      id: r.id,
+      title: r.title,
+      icon: r.icon,
+      count: r.need || 0,
+      ...(w?.mark ? { mark: { icon: w.mark, tone: w.waits ? "warning" : "muted" } } : {}),
+      label: [r.title, r.need ? needText(r.need) : "", w?.mark ? w.word : ""].filter(Boolean).join(", "),
+    };
+  };
+  return { tabs: [all, ...rows.map(of), { ...manage, iconOnly: true }], selected: desk };
+}
+
+/** Desks beyond these are on the overview alone: aoe's header takes 50 tabs. */
+const HEADER_DESKS = 48;
+
+/** The tabs within the header's limits; the open one is always among them. */
+export function headerTabs(s: DeskState): { tabs: Tab[]; selected: string | null } {
+  const { tabs, selected } = tabsOf(s);
+  const desks = tabs.filter((t) => t.id !== ALL && t.id !== MANAGE);
+  const open = desks.findIndex((t) => t.id === selected);
+  const kept = desks.length > HEADER_DESKS ? new Set([...desks.slice(0, open < HEADER_DESKS ? HEADER_DESKS : HEADER_DESKS - 1), ...(open < HEADER_DESKS ? [] : [desks[open]])]) : null;
+  const cut = (t: Tab) => ({ ...t, title: t.title.slice(0, 80), ...(t.label ? { label: t.label.slice(0, 200) } : {}) });
+  return { tabs: tabs.filter((t) => !kept || !desks.includes(t) || kept.has(t)).map(cut), selected: selected || null };
 }

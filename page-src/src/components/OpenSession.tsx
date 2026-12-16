@@ -14,9 +14,7 @@ export function OpenSession({
   label,
   className,
   buttonClass,
-  icon = 13,
   main,
-  errorElsewhere,
   newTab,
 }: {
   d: Desk;
@@ -26,15 +24,12 @@ export function OpenSession({
   label?: string;
   className?: string;
   buttonClass?: string;
-  icon?: number;
   /** the view's primary action */
   main?: boolean;
-  /** the caller says a failure itself, where there is room (the phone's card bar) */
-  errorElsewhere?: boolean;
   /** open a browser tab, so the desk and its split pane stay */
   newTab?: boolean;
 }) {
-  const err = errorElsewhere ? undefined : d.s.msgs[`open:${id}`];
+  const err = d.s.msgs[`open:${id}`];
   if (d.s.pane.session === id) return null;
   return (
     <span data-keep-sheet className={clsx("inline-flex min-w-0 items-center gap-2", className)}>
@@ -44,7 +39,7 @@ export function OpenSession({
         </span>
       )}
       <Button small main={main} className={buttonClass} aria-label={label} onClick={() => d.openSession(id, newTab)}>
-        <SquareArrowOutUpRight size={icon} aria-hidden />
+        <SquareArrowOutUpRight size={13} aria-hidden />
         {children}
       </Button>
     </span>

@@ -138,6 +138,12 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   return { frame, errors };
 }
 
+/** A desk's cards, by its tab: with nothing left to answer the page is on All. */
+export async function toCards(frame: FrameLocator, desk: "build" | "review" = "build") {
+  await frame.getByRole("tab", { name: desk === "build" ? /^Build desk/ : /^Review desk/ }).click();
+  return frame.getByRole("navigation", { name: "Cards" });
+}
+
 /** Wait for an item to match, reading the worker's store. */
 export async function until(key: string, pred: (it: Item) => boolean, what: string, timeout = 120_000, desk: DeskId = "build") {
   await expect.poll(() => {

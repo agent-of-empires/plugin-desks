@@ -16,6 +16,8 @@ import {
   fullOf,
   groupOf,
   groups,
+  headerTabs,
+  HOME,
   homeOf,
   initialState,
   LIST_MAX,
@@ -24,6 +26,9 @@ import {
   linkOf,
   mediaName,
   mediaOf,
+  MANAGE,
+  queueOf,
+  tabsOf,
   pageEntries,
   splitLink,
   reducer,
@@ -41,7 +46,7 @@ import {
   unanswered,
   type DeskState,
 } from "./model";
-import type { CardReply, FormAnswer, Frame, Item, Payload } from "./types";
+import type { CardReply, DeskList, DeskRow, FormAnswer, Frame, Item, Payload } from "./types";
 
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
@@ -119,18 +124,20 @@ describe("pageEntries", () => {
 
 describe("one page, several desks", () => {
   const BOTH = { build: deskPayload(), review: reviewPayload() };
-  /** What the worker publishes, with the desk a page starts on, and the desks its clicks led to. */
+  /** What the worker publishes, with the desk a page shows, and the desks its clicks led to. */
   const shows = (open: string, acks?: Record<string, string>, on?: string[]) => pageEntries(uiBody(BOTH, on, open, acks), PLUGIN).desks;
-  const entry = (s: DeskState, body: unknown, phone = false) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0, phone });
+  const entry = (s: DeskState, body: unknown) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0 });
+  const onBuild = reducer(initialState, { type: "desk", id: "build" });
   /** The Build desk's entry alone, with this body. */
   const build = (body: unknown) => ({ ...(shows("build") as Frame), bodies: { build: body } });
 
-  it("with no link: the desk last opened on such a screen", () => {
-    const body = { ...(shows("review") as Frame), first: { phone: "review", wide: "build" } };
-    const s = entry(reducer(initialState, { type: "context", ctx: { pageId: "desks", link: null } }), body, true);
-    expect([s.desk, s.payload?.desk?.title, selOf(s).key]).toEqual(["review", "Review desk", RP]);
-    expect(s.desks?.rows.map((r) => r.id)).toEqual(["build", "review"]);
-    expect(entry(initialState, body).desk).toBe("build");
+  it("with no link: the overview; with one desk that desk, and with none Manage desks", () => {
+    let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "desks", link: null } }), shows("build"));
+    expect([s.desk, s.payload, s.waiting.length, s.desks?.rows.map((r) => r.id)]).toEqual([ALL, null, s.desks?.need, ["build", "review"]]);
+    const one = pageEntries(uiBody({ review: reviewPayload() }), PLUGIN).desks;
+    expect([entry(initialState, one).desk, entry(s, one).desk]).toEqual(["review", "review"]);
+    s = reducer(entry(initialState, one), { type: "desk", id: ALL });
+    expect(s.desk).toBe("review"); // its own overview
   });
 
   it("a link names a desk and an item in it, whichever desk another page shows", () => {
@@ -141,10 +148,12 @@ describe("one page, several desks", () => {
     expect([s.desk, s.page, selOf(s).key]).toEqual(["build", "desk", "w1"]); // it was sent along: no wait
     s = reducer(s, { type: "link", link: "review.later" });
     expect(s.payload).toBeNull(); // looked for in what comes next
+    expect(reducer(s, { type: "link", link: null }).desk).toBe(ALL); // aoe's Desks row
+    expect(reducer(s, { type: "context", ctx: { readOnly: true, link: null } }).desk).toBe("review");
   });
 
   it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {
-    let s = entry(initialState, shows("build"));
+    let s = entry(onBuild, shows("build"));
     s = reducer(reducer(s, { type: "select", key: "w2", view: true }), { type: "draft", key: "w2@1", text: "mine" });
     s = reducer(s, { type: "busy", key: "w2", busy: { at: 0 } });
     s = reducer(s, { type: "desk", id: "review" });
@@ -154,12 +163,12 @@ describe("one page, several desks", () => {
     s = reducer(s, { type: "busy", key: "w2", busy: null, desk: "build" });
     s = reducer(s, { type: "msg", key: "w2", text: "Could not send that", desk: "build" });
     expect(s.msgs).toEqual({});
-    s = reducer(s, { type: "desk", id: "build" });
-    expect([s.drafts["w2@1"], s.cur, s.view, s.payload?.desk?.id, s.busy, s.msgs]).toEqual(["mine", "w2", "card", "build", {}, { w2: "Could not send that" }]);
+    s = reducer(s, { type: "desk", id: "build" }); // on a phone its list, with the card it had beside it elsewhere
+    expect([s.drafts["w2@1"], s.cur, s.view, s.payload?.desk?.id, s.busy, s.msgs]).toEqual(["mine", "w2", "list", "build", {}, { w2: "Could not send that" }]);
   });
 
   it("a desk there was no room for keeps what it had, and follows once it is there", () => {
-    let s = entry(initialState, shows("build"));
+    let s = entry(onBuild, shows("build"));
     const f = shows("review") as Frame;
     s = entry(s, { ...f, bodies: { review: f.bodies!.review } });
     expect([s.desk, s.payload?.desk?.id, s.bodies.build]).toEqual(["build", "build", undefined]);
@@ -169,20 +178,22 @@ describe("one page, several desks", () => {
     expect(s.payload?.items).toEqual([]);
   });
 
-  it("a click leads where the worker says: a desk that is gone to another one", () => {
+  it("a click leads where the worker says: from a desk that is gone to the overview", () => {
     let s = reducer(initialState, { type: "context", ctx: { link: "gone.w1" } });
     s = reducer(entry(s, shows("build")), { type: "asked", by: "me.1" });
     expect(s.desk).toBe("gone");
     s = entry(s, shows("review", { "other.1": "build" })); // another page's click
     expect(s.desk).toBe("gone");
-    s = entry(s, shows("review", { "other.1": "review", "me.1": "build" }));
-    expect([s.desk, s.payload?.desk?.id, s.asked]).toEqual(["build", "build", ""]);
+    s = entry(s, shows("review", { "other.1": "review", "me.1": ALL }));
+    expect([s.desk, s.asked]).toEqual([ALL, ""]);
     s = entry(s, shows("review", { "me.1": "review" })); // answered once
-    expect(s.desk).toBe("build");
+    expect(s.desk).toBe(ALL);
+    s = reducer(reducer(reducer(s, { type: "desk", id: "review" }), { type: "asked", by: "me.2" }), { type: "desk", id: ALL });
+    expect(entry(s, shows("review", { "me.2": "review" })).desk).toBe(ALL); // left meanwhile
   });
 
   it("the open desk's tab: back from Instructions, then the first that needs you, on a phone the list", () => {
-    let s = entry(initialState, shows("build"));
+    let s = entry(onBuild, shows("build"));
     s = reducer(reducer(s, { type: "select", key: "w8", view: true }), { type: "page", page: "instructions" });
     s = reducer(s, { type: "home" });
     expect([s.page, s.cur, s.view]).toEqual(["desk", "w8", "card"]);
@@ -191,7 +202,7 @@ describe("one page, several desks", () => {
   });
 
   it("a desk turned off shows no payload, and its cards come back when it is on again", () => {
-    let s = entry(initialState, build(deskPayload()));
+    let s = entry(onBuild, build(deskPayload()));
     s = reducer(s, { type: "select", key: "w2" });
     s = entry(s, build({ v: 1, off: true, id: "build", title: "Build desk", turnOn: true }));
     expect(s.payload).toBeNull();
@@ -204,7 +215,7 @@ describe("one page, several desks", () => {
   it("Turn on and Turn off are busy until the desk is that, refuses, or 15 seconds have passed", () => {
     const off = { v: 1, off: true, id: "build", title: "Build desk", turnOn: true };
     const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "power", busy: { at: 0, state: String(on) } });
-    const on = entry(initialState, build(deskPayload()));
+    const on = entry(onBuild, build(deskPayload()));
     const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
     let s = press(on, false);
     expect(entry(s, build(rev(7))).busy.power).toBeTruthy(); // a push from before the click was handled
@@ -219,7 +230,7 @@ describe("one page, several desks", () => {
   });
 
   it("no entry yet: an error, and the payload stays", () => {
-    let s = entry(initialState, build(deskPayload()));
+    let s = entry(onBuild, build(deskPayload()));
     s = entry(s, undefined);
     expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
@@ -595,30 +606,130 @@ describe("the PR's line from the desk's watch", () => {
   });
 });
 
-describe("the page on all the desks", () => {
-  const list = { rows: [{ id: "build", title: "Build desk" }], from: 0, total: 1, need: 0 };
+describe("Manage desks", () => {
+  const list = { rows: [{ id: "build", title: "Build desk" }], from: 0, total: 1, cards: 0, need: 0 };
   const entry = (s: DeskState, desks: unknown, body: object, acks = {}, now = 1000) =>
-    reducer(s, { type: "entry", body: { v: 1, desks, acks, viewed: [ALL], first: { phone: ALL, wide: ALL }, bodies: body }, err: "", now });
-  const page = (more = {}) => ({ [ALL]: { v: 1, all: true, starters: [], ...more } });
+    reducer(s, { type: "entry", body: { v: 1, desks, acks, viewed: [MANAGE], bodies: body }, err: "", now });
+  const page = (more = {}) => ({ [MANAGE]: { v: 1, manage: true, starters: [], ...more } });
 
   it("shows when there is no desk, and gives way to the one that was added", () => {
-    let s = entry(initialState, { rows: [], from: 0, total: 0, need: 0 }, page());
-    expect([s.desk, !!s.all, s.payload]).toEqual([ALL, true, null]);
-    s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.add" } });
+    let s = entry(initialState, { rows: [], from: 0, total: 0, cards: 0, need: 0 }, page());
+    expect([s.desk, !!s.manage, s.payload]).toEqual([MANAGE, true, null]);
+    s = reducer(s, { type: "busy", key: MANAGE, busy: { at: 1000, action: "desk.add" } });
     s = reducer(s, { type: "asked", by: "me.2" });
-    s = entry(s, list, page(), { "me.1": ALL });
-    expect(s.busy.all).toBeTruthy(); // not answered yet
+    s = entry(s, list, page(), { "me.1": MANAGE });
+    expect(s.busy[MANAGE]).toBeTruthy(); // not answered yet
     s = entry(s, list, { build: { v: 1, desk: { id: "build" }, items: [], ctx: { rev: 1 } } }, { "me.2": "build" });
-    expect([s.desk, s.all, !!s.payload, s.busy.all]).toEqual(["build", null, true, undefined]);
+    expect([s.desk, s.manage, !!s.payload, s.busy[MANAGE]]).toEqual(["build", null, true, undefined]);
   });
 
   it("a refusal ends the wait, and an old one does not", () => {
-    let s = entry(initialState, list, page({ msg: "Refused", msgAt: 1 }));
-    s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.remove" } });
+    let s = entry(reducer(initialState, { type: "desk", id: MANAGE }), list, page({ msg: "Refused", msgAt: 1 }));
+    s = reducer(s, { type: "busy", key: MANAGE, busy: { at: 1000, action: "desk.remove" } });
     s = reducer(s, { type: "asked", by: "me.1" });
     s = entry(s, list, page({ msg: "Refused", msgAt: 1 }));
-    expect(s.busy.all).toBeTruthy();
-    expect(entry(s, list, page({ msg: "Refused", msgAt: 2 })).busy.all).toBeUndefined();
-    expect(entry(s, list, page({ msg: "Refused", msgAt: 1 }), {}, 20_000).busy.all).toBeUndefined();
+    expect(s.busy[MANAGE]).toBeTruthy();
+    expect(entry(s, list, page({ msg: "Refused", msgAt: 2 })).busy[MANAGE]).toBeUndefined();
+    expect(entry(s, list, page({ msg: "Refused", msgAt: 1 }), {}, 20_000).busy[MANAGE]).toBeUndefined();
+  });
+});
+
+describe("what waits, over every desk", () => {
+  const bodies = () => ({ build: deskPayload(), review: reviewPayload() });
+  const entry = (s: DeskState, b: Record<string, Payload>, now = 5000) =>
+    reducer(s, { type: "entry", body: pageEntries(uiBody(b), PLUGIN).desks, err: "", now });
+  const answered = (b: ReturnType<typeof bodies>, desk: "build" | "review", ...keys: string[]) => {
+    for (const it of b[desk].items!) if (keys.includes(it.key)) it.state = "answered";
+    b[desk].ctx!.rev! += keys.length;
+    return b;
+  };
+  const press = (s: DeskState, key: string, action = "Approve") => reducer(s, { type: "busy", key, busy: { state: "open", at: 4000, action } });
+  const openOnes = (b: Payload) => b.items!.filter((x) => x.state === "open").map((x) => x.key);
+
+  it("an answer taken opens the card after it, from whichever desk, with Undo for it and its buttons held a moment", () => {
+    const build = openOnes(deskPayload());
+    const review = openOnes(reviewPayload());
+    let s = entry(initialState, bodies());
+    s = press(reducer(s, { type: "card", desk: "build", key: build[0], fromAll: true }), build[0]);
+    s = entry(s, answered(bodies(), "build", build[0]));
+    expect([s.desk, s.cur, s.view, s.fromAll, s.sent, s.armed]).toEqual([
+      "build", build[1], "card", true, { desk: "build", key: build[0], at: 5000 }, { key: build[1], at: 5000 },
+    ]);
+    // the last of the Build desk's: on to the Review desk's first
+    const rest = answered(bodies(), "build", ...build.slice(0, -1));
+    const last = build.at(-1)!;
+    s = press(reducer(entry(initialState, rest), { type: "card", desk: "build", key: last }), last);
+    s = entry(s, answered(bodies(), "build", ...build));
+    expect([s.desk, selOf(s).key, s.view]).toEqual(["review", review[0], "card"]);
+    // and the very last one leads back to All
+    const none = answered(answered(bodies(), "build", ...build), "review", ...review.slice(1));
+    s = press(reducer(entry(initialState, none), { type: "card", desk: "review", key: review[0] }), review[0]);
+    expect(entry(s, answered(answered(bodies(), "build", ...build), "review", ...review)).desk).toBe(ALL);
+  });
+
+  it("an answer refused, an Undo, and a card left meanwhile move nothing", () => {
+    const [a, b] = openOnes(deskPayload());
+    const s = reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a });
+    expect(entry(press(s, a), bodies())).toMatchObject({ cur: a, sent: null });
+    expect(entry(press(s, a, "undo"), answered(bodies(), "build", a)).sent).toBeNull();
+    const left = reducer(press(s, a), { type: "select", key: b });
+    expect(entry(left, answered(bodies(), "build", a))).toMatchObject({ cur: b, sent: { key: a } });
+  });
+
+  it("with one desk the next is in that desk's order, and after the last its own home", () => {
+    const keys = openOnes(deskPayload());
+    const one = (...k: string[]) => ({ build: answered(bodies(), "build", ...k).build });
+    let s = press(reducer(entry(initialState, one()), { type: "select", key: keys[1], view: true }), keys[1]);
+    s = entry(s, one(keys[1]));
+    expect([s.cur, s.view]).toEqual([keys[2], "card"]);
+    s = press(reducer(entry(initialState, one(...keys.slice(1))), { type: "select", key: keys[0] }), keys[0]);
+    expect(entry(s, one(...keys))).toMatchObject({ desk: "build", cur: HOME, view: "list" });
+  });
+
+  it("previous and next go over every desk; Back goes to All or to the desk's cards", () => {
+    let s = entry(initialState, bodies());
+    const q = queueOf(s);
+    s = reducer(s, { type: "card", ...q[0], fromAll: true });
+    expect(reducer(s, { type: "step", by: -1 })).toBe(s);
+    for (const at of q.slice(1)) {
+      s = reducer(s, { type: "step", by: 1 });
+      expect([s.desk, selOf(s).key]).toEqual([at.desk, at.key]);
+    }
+    expect(q.at(-1)!.desk).toBe("review");
+    expect(reducer(s, { type: "step", by: 1 })).toBe(s);
+    expect(reducer(s, { type: "back" }).desk).toBe(ALL);
+    expect(reducer(reducer(s, { type: "home" }), { type: "back" }).desk).toBe("review"); // its tab leads to its cards
+    expect(reducer(reducer(initialState, { type: "link", link: "build.w1" }), { type: "back" })).toMatchObject({ desk: "build", view: "list" });
+  });
+});
+
+describe("the page's tabs", () => {
+  const list = (rows: DeskRow[], more = {}) => ({ rows, from: 0, total: rows.length, cards: 3, need: 4, ...more });
+  const on = (desk: string, desks: DeskList): DeskState => ({ ...initialState, desk, desks });
+  const two: DeskRow[] = [{ id: "build", title: "Build desk", icon: "hammer", need: 3 }, { id: "docs", title: "Docs desk", state: "stopped" }];
+
+  it("All with what waits, a desk each with its count and mark, and Manage desks", () => {
+    expect(headerTabs(on("docs", list(two)))).toEqual({
+      selected: "docs",
+      tabs: [
+        { id: "all", title: "All", icon: "layout-grid", count: 4, label: "All desks, 4 need you" },
+        { id: "build", title: "Build desk", icon: "hammer", count: 3, label: "Build desk, 3 need you" },
+        { id: "docs", title: "Docs desk", icon: undefined, count: 0, mark: { icon: "octagon-alert", tone: "warning" }, label: "Docs desk, Stopped" },
+        { id: "manage", title: "Manage desks", icon: "settings-2", iconOnly: true },
+      ],
+    });
+  });
+
+  it("one desk is a heading, and none leaves aoe's title", () => {
+    expect(tabsOf(on("build", list(two.slice(0, 1))))).toEqual({ tabs: [{ id: "build", title: "Build desk", icon: "hammer" }], selected: "build" });
+    expect(tabsOf(on(MANAGE, list(two.slice(0, 1)))).tabs.map((t) => t.title)).toEqual(["Manage desks"]);
+    expect(headerTabs(on(MANAGE, list([])))).toEqual({ tabs: [], selected: null });
+  });
+
+  it("stays within aoe's 50 tabs and 80 characters, the open desk always among them", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => ({ id: `d${i}`, title: "x".repeat(i ? 10 : 90) }));
+    const { tabs } = headerTabs(on("d55", list(rows)));
+    expect([tabs.length, tabs[1].title.length, tabs[48].id, tabs[49].id]).toEqual([50, 80, "d55", "manage"]);
+    expect(headerTabs(on("d3", list(rows))).tabs.map((t) => t.id).slice(1, 49)).toEqual(rows.slice(0, 48).map((r) => r.id));
   });
 });

@@ -515,7 +515,8 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
 }
 
 /** A plugins.uiState body: the one page entry, with every desk's body (one that is off says so), beside another
- *  plugin's entry of the same id. `open` is the desk a page starts on; `acks` answers the pages' clicks. */
+ *  plugin's entry of the same id. `open` is the desk the worker knows a page to show; `acks` answers the pages'
+ *  clicks. */
 export function uiBody(
   bodies: Record<string, Payload>,
   on: string[] = Object.keys(bodies),
@@ -526,10 +527,13 @@ export function uiBody(
     const need = (b.items || []).filter((x) => x.state === "open").length;
     return { id, title: b.desk!.title!, ...(!on.includes(id) ? { state: "off" as const } : need ? { need } : {}) };
   });
-  const desks = { rows, from: 0, total: rows.length, need: rows.reduce((n, r) => n + ((r as { need?: number }).need || 0), 0) };
+  const waiting = Object.entries(bodies)
+    .filter(([id]) => on.includes(id))
+    .flatMap(([id, b]) => (b.items || []).filter((x) => x.state === "open").map((x) => ({ desk: id, key: x.key, title: x.title, num: x.num, repo: x.repo, ask: x.note })));
+  const desks = { rows, from: 0, total: rows.length, cards: waiting.length, need: waiting.length };
   const of = (id: string) => (on.includes(id) ? bodies[id] : { v: 1, off: true, id, title: bodies[id].desk?.title, turnOn: true });
   const payload = {
-    v: 1, desks, acks, viewed: [open], first: { phone: open, wide: open },
+    v: 1, desks, waiting, acks, viewed: [open],
     bodies: Object.fromEntries(Object.keys(bodies).map((id) => [id, of(id)])),
   };
   return {

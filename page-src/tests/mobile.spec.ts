@@ -16,17 +16,17 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
   await nav.locator('[data-key="w3"]').click();
   const main = await loaded(frame);
   await expect(nav).toBeHidden();
-  await expect(main.getByText("3 of 10")).toBeVisible();
+  await expect(main.getByText("3 of 7")).toBeVisible(); // of what waits on every desk
   await main.getByRole("button", { name: "Next card" }).click();
-  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w6.title!);
+  await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w7.title!);
   await main.getByRole("button", { name: "Back to the cards" }).click();
   await expect(nav).toBeVisible();
 });
 
-test("the session button sits in the card's top bar, and opens the session in place of the desk", async ({ page }) => {
+test("the card's session button opens the session in place of the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
-  await main.locator("[data-card-bar]").getByRole("button", { name: "Open session" }).click();
+  await main.getByRole("button", { name: "Open session" }).click();
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
   expect(await opened(page, true)).toEqual([]);
 });

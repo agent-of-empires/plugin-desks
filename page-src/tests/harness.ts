@@ -37,8 +37,10 @@ export type Opts = {
   data?: { payload: Payload; full: Record<string, Item> };
   /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split */
   extra?: Record<string, unknown>;
-  /** the desk the worker shows; default "build" */
-  desk?: string;
+  /** the desk the page is opened on, as a link to it does; null: none, so the overview; default "build" */
+  desk?: string | null;
+  /** aoe draws the page's tabs in its own header */
+  headerTabs?: boolean;
   /** every desk there is; default DESK_META */
   meta?: { id: string; title: string; icon: string }[];
   /** more of the harness's desks: state, fit */
@@ -83,15 +85,16 @@ export async function open(page: Page, o: Opts = {}) {
   }
   const data = o.data ?? { payload: payloadFor(o.payload || "desk"), full: structuredClone(FULL) };
   const meta = o.meta ?? DESK_META;
-  const link = !o.link || o.link.includes(".") || meta.some((x) => x.id === o.link) ? (o.link ?? null) : `build.${o.link}`;
+  const desk = o.desk === undefined ? (meta.length ? "build" : null) : o.desk;
+  const link = !o.link ? desk : o.link.includes(".") || meta.some((x) => x.id === o.link) ? o.link : `build.${o.link}`;
   const harness = {
     media: MEDIA,
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
-    desks: { meta, on: o.on ?? ["build", "review"], held: o.held, open: o.desk ?? "build", ...o.desks },
+    desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {
@@ -99,7 +102,7 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  const h1 = meta.find((x) => x.id === (link ? link.split(".")[0] : harness.desks.open))?.title ?? "Desks";
+  const h1 = link && link !== "manage" ? meta.find((x) => x.id === link.split(".")[0])!.title : link ? "Manage desks" : meta.length > 1 ? "All desks" : (meta[0]?.title ?? "Manage desks");
   await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }
@@ -129,6 +132,12 @@ export const opened = (page: Page, tab = false) =>
         .map((a) => a.openSession),
     tab,
   );
+
+/** The open desk's menu, under its status at the top of the cards. */
+export async function menu(frame: FrameLocator) {
+  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  return frame.getByRole("dialog", { name: "Desk status" });
+}
 
 export const card = (frame: FrameLocator) => frame.getByRole("main", { name: "Card" });
 

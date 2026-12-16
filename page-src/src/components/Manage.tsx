@@ -1,8 +1,9 @@
-// All the desks: the choice on a new install, and later where one is added, removed or brought back.
+// Manage desks: the choice on a new install, and later where one is added, removed or brought back.
 import clsx from "clsx";
+import { ChevronLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ALL, arr } from "../model";
-import type { AllDesksBody, DeskRow } from "../types";
+import { arr, MANAGE } from "../model";
+import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
@@ -31,9 +32,9 @@ function left([cards, sessions]: [number, number]) {
   ].join(" ");
 }
 
-function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: AllDesksBody }) {
+function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
   const [ask, setAsk] = useState(false);
-  const inert = d.ro || !d.s.connected || !!d.s.busy.all;
+  const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE];
   return (
     <li data-desk={r.id}>
       <div className={ROW}>
@@ -69,13 +70,13 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: AllDesksBody }) {
   );
 }
 
-function Add({ d, all, first }: { d: Desk; all: AllDesksBody; first: boolean }) {
+function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
   const starters = arr(all.starters);
   // both are offered ticked on a new install; later nothing is added that was not asked for
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const on = (id: string) => picked[id] ?? first;
   const chosen = starters.filter((x) => on(x.id)).map((x) => x.id);
-  const busy = d.s.busy.all?.action === "desk.add";
+  const busy = d.s.busy[MANAGE]?.action === "desk.add";
   return (
     <>
       {starters.map((x) => (
@@ -109,7 +110,7 @@ function Add({ d, all, first }: { d: Desk; all: AllDesksBody; first: boolean }) 
       <Button
         main
         pending={busy ? "sending" : false}
-        disabled={d.ro || !d.s.connected || !chosen.length || (!!d.s.busy.all && !busy)}
+        disabled={d.ro || !d.s.connected || !chosen.length || (!!d.s.busy[MANAGE] && !busy)}
         onClick={() => void d.changeDesks("desk.add", { starters: chosen })}
       >
         {chosen.length > 1 ? `Start ${chosen.length} desks` : "Start the desk"}
@@ -126,7 +127,7 @@ const day = (at: string) =>
     year: "numeric",
   });
 
-function Removed({ d, all }: { d: Desk; all: AllDesksBody }) {
+function Removed({ d, all }: { d: Desk; all: ManageBody }) {
   const there = new Set(arr(d.s.desks?.rows).map((r) => r.id));
   return (
     <Section title="Removed">
@@ -138,7 +139,7 @@ function Removed({ d, all }: { d: Desk; all: AllDesksBody }) {
             <span className="text-xs text-text-secondary">{day(r.at)}</span>
             <Button
               small
-              disabled={d.ro || !d.s.connected || !!d.s.busy.all || there.has(r.id)}
+              disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || there.has(r.id)}
               title={there.has(r.id) ? `Remove the ${r.title} that is there first` : undefined}
               aria-label={`Bring back the ${r.title}`}
               onClick={() => void d.changeDesks("desk.restore", { folder: r.folder })}
@@ -157,14 +158,14 @@ function Removed({ d, all }: { d: Desk; all: AllDesksBody }) {
   );
 }
 
-export function AllDesks({ d, className }: { d: Desk; className?: string }) {
-  const { all, desks } = d.s;
+export function Manage({ d, className }: { d: Desk; className?: string }) {
+  const { manage: all, desks } = d.s;
   const first = !desks?.total;
-  const msg = d.s.msgs.all || all?.msg;
+  const msg = d.s.msgs[MANAGE] || all?.msg;
   return (
     <main
-      aria-label="All desks"
-      data-desk={ALL}
+      aria-label="Manage desks"
+      data-desk={MANAGE}
       className={clsx(
         "card-shadow scroll-box min-h-0 min-w-0 flex-1 rounded-xl border border-surface-700 bg-surface-900 text-[13px] text-text-secondary",
         className,
@@ -174,7 +175,13 @@ export function AllDesks({ d, className }: { d: Desk; className?: string }) {
         <Note className="p-5">Loading…</Note>
       ) : (
         <div className="mx-auto max-w-2xl space-y-6 px-5 py-6 max-sm:px-3 max-sm:py-4">
-          <header className="grid gap-1">
+          <header className="grid justify-items-start gap-1">
+            {desks?.total === 1 && (
+              <Button small className="mb-2" disabled={d.ro && !d.s.bodies[desks.rows[0].id]} onClick={() => d.openDesk(desks.rows[0].id)}>
+                <ChevronLeft size={15} aria-hidden />
+                {desks.rows[0].title}
+              </Button>
+            )}
             <h2 className="m-0 text-base font-semibold text-text-primary">{first ? "Choose your desks" : "Manage desks"}</h2>
             <p className="m-0 max-w-prose">
               A desk is one job with an orchestrator of its own: it starts sessions, follows them, and brings you a card when it needs

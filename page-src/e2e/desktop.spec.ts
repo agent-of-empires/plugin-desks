@@ -5,14 +5,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { definition, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes } from "./rig";
+import { definition, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
 
-/** Open the item from the list: after an answer the page moves on to the next card. */
+/** Open the item from the list: after an answer the page moves on to the next card, or to All. */
 const openItem = async (frame: FrameLocator) => {
-  await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${KEY}"]`).click();
+  await (await toCards(frame)).locator(`[data-key="${KEY}"]`).click();
   await expect(frame.getByRole("main", { name: "Card" }).locator("article")).toBeVisible();
 };
 
@@ -45,8 +45,8 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const { frame, errors } = await openDesk(page);
   // an install from before has both desks and is not asked to choose
   const tabs = frame.getByRole("tablist", { name: "Desks" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Build desk", "Review desk"]);
-  await expect(tabs.nth(1)).toHaveAccessibleName("Review desk, Off");
+  await expect(tabs).toHaveText(["All", "Build desk", "Review desk"]);
+  await expect(tabs.nth(2)).toHaveAccessibleName("Review desk, Off");
 
   // the list has no desk-wide conversation: new work is asked in the orchestrator's session; it
   // answers on the item's feed and asks on a card
@@ -88,7 +88,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const tab = await popup;
   await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
   await tab.close();
-  await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="home"]').click();
+  await frame.getByRole("tab", { name: /^All desks/ }).click();
   await expect(pane).toHaveText("Build orchestrator");
   await openItem(frame);
   await shot(page, "desktop-2-split");
@@ -142,9 +142,12 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(done.history?.[3].reports?.map((r) => r.text)).toEqual(["Merged PR #101."]);
   await expect.poll(() => hostSessions().some((s) => s.id === sid), { timeout: 90_000 }).toBe(false);
   await expect.poll(() => sid in store().sessions, { timeout: 30_000 }).toBe(false);
-  // Home lists it under Ended lately
-  await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="home"]`).click();
-  await expect(frame.getByRole("region", { name: "Ended lately" })).toContainText("Fix #7");
+  // the list keeps it under Done, and nothing waits on any desk
+  const ended = (await toCards(frame)).getByRole("region", { name: "Done" });
+  await ended.getByRole("button", { name: /Done/ }).first().click();
+  await expect(ended).toContainText("Fix #7");
+  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await expect(frame.getByRole("main", { name: "All desks" })).toContainText("Nothing needs you");
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
 });

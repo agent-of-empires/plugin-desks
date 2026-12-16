@@ -290,15 +290,20 @@ export interface PayloadCtx {
   msgAt?: Record<string, number>;
 }
 
-/** What a desk's tab says. */
+/** What a desk's tab and its row on the overview say. */
 export interface DeskRow {
   id: string;
   title: string;
   icon?: string;
   /** cards that need the maintainer */
   need?: number;
-  /** held: it could not start. stopped, waits: its orchestrator stopped, or shows a prompt */
-  state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits";
+  /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
+  state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
+  /** why it stopped or could not start */
+  why?: string;
+  /** how many items are in progress, and the title of the first */
+  way?: number;
+  first?: string;
 }
 
 /** Every desk, or the part of them from `from` on that fits the page. */
@@ -307,21 +312,49 @@ export interface DeskList {
   from: number;
   total: number;
   /** cards that need the maintainer, across every desk */
+  cards: number;
+  /** and what waits in all, with the desks that stopped or are not set up */
   need: number;
+}
+
+/** A card that waits for the maintainer, in a line. */
+export interface WaitingCard {
+  desk: string;
+  key: string;
+  title?: string;
+  num?: number;
+  repo?: string;
+  /** since when */
+  at?: string;
+  /** what it asks */
+  ask?: string;
+}
+
+/** A tab, as aoe's header takes it (the `header.tabs` request). */
+export interface Tab {
+  id: string;
+  title: string;
+  icon?: string;
+  count?: number;
+  /** a small icon after the count */
+  mark?: { icon: string; tone: "muted" | "warning" };
+  /** the tooltip and accessible name */
+  label?: string;
+  iconOnly?: boolean;
 }
 
 /** The page's entry: what every open page reads, whichever desk it shows. */
 export interface Frame {
   v?: number;
   desks?: DeskList;
+  /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
+  waiting?: WaitingCard[];
   /** the desks the open pages show, the last one opened first */
   viewed?: string[];
   /** the token of a page's click, and the desk it led to */
   acks?: Record<string, string>;
-  /** the desk a page starts on, by its screen */
-  first?: { phone?: string; wide?: string };
-  /** by desk (and "desks", the page on all of them): those shown, and the others while they fit */
-  bodies?: Record<string, Payload | DeskOffBody | AllDesksBody>;
+  /** by desk (and "manage", Manage desks): those shown, and the others while they fit */
+  bodies?: Record<string, Payload | DeskOffBody | ManageBody>;
 }
 
 export interface Payload {
@@ -372,6 +405,8 @@ export interface Context {
   pageId?: string | null;
   /** "<desk>" or "<desk>.<item>" */
   link: string | null;
+  /** aoe draws the page's tabs in its own header (`header.tabs`) */
+  headerTabs?: boolean;
 }
 
 /** The page on a desk that is off or held back: no payload. */
@@ -390,10 +425,10 @@ export interface DeskOffBody  {
   msgAt?: number;
 }
 
-/** The page on all the desks, where they are chosen, added and removed; also what there is with no desk. */
-export interface AllDesksBody {
+/** Manage desks, where they are chosen, added and removed; also what there is with no desk. */
+export interface ManageBody {
   v?: number;
-  all: true;
+  manage: true;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */

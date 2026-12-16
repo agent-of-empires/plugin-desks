@@ -3,12 +3,12 @@
 // above the card. harness/host.html stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, loaded, open, opened, pageFrame } from "./harness";
+import { actions, card, DESK_META, loaded, open, opened, pageFrame } from "./harness";
 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
 const pane = (page: Page) => page.getByRole("region", { name: "Session pane" }).locator("b");
-const orchButton = (f: FrameLocator) => f.getByRole("button", { name: "Open orchestrator" });
+const orchButton = (f: FrameLocator) => card(f).getByRole("button", { name: "Open orchestrator" });
 const row = (f: FrameLocator, key: string) => nav(f).locator(`[data-key="${key}"]`);
 
 /** The worker's next push, with the desk's orchestrator session replaced. */
@@ -28,7 +28,7 @@ for (const side of ["below", "beside"] as const) {
     await orchButton(frame).click();
     await expect(pane(page)).toHaveText(ORCH);
     await expect(orchButton(frame)).toHaveCount(0);
-    for (const k of ["w2", "w3", "home", "w1"]) await row(frame, k).click();
+    for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
     await (await loaded(frame)).getByRole("button", { name: "Open session" }).click();
     await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
     await expect(pane(page)).toHaveText(ORCH);
@@ -90,9 +90,6 @@ for (const width of [500, 600, 700])
     expect(rail.width).toBeGreaterThan(width - 30);
     await frame.getByRole("button", { name: "Show the card list" }).click();
     await expect(nav(frame)).toBeVisible();
-    await row(frame, "home").click();
-    await expect(frame.getByRole("main", { name: "Desk home" })).toBeVisible();
-    await expect(nav(frame)).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -120,7 +117,7 @@ for (const [name, width, side] of [["beside, wide", 1760, "beside"], ["stacked",
   test(`${name}: This card or Anything else stays in view over the scrolled card, and resets on another card`, async ({ page }) => {
     const { frame, errors } = await open(page, { link: "w1", width, height: 1000, extra: { split: { on: true, side, width: 640 } } });
     const main = await loaded(frame);
-    const about = main.getByRole("radiogroup", { name: "When you type to the orchestrator, you mean" });
+    const about = main.getByRole("radiogroup", { name: "To the orchestrator, “this” is" });
     await main.getByRole("region", { name: "Updates" }).scrollIntoViewIfNeeded();
     await expect(about).toBeInViewport({ ratio: 1 });
     // one row
@@ -138,8 +135,23 @@ for (const [name, width, side] of [["beside, wide", 1760, "beside"], ["stacked",
   });
 }
 
+test("another desk's tab leaves the pane as it is, with a button to show its own orchestrator", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1", height: 1000, extra: { split: { on: true, side: "below" } } });
+  await loaded(frame);
+  await expect(pane(page)).toHaveText(ORCH);
+  await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: { review: { payload: { orch: object } } } }).__HARNESS.review.payload.orch, { session: "orch-r" }));
+  await page.waitForTimeout(3300); // past a poll
+  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  const show = card(frame).getByRole("button", { name: "Show the Review orchestrator" });
+  await expect(show).toBeVisible();
+  await expect(pane(page)).toHaveText(ORCH);
+  await show.click();
+  await expect(pane(page)).toHaveText("orch-r");
+  await expect(show).toHaveCount(0);
+});
+
 test("Home tells the worker no card is open", async ({ page }) => {
-  const { frame } = await open(page, { link: "w2" });
+  const { frame } = await open(page, { link: "w2", meta: DESK_META.slice(0, 1), on: ["build"] });
   await loaded(frame);
   await row(frame, "home").click();
   await expect.poll(async () => (await actions(page, "focus")).at(-1)).toEqual({ key: null });

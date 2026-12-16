@@ -2,7 +2,7 @@
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, RULES_NOW, RULES_VERSIONS, changedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, open, opened } from "./harness";
+import { actions, card, loaded, menu, open, opened } from "./harness";
 
 const shot = (page: Page, name: string) =>
   process.env.SCREENSHOTS ? page.screenshot({ path: `../screenshots/${name}.png` }) : undefined;
@@ -93,7 +93,7 @@ test("set up: the orchestrator's session opens from the home", async ({ page }) 
 
 test("Pause and Resume", async ({ page }) => {
   const { frame } = await open(page);
-  const bar = frame.getByRole("toolbar", { name: "Desk controls" });
+  const bar = (await menu(frame)).getByRole("toolbar", { name: "Desk controls" });
   await bar.getByRole("button", { name: "Pause", exact: true }).click();
   // busy until the push shows it paused
   await expect(bar.getByRole("button", { name: "Resume", exact: true })).not.toHaveAttribute("aria-busy", "true");
@@ -145,7 +145,7 @@ test("Instructions: the text, History with a version's change, Restore", async (
   await view.getByRole("button", { name: "Change with the orchestrator" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
   // back to the cards
-  await frame.getByRole("button", { name: "Instructions" }).click();
+  await frame.getByRole("button", { name: "Back to the cards" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
 });
 

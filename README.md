@@ -28,18 +28,25 @@ or post anything only after your answer. You change those lines like any other.
 the Build desk, the Review desk or both. An install from before this choice keeps both desks, on or off as they were, and is not asked.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
-Search, and in the command palette). The desks are tabs in its top bar, each with how many of its cards need you and an icon when it is
-off, paused, stopped or not set up. When the names don't fit, the other desks are icons, and the ones left over are
-behind **+N**. The icon after the tabs is **Manage desks**, where desks are added, removed and brought back. On a
-phone it is behind the status button, with Pause, Instructions and Open orchestrator. Two windows can show two
-desks at once. Each desk keeps its open card, its scroll position and the text you did not send while you are on
-another. A new window starts on the desk last opened on such a screen (a phone, or a wider one).
+Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
+waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and
+the next one opens, whatever desk it is from, with **Undo** for the last. On a phone the bar under the card leads back, and
+to the previous and the next card.
+
+The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
+up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. The icon after the tabs
+is **Manage desks**, where desks are added, removed and brought back. An aoe that takes a page's tabs shows them in its own
+header. With one desk there are no tabs: its page is the overview.
+
+The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions, Fresh
+orchestrator, Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
+while you are on another. Two windows can show two desks at once.
+
 The dashboard overview's *Desks* section counts what needs you across the desks that are on,
 with a row per desk opening it, lists the top three with their desk, and pauses or
 resumes every orchestrator at once.
 
-**On and off.** **Turn off** is in the desk status details at
-the top of the page, with a confirm step. A desk that is off starts no orchestrator and no
+**On and off.** **Turn off** is in the desk's menu, under its status, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
 session and data stay for when it is on again. The choice is kept in the desk's `definition.json`,
 next to its `desk.json`. An update from a version with the switches *Build desk on* and *Review
@@ -72,22 +79,22 @@ flowchart LR
   W -- cards, feeds --> P
 ```
 
-**Talk to the orchestrator.** Type to it in its own session (Open orchestrator at the top of the
-page): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
+**Talk to the orchestrator.** Type to it in its own session (Open orchestrator above the
+card): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
 desk's state), so "this one" works. Asking about something else? Set the switch above the card
 from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
-it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
+it goes back to *This card* when you open another. A phone has no switch, and its button is **Ask**, under the card. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
 **Split view.** On a wide screen, turn on aoe's *Split view* in the page's header: Open
 orchestrator then shows its session in a pane next to the cards, and the pane keeps it whichever
-card you pick. With an aoe that tells the page Split view is on, the orchestrator opens there by
+card you pick. On another desk it stays too, until you click *Show the Review orchestrator*. With an aoe that tells the page Split view is on, the orchestrator opens there by
 itself; close it and it stays closed. A card's *Open session* opens the work session in a new
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
 cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
 
 **The card list.** On a desktop, drag the list's right edge to resize it, or hide it with the
-button beside Home (or `[`); each desk remembers its width and whether it is hidden. When the page is
+button beside the status (or `[`); each desk remembers its width and whether it is hidden. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 
 **Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose
@@ -237,7 +244,7 @@ listings, long files in parts) and to read the brief once.
 - **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
   session gets the whole brief.
-- **Fresh orchestrator** (in the desk status details, with a confirm step): the desk asks the
+- **Fresh orchestrator** (in the desk's menu, with a confirm step): the desk asks the
   orchestrator to finish its step and save its memory, and waits for `build.orch.handover` (or
   5 minutes). Then it archives the session and starts a new one with the full brief and that
   memory; the status shows *Handing over*, then *Starting*. Archiving or removing the session

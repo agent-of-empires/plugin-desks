@@ -1,5 +1,5 @@
 // One page for every desk: a link opens it on its desk, a desk that is
-// off says so with Turn on, and Turn off is in the desk status details. SCREENSHOTS=1 writes pictures
+// off says so with Turn on, and Turn off is in the menu under the desk's status. SCREENSHOTS=1 writes pictures
 // to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -55,7 +55,7 @@ test("phone: a desk that is off fits the screen", async ({ page }) => {
 });
 
 for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", ...PHONE }]) {
-  test(`${size.name}: Turn off is in the desk status details and asks first`, async ({ page }) => {
+  test(`${size.name}: Turn off is in the menu under the status and asks first`, async ({ page }) => {
     const { frame, errors } = await open(page, { width: size.width, height: size.height });
     await expect(frame.getByRole("button", { name: "Turn off" })).toHaveCount(0);
     await frame.getByRole("button", { name: /Desk status/ }).click();

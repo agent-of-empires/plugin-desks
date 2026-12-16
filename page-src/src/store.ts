@@ -7,7 +7,10 @@ import {
   draftKey,
   fullOf,
   initialState,
+  ALL,
+  headerTabs,
   INSTRUCTIONS,
+  MANAGE,
   PAGE_ID,
   pageEntries,
   reducer,
@@ -33,16 +36,18 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
-  /** show another desk */
+  /** show another desk, the overview (ALL) or Manage desks (MANAGE); the open one starts over at its first card */
   openDesk(id: string): void;
   /** the list of desks from this one on, when not all of them fit */
   listDesks(from: number): void;
-  /** a click on the page on all the desks: the worker shows what it led to, or says why not */
+  /** a click on Manage desks: the worker shows what it led to, or says why not */
   changeDesks(method: string, params: Record<string, unknown>, desk?: string): Promise<void>;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
+  /** the same from the toast, for the answer sent last: its card opens again */
+  undoSent(): Promise<void>;
   /** open a session: in the split pane when Split view is on, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -73,8 +78,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let state = initialState;
   // the last focus sent: a key (with " aside"), "" for none (Home), null before the first
   let focusSent: string | null = null;
-  // the orchestrator session the split pane shows or was last given
-  let inPane = "";
+  // each desk's orchestrator session the split pane shows or was last given
+  const given = new Map<string, string>();
   // the instructions version History shows, sent with the instructions focus
   let version: number | null = null;
   // and whether the text it replaced is shown in place of the one in use
@@ -155,9 +160,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // or had no room for it. Two desks too large for one entry take turns that way. A hidden page does not ask.
   const syncDesk = () => {
     const { desk, viewed, bodies, busy } = state;
-    if (!desk || !state.connected || isReadOnly(state)) return;
+    if (!desk || desk === ALL || !state.connected || isReadOnly(state)) return; // every page gets the overview
     const sent = viewed.includes(desk) && !!bodies[desk];
-    if (told.desk === desk && (sent || !state.desks || busy.all || document.hidden || Date.now() - told.at < ASK_MS)) return;
+    if (told.desk === desk && (sent || !state.desks || busy[MANAGE] || document.hidden || Date.now() - told.at < ASK_MS)) return;
     tell();
   };
   const token = () => {
@@ -169,7 +174,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const { desk } = state;
     told = { desk, at: Date.now() };
     const by = token();
-    act("desk.open", { by, screen: isPhone() ? "phone" : "wide" }).then(
+    act("desk.open", { by }).then(
       async () => {
         for (const wait of CATCH_UP) {
           if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -184,19 +189,33 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
 
   // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
-  // failed session) takes the pane over from the last, and with Split view on an empty pane is
-  // filled once per session, so one the maintainer closes stays closed. An aoe that does not say
-  // whether Split view is on gets no call for an empty pane: with it off, that leaves the desk.
+  // failed session) takes the pane over from the desk's last; going to another desk leaves the pane as
+  // it is. With Split view on an empty pane is filled once per session, so one the maintainer closes
+  // stays closed. An aoe that does not say whether Split view is on gets no call for an empty pane: with
+  // it off, that leaves the desk.
   const syncPane = () => {
     const orch = state.payload?.orch?.session;
+    const { desk } = state;
     const { session, on } = state.pane;
-    if (on === false) inPane = "";
+    if (on === false) given.clear();
     if (!orch || on === false) return;
-    if (session === orch) inPane = orch;
-    else if (session ? session === inPane : on && inPane !== orch) {
-      inPane = orch;
+    const last = given.get(desk);
+    if (session === orch) given.set(desk, orch);
+    else if (session ? session === last : on && last !== orch) {
+      given.set(desk, orch);
       openSession(orch);
     }
+  };
+
+  // aoe's header draws the tabs where it can; one that refuses them leaves them to the page
+  let tabsSent = "";
+  const syncTabs = () => {
+    if (!state.ctx.headerTabs || !state.desks) return;
+    const tabs = headerTabs(state);
+    const now = JSON.stringify(tabs);
+    if (now === tabsSent) return;
+    tabsSent = now;
+    bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
   };
 
   // a page action of this desk: the worker routes it by `desk`
@@ -211,13 +230,14 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     syncDesk();
     syncFocus();
     syncPane();
+    syncTabs();
   };
 
   const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
       const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
-      dispatch({ type: "entry", body: await unpacked(entry), err: entry ? "" : NOT_PUBLISHED, now: Date.now(), phone: isPhone() });
+      dispatch({ type: "entry", body: await unpacked(entry), err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
@@ -259,6 +279,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     follow(key, () => state.desk !== desk || !state.busy[key]);
   };
 
+  const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
+
   const openSession = (id: string, newTab?: boolean) => {
     // the failure shows beside the button that was clicked (OpenSession), for a while
     const key = `open:${id}`;
@@ -284,8 +306,16 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       let stopped = false;
       let timer: ReturnType<typeof setInterval> | undefined;
       const off = bridge.subscribe((event, data) => {
-        if (event === "context") dispatch({ type: "context", ctx: (data || {}) as Partial<Context> });
-        else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
+        if (event === "context") {
+          tabsSent = "";
+          dispatch({ type: "context", ctx: (data || {}) as Partial<Context> });
+        } else if (event === "tab") {
+          // the header marked the pick already: what the page shows then has the last word
+          tabsSent = "";
+          const { id } = (data || {}) as { id?: string };
+          if (id) openDesk(id);
+          syncTabs();
+        } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
           const x = (data || {}) as { sessionId?: string | null; splitView?: boolean };
           dispatch({ type: "selection", pane: { session: x.sessionId ?? null, on: x.splitView } });
@@ -311,14 +341,12 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         clearInterval(timer);
       };
     },
-    openDesk(id) {
-      dispatch({ type: "desk", id });
-    },
+    openDesk,
     listDesks(from) {
       act("desk.list", { from }).then(poll, () => {});
     },
     async changeDesks(method, params, desk) {
-      const key = "all";
+      const key = MANAGE;
       if (state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: method } });
@@ -346,6 +374,13 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       await send(key, "undo", { key }, "undo");
+    },
+    async undoSent() {
+      const { sent } = state;
+      if (!sent || isReadOnly(state)) return;
+      dispatch({ type: "sent", sent: null });
+      dispatch({ type: "card", desk: sent.desk, key: sent.key, fromAll: state.fromAll });
+      await send(sent.key, "undo", { key: sent.key }, "undo");
     },
     async retryOrch() {
       const key = "retry";

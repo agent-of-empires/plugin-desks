@@ -68,6 +68,11 @@ const setup = async (payload: Payload, ctx?: Record<string, unknown>) => {
   return { ...f, store, user: userEvent.setup() };
 };
 
+/** The desk's menu, under its status at the top of the cards. */
+const menu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole("button", { name: /^Desk status/ }));
+  return within(screen.getByRole("dialog", { name: "Desk status" }));
+};
 const row = (key: string) => screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === key)!;
 /** Open an item's card in full. */
 const openCard = async (key: string, p = deskPayload(), ctx?: Record<string, unknown>) => {
@@ -191,7 +196,7 @@ describe("the desk", () => {
 
   it("Instructions: the text, History and Restore", async () => {
     const t = await setup(deskPayload());
-    await t.user.click(screen.getByRole("button", { name: "Instructions" }));
+    await t.user.click((await menu(t.user)).getByRole("button", { name: "Instructions" }));
     expect(sent(t.calls, "focus")).toContainEqual({ key: "instructions", version: null });
     await act(() => t.store.poll());
     const ins = within(screen.getByRole("main", { name: "Instructions" }));
@@ -199,6 +204,8 @@ describe("the desk", () => {
     await t.user.click(ins.getByRole("button", { name: "History" }));
     await t.user.click(ins.getByText("First draft"));
     expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "instructions", version: 2 });
+    await t.user.click(ins.getByRole("button", { name: "Back to the cards" }));
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
   });
 
   it("a change to the instructions: the notice opens it, and is not offered read-only", async () => {
@@ -217,7 +224,7 @@ describe("the desk", () => {
 
   it("Pause sends desk.pause; folds send folds.set", async () => {
     const t = await setup(deskPayload());
-    await t.user.click(screen.getByRole("button", { name: "Pause" }));
+    await t.user.click((await menu(t.user)).getByRole("button", { name: "Pause" }));
     expect(sent(t.calls, "desk.pause")).toEqual([{ paused: true }]);
     await t.user.click(within(screen.getByRole("region", { name: "Done" })).getByRole("button", { name: /Done/ }));
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { done: false } }]);
@@ -566,7 +573,8 @@ describe("the card", () => {
 
 describe("Split view", () => {
   const openedBy = (calls: Call[]) => calls.filter((c) => c.method === "openSession").map((c) => c.params);
-  const orchButton = () => screen.queryByRole("button", { name: "Open orchestrator" });
+  /** the one in the strip over the card; a phone's is under it */
+  const orchButton = () => screen.queryAllByRole("button", { name: /^(Open|Show the Build) orchestrator$/ }).find((b) => !b.closest("[data-card-bar]")) ?? null;
   const desk = async () => {
     const p = deskPayload();
     const t = await setup(p);
@@ -592,6 +600,7 @@ describe("Split view", () => {
     for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
     expect(openedBy(t.calls)).toHaveLength(1);
     await t.pane(null);
+    await t.user.click(row("w1"));
     expect(orchButton()).toBeTruthy();
   });
 
@@ -634,16 +643,17 @@ describe("Split view", () => {
     await t.pane("sess-w1", true);
     await t.orch("orch-9");
     expect(openedBy(t.calls)).toEqual([]);
+    expect(orchButton()!.textContent).toBe("Show the Build orchestrator");
   });
 
-  it("a card's Open session asks for a browser tab; the phone bar's opens in place", async () => {
+  it("a card's Open session asks for a browser tab; the phone bar's Ask opens the orchestrator in place", async () => {
     const t = await openCard("w1");
     const head = main().getByRole("article").querySelector("header")!;
     await t.user.click(within(head).getByRole("button", { name: "Open session" }));
     expect(openedBy(t.calls)).toEqual([{ id: "sess-w1", newTab: true }]);
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
-    await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
-    expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
+    await t.user.click(within(bar).getByRole("button", { name: "Open orchestrator" }));
+    expect(openedBy(t.calls).at(-1)).toEqual({ id: "orch-2" });
   });
 
   it("unsent text: the banner says it in full, with a way there while the pane does not show it", async () => {
@@ -727,7 +737,7 @@ describe("what the orchestrator reads as open", () => {
 });
 
 /** A dashboard with two desks on the one page: `on` says which are on, and desk.set changes it; `desk` is the one
- *  a page starts on. `gone`: the desks the worker has no room for. */
+ *  the page is opened on. `gone`: the desks the worker has no room for. */
 function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
@@ -765,7 +775,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
       return null as T;
     },
     subscribe(l) {
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link ?? null });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link ?? o.desk ?? "build" });
       return () => {};
     },
   };
@@ -782,7 +792,7 @@ describe("one page for every desk", () => {
     const t = twoDesks({ link: "review.acme~widgets~m19" });
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(await main().findByText(REVIEW_FULL[RM].title!)).toBeTruthy();
-    expect(actionsOf(t.calls, "desk.open")).toEqual([{ desk: "review", by: expect.stringMatching(/\.1$/), screen: "wide" }]);
+    expect(actionsOf(t.calls, "desk.open")).toEqual([{ desk: "review", by: expect.stringMatching(/\.1$/) }]);
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: RM, desk: "review" });
     expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
@@ -811,8 +821,9 @@ describe("one page for every desk", () => {
     expect(document.activeElement).toBe(tab(/Review desk/));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Review desk");
     await t.user.keyboard("{ArrowRight}"); // around
-    expect(document.activeElement).toBe(tab(/Build desk/));
-    await t.user.keyboard("{End}{Home}");
+    expect(document.activeElement).toBe(tab(/All desks/));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
+    await t.user.keyboard("{End}{Home}{ArrowRight}");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
     expect(t.store.get().cur).toBe("w1");
     expect([tab(/Build desk/).tabIndex, tab(/Review desk/).tabIndex]).toEqual([0, -1]);

@@ -3,7 +3,7 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronRight, File as FileIcon, Image as ImageIcon, Undo2, Video } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   answerOf,
   answerParams,
@@ -14,7 +14,9 @@ import {
   choose,
   CUT_MSG,
   cutAtLine,
+  deskTitle,
   draftKey,
+  manyDesks,
   mediaName,
   mediaOf,
   msgOf,
@@ -37,10 +39,11 @@ import {
 import type { CardReply, FormQuestion, HistoryRecord, Item, MediaItem } from "../types";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { lift } from "../usePhone";
+import { lift, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
+import { DeskIcon } from "./Tabs";
 import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
 import { Updates } from "./Updates";
 
@@ -49,6 +52,8 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const ref = refOf(s);
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
   const st = s.state || "open";
+  const phone = usePhone();
+  const many = manyDesks(d.s);
   return (
     <header>
       <h3 className="m-0 text-[15px] leading-snug font-semibold text-balance text-text-primary select-text">
@@ -63,6 +68,12 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
         <span>{titleOf(s)}</span>
       </h3>
       <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-secondary">
+        {many && (
+          <span data-desk-mark className="inline-flex items-center gap-1">
+            <DeskIcon name={d.s.payload?.desk?.icon} size={13} />
+            {deskTitle(d.s.payload)} ·
+          </span>
+        )}
         {stage && (
           <span data-stage className="font-medium text-text-primary">
             {stage}
@@ -77,8 +88,8 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
         {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
         {s.author && <span data-author>· {s.author}</span>}
         {s.session && !s.sessionGone && (
-          // on a phone the session button sits in the card's top bar (App Back) and opens it in place
-          <OpenSession d={d} id={s.session} newTab className="ml-1.5 phone:hidden">
+          // a phone has no room for tabs: there it opens in place of the page
+          <OpenSession d={d} id={s.session} newTab={!phone} className="ml-1.5">
             Open session
           </OpenSession>
         )}
@@ -673,40 +684,48 @@ function History({ d, c }: { d: Desk; c: Item }) {
  *  seen while typing in the split pane. It sends nothing to the orchestrator. Not on a phone, where
  *  the orchestrator covers the desk and the card's bar has no room for it. */
 function About({ d }: { d: Desk }) {
-  if (!d.s.payload?.orch?.session) return null;
+  const orch = d.s.payload?.orch?.session;
+  if (!orch) return null;
   const aside = d.s.aside === d.sel.key;
+  const { session } = d.s.pane;
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby="about-label"
-      data-about-switch
-      title="Sends nothing. It sets what the orchestrator takes “this” to mean, until you open another card."
-      className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden"
-    >
-      <span id="about-label">When you type to the orchestrator, you mean</span>
-      <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
-        {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
-          <label
-            key={label}
-            className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
-          >
-            <input
-              type="radio"
-              name="about"
-              className="sr-only"
-              checked={aside === on}
-              disabled={d.ro}
-              onChange={() => d.dispatch({ type: "aside", on })}
-            />
-            {label}
-          </label>
-        ))}
-      </span>
+    <div className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden">
+      <div
+        role="radiogroup"
+        aria-labelledby="about-label"
+        data-about-switch
+        title="Sends nothing. It sets what the orchestrator takes “this” to mean when you type to it, until you open another card."
+        className="mr-auto flex flex-wrap items-center gap-x-2.5 gap-y-1"
+      >
+        <span id="about-label">To the orchestrator, “this” is</span>
+        <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
+          {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
+            <label
+              key={label}
+              className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
+            >
+              <input
+                type="radio"
+                name="about"
+                className="sr-only"
+                checked={aside === on}
+                disabled={d.ro}
+                onChange={() => d.dispatch({ type: "aside", on })}
+              />
+              {label}
+            </label>
+          ))}
+        </span>
+      </div>
+      <OpenSession d={d} id={orch}>
+        {/* the split pane shows another session, such as another desk's orchestrator */}
+        {session ? `Show the ${deskTitle(d.s.payload).replace(/ desk$/, "")} orchestrator` : "Open orchestrator"}
+      </OpenSession>
     </div>
   );
 }
 
-export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
+export function CardView({ d, s }: { d: Desk; s: Item }) {
   const F = d.full(s.key);
   const c = F || s;
   const st = s.state || "open";
@@ -717,7 +736,6 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
   const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   return (
     <>
-      {top}
       <About d={d} />
       <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
         <article aria-label={`${refOf(s)} ${titleOf(s)}`}>

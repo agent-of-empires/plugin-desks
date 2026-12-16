@@ -1,10 +1,10 @@
-// The desks as tabs in the top bar: how many fit at each width, one click to each, and what a switch
-// keeps. SCREENSHOTS=1 writes pictures to ../screenshots.
+// The desks as tabs in the page's own bar: how many fit at each width, one click to each, and what a
+// switch keeps. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { deflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { RM, RP } from "../harness/fixtures";
-import { actions, card, loaded, open, pageFrame, SHOTS } from "./harness";
+import { actions, card, loaded, menu, open, pageFrame, SHOTS } from "./harness";
 
 const FITS = () => document.documentElement.scrollWidth <= window.innerWidth;
 const META = [
@@ -28,9 +28,9 @@ const desks = (n: number) => ({
   desks: { state: { releases: "setup", docs: "stopped", support: "paused" } },
 });
 const SIZES = [
-  { name: "phone", width: 390, height: 844, touch: true, least: 3 },
+  { name: "phone", width: 390, height: 844, touch: true, least: 2 },
   { name: "tablet", width: 768, height: 1024, touch: true, least: 5 },
-  { name: "desktop", width: 1440, height: 900, touch: false, least: 12 },
+  { name: "desktop", width: 1440, height: 900, touch: false, least: 11 },
 ];
 
 async function shot(page: Page, name: string) {
@@ -47,16 +47,15 @@ for (const size of SIZES)
     test(`${size.name}, ${n} desks: one row, every desk a click or two away, the rest behind +N`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...size, ...desks(n) });
       await title(frame, "Build desk");
-      const bar = frame.getByRole("region", { name: "Orchestrator" });
+      const bar = frame.locator("[data-tabs]");
       const high = (await bar.boundingBox())!.height;
       expect(high).toBeLessThanOrEqual(size.touch ? 60 : 44);
-      const shown = await tabs(frame).count();
+      const shown = (await tabs(frame).count()) - 1; // All is always there
       const more = frame.locator("[data-more]");
       if (shown < n) await expect(more).toHaveText(new RegExp(`^\\+${n - shown}`));
       else await expect(more).toHaveCount(0);
       expect(shown).toBeGreaterThanOrEqual(Math.min(n, size.least));
       await expect(frame.getByRole("tab", { selected: true })).toContainText("Build desk");
-      await expect(frame.getByRole("button", { name: /^Desk status/ })).toBeVisible();
       if (size.touch)
         for (const b of await bar.getByRole("tab").or(bar.getByRole("button")).all()) {
           const box = (await b.boundingBox())!;
@@ -67,9 +66,9 @@ for (const size of SIZES)
       if (shown < n) {
         await more.click();
         const dlg = frame.getByRole("dialog", { name: "More desks" });
-        await expect(dlg.getByRole("button")).toHaveCount(n - shown);
+        await expect(dlg.getByRole("listitem")).toHaveCount(n - shown);
         await shot(page, `tabs-${n}-${size.width}-more`);
-        await dlg.getByRole("button").last().click();
+        await dlg.getByRole("listitem").last().getByRole("button").click();
         await title(frame, META[n - 1].title);
         await expect(frame.getByRole("tab", { selected: true })).toContainText(META[n - 1].title); // it takes a tab's place
       }
@@ -85,13 +84,14 @@ for (const size of SIZES)
     await box.evaluate((el) => (el.scrollTop = 90));
     const at = await box.evaluate((el) => el.scrollTop);
     const t0 = Date.now();
-    await tabs(frame).nth(1).click();
+    await tabs(frame).nth(2).click();
     await expect(frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RP}"]`)).toBeVisible();
     expect(Date.now() - t0).toBeLessThan(1500); // the worker has not answered yet
-    await tabs(frame).nth(0).click();
+    await tabs(frame).nth(1).click();
+    if (size.name === "phone") await frame.locator('nav [data-key="w1"]').click(); // a tab opens the list there
     await expect(card(frame).getByPlaceholder("Your own answer").first()).toHaveValue("half a thought");
     expect(await card(frame).locator(".scroll-box").evaluate((el) => el.scrollTop)).toBe(at);
-    expect((await actions(page, "desk.open", "review")).map((a) => a.screen)).toEqual([size.name === "phone" ? "phone" : "wide"]);
+    expect(await actions(page, "desk.open", "review")).toHaveLength(1);
   });
 
 test("another window on another desk changes nothing here", async ({ page }) => {
@@ -101,7 +101,7 @@ test("another window on another desk changes nothing here", async ({ page }) => 
   await page.waitForTimeout(3300); // past a poll
   await title(frame, "Build desk");
   await expect(frame.getByText(/Another window/)).toHaveCount(0);
-  await frame.getByRole("button", { name: "Pause", exact: true }).click();
+  await (await menu(frame)).getByRole("button", { name: "Pause" }).click();
   await expect(frame.getByRole("button", { name: "Resume" })).toBeVisible(); // and it still follows its desk
 });
 
@@ -122,7 +122,7 @@ test("packed desks open as any other", async ({ page }) => {
   const packed = Object.fromEntries(Object.entries(bodies).map(([id, b]) => [id, { z: deflateSync(JSON.stringify(b)).toString("base64") }]));
   const { frame, errors } = await open(page, { link: `review.${RM.replace(/[/#]/g, "~")}`, extra: { packed } });
   await expect(frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RP}"]`)).toBeVisible();
-  await tabs(frame).nth(0).click();
+  await tabs(frame).nth(1).click();
   await expect(frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="w2"]')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -130,13 +130,13 @@ test("packed desks open as any other", async ({ page }) => {
 test("desktop: arrow keys, and the open desk's tab goes to its first card", async ({ page }) => {
   const { frame } = await open(page, { ...desks(5), link: "w3" });
   await loaded(frame);
-  await tabs(frame).nth(0).focus();
+  await tabs(frame).nth(1).focus();
   await page.keyboard.press("ArrowRight");
   await title(frame, "Review desk");
   await page.keyboard.press("ArrowLeft");
   await title(frame, "Build desk");
   await expect(frame.locator('[data-key="w3"][aria-current]')).toBeVisible();
-  await tabs(frame).nth(0).click();
+  await tabs(frame).nth(1).click();
   await expect(frame.locator('[data-key="w1"][aria-current]')).toBeVisible();
 });
 
@@ -149,23 +149,30 @@ for (const { name, ...size } of SIZES)
     expect(box.x + box.width).toBeLessThanOrEqual(size.width);
   });
 
-test("phone: Pause, Instructions, Open orchestrator and Manage desks are in the status's panel", async ({ page }) => {
-  const { frame } = await open(page, { ...SIZES[0], ...desks(5) });
-  await title(frame, "Build desk");
-  await frame.getByRole("button", { name: /^Desk status: Idle/ }).click();
-  const panel = frame.getByRole("dialog", { name: "Desk status" });
-  await expect(panel.getByRole("toolbar").getByRole("button")).toHaveText(["Pause", "Instructions", "Open orchestrator", "Manage desks"]);
-  await shot(page, "tabs-menu-390");
-  await panel.getByRole("button", { name: "Pause" }).click();
-  await expect(frame.getByRole("button", { name: /^Desk status: Paused/ })).toContainText("Paused");
-  await panel.getByRole("button", { name: "Instructions" }).click();
-  await expect(frame.getByRole("main", { name: "Instructions" })).toBeVisible();
-  await tabs(frame).nth(0).click(); // back to the cards
-  await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  await panel.getByRole("button", { name: "Manage desks" }).click();
-  await expect(frame.getByRole("main", { name: "All desks" })).toBeVisible();
-  await shot(page, "tabs-manage-390");
+for (const { name, ...size } of [SIZES[0], SIZES[2]])
+  test(`${name}: the desk's menu is under its status, at the top of the cards`, async ({ page }) => {
+    const { frame } = await open(page, { ...size, ...desks(5) });
+    const panel = await menu(frame);
+    await expect(panel.getByRole("toolbar").getByRole("button")).toHaveText([
+      "Open orchestrator", "Pause", "Instructions", "Fresh orchestrator", "Turn off", "Manage desks",
+    ]);
+    await shot(page, `desk-menu-${size.width}`);
+    await panel.getByRole("button", { name: "Pause" }).click();
+    await expect(frame.getByRole("button", { name: /^Desk status: Paused/ })).toContainText("Paused");
+    await panel.getByRole("button", { name: "Instructions" }).click();
+    await expect(frame.getByRole("main", { name: "Instructions" })).toBeVisible();
+    await tabs(frame).nth(1).click(); // back to the cards
+    await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
+    await (await menu(frame)).getByRole("button", { name: "Manage desks" }).click();
+    await expect(frame.getByRole("main", { name: "Manage desks" })).toBeVisible();
+    await shot(page, `manage-${size.width}`);
+  });
+
+test("phone: Manage desks is behind +N too", async ({ page }) => {
+  const { frame } = await open(page, { ...SIZES[0], ...desks(12) });
+  await frame.locator("[data-more]").click();
+  await frame.getByRole("dialog", { name: "More desks" }).getByRole("button", { name: "Manage desks" }).click();
+  await title(frame, "Manage desks");
 });
 
 test("more desks than the list holds: the rest a part at a time", async ({ page }) => {

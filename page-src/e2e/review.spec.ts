@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import {
   artifacts, clickAndTimePending, deskCall, hostSessions, openDesk, PLUGIN, postAction, reviewAgent, reviewItem,
-  reviewsOf, RIG, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes, writesFor, type Item,
+  reviewsOf, RIG, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes, writesFor, type Item,
 } from "./rig";
 
 /** The fixture's PRs a review session reads. */
@@ -30,7 +30,8 @@ const K = (n: number) => reviewItem(n)!.key;
 /** What the PR's review session drafted, as the card shows it and as it should post. */
 const draft = (n: number): string => JSON.parse(readFileSync(`${STATE}/review-drafts.json`, "utf8"))[String(n)].draft;
 
-const row = (frame: FrameLocator, key: string) => frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${key}"]`);
+/** Open an item from the Review desk's list, whichever desk the page went on to. */
+const pick = async (frame: FrameLocator, key: string) => (await toCards(frame, "review")).locator(`[data-key="${key}"]`).click();
 const main = (frame: FrameLocator) => frame.getByRole("main", { name: "Card" });
 const actions = (frame: FrameLocator) => main(frame).locator("[data-actions]");
 const button = (frame: FrameLocator, name: string) => actions(frame).getByRole("button", { name, exact: true });
@@ -180,7 +181,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
     await until(key, (it) => it.state === "answered", "answered, not read", 15_000, "review");
     // the page moves on to the next card at its next poll: wait for that, then back to this one
     await expect(main(at.frame).locator("article")).not.toHaveAttribute("aria-label", /#14 /);
-    await row(at.frame, key).click();
+    await pick(at.frame, key);
     await opened(at.frame, 14);
     await expect(sent(at.frame)).toContainText("You answered: Approve.");
     await expect(sent(at.frame)).toContainText(`Your words: ${REPLY}`);
@@ -217,7 +218,7 @@ test("while one answer waits, another card stays live; a reload keeps the answer
     const at = await onCard(page, 15);
     expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
     await until(key, (it) => it.state === "answered", "answered, not read", 15_000, "review");
-    await row(at.frame, K(16)).click();
+    await pick(at.frame, K(16));
     await opened(at.frame, 16);
     await expect(button(at.frame, "Approve")).toBeEnabled();
     await page.reload();
