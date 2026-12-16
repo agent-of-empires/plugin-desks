@@ -726,17 +726,25 @@ describe("what the orchestrator reads as open", () => {
   });
 });
 
-/** A dashboard with two desks, each its own page entry; the settings say which are on. */
-function twoDesks(o: { on?: string[]; pageId: string; link?: string }) {
+/** A dashboard with two desks, each its own page entry; `on` says which are on, and desk.set changes it. */
+function twoDesks(o: { on?: string[]; pageId: string; link?: string; off?: object }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
-  const on = o.on ?? ["build", "review"];
+  let on = o.on ?? ["build", "review"];
   const bridge: Bridge = {
     ready: Promise.resolve(),
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
-      if (method === "plugins.uiState") return uiBody(bodies, on) as T;
+      if (method === "plugins.uiState") {
+        const body = uiBody(bodies, on);
+        for (const e of body.entries) if ("off" in e.payload) Object.assign(e.payload, o.off);
+        return body as T;
+      }
+      if (method === "action" && p?.method === "desk.set") {
+        const q = p.params as { desk: string; enabled: boolean };
+        on = [...on.filter((d) => d !== q.desk), ...(q.enabled ? [q.desk] : [])];
+      }
       if (method === "action" && p?.method === "focus") {
         const q = p.params as { key: string; desk: string };
         if (q.desk === "review") bodies.review.focus = structuredClone(REVIEW_FULL[q.key]) ?? null;
@@ -765,13 +773,48 @@ describe("one page per desk", () => {
     expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
 
-  it("a desk that is off: one line naming the setting, no cards, no toolbar", async () => {
+  it("a desk that is off: Turn on sends desk.set, and the desk is back", async () => {
     const t = twoDesks({ pageId: "review", on: ["build"] });
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
-    expect(off.getByText("The Review desk is off. Turn it on in the plugin's settings (Review desk on).")).toBeTruthy();
+    expect(off.getByText("The Review desk is off. Its data is kept.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Cards" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Instructions/ })).toBeNull();
     expect(actionsOf(t.calls, "focus")).toEqual([]);
+    await t.user.click(off.getByRole("button", { name: "Turn on" }));
+    expect(actionsOf(t.calls, "desk.set")).toEqual([{ desk: "review", enabled: true }]);
+    expect(await screen.findByRole("navigation", { name: "Cards" })).toBeTruthy();
+    expect(screen.queryByRole("main", { name: "Desk off" })).toBeNull();
+  });
+
+  it("Turn off is in the desk status details, asks first, and leaves the desk off", async () => {
+    const t = twoDesks({ pageId: "build" });
+    await t.user.click(await screen.findByRole("button", { name: /Desk status/ }));
+    const dlg = within(screen.getByRole("dialog", { name: "Desk status" }));
+    await t.user.click(dlg.getByRole("button", { name: "Turn off" }));
+    expect(dlg.getByText(/Turn the Build desk off\?/)).toBeTruthy();
+    await t.user.click(dlg.getByRole("button", { name: "Cancel" }));
+    expect(actionsOf(t.calls, "desk.set")).toEqual([]);
+    await t.user.click(dlg.getByRole("button", { name: "Turn off" }));
+    await t.user.click(dlg.getByRole("button", { name: "Turn off" }));
+    expect(actionsOf(t.calls, "desk.set")).toEqual([{ desk: "build", enabled: false }]);
+    const off = within(await screen.findByRole("main", { name: "Desk off" }));
+    await t.user.click(off.getByRole("button", { name: "Turn on" }));
+    await screen.findByRole("navigation", { name: "Cards" });
+    expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull(); // closed, as on any new page
+  });
+
+  it("a desk held back says why, with Turn on only when that can help", async () => {
+    twoDesks({ pageId: "review", on: ["build"], off: { why: "/d/definition.json can't be used: it is cut short.", turnOn: false } });
+    const off = within(await screen.findByRole("main", { name: "Desk off" }));
+    expect(off.getByText("The Review desk has not started. /d/definition.json can't be used: it is cut short.")).toBeTruthy();
+    expect(off.queryByRole("button")).toBeNull();
+  });
+
+  it("a refused Turn on says why", async () => {
+    twoDesks({ pageId: "review", on: ["build"], off: { msg: "Refused: the dashboard is read-only.", msgAt: 1 } });
+    const off = within(await screen.findByRole("main", { name: "Desk off" }));
+    expect(off.getByText("Refused: the dashboard is read-only.")).toBeTruthy();
+    expect(off.getByRole("button", { name: "Turn on" })).toBeTruthy();
   });
 });

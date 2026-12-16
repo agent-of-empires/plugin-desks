@@ -524,7 +524,7 @@ export function uiBody(bodies: Record<string, Payload>, on: string[] = Object.ke
         plugin_id: PLUGIN,
         slot: "page",
         id,
-        payload: on.includes(id) ? payload : { v: 1, off: true, title: payload.desk?.title, setting: `${payload.desk?.title} on` },
+        payload: on.includes(id) ? payload : { v: 1, off: true, title: payload.desk?.title, turnOn: true },
       })),
     ],
   };

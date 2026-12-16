@@ -14,8 +14,8 @@ and leave to the starter instructions what they already say.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe, first with the Build desk on and the Review desk set off in the
-plugin's settings: checks the off desk's page and commands, then takes one issue from a message
+Runs the page on a real aoe, first with the Build desk on and the Review desk off by the setting an
+older version saved: checks the off desk's page and commands, then takes one issue from a message
 in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
 its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
 orchestrator through a prompt, a removal, a refused folder and a restart. Every check is on
@@ -69,8 +69,8 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   the container sandbox, and `DESK_NUDGE_GAP` shortens the pause between two messages to
   the orchestrator.
 - Writes the plugin's settings into aoe's `config.toml` before the daemon starts, as the
-  settings page saves them: `desk_review = false`, so the Review desk is off until the Review
-  specs turn it on through the settings API.
+  settings page of an older version saved them: `desk_review = false`, so the Review desk is off until
+  the Review specs turn it on on its page.
 - Installs this checkout with `aoe plugin install`.
 
 The desktop project (1440x900) runs the whole flow: the Review desk's page saying it is off

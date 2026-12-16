@@ -35,7 +35,65 @@ command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk.
+# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk:
+# desk.<command> with the desk's id in its params ("desk": "build").
+[[provider_calls]]
+name = "desk.brief"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.events"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "desk.state"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.view.set"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.item.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.item.update"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.item.end"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.card.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.card.drop"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.session.plan"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.session.attach"
+timeout_ms = 30000
+
+[[provider_calls]]
+name = "desk.session.forget"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.instructions.put"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "desk.orch.handover"
+timeout_ms = 10000
+
+# The same commands under a starter's own prefix, as the Build and Review orchestrators call them.
 [[provider_calls]]
 name = "build.brief"
 timeout_ms = 10000
@@ -181,21 +239,7 @@ split_view = true
 slot = "home-pane"
 id = "desk"
 
-# Which desks are on: one switch per desk, on by default. A desk that is off starts no
-# orchestrator and no sessions, its commands refuse, and its page says it is off.
-[[settings]]
-key = "desk_build"
-label = "Build desk on"
-description = "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
-type = "bool"
-default = true
-
-[[settings]]
-key = "desk_review"
-label = "Review desk on"
-description = "The PRs and issues that need you, each with a review session's draft. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
-type = "bool"
-default = true
+# Which desks are on is no setting: each desk's page turns it on and off (its definition.json).
 
 # Each desk's session cap. 0, the default, means the maintainer set none here: the desk keeps the
 # number it read from its instructions when this became a setting, else 3.

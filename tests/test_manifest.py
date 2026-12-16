@@ -79,13 +79,14 @@ class Manifest(unittest.TestCase):
         # work sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
         self.assertNotIn("suggestions", M)
         from desks import registry
-        from desk_core.commands import handlers
+        from desk_core.commands import CORE, handlers
         prefixes = "|".join(d.prefix for d in registry().values())
         for c in M["provider_calls"]:
-            self.assertRegex(c["name"], rf"^({prefixes})\.[a-z_.]+$")
+            self.assertRegex(c["name"], rf"^(desk|{prefixes})\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
             self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
-        every = {}
+        every = {f"desk.{n}": t for n, (_, t) in CORE.items()}  # any desk's, named in the params
+        self.assertEqual(len(every), 14)
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())
             self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler
@@ -157,29 +158,20 @@ class Manifest(unittest.TestCase):
         # the maintainer is gh's login and the desk instructions are edited on the page; the only other
         # settings are each desk's session cap and the shape of the orchestrator's own session, and the worker reads every one of them
         from desk_core.config import ORCH_SETTINGS, cap_key, cap_label
-        from desk_core.host import setting_key, setting_label
         from desks import registry
         decl = {s["key"]: s for s in M["settings"]}
-        on = [setting_key(d) for d in registry().values()]
-        self.assertEqual(on, ["desk_build", "desk_review"])
         caps = [cap_key(d) for d in registry().values()]
-        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, *on, *caps]))
+        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, *caps]))
         for d in registry().values():  # 0, as an unset integer shows: the desk's own number
             s = decl[cap_key(d)]
             self.assertEqual((s["type"], s["label"], s["default"], s["min"]), ("integer", cap_label(d), 0, 0))
-        # one switch per desk, on by default, described by the desk's own line
-        for d in registry().values():
-            s = decl[setting_key(d)]
-            self.assertEqual((s["type"], s["label"], s["default"]), ("bool", setting_label(d), True))
-            self.assertTrue(s["description"].startswith(d.about), s["description"])
-        self.assertEqual([decl[k]["label"] for k in on], ["Build desk on", "Review desk on"])
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
                 "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
                 "max_items", "per_project"}
         for s in M["settings"]:
             self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
-            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] in [*on, *caps])
-            self.assertNotIn("default", {k for k in s if s.get("type") not in ("bool", "integer")} - {"key"})
+            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] in caps)
+            self.assertNotIn("default", {k for k in s if s.get("type") not in ("integer",)} - {"key"})
         sources = {k: (s.get("option_source"), s.get("depends_on"), s.get("advanced", False))
                    for k, s in decl.items() if s["type"] == "dynamic_select"}
         self.assertEqual(sources, {

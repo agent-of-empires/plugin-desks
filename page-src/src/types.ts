@@ -337,14 +337,19 @@ export interface Context {
   link: string | null;
 }
 
-/** A desk's page entry while the desk is off: no payload, only the setting that turns it on. */
+/** A desk's page entry while the desk is off or held back: no payload. */
 export interface DeskOffBody {
   v?: number;
   off: true;
   /** the desk's title, "Build desk" */
   title?: string;
-  /** the label of the plugin setting that turns it on, "Build desk on" */
-  setting?: string;
+  /** why it has not started, when it was not turned off */
+  why?: string;
+  /** the page can turn it on; false: `why` has to be put right first */
+  turnOn?: boolean;
+  /** the last click the worker refused, and when */
+  msg?: string;
+  msgAt?: number;
 }
 
 export interface Theme {

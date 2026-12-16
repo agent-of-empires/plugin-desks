@@ -30,10 +30,10 @@ const SHORT: Record<string, string> = {
  *  stopped, behind a click), how many cards need you, and a badge for the warnings that pass by
  *  themselves; at the right one toolbar: Pause, Instructions and Open orchestrator. The warnings
  *  that need you are the banner under it.
- *  The details hold Fresh orchestrator, with a confirm step. */
+ *  The details hold Fresh orchestrator and Turn off, each with a confirm step. */
 export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; footer?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"fresh" | "off" | null>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
   // a desk that is off has no status, Needs you or toolbar
   const shown = !d.s.off;
@@ -54,6 +54,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
   const stopped = o?.status === "blocked";
   const fresh = o?.fresh;
   const freshMsg = d.s.msgs.fresh || p?.ctx?.msgs?.fresh;
+  const offMsg = d.s.msgs.power || p?.ctx?.msgs?.power;
   // a phone has room for icons only: each keeps its name for touch and screen readers
   const phoneBtn = "phone:max-sm:w-11 phone:max-sm:px-0";
   const need = g.need.length;
@@ -154,7 +155,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
           open={open}
           onClose={() => {
             setOpen(false);
-            setConfirm(false);
+            setConfirm(null);
           }}
           label="Desk status"
           id="orch-gen"
@@ -184,7 +185,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
                   ? "Handing over: the orchestrator finishes its step and saves its memory, then a new session takes over."
                   : "Starting a fresh orchestrator with the full brief."}
               </p>
-            ) : confirm ? (
+            ) : confirm === "fresh" ? (
               <>
                 <p className="m-0">
                   Start a fresh orchestrator? This one finishes its step and saves its memory; then it is archived and a new
@@ -195,13 +196,13 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
                     small
                     main
                     onClick={() => {
-                      setConfirm(false);
+                      setConfirm(null);
                       void d.freshOrch();
                     }}
                   >
                     Start fresh
                   </Button>
-                  <Button small onClick={() => setConfirm(false)}>
+                  <Button small onClick={() => setConfirm(null)}>
                     Cancel
                   </Button>
                 </div>
@@ -214,7 +215,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
                   disabled={d.ro || !d.s.connected || !o?.session || !!paused}
                   pending={d.s.busy.fresh ? "sending" : false}
                   title={paused ? "Resume the desk first" : !o?.session ? "No orchestrator session now" : undefined}
-                  onClick={() => setConfirm(true)}
+                  onClick={() => setConfirm("fresh")}
                 >
                   <RotateCcw size={13} aria-hidden />
                   Fresh orchestrator
@@ -222,6 +223,43 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
               </div>
             )}
             {freshMsg && <Msg>{freshMsg}</Msg>}
+          </div>
+          <div data-power className="flex flex-col gap-2 border-t border-surface-700 pt-2">
+            {confirm === "off" ? (
+              <>
+                <p className="m-0">
+                  Turn the {deskTitle(p)} off? The orchestrator gets no messages and can start no sessions. Its session and the
+                  desk's data stay, and this page turns it on again.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    small
+                    onClick={() => {
+                      setConfirm(null);
+                      void d.setOn(false);
+                    }}
+                  >
+                    Turn off
+                  </Button>
+                  <Button small onClick={() => setConfirm(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center gap-2">
+                <p className="m-0 flex-1 text-text-secondary">Not using this desk?</p>
+                <Button
+                  small
+                  disabled={d.ro || !d.s.connected}
+                  pending={d.s.busy.power ? "sending" : false}
+                  onClick={() => setConfirm("off")}
+                >
+                  Turn off
+                </Button>
+              </div>
+            )}
+            {offMsg && <Msg>{offMsg}</Msg>}
           </div>
           {footer}
         </Popover>

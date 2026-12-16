@@ -383,7 +383,8 @@ class Worker:
         self.store.save()
 
     def send_state(self, slot, sid, payload):
-        self.host.send_state(slot, sid, payload)
+        if self.host.workers.get(self.desk.id) is self:  # a command that outlived Turn off leaves the page alone
+            self.host.send_state(slot, sid, payload)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)

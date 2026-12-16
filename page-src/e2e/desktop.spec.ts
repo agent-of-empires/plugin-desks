@@ -1,11 +1,11 @@
-// End to end on a real aoe: the Review desk is set off in the plugin's settings and its page
+// End to end on a real aoe: the Review desk is off by the setting an older version saved and its page
 // says so; on the Build desk new work typed in the orchestrator's session becomes a merged PR. The fake
 // orchestrator (scripts/e2e/fake_claude.py) writes each card, carries out each answer with gh and
 // aoe itself and reports it on the item's feed; the work session starts with a real `aoe add`.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes } from "./rig";
+import { definition, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes } from "./rig";
 
 const KEY = "w1";
 const NOTE = "Say in the body that the theme picker keeps the color too.";
@@ -26,14 +26,17 @@ const press = async (frame: FrameLocator, name: string) => {
 /** The card numbered n is open on the item. */
 const card = (n: number, what: string) => until(KEY, (it) => it.state === "open" && it.card?.n === n, what);
 
-test("the Review desk, set off in the plugin's settings: its page says so and its commands refuse", async ({ page }) => {
+test("the Review desk, off by the setting an older version saved: its page says so and its commands refuse", async ({ page }) => {
   const { frame, errors } = await openDesk(page, undefined, "review");
-  await expect(frame.getByRole("main", { name: "Desk off" })).toHaveText(
-    "The Review desk is off. Turn it on in the plugin's settings (Review desk on).",
-  );
+  const off = frame.getByRole("main", { name: "Desk off" });
+  await expect(off).toContainText("The Review desk is off. Its data is kept.");
+  await expect(off.getByRole("button", { name: "Turn on" })).toBeEnabled();
+  expect(definition("review")).toEqual({ version: 1, starter: "review", enabled: false });
+  expect(definition("build")).toEqual({ version: 1, starter: "build", enabled: true });
   expect(hostSessions().map((s) => s.title)).toEqual(["Build orchestrator"]);
   const out = JSON.parse(rigSh(`aoe plugin call ${PLUGIN} review.state --params '{}'`));
-  expect(out).toEqual({ ok: false, error: "The Review desk is off: nothing done. Turn it on in the plugin's settings (Review desk on)." });
+  expect(out).toEqual({ ok: false, error: "The Review desk is off: nothing done. The maintainer turns it on on its page." });
+  expect(JSON.parse(rigSh(`aoe plugin call ${PLUGIN} desk.state --params '{"desk": "review"}'`))).toEqual(out);
   await shot(page, "desktop-0-review-off");
   expect(errors).toEqual([]);
 });

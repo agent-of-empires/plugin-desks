@@ -25,8 +25,9 @@
 <script>
 // window.__HARNESS = { payload, full, media?, theme, ctx, review?, desks } is set by the
 // Playwright test before load. payload and full are the Build desk's; review is a second desk's
-// { payload, full }; desks = { meta: [{ id, title, icon }], on }. A desk that is off publishes
-// { off: true, title, setting } instead of its payload, as the worker does. split = { on, side:
+// { payload, full }; desks = { meta: [{ id, title, icon }], on, held: { id: { why, turnOn } } }. A desk
+// that is off or held back publishes { off: true, title, turnOn, why? } instead of its payload, as the
+// worker does; setRefused is what it says to Turn on and Turn off. split = { on, side:
 // "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
 // of the selection push, as an aoe without it does.
 const H = window.__HARNESS;
@@ -187,7 +188,7 @@ function onRequest({ data: m }) {
         const b = deskOf(m.id);
         const payload = H.desks.on.includes(m.id)
           ? b && b.payload
-          : { v: 1, off: true, title: m.title, setting: `${m.title} on` };
+          : { v: 1, off: true, title: m.title, turnOn: true, ...(H.desks.held || {})[m.id], ...(H.desks.msg || {})[m.id] };
         if (payload) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: m.id, payload });
       }
       return reply(m.id, { entries });
@@ -237,6 +238,14 @@ function onRequest({ data: m }) {
         p.ctx.msgs = { ...(p.ctx.msgs || {}), fresh: H.freshRefused };
         p.ctx.msgAt = { ...(p.ctx.msgAt || {}), fresh: Date.now() / 1000 };
         p.ctx.rev += 1;
+      }
+      if (m.params.method === "desk.set") {
+        const { desk, enabled } = m.params.params;
+        const on = H.desks.on.filter((x) => x !== desk);
+        if (!H.setRefused) H.desks.on = enabled ? [...on, desk] : on;
+        else if (H.desks.on.includes(desk)) say("power", H.setRefused);
+        else H.desks.msg = { [desk]: { msg: H.setRefused, msgAt: Date.now() / 1000 } };
+        if (p) p.ctx.rev += 1;
       }
       if (m.params.method === "desk.pause" && p) {
         p.ctx.paused = m.params.params.paused ? "2026-12-10T14:05:00Z" : null;
