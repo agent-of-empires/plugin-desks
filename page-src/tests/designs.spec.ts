@@ -40,7 +40,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await expect(all.getByRole("region", { name: "Being designed" })).toContainText("Release desk");
     await expect(all.getByRole("region", { name: "Your desks" })).toContainText("Build desk");
     const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", repos: ["acme/widgets", "acme/docs"], icon: "rocket" };
-    expect(await changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
+    await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
     // the form is empty for the next one
     await all.getByRole("checkbox", { name: /Build your own/ }).check();
     await expect(all.getByLabel("Name")).toHaveValue("");
@@ -61,7 +61,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await expect(card.getByRole("button", { name: "Start the desk" })).toBeDisabled(); // the note would be lost
     await card.getByRole("button", { name: "Ask for the change" }).click();
     await expect(card).toContainText("The designer is at work");
-    expect(await changes(page)).toEqual([["design.change", { n: 1, text: "No review sessions.", desk: "manage" }]]);
+    await expect.poll(() => changes(page)).toEqual([["design.change", { n: 1, text: "No review sessions.", desk: "manage" }]]);
     expect(errors).toEqual([]);
   });
 }
@@ -103,7 +103,7 @@ test("a draft too long to show whole can't be approved, but changed", async ({ p
 test("approving a draft starts the desk and opens it", async ({ page }) => {
   const { frame } = await open(page, { desk: "manage", desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
   await frame.locator('[data-design="1"]').getByRole("button", { name: "Start the desk" }).click();
-  expect(await changes(page)).toEqual([["design.approve", { n: 1, rev: "r1", desk: "manage" }]]); // the draft it showed
+  await expect.poll(() => changes(page)).toEqual([["design.approve", { n: 1, rev: "r1", desk: "manage" }]]); // the draft it showed
   await expect(frame.getByRole("heading", { name: "Release desk", level: 1 })).toBeAttached();
 });
 
@@ -117,7 +117,7 @@ test("two drafts: the one that is not open opens at a click, and dropping asks f
   await card.getByRole("button", { name: "Read the draft" }).click();
   await expect(card).toContainText("Docs that match the code.");
   await card.getByRole("button", { name: "Drop", exact: true }).click();
-  expect((await changes(page)).map(([m]) => m)).toEqual(["design.show"]);
+  await expect.poll(async () => (await changes(page)).map(([m]) => m)).toEqual(["design.show"]);
   await card.getByRole("button", { name: "Drop it" }).click();
   await expect(card).toHaveCount(0);
 });
@@ -130,7 +130,7 @@ test("only a desk of your own has Edit, which asks for the change in words", asy
   await shot(page, "desks-edit-1440");
   await frame.getByRole("button", { name: "Draft the change" }).click();
   await expect(frame.getByRole("region", { name: "Being designed" })).toContainText("Release desk · a change");
-  expect(await changes(page)).toEqual([["design.start", { note: "Add a stage for the demo.", desk: "releases" }]]);
+  await expect.poll(() => changes(page)).toEqual([["design.start", { note: "Add a stage for the demo.", desk: "releases" }]]);
 });
 
 test("a draft that can't be used, a designer that waits on a prompt, and one that stopped say so", async ({ page }) => {
