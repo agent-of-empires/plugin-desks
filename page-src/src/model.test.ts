@@ -476,7 +476,7 @@ describe("a review round's replies on one card", () => {
 
 describe("the PR's line from the desk's watch", () => {
   it("stands out only while a changes request or failing CI is still ours to answer", () => {
-    const asked = { by: "jerome", state: "CHANGES_REQUESTED" };
+    const asked = { by: "robin", state: "CHANGES_REQUESTED" };
     const open = (w: object) => watchAttention({ pr: 12, state: "open", changes: 1, ...w });
     expect(watchAttention(undefined)).toBe(false);
     expect(open({})).toBe(true);
@@ -505,11 +505,11 @@ describe("the PR's line from the desk's watch", () => {
         ci: "failure",
         approved: 1,
         changes: 1,
-        next: "changes requested by jerome, nothing pushed since",
+        next: "changes requested by robin, nothing pushed since",
       }),
-    ).toBe("PR #12: open · CI failing · 1 approval · changes requested by jerome, nothing pushed since");
-    expect(watchLine({ pr: 12, state: "open", changes: 1, next: "pushed since jerome's review" })).toBe(
-      "PR #12: open · pushed since jerome's review",
+    ).toBe("PR #12: open · CI failing · 1 approval · changes requested by robin, nothing pushed since");
+    expect(watchLine({ pr: 12, state: "open", changes: 1, next: "pushed since robin's review" })).toBe(
+      "PR #12: open · pushed since robin's review",
     );
   });
 });
