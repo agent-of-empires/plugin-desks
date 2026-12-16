@@ -38,6 +38,9 @@ POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("poste
 JOB = Role("job", [File("question", urgent=True), File("result")])
 
 
+SHARED = "desk"  # the command prefix of every desk that is no starter: desk.state {"desk": "<id>"}
+
+
 @dataclass
 class Desk:
     id: str
@@ -54,6 +57,11 @@ class Desk:
     about: str = ""  # one line on what it does
     item_prefix: str = "w"  # an item key the core makes: "w12"
     convert: Optional[Callable] = None  # convert(store data): a store from before in today's shape, at load
+
+    @property
+    def own(self):
+        """The maintainer's own desk, not a starter: its commands take its id, and its cap is on its page."""
+        return self.prefix == SHARED
 
     def role(self, name):
         return next((r for r in [*self.roles, JOB] if r.name == name), None)

@@ -24,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 from . import card as cards
 from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
-                     aoe_profile, cap_in, cap_key, cap_label, orch_settings, repo_from_remote)
+from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
+                     aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
@@ -45,7 +45,8 @@ REFRESH_MINUTES = 15
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", "focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
+DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "desk.pause", "cap.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -420,6 +421,8 @@ class Worker:
             self.push()
         elif method == "desk.pause":
             self.set_paused(params)
+        elif method == "cap.set":
+            self.set_cap(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -463,10 +466,19 @@ class Worker:
         self.identify()
         self.forget_gone_at_start()
         self.orch.upgrade()
+        if self.desk.own:
+            self.orch.redefined()
         self.save()
         self.push()
         if not self.threaded:
             self.refresh(force=True)
+
+    def redefine(self, desk):
+        """The maintainer approved a change to their own desk: it goes on as it is, by the new definition."""
+        self.desk = self.orch.desk = desk
+        self.cfg["group"] = desk.group
+        self.orch.redefined()
+        self.save()
 
     def instructions(self):
         return self.store.data.get("instructions") or ""
@@ -475,7 +487,7 @@ class Worker:
         return not self.instructions().strip()
 
     def own_settings(self):
-        return [*ORCH_SETTINGS, cap_key(self.desk)]
+        return [*ORCH_SETTINGS, *([] if self.desk.own else [cap_key(self.desk)])]
 
     def read_settings(self, keys=None):
         for key in keys or self.own_settings():
@@ -704,6 +716,19 @@ class Worker:
             else:
                 self.refresh(force=True)
 
+    def set_cap(self, params):
+        """How many sessions at a time, for a desk of the maintainer's own: a starter's is a setting."""
+        n = params.get("n")
+        if params.get("origin") != "dashboard":
+            self.msg("cap", not_signed_in(params, "Change the session cap"))
+        elif not self.desk.own or type(n) is not int or not 1 <= n <= CAP_MAX:
+            self.msg("cap", f"Not changed: the cap is a number from 1 to {CAP_MAX}.")
+        else:
+            self.store.data["cap"] = {"n": n, "line": "", "at": iso(now())}
+            log(f"session cap: {n}")
+            self.save()
+        self.push()
+
     def set_folds(self, params):
         f = dict(self.store.data["listFolds"])
         for g, v in (params.get("folded") or {}).items():
@@ -743,6 +768,8 @@ class Worker:
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "layout": data["listLayout"], "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
+        if self.desk.own:
+            ctx["cap"] = self.session_cap()[0]
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
@@ -1005,6 +1032,8 @@ class Worker:
         if isinstance(v, int) and not isinstance(v, bool) and v > 0:
             return v, "the setting"
         n = (self.store.data["cap"] or {}).get("n")
+        if self.desk.own and n is not None:
+            return n, "the desk's page"
         return (CAP_DEFAULT, "the default") if n is None else (n, "the desk instructions, before it was a setting")
 
     def cap_reached(self, sid=None):
@@ -1012,13 +1041,14 @@ class Worker:
         data = self.store.data
         n = self.counted_sessions() - (sid in data["trashed"])
         cap, _ = self.session_cap()
+        where = cap_where(self.desk) if self.desk.own else f'the plugin\'s settings ("{cap_label(self.desk)}")'
         return (f"session limit, {n} sessions count toward the cap of {cap}; a session counts until it is purged, and "
-                f'the maintainer changes the cap in the plugin\'s settings ("{cap_label(self.desk)}")') if n >= cap else None
+                f"the maintainer changes the cap in {where}") if n >= cap else None
 
     def take_cap(self):
         """The cap was a line of the instructions before it was a setting: a desk from then keeps its
         number, read here once, until the maintainer sets another. The orchestrator hears what was taken."""
-        if self.store.data["cap"] is not None:
+        if self.store.data["cap"] is not None or self.desk.own:
             return
         n, line = cap_in(self.instructions())
         self.store.data["cap"] = {"n": n, "line": line, "at": iso(now())}

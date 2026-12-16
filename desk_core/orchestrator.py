@@ -6,18 +6,21 @@ own gh, git and aoe; the desk relays and keeps the record.
 
 Host calls and the aoe CLI go through injected functions, so it runs in tests without a host.
 """
+import hashlib
+import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
 
 from . import changes
-from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin
+from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin, cap_where
 from .times import iso, ts
 from .rpc import HostError, log
 
 TITLE = "Orchestrator"  # the session title when neither the desk nor the setting names one
 TITLE_MAX = 80
 MEMORY_LIMIT = 4096
+MEMORY = '{"memory"}'
 MAX_EVENTS = 50
 OLD_MAX = 50
 CREATE_GAP = timedelta(seconds=60)  # after a failure, the next create waits this long
@@ -113,7 +116,14 @@ def pflag(cfg):
 
 
 def command(cfg, desk, name, params="{}"):
+    if desk.own:
+        params = named(desk, params)
     return f"aoe {pflag(cfg)}plugin call {PLUGIN_ID} {desk.prefix}.{name} --params '{params}'"
+
+
+def named(desk, params):
+    """The params of a desk.* command with the desk it is for."""
+    return f'{{"desk": "{desk.id}"' + ("}" if params == "{}" else f", {params[1:]}")
 
 
 # ---- the brief ---------------------------------------------------------------------------
@@ -142,7 +152,7 @@ How the desk works:
 - Feed: progress and results go on the item's feed with {P}.item.update (Markdown, at most 1000 characters, a few lines; the last 30 are kept). Never write a card only to report.
 - Sessions: start each the way the desk instructions say (aoe profile, sandbox, harness and its flags, model). {P}.session.plan answers with what the desk owns: the project, branch and base, the brief file, the "attach", and an example `aoe add` to adapt. It refuses while the desk is paused, at the session cap (session.attach refuses there too), below {floor} GB free ({P}.state "disk") and while the GitHub quota is low. Run your `aoe add` (it prints the id), then {P}.session.attach with the plan's "attach", "session": the id, "profile" (leave it out for the plugin's own), "sandbox" and "tool". It answers with the session's lines ("send", "status", "capture", "purge") and its "results" files: use those lines for every later aoe command about it. Before the send, wait until "status" shows Idle; if it stays Starting or Waiting, capture its pane and answer the harness's prompt. Each result file it writes is a session_file event (any session may also write reply.json and replies.json, its drafted replies, which wake you at once, and posted.json, optional, whose new links the desk adds to the item's feed), and status changes are session_status events (Idle alone never means done). A session_stalled event means its pane shows a billing, quota or API error it stopped on ("stall": quota or error, the "line", a "capture" line to look): retry it if the error passed, else move the work to another harness as the desk instructions say, or ask the maintainer on the item's card. To tell a session something, use its "send" line or write a file in its folder; an answer on a card naming the session is written there for you.
 - More sessions: an item may have several (a second review on another harness): attach each with the item's key, its own "role" and "tool". {P}.session.attach also takes on a live session you did not start, in any profile and harness, with "key" or "title" and no brief; tell it its job yourself. How work spreads across harnesses is the desk instructions' call; {P}.state "byTool" lists the sessions by tool.
-- Removing sessions: purge, never only trash (a sandboxed session holds several GB until purged): run its "purge" line, then {P}.session.forget. The line deletes a worktree only when aoe made one for the session; never add --delete-worktree yourself. Purge each session a purge event or {P}.state "purge" lists in your next turn, from the latest reply only: a session_restored event means the maintainer took it back from the trash, so do not purge it. A session counts toward the cap ({P}.state "sessionCap") until purged; only the maintainer changes the cap, in the plugin's settings in aoe.
+- Removing sessions: purge, never only trash (a sandboxed session holds several GB until purged): run its "purge" line, then {P}.session.forget. The line deletes a worktree only when aoe made one for the session; never add --delete-worktree yourself. Purge each session a purge event or {P}.state "purge" lists in your next turn, from the latest reply only: a session_restored event means the maintainer took it back from the trash, so do not purge it. A session counts toward the cap ({P}.state "sessionCap") until purged; only the maintainer changes the cap, in {cap_where}.
 - Page text is short and plain: an item's "note" is a plain fact of at most 10 words. No urgency or framing you were not asked for; never cite rule or step numbers.
 - The desk instructions are your document. {P}.instructions.put saves the full new text at once with a one-line why; the page shows the maintainer each change, and its History keeps each version, which they can restore. Change them when asked (here, or from the page's "Change with the orchestrator" button, which opens this session) and on your own for a lasting preference: change only what was asked, keep ## headings and short bullets, merge or drop stale rules, stay under 32 KB. A rules_changed event means the maintainer restored a version: follow it, do not undo it.
 - Fresh orchestrator: when the maintainer asks for a new session from the page, a desk message asks you to finish your step and save your memory; then run {P}.orch.handover and end your turn. A new session takes over with the full brief and your memory.
@@ -198,9 +208,15 @@ Writing cards that can be answered from the page alone:
 - Text you will post (a PR body, a reply, a comment): show it on the card under a fold as it will post (GitHub renders them too), and post it unchanged unless the answer changes it. What a session drafted in replies.json, or as a PR review in result.json, goes on the card with "replies" or "review" instead."""
 
 
+CALL = re.compile(r"""(\{P\}\.[a-z.]+(?: | --params "\$\(cat\)"; \} <<'JSON'\n)\{\{)(\}\})?""")
+
+
 def fill(text, cfg, desk):
+    if desk.own:  # each command written out with its params, on its line or in the heredoc under it
+        text = CALL.sub(lambda m: f'{m[1]}"desk": "{desk.id}"{m[2] or ", "}', text)
     return (text.replace("{P}", f"{desk.prefix}").replace("{p}", pflag(cfg)).replace("{id}", PLUGIN_ID)
             .replace("{issues}", desk.issues_url).replace("{floor}", f"{DISK_FLOOR_GB:g}")
+            .replace("{cap_where}", cap_where(desk))
             .replace("{{", "{").replace("}}", "}"))
 
 
@@ -212,6 +228,8 @@ def brief_text(cfg, desk, memory):
                 "another profile's desk. " if cfg.get("profile") else "Your aoe profile is the default one: pass no -p "
                 "to desk commands. ")
              + "A session's own aoe commands take the -p of the profile it runs in: use the lines the desk gives for it. ")
+    if desk.own:
+        shell += f'Every {desk.prefix}.* command takes "desk": "{desk.id}", also where a line below leaves it out. '
     if not cfg["desk_instructions"].strip():
         q, _, holds = desk.setup.partition("\n---\n")
         setup = SETUP.replace("{questions}", q.strip()).replace("{holds}", holds.strip())
@@ -270,6 +288,23 @@ def capped(evs, keep=kept):
     """The last MAX_EVENTS of them, and every one to `keep`."""
     drop = {id(e) for e in [e for e in evs if not keep(e)][:-MAX_EVENTS]}
     return [e for e in evs if id(e) not in drop]
+
+
+def cli(cfg):
+    return [cfg.get("aoe") or aoe_bin(), *(["-p", cfg["profile"]] if cfg.get("profile") else [])]
+
+
+def add_argv(cfg, s, home, title, group):
+    """`aoe add` for a session of the plugin's own, with the orchestrator session settings `s`."""
+    agent = s.get("agent") or cfg["agent"]
+    extra = ([f"--permission-mode {s.get('mode') or cfg['mode']}"] if agent == "claude" else []) + \
+        ([f"--model {s['model']}"] if s.get("model") else [])
+    return [*cli(cfg), "add", home, "-t", title, "-g", group, "--terminal-view", "--tool", agent,
+            *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
+
+
+def archive_argv(cfg, sid):
+    return [*cli(cfg), "session", "archive", sid]
 
 
 class Orchestrator:
@@ -361,14 +396,7 @@ class Orchestrator:
     # the session ---------------------------------------------------------------------
     def argv(self):
         s = self.session_settings()
-        agent = s.get("agent") or self.cfg["agent"]
-        extra = ([f"--permission-mode {s.get('mode') or self.cfg['mode']}"] if agent == "claude" else []) + \
-            ([f"--model {s['model']}"] if s.get("model") else [])
-        return [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []),
-                "add", s.get("dir") or self.home, "-t", self.session_name(),
-                "-g", self.desk.group,
-                "--terminal-view", "--tool", agent,
-                *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
+        return add_argv(self.cfg, s, s.get("dir") or self.home, self.session_name(), self.desk.group)
 
     def session_name(self):
         # aoe refuses a title an earlier session still holds, even one in its trash
@@ -435,12 +463,8 @@ class Orchestrator:
         m = ADDED.search(out or "")
         if code == 0 and m:
             log(f"orchestrator session {m.group(1)} came after the desk was turned off; archiving it")
-            spawn(self.archive_argv(m.group(1)), lambda code, out, err: code and log(
+            spawn(archive_argv(self.cfg, m.group(1)), lambda code, out, err: code and log(
                 f"orchestrator: archive {m.group(1)} failed ({clip(err or out, 200)}); archive it in aoe"))
-
-    def archive_argv(self, sid):
-        return [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []),
-                "session", "archive", sid]
 
     def failed(self, info):
         """A create or a session failed: the next create follows, and after FAILS_TO_BLOCK in a
@@ -527,6 +551,14 @@ class Orchestrator:
             log(f"orchestrator: brief {had} -> {changes.VERSION}; {len(self.st['changes'])} change notes wait")
         self.st["briefVersion"] = changes.VERSION
 
+    def redefined(self):
+        """At start: the maintainer's own desk may read otherwise than when its session was briefed."""
+        mark = hashlib.sha256(json.dumps([self.desk.title, self.desk.rules, self.desk.setup]).encode()).hexdigest()[:16]
+        if self.st.get("definition", mark) != mark and self.st["session"] and self.st["briefed"]:
+            self.event({"type": "desk_changed", "note": f"The maintainer changed what this desk is. Run {self.cmd('brief')} "
+                                                        "again and follow it; the desk instructions are as they were."}, urgent=True)
+        self.st["definition"] = mark
+
     def fresh(self):
         """The maintainer's Fresh orchestrator: ask the session to finish and save its memory;
         None, or why not."""
@@ -573,7 +605,7 @@ class Orchestrator:
         self.forget()
         self.st["fresh"]["state"] = "starting"
         self.st.update({"status": "starting", "reason": "Starting a fresh orchestrator"})
-        self.spawn(self.archive_argv(sid), done)
+        self.spawn(archive_argv(self.cfg, sid), done)
 
     # messages ------------------------------------------------------------------------
     def refresh(self):
@@ -600,7 +632,7 @@ class Orchestrator:
                 return None  # told: everything else waits for the new session
             return ("The maintainer asked for a fresh orchestrator session. Finish the step you are on and start "
                     f"nothing new; save what the next session must know with {self.desk.prefix}.view.set "
-                    "{\"memory\"}, then run "
+                    f"{named(self.desk, MEMORY) if self.desk.own else MEMORY}, then run "
                     f"{self.cmd('orch.handover')}. A new session then takes over with the full brief.")
         if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
