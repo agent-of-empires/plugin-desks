@@ -101,6 +101,23 @@ for (const size of [SIZES[0], SIZES[2]])
     expect(errors).toEqual([]);
   });
 
+test("a small phone: the Undo after an answer covers none of the next card, nor the bar", async ({ page }) => {
+  const { frame } = await open(page, { width: 375, height: 667, desk: null });
+  await needs(frame).nth(1).click();
+  await (await loaded(frame)).getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
+  const undo = frame.locator("[data-undo]");
+  await title(frame, "Build desk");
+  const at = (await undo.boundingBox())!;
+  const bar = (await frame.locator("[data-card-bar]").boundingBox())!;
+  expect(at.y + at.height).toBeLessThanOrEqual(bar.y);
+  const card_ = (await card(frame).locator(".scroll-box").boundingBox())!;
+  expect(card_.y + card_.height).toBeLessThanOrEqual(at.y);
+  await shot(page, "all-next-375");
+  await expect(undo).toHaveCount(0, { timeout: 8000 }); // and its row goes with it
+  const whole = (await card(frame).locator(".scroll-box").boundingBox())!;
+  expect(whole.y + whole.height).toBeGreaterThan(at.y);
+});
+
 test("phone: the bar under the card goes over every desk, and back to where the card was opened", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, desk: null });
   await needs(frame).nth(1).click();
