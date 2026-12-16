@@ -42,7 +42,7 @@ export interface Pictures {
   /** changes whenever what get() or media() gives does */
   version(): number;
   get(ref: PicRef | undefined): Pic | null;
-  /** the media of a card: the entry's, or what it last was while another page's card is in focus */
+  /** the media of the item's card n: the entry's, or what it last was while another page's card is in focus */
   media(key: string, n: number | undefined, now: Media | undefined): MediaItem[];
   /** ask for the media of a card the entry does not hold */
   ask(key: string | null): void;
@@ -61,6 +61,19 @@ const bytesOf = (b: string) => {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 };
+
+/** The media with the previews the page has already: a full entry leaves them out while it carries a piece. */
+export function filled(now: Media, had: Media | undefined): Media {
+  if (!had || had.key !== now.key || had.n !== now.n || had.items.length !== now.items.length) return now;
+  const idOf = (m: MediaItem) => (m.full || m.still)?.id;
+  return {
+    ...now,
+    items: now.items.map((m, i) => {
+      const was = had.items[i];
+      return m.src || m.poster || m.name !== was.name || idOf(m) !== idOf(was) ? m : { ...m, src: was.src, poster: was.poster };
+    }),
+  };
+}
 
 /** The ranges with one more, joined where they touch. */
 export function joined(have: [number, number][], at: number, end: number): [number, number][] {
@@ -161,8 +174,9 @@ export function createPictures(o: {
       return { url: f?.url, got: f ? (f.url ? 1 : gotOf(f) / ref.size) : 0, failed: f?.failed };
     },
     media(key, n, now) {
-      const m = now?.key === key ? now : cards.get(key);
-      return m && (m.n == null || n === undefined || m.n === n) ? m.items : [];
+      const had = cards.get(key);
+      const m = now?.key === key ? filled(now, had) : had;
+      return m && n !== undefined && (m.n == null || m.n === n) ? m.items : [];
     },
     ask(key) {
       if (!key || !o.can() || Date.now() - (asked.get(key) || 0) < ANSWER_MS) return;
@@ -197,14 +211,15 @@ export function createPictures(o: {
     },
     take(p, media) {
       if (media?.key) {
+        const m = filled(media, cards.get(media.key));
         cards.delete(media.key);
-        cards.set(media.key, media);
+        cards.set(media.key, m);
         if (cards.size > CARDS) cards.delete(cards.keys().next().value!);
       }
       void run();
       if (!p) return;
       if (p.items && p.key) {
-        const m = { key: p.key, n: p.n, items: p.items };
+        const m = filled({ key: p.key, n: p.n, items: p.items }, cards.get(p.key));
         if (p.page !== page || JSON.stringify(cards.get(p.key)) === JSON.stringify(m)) return;
         cards.set(p.key, m);
         return changed();

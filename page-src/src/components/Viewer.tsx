@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { nameOf, previewOf } from "../gallery";
 import type { Pictures } from "../pictures";
 import type { MediaItem } from "../types";
-import { usePanZoom } from "../usePanZoom";
+import { usePanZoom, type Size } from "../usePanZoom";
 import { CopyLink } from "./ui";
 
 function Tool({ className, ...rest }: ComponentProps<"button">) {
@@ -96,8 +96,11 @@ function Shown({
   const url = pic?.url && pic.url !== broken ? pic.url : undefined;
   const src = url || still || previewOf(m);
   // the original's size, so nothing jumps when the sharp one takes the preview's place
-  const [loaded, setLoaded] = useState({ w: 16, h: 10 });
-  const natural = m.w && m.h ? { w: m.w, h: m.h } : { w: 1600, h: (1600 * loaded.h) / loaded.w };
+  const [loaded, setLoaded] = useState<Size | null>(null);
+  const shape = loaded || { w: 16, h: 10 };
+  // a phone's photo or recording can be kept on its side and turned when it is shown: w and h are then the kept ones
+  const turned = !!loaded && m.w && m.h && m.w !== m.h && loaded.w !== loaded.h && m.w > m.h !== loaded.w > loaded.h;
+  const natural = m.w && m.h ? (turned ? { w: m.h, h: m.w } : { w: m.w, h: m.h }) : { w: 1600, h: (1600 * shape.h) / shape.w };
   const { ref: stage, on, view, pic: size, zoom, toggle, max } = usePanZoom(natural, { close, go: step });
 
   const moving = video && playing;

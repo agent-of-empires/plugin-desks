@@ -35,6 +35,16 @@ export function kept(v: View, pic: Size, stage: Size): View {
   return { z: v.z, x: Math.min(mx, Math.max(-mx, v.x)), y: Math.min(my, Math.max(-my, v.y)) };
 }
 
+/** The view after the stage or the picture changed its size (a line under it went, the phone was turned): as large on
+ *  the screen as before, and fitted when it was. */
+export function resized(v: View, was: Size, pic: Size, max: number, stage: Size): View {
+  if (v.z <= 1.01) return FIT;
+  const z = Math.min(max, Math.max(1, (v.z * was.w) / pic.w));
+  return kept({ ...v, z }, pic, stage);
+}
+
+const maxOf = (natural: Size, pic: Size) => Math.max(4, (2 * natural.w) / pic.w);
+
 const TAP_PX = 8;
 const DOUBLE_MS = 320;
 const SWIPE_PX = 60;
@@ -44,15 +54,22 @@ export function usePanZoom(natural: Size, { close, go }: { close: () => void; go
   const [stage, setStage] = useState<Size>({ w: 1, h: 1 });
   const [view, setView] = useState(FIT);
   const pic = fitted(natural, stage);
-  const max = Math.max(4, (2 * natural.w) / pic.w);
+  const max = maxOf(natural, pic);
   // a click shows its own pixels, or twice the fit when it has few more
   const full = Math.min(max, Math.max(2, natural.w / pic.w));
 
+  const seen = useRef({ natural, pic });
+  useLayoutEffect(() => {
+    seen.current = { natural, pic };
+  });
   useLayoutEffect(() => {
     const el = ref.current!;
     const measure = () => {
-      setStage({ w: el.clientWidth || 1, h: el.clientHeight || 1 });
-      setView(FIT);
+      const to = { w: el.clientWidth || 1, h: el.clientHeight || 1 };
+      const { natural: n, pic: was } = seen.current;
+      const now = fitted(n, to);
+      setStage(to);
+      setView((v) => resized(v, was, now, maxOf(n, now), to));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;

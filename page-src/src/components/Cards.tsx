@@ -617,6 +617,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
   const F = d.full(s.key);
   const c = F || s;
   const st = s.state || "open";
+  const shown = c.card || s.card; // an item too long for the entry comes without its card
   const cut = !!F?.card?.cut;
   const asks = !!F?.card && !cut && st === "open";
   const sent = st === "answered";
@@ -630,7 +631,7 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
           <Head d={d} s={s} c={c} />
           {F && <Context d={d} c={F} />}
           {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
-          <Pictures key={s.key} d={d} k={s.key} card={c.card} />
+          {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
           {!F && <Skeleton />}
           {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
           {asks && <Ask d={d} c={F} />}

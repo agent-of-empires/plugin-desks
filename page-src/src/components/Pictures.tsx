@@ -33,7 +33,7 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
     pics.ask(elsewhere ? k : null);
   }, [elsewhere, pics, k, payload]);
 
-  const refs = behind ? [] : wanted(items, open, playing, calm);
+  const refs = behind ? [] : wanted(items, open, playing);
   const ids = refs.map((r) => r.id).join();
   const waiting = !behind && items.some((m) => m.wait);
   const latest = useRef(refs);

@@ -3,6 +3,7 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { deskPayload, FULL, payloadFor } from "../harness/fixtures";
 import { FILES, PICTURES } from "../harness/pictures";
+import type { Item, Media, Payload } from "../src/types";
 import { actions, card, loaded, open, pageFrame, SHOTS, type Opts } from "./harness";
 
 const DESKTOP = { width: 1440, height: 844 };
@@ -127,13 +128,100 @@ async function colours(page: Page, frame: FrameLocator) {
 test("a video moves in the viewer, and pauses", async ({ page }) => {
   const { frame, main } = await openCard(page, DESKTOP);
   await expect(sharp(frame)).toHaveCount(4);
-  expect((await actions(page, "media.want")).map((a) => a.id)).toContain("a5"); // fetched ahead
+  await page.waitForTimeout(300);
+  expect((await actions(page, "media.want")).map((a) => a.id)).not.toContain("a5"); // the largest by far: not before it is opened
   await main.getByRole("button", { name: "Filtering the list: play" }).click();
   await expect(viewer(frame).locator('[data-media-play="on"]')).toBeVisible();
   await expect(big(frame)).toHaveAttribute("data-sharp", "");
   expect(await colours(page, frame)).toBeGreaterThan(1);
   await viewer(frame).getByRole("button", { name: "Pause" }).click();
   expect(await colours(page, frame)).toBe(1);
+});
+
+/** The next state the worker sends: the card in focus with this number and these pictures, or no card. */
+const put = (page: Page, n: number | null, media: unknown) =>
+  page.evaluate(
+    ([n, media]) => {
+      const H = (window as unknown as { __HARNESS: { media: Record<string, unknown>; payload: Payload } }).__HARNESS;
+      const p = H.payload;
+      const row = p.items!.find((i) => i.key === "w3")!;
+      for (const it of [p.focus!, row]) {
+        if (n === null) delete it.card;
+        else it.card = { ...(it.card || { body: "Another one." }), n } as Item["card"];
+        it.updatedAt = new Date().toISOString();
+        if (it === row) it.card &&= { n: n! } as Item["card"];
+      }
+      if (media) H.media.w3 = p.media = { ...(media as Media), n: n! };
+      else {
+        delete p.media;
+        delete H.media.w3;
+      }
+      p.ctx!.rev = (p.ctx!.rev || 0) + 1;
+    },
+    [n, media] as const,
+  );
+
+test("the pictures go with their card, and an open viewer does not come back with a later one", async ({ page }) => {
+  const { frame, main } = await openCard(page, DESKTOP, { media: { w3: { ...PICTURES, n: FULL.w3.card!.n } } });
+  await expect(sharp(frame)).toHaveCount(4);
+  await main.getByRole("button", { name: /^Before: the list/ }).click();
+  await expect(viewer(frame)).toBeVisible();
+  await put(page, 41, null);
+  await expect(viewer(frame)).toHaveCount(0);
+  await expect(main.locator("[data-media-item]")).toHaveCount(0);
+  await put(page, 42, PICTURES);
+  await expect(main.locator("[data-media-item]")).toHaveCount(4);
+  await page.waitForTimeout(200);
+  await expect(viewer(frame)).toHaveCount(0);
+  await put(page, null, null); // closed, with no card after it
+  await expect(main.locator("[data-media-item]")).toHaveCount(0);
+});
+
+test("one kept on its side shows with its own proportions", async ({ page }) => {
+  // what a worker says of a phone's photo it could not tell was turned
+  const media = { ...PICTURES, items: PICTURES.items.map((m, i) => (i === 2 ? { ...m, w: m.h, h: m.w } : m)) };
+  const { frame, main } = await openCard(page, DESKTOP, { media: { w3: media } });
+  await expect(sharp(frame)).toHaveCount(4);
+  await main.getByRole("button", { name: /^On a phone/ }).click();
+  await expect(big(frame)).toHaveAttribute("data-sharp", "");
+  await expect.poll(async () => { const b = await box(frame); return b.width / b.height; }).toBeCloseTo(780 / 1688, 2);
+});
+
+test("a zoomed picture stays as it is when the line under it goes", async ({ page }) => {
+  const long = "A caption that goes on. ".repeat(4); // a line more beside the status than alone
+  const media = { ...PICTURES, items: [{ ...PICTURES.items[0], caption: long }, ...PICTURES.items.slice(1)] };
+  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 60 });
+  await main.getByRole("button", { name: /^A caption that goes on/ }).click();
+  const status = viewer(frame).locator("[data-media-status]");
+  await expect(status).toContainText("Loading");
+  const stage = viewer(frame).locator("[data-media-stage]");
+  const before = (await stage.boundingBox())!.height;
+  await viewer(frame).getByRole("button", { name: "Zoom in" }).click();
+  const z = await box(frame);
+  await expect(big(frame)).toHaveAttribute("data-sharp", "");
+  await expect(status).toHaveCount(0);
+  await expect.poll(async () => (await stage.boundingBox())!.height).toBeGreaterThan(before);
+  await page.waitForTimeout(100);
+  expect((await box(frame)).width).toBeCloseTo(z.width, 0);
+});
+
+test("a click right after a picture opened keeps its zoom, however late the stage is measured", async ({ page }) => {
+  // under load the browser's first word on the stage's size can come after the click
+  await page.addInitScript(() => {
+    const Real = window.ResizeObserver;
+    window.ResizeObserver = class extends Real {
+      constructor(fn: ResizeObserverCallback) {
+        super((...a) => setTimeout(() => fn(...a), 300));
+      }
+    };
+  });
+  const { frame, main } = await openCard(page, DESKTOP);
+  await expect(sharp(frame)).toHaveCount(4);
+  await main.getByRole("button", { name: /^Before: the list/ }).click();
+  const fit = await box(frame);
+  await page.mouse.click(fit.x + fit.width / 4, fit.y + fit.height / 4);
+  await page.waitForTimeout(500);
+  expect((await box(frame)).width).toBeGreaterThan(fit.width * 1.5);
 });
 
 test("a read-only dashboard asks for nothing and says why the picture stays small", async ({ page }) => {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { wanted } from "./gallery";
 import { createPictures, joined } from "./pictures";
 import type { Media, MediaItem, PicRef, Piece } from "./types";
-import { fitted, kept, zoomed } from "./usePanZoom";
+import { fitted, FIT, kept, resized, zoomed } from "./usePanZoom";
 
 const ref = (id: string, size = 9000): PicRef => ({ id, size, type: "image/webp" });
 
@@ -121,6 +121,7 @@ describe("the large pictures", () => {
     const other: Media = { key: "w9", n: 1, items: [] };
     expect(w.pics.media("w1", 2, other)).toBe(items);
     expect(w.pics.media("w1", 3, other)).toEqual([]); // a new card since
+    expect(w.pics.media("w1", undefined, other)).toEqual([]); // and none
     w.pics.ask("w5");
     w.pics.ask("w5");
     expect(w.asked).toEqual(["media.refs"]);
@@ -129,24 +130,36 @@ describe("the large pictures", () => {
   });
 });
 
+it("keeps the previews while the entry leaves them out for a piece, for the same files only", () => {
+  const w = worker({});
+  const was: Media = { key: "w1", n: 1, items: [{ kind: "image", name: "a.png", src: "data:a", full: ref("a") }, { kind: "video", name: "b.mp4", poster: "data:b", still: ref("b") }] };
+  const bare: Media = { ...was, items: was.items.map((m) => ({ ...m, src: undefined, poster: undefined })) };
+  w.pics.take(undefined, was);
+  w.pics.take(undefined, bare);
+  expect(w.pics.media("w1", 1, bare)).toEqual(was.items);
+  expect(w.pics.media("w1", 1, undefined)).toEqual(was.items);
+  const other = { ...bare, items: [{ ...bare.items[0], full: ref("c") }, bare.items[1]] };
+  expect(w.pics.media("w1", 1, other).map((m) => m.src || m.poster)).toEqual([undefined, "data:b"]);
+  expect(w.pics.media("w1", 2, { ...bare, n: 2 }).map((m) => m.src || m.poster)).toEqual([undefined, undefined]);
+});
+
 it("ranges join where they touch", () => {
   expect(joined([[0, 5], [10, 15]], 5, 10)).toEqual([[0, 15]]);
   expect(joined([[10, 15]], 0, 5)).toEqual([[0, 5], [10, 15]]);
   expect(joined([[0, 15]], 3, 5)).toEqual([[0, 15]]);
 });
 
-it("fetches the opened one first, then what is sharp, then videos, which wait to be played with less motion", () => {
+it("fetches the opened one first, then what is sharp, and a moving picture only once it is opened and plays", () => {
   const items: MediaItem[] = [
     { kind: "image", full: ref("a") },
     { kind: "video", still: ref("s"), play: ref("p") },
     { kind: "image", full: ref("b") },
   ];
-  const ids = (...a: [number | null, boolean, boolean]) => wanted(items, ...a).map((r) => r.id).join("");
-  expect(ids(null, true, false)).toBe("asbp");
-  expect(ids(2, true, false)).toBe("basp");
-  expect(ids(1, true, false)).toBe("psab");
-  expect(ids(1, false, true)).toBe("sab");
-  expect(ids(1, true, true)).toBe("psab");
+  const ids = (...a: [number | null, boolean]) => wanted(items, ...a).map((r) => r.id).join("");
+  expect(ids(null, true)).toBe("asb");
+  expect(ids(2, true)).toBe("bas");
+  expect(ids(1, true)).toBe("psab");
+  expect(ids(1, false)).toBe("sab");
 });
 
 it("zoom keeps the point under the finger, and the picture's edges outside the stage", () => {
@@ -158,4 +171,14 @@ it("zoom keeps the point under the finger, and the picture's edges outside the s
   expect(v).toEqual({ z: 4, x: -300, y: 0 });
   expect(zoomed(v, 99, 8, { x: 0, y: 0 }, pic, stage).z).toBe(8);
   expect(kept({ z: 4, x: 900, y: 50 }, pic, stage)).toEqual({ z: 4, x: 600, y: 0 });
+});
+
+it("a stage that grows keeps the zoomed picture as large as it was, and refits the one that was fitted", () => {
+  const n = { w: 1600, h: 800 };
+  const a = { w: 800, h: 300 }, b = { w: 800, h: 320 };
+  const was = fitted(n, a), now = fitted(n, b);
+  const v = resized({ z: 2, x: 100, y: 20 }, was, now, 4, b);
+  expect(v.z * now.w).toBeCloseTo(2 * was.w);
+  expect([v.x, v.y]).toEqual([100, 20]);
+  expect(resized(FIT, was, now, 4, b)).toBe(FIT);
 });
