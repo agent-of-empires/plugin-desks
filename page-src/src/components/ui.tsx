@@ -314,7 +314,7 @@ export function Popover({
           ? { top: r.bottom + 6, left: 8, right: 8 }
           : align === "end"
             ? { top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }
-            : { top: r.bottom + 6, left: Math.max(8, r.left) },
+            : { top: r.bottom + 6, left: Math.max(8, Math.min(r.left, innerWidth - (panel.current?.offsetWidth || 0) - 8)) },
       );
     };
     place();

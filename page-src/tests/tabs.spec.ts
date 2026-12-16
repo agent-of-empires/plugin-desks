@@ -140,6 +140,15 @@ test("desktop: arrow keys, and the open desk's tab goes to its first card", asyn
   await expect(frame.locator('[data-key="w1"][aria-current]')).toBeVisible();
 });
 
+for (const { name, ...size } of SIZES)
+  test(`${name}: the status's panel is all on the screen`, async ({ page }) => {
+    const { frame } = await open(page, { ...size, ...desks(2) });
+    await frame.getByRole("button", { name: /^Desk status/ }).click();
+    const box = (await frame.getByRole("dialog", { name: "Desk status" }).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+  });
+
 test("phone: Pause, Instructions, Open orchestrator and Manage desks are in the status's panel", async ({ page }) => {
   const { frame } = await open(page, { ...SIZES[0], ...desks(5) });
   await title(frame, "Build desk");
