@@ -99,7 +99,7 @@ class Refused(unittest.TestCase):
                 (["itemPrefix"], "ww", "one lower case letter"), (["convert"], "eval", '"convert" is "eval", not "build", "review" or null'),
                 (["convert"], ["build"], '"convert" is ["build"]'), (["rules"], "x" * 12001, "more than 12000"),
                 (["setup"], "Questions only.", 'no line "---"'), (["stages"], [], "not a list of 1 to 12"),
-                (["stages", 1, "id"], "idea", '"stages" has "idea" twice'), (["stages", 0], "idea", '"stages[0]" is "idea", not an object'),
+                (["stages", 1, "id"], "idea", '"stages" has "idea" twice'), (["stages", 0, "group"], "later", 'not "waiting" or "queued"'), (["stages", 0], "idea", '"stages[0]" is "idea", not an object'),
                 (["roles", 0, "name"], "spy", 'not "work" or "review"'), (["roles", 1, "name"], "work", '"roles" has "work" twice'),
                 (["roles", 0, "files", 0, "name"], "../x", "a lower case file name"),
                 (["roles", 0, "files", 0, "urgent"], 1, "not true or false"),

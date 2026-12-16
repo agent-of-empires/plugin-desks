@@ -134,7 +134,7 @@ function deskList() {
   const all = H.desks.meta.map((m) => {
     const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] : "off";
     const need = waiting().filter((c) => c.desk === m.id).length;
-    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => ["active", "answered"].includes(x.state) && !x.parked);
+    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.state === "answered" || (x.state === "active" && !x.parked && !deskOf(m.id).payload.desk?.stages?.some((s) => s.group && s.id === x.stage)));
     return {
       id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],

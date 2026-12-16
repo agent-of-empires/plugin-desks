@@ -643,6 +643,14 @@ class OnePage(Desks):
         row = self.entry()["desks"]["rows"][1]
         self.assertEqual((row["way"], row["first"]), (2, "Item 0"))
 
+    def test_an_item_in_a_waiting_or_queued_stage_is_not_under_way(self):
+        self.host.start()
+        w = self.host.workers["build"]
+        w.store.items.clear()
+        for i, (st, stage) in enumerate([("active", "Waiting"), ("active", "queued"), ("active", "build"), ("answered", "waiting")]):
+            w.store.items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": st, "stage": stage}
+        self.assertEqual([it["key"] for it in w.under_way()], ["w2", "w3"])
+
     def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
         self.host.start()
         w = self.host.workers["notes"]

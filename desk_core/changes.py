@@ -61,6 +61,8 @@ JSON
     (14, """\
 - Fresh orchestrator is gone, and the command that handed over with it. If the desk had asked you to hand over, carry on instead.
 - A new session still takes over, without notice, when yours fails or is archived: it gets the full brief and your memory. Keep the memory current with {P}.view.set as you work.""", None),
+    (15, """\
+- The page has two more groups, folded and out of the in-progress count: Waiting and Queued. An item is there by its stage: "waiting", while it waits on someone else, or "queued", while nobody has started it. Any other stage stays under In progress, so set these two where they fit, also on the items you have now; give an item its working stage back when work goes on.""", ("build", "review")),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

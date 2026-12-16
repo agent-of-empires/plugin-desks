@@ -50,7 +50,7 @@ itself, checked whole (an unknown or missing field, a wrong type or a text past 
 refused by name); an approved draft is written as one. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
 `issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
-stores), `stages` (1 to 12 `{id, label}`), `roles` (`work`, `review` or both: `{name, brief, branch,
+stores), `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
 files: [{name, urgent}]}`), `rules` and `setup`.
 
 A starter with no definition gets one at start, its `enabled` from the setting that did this
@@ -276,9 +276,9 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
-Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
-Done. The card view shows the item's link, title, stage and state, its context, the body, the
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage), Waiting and Queued (`active` in a stage
+the desk gives that `group`), Parked (`parked: true`, and not open, answered or ended) and
+Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records.
@@ -374,7 +374,7 @@ store (3 until the page action `cap.set {n}`).
 | `id`, `title`, `prefix`, `icon` | Desk id (its data folder), title, command prefix (`build`), icon. |
 | `about` | One line on what the desk does. |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
-| `stages` | `[(id, label)]`: suggested stage labels, in the In progress order. |
+| `stages` | `[(id, label, group?)]`: suggested stage labels, in the In progress order. `group` is `waiting` or `queued`: the stage's items are listed in that group instead. A desk that marks none has all its stages under In progress. |
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
 | `rules`, `setup` | The desk's part of the brief, and the onboarding interview's questions, then `---` and what the proposed instructions hold, with the starter instructions. |
 | `item_prefix` | The letter of new item keys (`w12`, the Review desk's `j12`). |

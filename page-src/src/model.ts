@@ -88,35 +88,48 @@ export function refOf(it: Pick<Item, "key" | "num" | "repo">) {
   return `${repoName(it.repo)}#${it.num}`;
 }
 
-/** The state in a word, for the card's header. */
-export const STATE_WORD: Record<string, string> = {
+const STATE_WORD: Record<string, string> = {
   open: "Needs you",
   answered: "Sent",
-  active: "In progress",
   done: "Done",
   dropped: "Dropped",
 };
 
 // ---- groups --------------------------------------------------------------------------------
 
-export type GroupName = "need" | "wait" | "park" | "done";
+/** "wait" is In progress: the folds a desk saved are under these names. */
+export type GroupName = "need" | "wait" | "waiting" | "queued" | "park" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
   { name: "wait", label: "In progress" },
+  { name: "waiting", label: "Waiting" },
+  { name: "queued", label: "Queued" },
   { name: "park", label: "Parked" },
   { name: "done", label: "Done" },
 ];
-export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { done: true, park: true };
+export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { waiting: true, queued: true, park: true, done: true };
 
 export const ENDED = ["done", "dropped"];
 
-export function groupOf(it: Item): GroupName {
+/** The item's group; `p` has the desk's stages, some of which name a group of their own. */
+export function groupOf(it: Item, p: Payload | null): GroupName {
   const st = it.state || "open";
   if (st === "open") return "need";
   if (ENDED.includes(st)) return "done";
   // an answer not read yet stays in view, and its Undo with it
-  return it.parked && st !== "answered" ? "park" : "wait";
+  if (st === "answered") return "wait";
+  if (it.parked) return "park";
+  const stage = (it.stage || "").toLowerCase();
+  return stagesOf(p).find((s) => s.id === stage)?.group || "wait";
 }
+
+/** The item's state in a word, for the card's header. */
+export const stateWord = (it: Item, p: Payload | null) => {
+  const st = it.state || "open";
+  if (st !== "active") return STATE_WORD[st] || st;
+  const group = groupOf(it, p);
+  return GROUPS.find((g) => g.name === group)!.label;
+};
 
 /** One row: an item, its group, and in In progress its stage. */
 export interface Entry {
@@ -128,7 +141,7 @@ export interface Entry {
 
 /** In progress subgroups in the desk's stage order, then any stage it did not list. */
 export function subgroups(p: Payload | null): { id: string; label: string }[] {
-  const used = new Set(arr(p?.items).filter((it) => groupOf(it) === "wait").map((it) => it.stage || ""));
+  const used = new Set(arr(p?.items).filter((it) => groupOf(it, p) === "wait").map((it) => it.stage || ""));
   const out = stagesOf(p).filter((s) => used.has(s.id));
   const known = new Set(out.map((s) => s.id));
   for (const id of used) if (!known.has(id)) out.push({ id, label: id });
@@ -142,7 +155,7 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
   const out: Entry[] = [];
   for (const { name } of GROUPS) {
     if (folded?.[name]) continue;
-    const mine = items.filter((it) => groupOf(it) === name);
+    const mine = items.filter((it) => groupOf(it, p) === name);
     if (name !== "wait") {
       out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
       continue;
@@ -156,6 +169,8 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
 export interface Groups {
   need: Item[];
   wait: Item[];
+  waiting: Item[];
+  queued: Item[];
   park: Item[];
   done: Item[];
 }
@@ -163,7 +178,7 @@ export interface Groups {
 export function groups(p: Payload | null): Groups {
   const e = entries(p);
   const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
-  return { need: of("need"), wait: of("wait"), park: of("park"), done: of("done") };
+  return { need: of("need"), wait: of("wait"), waiting: of("waiting"), queued: of("queued"), park: of("park"), done: of("done") };
 }
 
 export interface Sel {
@@ -861,7 +876,9 @@ export interface HomeData {
   sent: Item[];
   /** no open card, by stage */
   stages: { id: string; label: string; items: Item[] }[];
-  /** parked, and not in the in-progress count */
+  /** these three are not in the in-progress count */
+  waiting: Item[];
+  queued: Item[];
   parked: Item[];
   done: Item[];
   title: string;
@@ -881,6 +898,8 @@ export function homeOf(p: Payload | null): HomeData {
     need: g.need,
     sent,
     stages,
+    waiting: g.waiting,
+    queued: g.queued,
     parked: g.park,
     done: g.done.slice(0, 5),
     title: g.need.length ? `${n(g.need.length, "card")} need${g.need.length === 1 ? "s" : ""} you.` : "Nothing needs you.",

@@ -1,7 +1,7 @@
 // The list beside the open card, the desk's status, the warnings and the Instructions view, on a
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { expect, test, type Page } from "@playwright/test";
-import { FULL, RULES_NOW, RULES_VERSIONS, parkedPayload, payloadFor } from "../harness/fixtures";
+import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, menu, open, opened } from "./harness";
 
 const shot = (page: Page, name: string) =>
@@ -29,6 +29,22 @@ test("groups: Needs you, In progress by stage, Done folded", async ({ page }) =>
   await expect(done.locator('[data-key="w12"] [data-chip]')).toHaveText("Dropped");
   await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { done: false } }]);
 });
+
+for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }])
+  test(`${size.name}: Waiting and Queued are groups of their own, folded`, async ({ page }) => {
+    const { frame } = await open(page, {
+      width: size.width, height: size.height,
+      data: { payload: groupedPayload(), full: Object.fromEntries(GROUPED.map((k) => [k, structuredClone(FULL[k])])) },
+    });
+    const heads = frame.getByRole("navigation", { name: "Cards" }).getByRole("heading", { level: 2 });
+    await expect(heads).toHaveText(["Needs you2", "In progress2", "Waiting2", "Queued1", "Parked1", "Done1"]);
+    const waiting = frame.getByRole("region", { name: "Waiting" });
+    await expect(waiting.locator("[data-key]")).toHaveCount(0);
+    await shot(page, `groups-${size.width}`);
+    await waiting.getByRole("button", { name: /Waiting/ }).click();
+    await expect(waiting.locator("[data-key]")).toHaveCount(2);
+    await expect.poll(() => actions(page, "folds.set")).toEqual([{ folded: { waiting: false } }]);
+  });
 
 test("Parked is its own group, folded, and an open card on a parked item stays in Needs you", async ({ page }) => {
   const keys = ["w31", "w8", "w32", "w30", "w11"];

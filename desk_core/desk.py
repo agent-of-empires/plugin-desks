@@ -44,6 +44,14 @@ POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("poste
 JOB = Role("job", [File("question", urgent=True), File("result")])
 
 
+STAGE_GROUPS = ("waiting", "queued")
+
+
+def stage_fields(s):
+    """A declared stage as a definition and the page hold it."""
+    return dict(zip(("id", "label", "group"), s))
+
+
 SHARED = "desk"  # the command prefix of every desk that is no starter: desk.state {"desk": "<id>"}
 
 
@@ -56,7 +64,9 @@ class Desk:
     orch_title: str
     group: str
     issues_url: str
-    stages: list  # suggested stage labels, (id, label): the page's order for them
+    # suggested stage labels, (id, label) or (id, label, group): the page's order for them. `group`, one of
+    # STAGE_GROUPS, lists a stage's items there and not under In progress
+    stages: list
     roles: list
     rules: str  # the desk's part of the orchestrator brief ({P}: the call prefix)
     setup: str  # the interview's questions, then "---" and what the instructions hold
@@ -69,6 +79,10 @@ class Desk:
         """The maintainer's own desk, not a starter: its commands take its id, and its cap is on its page."""
         return self.prefix == SHARED
 
+    def stage_group(self, stage):
+        """The group of the page an item's stage is listed in; None is In progress, as for a stage it did not declare."""
+        return next((s[2] for s in self.stages if len(s) > 2 and s[0] == str(stage or "").lower()), None)
+
     def role(self, name):
         return next((r for r in [*self.roles, JOB] if r.name == name), None)
 
@@ -80,4 +94,4 @@ class Desk:
     def schema(self):
         """The page's view of the desk (docs/framework.md "The page schema")."""
         return {"id": self.id, "title": self.title, "icon": self.icon, "prefix": self.prefix,
-                "stages": [{"id": s, "label": label} for s, label in self.stages]}
+                "stages": [stage_fields(s) for s in self.stages]}

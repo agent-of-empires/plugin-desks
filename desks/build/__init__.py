@@ -9,7 +9,8 @@ ISSUES = "https://github.com/agent-of-empires/plugin-desks/issues"
 
 # suggested stage labels, in the page's order; the orchestrator may set any other
 STAGES = [("idea", "Idea"), ("start", "Start"), ("plan", "Plan"), ("build", "Build"), ("demo", "Demo"),
-          ("pr", "Open PR"), ("review", "Review"), ("merge", "Merge"), ("done", "Done"), ("dropped", "Dropped")]
+          ("pr", "Open PR"), ("review", "Review"), ("merge", "Merge"),
+          ("waiting", "Waiting", "waiting"), ("queued", "Queued", "queued"), ("done", "Done"), ("dropped", "Dropped")]
 
 WORK = Role("work", [File("plan"), File("question", urgent=True), File("demo"), File("pr"), File("done")],
             brief=prompts.WORK, branch="build/{key}-{slug}")

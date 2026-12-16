@@ -104,7 +104,8 @@ turn that on first: with it off, Open orchestrator opens the session in place of
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
 cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
 
-**The card list.** On a desktop, drag the list's right edge to resize it, or hide it with the
+**The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
+started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the
 button beside the status (or `[`); each desk remembers its width and whether it is hidden. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 

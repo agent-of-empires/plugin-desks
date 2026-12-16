@@ -26,7 +26,7 @@ import {
   replyName,
   replyWhere,
   stageLabel,
-  STATE_WORD,
+  stateWord,
   titleOf,
   unanswered,
   watchAttention,
@@ -50,6 +50,7 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const ref = refOf(s);
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
   const st = s.state || "open";
+  const word = stateWord(s, d.s.payload);
   const phone = usePhone();
   const many = manyDesks(d.s);
   return (
@@ -77,10 +78,10 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
             {stage}
           </span>
         )}
-        {(STATE_WORD[st] || st) !== stage && (
+        {word !== stage && (
           <span data-state={st}>
             {stage && "· "}
-            {STATE_WORD[st] || st}
+            {word}
           </span>
         )}
         {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}

@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { deskPayload, FULL, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
+import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { ASK_MS, createDeskStore } from "./store";
@@ -124,6 +124,20 @@ describe("the desk", () => {
     await t.user.click(within(park).getByRole("button", { name: /Parked/ }));
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { park: false } }]);
     expect(within(park).getByText(FULL.w30.title!)).toBeTruthy();
+  });
+
+  it("Waiting and Queued have their own counts, start folded, and stay as the maintainer leaves them", async () => {
+    const t = await setup(groupedPayload());
+    const heads = () => ["In progress", "Waiting", "Queued", "Parked"].map((name) => {
+      const b = within(screen.getByRole("region", { name })).getAllByRole("button")[0];
+      return [b.textContent, b.getAttribute("aria-expanded")];
+    });
+    expect(heads()).toEqual([["In progress2", "true"], ["Waiting2", "false"], ["Queued1", "false"], ["Parked1", "false"]]);
+    await t.user.click(screen.getByRole("button", { name: /^Waiting/ }));
+    expect(sent(t.calls, "folds.set")).toEqual([{ folded: { waiting: false } }]);
+    expect(within(screen.getByRole("region", { name: "Waiting" })).getByText(FULL.w40.title!)).toBeTruthy();
+    await act(() => t.store.poll());
+    expect(heads()[1]).toEqual(["Waiting2", "true"]);
   });
 
   it("the home lists parked items and does not count them as in progress", async () => {

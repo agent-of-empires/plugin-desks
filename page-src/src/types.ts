@@ -301,6 +301,13 @@ export interface DeskSession {
   awaitingRemoval?: boolean;
 }
 
+export interface Stage {
+  id: string;
+  label: string;
+  /** its items are listed in this group, not under In progress */
+  group?: "waiting" | "queued";
+}
+
 /** The desk's own words: its title and stages. */
 export interface DeskSchema {
   /** the desk's id: the `desk` param of its actions */
@@ -309,7 +316,7 @@ export interface DeskSchema {
   /** a lucide icon's name */
   icon?: string;
   prefix?: string;
-  stages?: { id: string; label: string }[];
+  stages?: Stage[];
 }
 
 export interface PayloadCtx {
@@ -340,7 +347,7 @@ export interface DeskRow {
   state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
   /** why it stopped or could not start */
   why?: string;
-  /** how many items are in progress, and the title of the first */
+  /** how many items are in progress (not waiting, queued or parked), and the title of the first */
   way?: number;
   first?: string;
   /** the maintainer's own desk, not a starter: its definition can be edited */
@@ -489,7 +496,7 @@ export interface DeskDraft {
   title: string;
   icon: string;
   about: string;
-  stages: { id: string; label: string }[];
+  stages: Stage[];
   roles: { name: string; brief: string; branch: string; files: { name: string; urgent: boolean }[] }[];
   rules: string;
   /** what it asks first, and what its instructions hold after that */

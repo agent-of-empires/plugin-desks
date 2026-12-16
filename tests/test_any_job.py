@@ -86,8 +86,8 @@ class Items(Case):
         self.assertNotIn("parked", self.run_("state")["items"][0])
         self.assertIn("parked", self.run_("item.put", key="w1", parked="yes")["error"])
         self.assertNotIn("parked", self.item())
-        self.w.set_folds({"folded": {"park": False, "sideways": True}})
-        self.assertEqual(self.w.store.data["listFolds"], {"park": False})
+        self.w.set_folds({"folded": {"park": False, "waiting": False, "sideways": True}})
+        self.assertEqual(self.w.store.data["listFolds"], {"park": False, "waiting": False})
 
 
 class Adopt(Case):
