@@ -33,7 +33,7 @@ def pack(obj):
 
 def compact(obj):
     """The bytes the host counts: compact JSON in UTF-8."""
-    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode())
+    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
 
 
 def clip(s, n):

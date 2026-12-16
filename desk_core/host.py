@@ -526,17 +526,24 @@ class Host:
 
     def sender(self):
         while True:
-            with self.out_ready:
-                again = None
-                while not self.outbox and (again := self.pieces.step()) is None:
-                    self.out_ready.wait(self.pieces.wait())
-                if self.outbox:  # state goes before a piece, and takes the one that is up along
-                    (slot, sid), payload = next(iter(self.outbox.items()))
-                    del self.outbox[(slot, sid)]
-                else:
-                    slot, sid, payload = "page", again, self.pieces.sent.get(again)
-            if payload is not None:
-                self.set_state(slot, sid, payload)
+            try:
+                self.send_next()
+            except Exception as e:  # one thing that can't go never stops what comes after it
+                log(f"sending to the page failed: {type(e).__name__}: {e}")
+                time.sleep(1)
+
+    def send_next(self):
+        with self.out_ready:
+            again = None
+            while not self.outbox and (again := self.pieces.step()) is None:
+                self.out_ready.wait(self.pieces.wait())
+            if self.outbox:  # state goes before a piece, and takes the one that is up along
+                (slot, sid), payload = next(iter(self.outbox.items()))
+                del self.outbox[(slot, sid)]
+            else:
+                slot, sid, payload = "page", again, self.pieces.sent.get(again)
+        if payload is not None:
+            self.set_state(slot, sid, payload)
 
     def wake_sender(self):
         if self.threaded:
@@ -580,8 +587,8 @@ class Host:
         try:
             self.call("ui.state.set", {"slot": slot, "id": sid, "payload": self.pieces.add(sid, payload) if slot == "page" else payload})
             self.slot_sent[(slot, sid)] = payload
-        except HostError as e:
-            log(f"ui.state.set {slot} {sid}: {e}")
+        except Exception as e:  # aoe keeps what it has
+            log(f"ui.state.set {slot} {sid}: {type(e).__name__}: {e}")
             if slot == "page":
                 self.page_last = None  # the next push sends it again, changed or not
 
