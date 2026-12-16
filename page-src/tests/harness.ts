@@ -38,8 +38,10 @@ export type Opts = {
   extra?: Record<string, unknown>;
   /** the page entry the dashboard opened, a desk id; default "build" */
   pageId?: string;
-  /** which desks are on (the plugin's settings); default both */
+  /** which desks are on; default both */
   on?: string[];
+  /** desks that are not on because they can't start, and why */
+  held?: Record<string, { why: string; turnOn: boolean }>;
 };
 
 export const DESK_META = [
@@ -76,7 +78,7 @@ export async function open(page: Page, o: Opts = {}) {
     theme: THEMES[o.theme || "dark"],
     ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly, pageId: o.pageId ?? "build" },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
-    desks: { meta: DESK_META, on: o.on ?? ["build", "review"] },
+    desks: { meta: DESK_META, on: o.on ?? ["build", "review"], held: o.held },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {

@@ -48,6 +48,8 @@ export interface DeskStore {
   restoreInstructions(id: number): Promise<void>;
   /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
   setPaused(paused: boolean): Promise<void>;
+  /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
+  setOn(on: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
   /** Fresh orchestrator: the session hands over, then a new one starts with the full brief */
@@ -304,6 +306,21 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(paused), action: paused ? "pause" : "resume" } });
       try {
         await act("desk.pause", { paused });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      follow(key, () => !state.busy[key], 15_000);
+    },
+    async setOn(on) {
+      const key = "power";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      // busy until the desk's entry says it is on or off (or why not)
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(on) } });
+      try {
+        await act("desk.set", { enabled: on });
       } catch (e) {
         dispatch({ type: "busy", key, busy: null });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });

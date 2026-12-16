@@ -119,7 +119,7 @@ describe("findEntry", () => {
   it("a desk that is off has an entry that says so", () => {
     const body = uiBody({ build: deskPayload(), review: reviewPayload() }, ["build"]);
     expect(offOf(findEntry(body, PLUGIN, "build"))).toBeNull();
-    expect(offOf(findEntry(body, PLUGIN, "review"))).toEqual({ v: 1, off: true, title: "Review desk", setting: "Review desk on" });
+    expect(offOf(findEntry(body, PLUGIN, "review"))).toEqual({ v: 1, off: true, title: "Review desk", turnOn: true });
   });
 });
 
@@ -145,12 +145,29 @@ describe("one desk per page", () => {
   it("a desk turned off shows no payload, and its cards come back when it is on again", () => {
     let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
     s = reducer(s, { type: "select", key: "w2" });
-    s = entry(s, { v: 1, off: true, title: "Build desk", setting: "Build desk on" });
+    s = entry(s, { v: 1, off: true, title: "Build desk", turnOn: true });
     expect(s.payload).toBeNull();
-    expect(s.off?.setting).toBe("Build desk on");
+    expect(s.off?.title).toBe("Build desk");
     s = entry(s, deskPayload());
     expect(s.off).toBeNull();
     expect(selOf(s).key).toBe("w2");
+  });
+
+  it("Turn on and Turn off are busy until the desk is that, refuses, or 15 seconds have passed", () => {
+    const off = { v: 1, off: true, title: "Build desk", turnOn: true };
+    const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "power", busy: { at: 0, state: String(on) } });
+    const on = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
+    let s = press(on, false);
+    expect(entry(s, rev(7)).busy.power).toBeTruthy(); // a push from before the click was handled
+    expect(entry(s, rev(7, { msgAt: { power: 5 } })).busy.power).toBeUndefined();
+    s = entry(s, off);
+    expect(s.busy.power).toBeUndefined();
+    s = entry(press(s, true), off);
+    expect(s.busy.power).toBeTruthy();
+    expect(entry(s, { ...off, msg: "Refused.", msgAt: 5 }).busy.power).toBeUndefined();
+    expect(reducer(s, { type: "entry", body: off, err: "", now: 15_001 }).busy.power).toBeUndefined();
+    expect(entry(s, deskPayload()).busy.power).toBeUndefined(); // its revisions start over
   });
 
   it("no entry yet: an error, and the payload stays", () => {

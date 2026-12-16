@@ -169,7 +169,7 @@ export default function App({ store }: { store: DeskStore }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [store]);
 
-  // a desk that is off shows one line; what needs the maintainer is the banner under the top
+  // a desk that is off says so and can be turned on; what needs the maintainer is the banner under the top
   // bar, and what passes by itself a badge in it (components/Warnings.tsx)
   const off = !!s.off;
   const warnings = off ? [] : warningsOf(d);
@@ -185,7 +185,7 @@ export default function App({ store }: { store: DeskStore }) {
   const ins = s.page === "instructions";
   return (
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
-      <TopBar d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+      <TopBar key={off ? "off" : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       {off ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">

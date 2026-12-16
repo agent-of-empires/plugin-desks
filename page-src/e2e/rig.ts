@@ -12,6 +12,9 @@ export const ART = "../e2e-artifacts";
 export type DeskId = "build" | "review";
 const STORE = (desk: DeskId) => `${RIG}/home/.agent-of-empires/plugin-data/${PLUGIN}/${desk}/desk.json`;
 
+/** The desk's definition.json, as the worker wrote it. */
+export const definition = (desk: DeskId) => JSON.parse(readFileSync(STORE(desk).replace(/desk\.json$/, "definition.json"), "utf8"));
+
 export type Write = { t: number; at: string; method: string; path: string; body: Record<string, unknown> | null };
 export type Item = {
   key: string;

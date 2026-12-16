@@ -1,4 +1,4 @@
-// End to end on a real aoe, desktop, the Review desk: turned on in the plugin's settings, its
+// End to end on a real aoe, desktop, the Review desk: turned on on its page, its
 // orchestrator (scripts/e2e/fake_review.py) finds the open PRs with gh, starts a real review
 // session for each one to review and writes a card from the session's result file. Every answer
 // relayed to the card's session. The relay has no posting rule. This fake chooses to post what
@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import {
   artifacts, clickAndTimePending, deskCall, hostSessions, openDesk, PLUGIN, postAction, reviewAgent, reviewItem,
-  reviewsOf, RIG, rigSh, setSettings, shot, STATE, store, tellOrchestrator, until, viewing, writes, writesFor, type Item,
+  reviewsOf, RIG, rigSh, shot, STATE, store, tellOrchestrator, until, viewing, writes, writesFor, type Item,
 } from "./rig";
 
 /** The fixture's PRs a review session reads. */
@@ -64,12 +64,10 @@ const note = (s: string) => {
   console.log(`timing: ${s}`);
 };
 
-test("turned on in the plugin's settings: a Review orchestrator starts, and each PR comes up on a card from its review session", async ({ page }) => {
+test("turned on on its page: a Review orchestrator starts, and each PR comes up on a card from its review session", async ({ page }) => {
   test.setTimeout(300_000);
-  let { frame } = await openDesk(page, undefined, "review");
-  await expect(frame.getByRole("main", { name: "Desk off" })).toBeVisible();
-  await setSettings(page, { desk_review: true });
-  ({ frame } = await openDesk(page, undefined, "review"));
+  const { frame } = await openDesk(page, undefined, "review");
+  await frame.getByRole("main", { name: "Desk off" }).getByRole("button", { name: "Turn on" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => hostSessions().map((s) => s.title), { timeout: 60_000 }).toEqual(
     expect.arrayContaining(["Build orchestrator", "Review orchestrator"]));

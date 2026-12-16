@@ -119,9 +119,9 @@ EOF
   git -C "$RIG/projects/widgets" remote add origin https://github.com/acme/widgets.git
 
   rig_env
-  # the plugin's settings, as the settings page saves them: the Review desk off, so the rig
-  # runs the Build desk alone and shows a desk that is off; the Review specs turn it on, with a
-  # session for each open PR
+  # the plugin's settings, as the settings page saved them when it had a switch per desk: the Review
+  # desk off, which the first start takes over, so the rig runs the Build desk alone and shows a
+  # desk that is off; the Review specs turn it on on its page, with a session for each open PR
   mkdir -p "$XDG_CONFIG_HOME/agent-of-empires"
   printf '[plugins."dev.njbrake.desks".settings]\ndesk_review = false\ncap_review = 12\n' > "$XDG_CONFIG_HOME/agent-of-empires/config.toml"
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which

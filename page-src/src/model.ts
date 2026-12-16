@@ -41,7 +41,7 @@ export function findEntry(v: unknown, pid: string | null, id: string): Payload |
   return (pageEntries(v, pid)[id] as Payload | undefined) || null;
 }
 
-/** A desk that is off: its entry says so, and names the setting that turns it on. */
+/** A desk that is off: its entry says so. */
 export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
@@ -554,7 +554,13 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "entry": {
       const off = offOf(a.body);
-      if (off) return { ...s, off, payload: null, err: "" };
+      if (off) {
+        // a Turn on or Turn off is answered by the desk's new state or a refusal
+        const b = s.busy.power;
+        const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || a.now - b.at > 15000);
+        // a worker that starts later counts its revisions afresh
+        return { ...s, off, payload: null, err: "", lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
+      }
       if (!a.body) return { ...s, err: a.err };
       const x = s.off ? { ...s, off: null } : s;
       return step(x, { type: "payload", payload: a.body as Payload, err: "", now: a.now });
@@ -585,6 +591,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "fresh") {
             if (said(k) || old || p.orch?.fresh) delete busy[k];
+          } else if (k === "power") {
+            if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "pause") {
             if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
           } else {
