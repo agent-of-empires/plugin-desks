@@ -3,7 +3,6 @@ import threading
 import time
 from unittest import mock
 
-import desk_core.worker as W
 from desk_core import config, sandbox_disk as D
 from desk_core.sandbox_disk import SandboxDisk
 from tests.base import Case
@@ -23,7 +22,7 @@ class Runtime:
 
     def __init__(self, gb=9.0, runtime="docker", image=None, version="aoe 1.29.0", there=(OWN,)):
         self.gb, self.runtime, self.image, self.version, self.there = gb, runtime, image, version, there
-        self.ran, self.hold = [], None
+        self.ran, self.hold, self.fails = [], None, None
 
     def __call__(self, argv):
         self.ran.append(argv)
@@ -38,6 +37,8 @@ class Runtime:
             self.hold.wait(5)
         if isinstance(self.gb, Exception):
             raise self.gb
+        if self.fails:
+            return 125, "", self.fails
         image = argv[-3]
         if image not in self.there:
             return 125, "", f"docker: Error response from daemon: No such image: {image}\n\nRun 'docker run --help'"
@@ -74,7 +75,8 @@ class Measuring(OnAMac):
     def test_it_reads_the_available_space_in_a_container_of_its_own(self):
         r = Runtime()
         self.assertEqual(self.read(r), {"freeGB": 9, "floorGB": 15, "low": True, "runtime": "Docker"})
-        self.assertEqual(r.containers(), [["docker", "run", "--rm", "--network=none", "--pull=never", "--entrypoint=df", OWN, "-Pk", "/"]])
+        self.assertEqual(r.containers(), [["docker", "run", "--rm", "--network=none", "--pull=never",
+                                          "--label=dev.njbrake.desks=sandbox-disk", "--entrypoint=df", OWN, "-Pk", "/"]])
 
     def test_the_number_is_in_the_gb_of_the_first_floor(self):
         st = mock.Mock(f_bavail=15 * 10**6, f_frsize=1000)
@@ -110,14 +112,60 @@ class Measuring(OnAMac):
                 self.assertEqual((out["freeGB"], out["low"]), (None, False))
                 self.assertIn(why, out["unknown"])
 
-    def test_a_number_from_before_a_failure_is_not_kept(self):
+    def test_a_disk_with_no_room_for_the_container_is_full(self):
+        for said in ("docker: Error response from daemon: mkdir /var/lib/docker/overlay2/x: no space left on device\n",
+                     "Error: creating container storage: write /var/lib/containers/x: No space left on device",
+                     "Unable to find something\nError: ENOSPC: cannot write"):
+            with self.subTest(said=said):
+                r = Runtime()
+                r.fails = said
+                self.assertEqual(self.read(r), {"freeGB": 0, "floorGB": 15, "low": True, "runtime": "Docker"})
+
+    def test_a_failed_measurement_ends_a_good_reading_at_once_and_a_low_one_when_it_is_old(self):
+        for gb, kept in ((80, False), (9, True)):
+            with self.subTest(gb=gb):
+                r = Runtime(gb=gb)
+                d = self.disk(r)
+                d.refresh(wait=5)
+                r.gb = D.Unknown("docker did not answer")
+                self.age(d, D.FRESH + 1)
+                d.refresh(wait=5)
+                self.assertEqual((d.state()["low"], d.state()["freeGB"]), (kept, 9 if kept else None))
+                self.age(d, D.OLD + 1)
+                d.refresh(wait=5)
+                self.assertFalse(d.state()["low"])
+                self.assertIn("did not answer", d.state()["unknown"])
+
+    def test_a_low_reading_does_not_stand_for_another_runtime(self):
         r = Runtime()
         d = self.disk(r)
         d.refresh(wait=5)
-        r.gb = D.Unknown("docker did not answer")
+        r.runtime, r.gb = "podman", D.Unknown("podman did not answer")
         self.age(d, D.FRESH + 1)
         d.refresh(wait=5)
-        self.assertIn("did not answer", d.state()["unknown"])
+        self.assertEqual((d.state()["low"], d.state()["runtime"]), (False, "Podman"))
+
+    def test_a_thread_that_cannot_start_is_unknown(self):
+        r = Runtime()
+        d = self.disk(r)
+        with mock.patch.object(D.threading.Thread, "start", side_effect=RuntimeError("can't start new thread")):
+            d.refresh(wait=5)
+        self.assertEqual(d.state()["unknown"], "can't start new thread")
+        self.age(d, D.FRESH + 1)
+        d.refresh(wait=5)
+        self.assertEqual(d.state()["freeGB"], 9)
+
+    def test_a_failure_is_logged_once_and_outside_the_lock(self):
+        d = self.disk(Runtime(there=()))
+        seen = []
+        with mock.patch.object(D, "log", lambda text: seen.append((d.lock.locked(), d.reading, text))):
+            for _ in range(2):
+                self.age(d, D.FRESH + 1)
+                d.refresh(wait=5)
+                deadline = time.monotonic() + 5
+                while not seen and time.monotonic() < deadline:
+                    time.sleep(0.005)
+        self.assertEqual([x[:2] for x in seen], [(False, None)])
 
     def test_a_reading_is_kept_a_minute_and_an_old_one_says_nothing(self):
         r = Runtime()
@@ -187,6 +235,13 @@ class Starting(OnAMac):
         self.assertTrue(self.run_("session.plan", key=key)["ok"])
         self.assertIn("No such image", self.run_("state")["sandboxDisk"]["unknown"])
 
+    def test_a_plan_is_refused_while_the_disk_is_full(self):
+        key = self.work_item()
+        r = Runtime()
+        r.fails = "docker: no space left on device"
+        self.disk(r)
+        self.assertIn("is low, 0 GB free", self.run_("session.plan", key=key)["error"])
+
     def test_a_plan_without_a_sandbox_asks_no_runtime(self):
         key = self.work_item()
         r = Runtime()
@@ -206,7 +261,9 @@ class Starting(OnAMac):
         self.w.store.data["sessions"].clear()
         d.at, d.free = time.time(), 9.0
         host.handle("__tick__", {})
-        self.assertEqual(seen, [D.WATCHED, D.FRESH])
+        d.at -= D.OLD  # nobody is refused any more, but the page still says so
+        host.handle("__tick__", {})
+        self.assertEqual(seen, [D.WATCHED, D.FRESH, D.FRESH])
 
     def test_the_page_hears_when_it_gets_low_and_when_there_is_room_again(self):
         r = Runtime()

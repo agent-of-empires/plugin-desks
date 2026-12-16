@@ -13,9 +13,11 @@ from .rpc import log
 
 RUNTIMES = {"docker": "Docker", "podman": "Podman"}  # aoe's setting, also the CLI's name: what people call it
 IMAGE = "ghcr.io/agent-of-empires/aoe-sandbox"
+LABEL = f"{config.PLUGIN_ID}=sandbox-disk"  # finds a container that a timeout left behind
+FULL = re.compile(r"no space left|enospc|not enough (free |disk )*space|insufficient (free |disk )*space|disk (is )?full", re.I)
 FRESH = 60  # seconds a reading counts for a start
 WATCHED = 5 * 60  # and for the page, while a sandbox is there and the disk is not low
-OLD = 15 * 60  # past this it says nothing about the disk any more
+OLD = 15 * 60  # past this it says nothing about the disk any more; until then a low one outlasts failed measurements
 WAIT = 3  # seconds a start waits for a reading
 TIMEOUT = 10  # for each command
 
@@ -76,6 +78,10 @@ class SandboxDisk:
     def younger(self, age):
         return 0 <= time.time() - self.at < age
 
+    def was_low(self):
+        """By the last reading, however old."""
+        return self.free is not None and self.free < config.SANDBOX_DISK_FLOOR_GB
+
     def refresh(self, age=FRESH, wait=0):
         """Measure again, beside everything else, when the last reading is older than `age` seconds. `wait`: how
         long to wait for it."""
@@ -84,21 +90,23 @@ class SandboxDisk:
         with self.lock:
             if self.younger(age):
                 return
-            done = self.reading
-            if done is None:
-                done = threading.Event()
+            done, start = self.reading, self.reading is None
+            if start:
+                done = self.reading = threading.Event()
+        if start:
+            try:
                 threading.Thread(target=self.measure, args=(done,), daemon=True).start()
-                self.reading = done
+            except RuntimeError as e:
+                self.settle(done, why=str(e))
         done.wait(wait)
 
     def watch(self, used):
         """Keep the reading the page shows current. `used`: a desk has a sandboxed session."""
-        low = (self.state() or {}).get("low")
+        low = self.was_low()
         if used or low:
             self.refresh(FRESH if low else WATCHED)
 
     def measure(self, done):
-        low = (self.state() or {}).get("low")
         free = runtime = why = None
         separate = True
         try:
@@ -108,15 +116,22 @@ class SandboxDisk:
                 free = self.read(name)
             elif separate:
                 why = "aoe did not say which container runtime it uses"
-        except Exception as e:  # whatever went wrong, the disk is unknown and sessions start
+        except Exception as e:  # whatever went wrong, the disk is unknown
             why = str(e) if isinstance(e, Unknown) else f"{type(e).__name__}: {e}"
+        self.settle(done, free, runtime, why, separate)
+
+    def settle(self, done, free=None, runtime=None, why=None, separate=True):
+        """Take what a measurement found. `why`: it failed, and a low reading of the same runtime stands until it is OLD."""
         with self.lock:
-            if why and why != self.why:
-                log(f"free space for sandboxes not measured: {why}")
-            self.at, self.free, self.runtime, self.why, self.separate = time.time(), free, runtime, why, separate
-            self.reading = None
+            low, said = self.was_low(), self.why
+            if not (why and low and self.younger(OLD) and runtime in (None, self.runtime)):
+                self.at, self.free, self.runtime, self.separate = time.time(), free, runtime, separate
+            self.why, self.reading = why, None
+            changed = self.was_low() != low
         done.set()
-        if (self.state() or {}).get("low") != low:
+        if why and why != said:
+            log(f"free space for sandboxes not measured: {why}")
+        if changed:
             self.changed()
 
     def setting(self, key):
@@ -132,8 +147,10 @@ class SandboxDisk:
         own = self.setting("sandbox.default_image")
         tags = [own.strip()] if isinstance(own, str) and own.strip() else images(run([self.aoe(), "--version"])[1])
         for image in tags:
-            code, out, err = run([name, "run", "--rm", "--network=none", "--pull=never", "--entrypoint=df", image, "-Pk", "/"])
+            code, out, err = run([name, "run", "--rm", "--network=none", "--pull=never", f"--label={LABEL}", "--entrypoint=df", image, "-Pk", "/"])
             if code == 0:
                 return free_gb(out)
+            if FULL.search(err):  # no room left even for this container
+                return 0.0
         said = (err.strip().splitlines() or [f"exit {code}"])[0]
         raise Unknown(f"{name} could not run {image}: {said[:200]}")
