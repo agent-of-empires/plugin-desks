@@ -63,7 +63,7 @@ function CardBar({ d }: { d: Desk }) {
   );
 }
 
-function Detail({ d, className }: { d: Desk; className?: string }) {
+function Detail({ d, phone, className }: { d: Desk; phone: boolean; className?: string }) {
   const e = d.sel.entry;
   if (d.s.payload && d.sel.key === HOME)
     return <HomeView d={d} className={className} />;
@@ -85,6 +85,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
       )}
     >
       {body}
+      {phone && <Sent d={d} />}
       <CardBar d={d} />
     </main>
   );
@@ -92,17 +93,18 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
 
 const SENT_MS = 6000;
 
-/** The answer just sent, while the next card is open already: where it went, and Undo. */
+/** The answer just sent, while the next card is open already: where it went, and Undo. On a phone it has a row of
+ *  its own, over the card's bar, so that it covers none of the next card's buttons. */
 function Sent({ d }: { d: Desk }) {
   const { sent } = d.s;
   const { dispatch } = d;
   useEffect(() => {
     if (!sent) return;
-    const t = setTimeout(() => dispatch({ type: "sent", sent: null }), SENT_MS);
+    const t = setTimeout(() => dispatch({ type: "sent", sent: null }), Math.max(0, sent.at + SENT_MS - Date.now()));
     return () => clearTimeout(t);
   }, [sent, dispatch]);
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-2 bottom-4 z-30 flex justify-center phone:bottom-16">
+    <div role="status" className={clsx("pointer-events-none fixed inset-x-2 bottom-4 z-30 flex flex-none justify-center phone:static", sent && "phone:px-2 phone:py-1.5")}>
       {sent && (
         <div data-undo className="float-control pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-xl py-1.5 pr-1.5 pl-3 text-[13px]">
           <Check size={14} aria-hidden className="flex-none text-status-running" />
@@ -188,6 +190,7 @@ export default function App({ store }: { store: DeskStore }) {
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
   const title = desk === ALL ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
+  const onCard = phone && card && page === "desk" && !s.off && desk !== ALL && desk !== MANAGE && d.sel.key !== HOME;
   return (
     <LinksCtx value={s.links ? store.openUrl : null}>
       <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
@@ -209,11 +212,11 @@ export default function App({ store }: { store: DeskStore }) {
             <>
               <ListColumn d={d} cardOpen={card} />
               {/* a box not on the screen can't be scrolled to where it was left */}
-              {(card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
+              {(card || !phone) && <Detail d={d} phone={phone} className={PHONE_SHEET} />}
             </>
           )}
         </div>
-        <Sent d={d} />
+        {!onCard && <Sent d={d} />}
       </div>
     </LinksCtx>
   );

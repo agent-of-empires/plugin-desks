@@ -53,7 +53,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
     const row = frame.getByRole("region", { name: "In progress" }).locator('[data-key="w31"]');
     await expect(row.locator("[data-chip]")).toHaveText("Sent");
     await row.click();
-    await card(frame).getByRole("button", { name: "Undo" }).click();
+    await card(frame).getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Undo" }).click();
     await expect(card(frame).getByRole("button", { name: "Leave it parked" })).toBeVisible();
   });
 

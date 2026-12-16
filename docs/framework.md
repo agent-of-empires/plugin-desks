@@ -27,7 +27,8 @@ starter has data and aoe holds no saved value of the settings from before defini
 nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters, as it had. Until aoe answers,
 nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
-running. `desk.restore {folder}` moves it back, unless its id is in use.
+running. Manage desks names a session aoe did not archive. `desk.restore {folder}` moves the folder back, unless its id is in use;
+files written in its place meanwhile are set aside as `removed/<id>-<date>-<time>.late/`.
 
 **Designing a desk.** (`desk_core.designer`) A form (`desk.add`) or a change to a desk of the maintainer's own
 (`design.start {desk, note}`) starts a session of its own, which reads a brief with both starters as examples and writes `draft.json` in its artifact

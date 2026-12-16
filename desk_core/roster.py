@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import definition
+from .rpc import log
 from .store import write_json
 
 VERSION = 1
@@ -56,19 +57,29 @@ def has_data(root, did):
 
 # removed desks ----------------------------------------------------------------------------
 
-def put_away(root, did):
+def put_away(root, did, suffix=""):
     """The desk's folder under removed/, whole; its new name."""
     base = f"{did}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
     away = Path(root) / REMOVED
     away.mkdir(parents=True, exist_ok=True)
-    name = next(n for n in (base, *(f"{base}-{i}" for i in range(2, 1000))) if not (away / n).exists())
+    name = next(n for n in (f"{base}{suffix}", *(f"{base}-{i}{suffix}" for i in range(2, 1000))) if not (away / n).exists())
     os.rename(Path(root) / did, away / name)
     return name
 
 
 def bring_back(root, name):
+    """The folder in its place again. What was written there since the desk went (by its orchestrator before it was
+    archived) is no desk: it is set aside under removed/, under a name that is none of a removed desk."""
     did = desk_id(name)
-    os.rename(Path(root) / REMOVED / name, Path(root) / did)
+    kept, place = Path(root) / REMOVED / name, Path(root) / did
+    if not kept.is_dir():
+        raise FileNotFoundError(f"{kept} is not there")
+    if place.exists():
+        if has_data(root, did):
+            raise FileExistsError(f"{place} holds a desk's data")
+        late = put_away(root, did, ".late")
+        log(f"{did}: files written after it was removed are in {Path(root) / REMOVED / late}")
+    os.rename(kept, place)
     return did
 
 
