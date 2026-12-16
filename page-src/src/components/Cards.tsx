@@ -2,8 +2,9 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, File as FileIcon, Image as ImageIcon, Undo2, Video } from "lucide-react";
+import { ChevronRight, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { webUrl } from "../links";
 import {
   answerOf,
   answerParams,
@@ -17,17 +18,13 @@ import {
   deskTitle,
   draftKey,
   manyDesks,
-  mediaName,
-  mediaOf,
   msgOf,
-  posterOf,
   refOf,
   replyEdits,
   replyLink,
   replyMax,
   replyName,
   replyWhere,
-  shownImage,
   stageLabel,
   STATE_WORD,
   titleOf,
@@ -36,15 +33,16 @@ import {
   watchLine,
   when,
 } from "../model";
-import type { CardReply, FormQuestion, HistoryRecord, Item, MediaItem } from "../types";
+import type { CardReply, FormQuestion, HistoryRecord, Item } from "../types";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { lift, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
+import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
+import { FIELD, Button, Chip, Fold, Msg, ShortLink } from "./ui";
 import { Updates } from "./Updates";
 
 /** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
@@ -57,14 +55,14 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   return (
     <header>
       <h3 className="m-0 text-[15px] leading-snug font-semibold text-balance text-text-primary select-text">
-        {s.url?.startsWith("https://") ? (
-          <ShortLink url={s.url} label={ref} className="mr-1 align-baseline" />
+        {webUrl(s.url)?.protocol === "https:" ? (
+          <ShortLink url={s.url} label={ref} names={`${s.repo}#${s.num}`} className="mr-1 align-baseline" />
         ) : (
           <span data-ref className="mr-1 font-mono text-xs font-medium text-text-secondary">
             {ref}
           </span>
         )}{" "}
-        {c.prUrl && <ShortLink url={c.prUrl} className="mr-1 align-baseline" />}
+        {c.prUrl && <ShortLink url={c.prUrl} repo={s.repo} className="mr-1 align-baseline" />}
         <span>{titleOf(s)}</span>
       </h3>
       <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-secondary">
@@ -255,7 +253,7 @@ function Context({ d, c }: { d: Desk; c: Item }) {
               <dt className={dt}>From</dt>
               <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
                 <Markdown text={x.origin} />
-                {x.originUrl && <ShortLink url={x.originUrl} className="mt-0.5 tap:min-h-11" />}
+                {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="mt-0.5 tap:min-h-11" />}
               </dd>
             </div>
           )}
@@ -275,95 +273,6 @@ function Context({ d, c }: { d: Desk; c: Item }) {
           )}
         </dl>
       </details>
-    </section>
-  );
-}
-
-const MEDIA_ICON = { video: Video, image: ImageIcon, file: FileIcon };
-
-/** The session's media pick. Only data: images render (the frame's CSP loads nothing else and
- *  plays no video): a video shows its poster frame, its caption, its link and why. */
-function Media({ d, k }: { d: Desk; k: string }) {
-  const items = mediaOf(d.s.payload, k);
-  const [big, setBig] = useState<number | null>(null);
-  const shown = big !== null && items[big] && shownImage(items[big]) ? items[big] : null;
-  useEffect(() => {
-    if (!shown) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setBig(null);
-      }
-    };
-    addEventListener("keydown", key, true);
-    return () => removeEventListener("keydown", key, true);
-  }, [shown]);
-  if (!items.length) return null;
-  const caption = (m: MediaItem) =>
-    m.caption && (
-      <span data-media-caption className="block text-[13px] text-text-primary">
-        {m.caption}
-      </span>
-    );
-  return (
-    <section aria-label="Images and videos" className="mt-4">
-      <h4 className="m-0 mb-1 text-xs font-medium text-text-secondary">Images and videos</h4>
-      <ul className="m-0 list-none space-y-2 p-0">
-        {items.map((m, i) => {
-          const Icon = MEDIA_ICON[m.kind] || FileIcon;
-          if (shownImage(m))
-            return (
-              <li key={i} data-media-item={m.kind}>
-                <figure className="m-0 inline-block max-w-full overflow-hidden rounded-lg border border-surface-700 bg-surface-850">
-                  <button
-                    type="button"
-                    aria-expanded={big === i}
-                    aria-label={`${m.caption || mediaName(m)}: view full size`}
-                    title={m.caption || mediaName(m)}
-                    onClick={() => setBig(big === i ? null : i)}
-                    className="block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-accent-500"
-                  >
-                    <img src={m.src} alt={m.caption || mediaName(m)} loading="lazy" data-media-img className="block max-h-60 max-w-full object-contain" />
-                  </button>
-                  {m.caption && <figcaption className="border-t border-surface-700 px-2 py-1 text-left">{caption(m)}</figcaption>}
-                </figure>
-              </li>
-            );
-          return (
-            <li key={i} data-media-item={m.kind} className="flex items-start gap-2 text-[13px]">
-              {posterOf(m) ? (
-                <span className="relative flex-none overflow-hidden rounded-md border border-surface-700">
-                  <img src={posterOf(m)} alt={`A frame of ${m.caption || mediaName(m)}`} data-media-poster loading="lazy" className="block h-16 w-auto max-w-32 object-cover" />
-                  <Icon size={14} aria-hidden className="absolute right-1 bottom-1 rounded bg-black/60 p-0.5 text-white" />
-                </span>
-              ) : (
-                <Icon size={14} aria-hidden className="mt-0.5 flex-none text-text-secondary" />
-              )}
-              <span className="min-w-0 flex-1">
-                {caption(m) || <span className="block truncate text-text-primary">{mediaName(m)}</span>}
-                {m.why && (
-                  <span data-media-why className="block text-xs text-text-secondary">
-                    {m.why}
-                  </span>
-                )}
-              </span>
-              {m.link?.startsWith("https://") && <CopyLink url={m.link} />}
-            </li>
-          );
-        })}
-      </ul>
-      {shown && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={shown.caption || mediaName(shown)}
-          data-media-full
-          onClick={() => setBig(null)}
-          className="fixed inset-0 z-50 flex cursor-zoom-out overflow-auto bg-black/80 p-4"
-        >
-          <img src={shown.src} alt={shown.caption || mediaName(shown)} className="m-auto max-w-none" />
-        </div>
-      )}
     </section>
   );
 }
@@ -726,6 +635,7 @@ export function CardView({ d, s }: { d: Desk; s: Item }) {
   const F = d.full(s.key);
   const c = F || s;
   const st = s.state || "open";
+  const shown = c.card || s.card; // an item too long for the entry comes without its card
   const cut = !!F?.card?.cut;
   const asks = !!F?.card && !cut && st === "open";
   const sent = st === "answered";
@@ -739,7 +649,7 @@ export function CardView({ d, s }: { d: Desk; s: Item }) {
           <Head d={d} s={s} c={c} />
           {F && <Context d={d} c={F} />}
           {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
-          <Media key={s.key} d={d} k={s.key} />
+          {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
           {!F && <Skeleton />}
           {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
           {asks && <Ask d={d} c={F} />}

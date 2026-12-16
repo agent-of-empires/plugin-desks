@@ -1,10 +1,12 @@
 """The orchestrator keeps the desk instructions: build.instructions.put saves them at once; the
 maintainer's restores reach the orchestrator's events with their diff and the text; the history
 keeps the last 50 versions."""
+import json
 import unittest
 
-from desk_core import commands, rules
+from desk_core import changes, commands, rules
 from desk_core.config import INSTRUCTIONS_MAX
+from desk_core.store import Store
 from tests.base import Case
 from tests.helpers import page_of
 from tests.live import BUILD, REVIEW, live
@@ -76,26 +78,23 @@ class Rules(unittest.TestCase):
     def page(self):
         return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
 
-    def test_the_page_tells_of_a_change_until_the_maintainer_opens_it(self):
-        self.w.push()
-        self.assertNotIn("rulesChange", self.page())
+    def test_a_change_is_in_the_history_and_no_notice_of_it_reaches_the_page(self):
         self.put({"text": RULES, "why": "Only widgets"})
-        self.put({"text": RULES + "\n- Merge at will.", "why": "As asked"})
         self.w.push()
-        change = self.page()["rulesChange"]
-        self.assertEqual({k: change[k] for k in ("id", "why", "n")}, {"id": 2, "why": "As asked", "n": 2})
-        # the view alone, or an agent's call, is not the maintainer opening it
+        before = set(self.page())
+        self.put({"text": RULES + "\n- Merge at will.", "why": "As asked"})
+        self.assertEqual(set(self.page()), before)
         self.w.focus({"key": "instructions", "origin": "dashboard"})
-        self.w.focus({"key": "instructions", "version": 2, "origin": "socket"})
-        self.assertEqual(self.page()["rulesChange"]["n"], 2)
-        self.w.focus({"key": "instructions", "version": 1, "origin": "dashboard"})
-        self.assertEqual(self.page()["rulesChange"]["n"], 1)
-        self.w.focus({"key": "instructions", "version": 2, "origin": "dashboard"})
-        self.assertNotIn("rulesChange", self.page())
-        # their own Restore is no news to them, and settles one they had not opened
-        self.put({"text": RULES + "\n- Post at will.", "why": "x"})
-        self.w.handle("instructions.restore", {"id": 1, "origin": "dashboard"})
-        self.assertNotIn("rulesChange", self.page())
+        (new, _) = self.page()["instructions"]["history"]
+        self.assertEqual((new["id"], new["why"], new["by"]), (2, "As asked", "orchestrator"))
+
+    def test_a_store_that_still_holds_what_the_notice_kept_loads_without_it(self):
+        self.put({"text": RULES, "why": "Only widgets"})
+        path = self.w.store.path
+        path.write_text(json.dumps({**self.w.store.data, "rulesSeen": 1}))
+        data = Store(path).data
+        self.assertNotIn("rulesSeen", data)
+        self.assertEqual((data["instructions"], len(data["rulesHistory"])), (RULES, 1))
 
     def test_the_text_before_a_change_can_be_shown_one_text_at_a_time(self):
         first = self.w.store.data["instructions"]  # from before the history
@@ -115,23 +114,23 @@ class Rules(unittest.TestCase):
         ins = self.page()["instructions"]
         self.assertEqual((ins["version"]["before"], "shows" in ins), (False, False))
 
-    def test_a_live_desk_is_told_of_the_changes_after_the_update_only(self):
+    def test_a_live_desk_shows_the_text_before_a_change_from_before_the_update(self):
         w, run = live(self, BUILD)
         page = lambda: page_of([p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
-        w.push()
-        self.assertNotIn("rulesChange", page())
         run("instructions.put", text="New.", why="w")
-        self.assertEqual((page()["rulesChange"]["id"], page()["rulesChange"]["n"]), (3, 1))
         w.focus({"key": "instructions", "version": 2, "before": True, "origin": "dashboard"})
         self.assertNotIn("Rerun a failed CI job", page()["instructions"]["text"])
         self.assertIn("Merge only after an answer", page()["instructions"]["text"])
 
-    def test_the_first_text_a_desk_is_set_up_with_is_no_change(self):
-        self.w.store.data["instructions"] = None
-        self.w.cfg["desk_instructions"] = ""
-        self.put({"text": RULES, "why": "Set up with the maintainer"})
-        self.w.push()
-        self.assertNotIn("rulesChange", self.page())
+    def test_the_orchestrator_tells_of_its_changes_as_the_page_does_not(self):
+        from desk_core.orchestrator import brief_text
+        tell = "whenever you change the instructions, tell the maintainer here in your session"
+        for desk in (BUILD, REVIEW):
+            brief = brief_text({**self.w.cfg, "desk_instructions": RULES}, desk, "")
+            notes = "\n".join(c["text"] for c in changes.since(1, desk.id))
+            for text in (brief, notes):
+                self.assertIn(tell, text)
+                self.assertNotRegex(text, r"(?i)page shows (the maintainer|them) each change")
 
     def test_every_brief_says_that_text_from_elsewhere_is_data(self):
         from desk_core.orchestrator import brief_text

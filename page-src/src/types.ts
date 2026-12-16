@@ -73,6 +73,8 @@ export interface Card {
   replies?: CardReply[];
   /** the PR got new commits after the card was written */
   outdated?: boolean;
+  /** how many pictures and videos it shows */
+  media?: number;
   /** cut to fit the page: no answer can be sent from it */
   cut?: boolean;
 }
@@ -191,21 +193,58 @@ export interface Item {
   history?: HistoryRecord[];
 }
 
+/** A large form of a picture, which the page asks the worker for in pieces (pictures.ts). */
+export interface PicRef {
+  id: string;
+  type: string;
+  size: number;
+}
+
 export interface MediaItem {
   kind: "image" | "video" | "file";
   name?: string;
   caption?: string;
   link?: string;
-  /** data: URL of the image */
+  /** data: URL of the image's small preview */
   src?: string;
-  /** data: URL of a video's frame */
+  /** data: URL of a small frame of a video */
   poster?: string;
+  /** the original's size in pixels */
+  w?: number;
+  h?: number;
+  /** the sharp picture */
+  full?: PicRef;
+  /** a sharp frame of the video, and the video as a silent animated image */
+  still?: PicRef;
+  play?: PicRef;
+  /** the worker is still making the large forms */
+  wait?: boolean;
+  /** what the maintainer has to know of what it shows: a shortened video */
+  note?: string;
   why?: string;
 }
 
 export interface Media {
   key: string;
+  /** the card it is of */
+  n?: number | null;
   items: MediaItem[];
+}
+
+/** What the worker added to the page entry for a page that asked: bytes of a file, or a card's media. */
+export interface Piece {
+  id?: string;
+  at?: number;
+  size?: number;
+  b?: string;
+  /** no open card shows that file any more */
+  gone?: boolean;
+  /** the page that asked for `items`, and their desk and card */
+  page?: string;
+  desk?: string;
+  key?: string;
+  n?: number | null;
+  items?: MediaItem[];
 }
 
 export interface GithubQuota {
@@ -363,6 +402,9 @@ export interface Frame {
   acks?: Record<string, string>;
   /** by desk (and "manage", Manage desks): those shown, and the others while they fit */
   bodies?: Record<string, Payload | DeskOffBody | ManageBody>;
+  /** counts what the worker sent; a piece on its own does not */
+  rev?: number;
+  piece?: Piece;
 }
 
 export interface Payload {
@@ -381,8 +423,6 @@ export interface Payload {
   desk?: DeskSchema;
   /** only while the page shows the Instructions view */
   instructions?: Instructions;
-  /** the latest change to them a desk command saved that was not opened yet, and how many */
-  rulesChange?: { id: number; at: string; why: string; n: number };
   /** the focused item's media pick */
   media?: Media;
 }

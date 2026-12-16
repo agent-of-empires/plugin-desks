@@ -46,7 +46,7 @@ SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "erro
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "desk.pause", "cap.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "media.refs", "desk.pause", "cap.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -70,6 +70,10 @@ def stamp():
 
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
+
+
+def p_video(p):
+    return (p.get("kind") or "") == "video" or p["file"].lower().endswith(media.VIDEOS)
 
 
 def not_signed_in(params, what):
@@ -153,7 +157,7 @@ class Worker:
         self.store = store or Store(host.root / desk.id / "desk.json", desk.convert)
         if store is not None and desk.convert and not store.converted:
             store.convert(desk.convert)
-        self.media = {}  # the focused card's media for the page, in memory only
+        self.media = {}  # item -> its open card's media for the page, {for, n, items, files}: the last RECENT shown
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
@@ -419,6 +423,12 @@ class Worker:
             self.relay()
             self.save()
             self.push()
+        elif method == "__media__":
+            self.media_made(**params["made"])
+        elif method == "__again__":
+            self.push()
+        elif method == "media.refs":
+            self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "cap.set":
@@ -460,7 +470,9 @@ class Worker:
         # purges were queued events once: to_purge says now which still hold
         o["events"] = [e for e in o["events"] if e.get("type") != "purge"]
         for it in self.store.items.values():  # cards from before the desk kept copies
-            self.keep_media(it)
+            if it.get("card"):
+                self.keep_media(it)
+                self.host.make(self.desk.id, it["key"])
         self.read_settings()
         self.take_cap()
         self.identify()
@@ -563,12 +575,7 @@ class Worker:
         self.cfg["desk_instructions"] = text
         if not old.strip():
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
-        seen = data["rulesSeen"]
-        if seen is None:
-            seen = max((v["id"] for v in data["rulesHistory"]), default=0)
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
-        # a restore is the maintainer's own, and the first text is the one they set the desk up with
-        data["rulesSeen"] = v["id"] if by != "orchestrator" or not old.strip() else seen
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
         if by != "orchestrator":
             self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
@@ -616,8 +623,6 @@ class Worker:
             v = rules.find(self.store.data["rulesHistory"], params.get("version"))
             self.store.data["focusVersion"] = v["id"] if v else None
             self.store.data["focusBefore"] = params.get("before") is True
-            if v and params.get("origin") == "dashboard":
-                self.store.data["rulesSeen"] = max(self.store.data["rulesSeen"] or 0, v["id"])
         if key is None or key in self.store.items or key == "instructions":
             self.store.data["focus"] = key
             self.store.data["aside"] = key in self.store.items and params.get("aside") is True
@@ -629,13 +634,82 @@ class Worker:
         if key in self.store.items:
             self.show_media(key)
 
-    def keep_media(self, it):
+    def media_shown(self):
+        """The copies the open cards show."""
+        return {p.get("kept") for x in self.store.items.values() for p in (x.get("card") or {}).get("media") or []}
+
+    def keep_media(self, it, looked=None):
         """The open card's media pick copied into the desk's store, so it outlives its session."""
         c = it.get("card") or {}
         folder = self.session_dir(c.get("session") or it.get("session"))
         if c.get("media") and folder:
-            media.keep(self.media_dir, it["key"], c, folder, lambda: {
-                p.get("kept") for x in self.store.items.values() for p in (x.get("card") or {}).get("media") or []})
+            media.keep(self.media_dir, it["key"], c, folder, self.media_shown, looked)
+
+    def make_media(self, key):
+        """The large forms of the open card's copies, pictures before videos. It runs beside the jobs; each
+        result goes in as one of them (media_made)."""
+        with self.lock:
+            c = (self.store.items.get(key) or {}).get("card") or {}
+            picks = [(i, dict(p)) for i, p in enumerate(c.get("media") or []) if media.todo(self.media_dir, p)]
+        for i, p in sorted(picks, key=lambda x: p_video(x[1])):
+            made = {"key": key, "n": c["n"], "i": i, "kept": p["kept"], "forms": {}, "look": None, "failed": None}
+            try:
+                data = folders.read(self.media_dir, p["kept"], media.READ_MAX)
+                if not p.get("kind"):  # card.put had no time for it, or a card from before the desk made previews
+                    made["look"] = media.look(data, p["kept"], media.PLAY_TIME)
+                made["forms"] = media.convert(data, p["kept"], (made["look"] or p).get("at"))
+            except media.Bad as e:
+                made["failed"], made["forms"] = str(e), e.forms
+            except OSError:
+                made["failed"] = "the desk's copy could not be read"
+            if self.threaded:
+                self.jobs.put(("__media__", {"desk": self.desk.id, "made": made}))
+            else:
+                self.media_made(**made)
+
+    def media_made(self, key, n, i, kept, forms, look, failed):
+        """One file's large forms into the store, unless its card closed meanwhile; the orchestrator hears of
+        one that failed."""
+        c = (self.store.items.get(key) or {}).get("card") or {}
+        p = (c.get("media") or [])[i:i + 1]
+        if c.get("n") != n or not p or p[0].get("kept") != kept:
+            return
+        p = p[0]
+        if look:
+            p.update({k: look[k] for k in ("kind", "w", "h", "at", "note") if look.get(k)})
+            forms = {**forms, **({"small": look["small"]} if look.get("small") else {})}
+            if look.get("note"):  # card.put answered before it was known
+                self.event({"type": "media_shortened", "key": key, "card": n, "file": p["file"], "why": media.shortened(look["note"])})
+        try:
+            for form, (ext, data) in forms.items():
+                if not media.put(self.media_dir, f"{kept}.{form}.{ext}", data, self.media_shown()):
+                    failed = "only a small picture: the desk had no room for a larger one"
+        except OSError as e:
+            failed = f"only a small picture: the larger one could not be written ({e.strerror})"
+        if failed:
+            p["failed"] = failed
+            log(f"media: {p['file']} ({key}): {failed}")
+            self.event({"type": "media_failed", "key": key, "card": n, "file": p["file"], "why": failed})
+        self.save()
+        if self.media.pop(key, None):
+            self.show_media(key)
+
+    def media_refs(self, params):
+        """What a page asks of a card it shows while another page's card is the one in focus."""
+        key = str(params.get("key") or "")
+        self.show_media(key)
+        m = self.media.get(key) or {"n": None, "items": []}
+        self.host.pieces.say(str(params.get("page") or ""), self.desk.id, {"key": key, "n": m["n"], "items": m["items"]})
+
+    def picture(self, fid):
+        """The bytes of a form one of the shown cards names by this id, else None. The page never names a file."""
+        for m in list(self.media.values()):
+            if fid in m["files"]:
+                try:
+                    return folders.read(self.media_dir, m["files"][fid], media.PLAY_MAX)
+                except OSError:
+                    return None
+        return None
 
     def show_media(self, key):
         """The open card's media pick for the page: the desk's copies, else its session's folder."""
@@ -649,8 +723,8 @@ class Worker:
         if (self.media.get(key) or {}).get("for") == stamp_:
             return
         folder = self.session_dir(c.get("session") or it.get("session"))
-        self.media[key] = {"for": stamp_, "items": media.load(folder, picks, root=self.media_dir)
-                           if folder or any(p.get("kept") for p in picks) else []}
+        items, files = media.load(folder, picks, root=self.media_dir)
+        self.media[key] = {"for": stamp_, "n": c.get("n"), "items": items, "files": files}
         while len(self.media) > RECENT:
             self.media.pop(next(iter(self.media)))
         if self.store.data.get("focus") == key:
@@ -774,9 +848,6 @@ class Worker:
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
-        new = rules.unseen(data["rulesHistory"], data["rulesSeen"])
-        if new:
-            extra["rulesChange"] = new
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
@@ -791,8 +862,8 @@ class Worker:
         status["disk"] = self.disk()
         focus = data.get("focus")
         m = self.media.get(focus)
-        return build(data, focus, ctx=ctx, extra=extra, status=status, recent=data.get("recent") or (), limit=limit,
-                     media=m and {"key": focus, "items": m["items"]})
+        return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
+                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]})
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

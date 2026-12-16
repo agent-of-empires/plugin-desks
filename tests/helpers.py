@@ -1,6 +1,8 @@
 """Shared test fixtures: a fake GitHub (no network, no gh) and object builders."""
 import base64
 import json
+import random
+import struct
 import zlib
 from datetime import datetime, timedelta, timezone
 
@@ -8,6 +10,18 @@ from desk_core.config import Config
 
 REPO = "acme/widgets"
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+
+def png(w=4, h=3, noise=0):
+    """A real PNG; with noise, about that many bytes of it."""
+    if noise:
+        w = h = max(4, int((noise / 3) ** 0.5))
+    rows = b"".join(b"\0" + (random.Random(y).randbytes(w * 3) if noise else b"\x20\x60\xa0" * w) for y in range(h))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def t(days=0, hours=0, base=NOW):

@@ -418,6 +418,8 @@ export interface DeskState {
   ctx: import("./types").Context;
   err: string;
   connected: boolean;
+  /** the dashboard opens a web address for the page (openUrl, aoe's plugin API 45) */
+  links: boolean;
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
@@ -466,6 +468,7 @@ export const initialState: DeskState = {
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
   connected: false,
+  links: false,
   lastRev: -1,
   busy: {},
   msgs: {},
@@ -512,6 +515,7 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
+  | { type: "links" }
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
@@ -655,6 +659,8 @@ function show(s: DeskState, body: unknown, now: number): DeskState {
 
 function step(s: DeskState, a: Action): DeskState {
   switch (a.type) {
+    case "links":
+      return { ...s, links: true };
     case "connected":
       return { ...s, connected: true };
     case "context": {
@@ -692,7 +698,8 @@ function step(s: DeskState, a: Action): DeskState {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;
       const was = s;
-      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), bodies: f.bodies || {}, viewed: arr(f.viewed), err: "" };
+      // while a piece of a picture has their room, the desks no page shows are as they last came
+      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), err: "" };
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
       if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
@@ -881,11 +888,7 @@ export const msgOf = (s: { msgs: Record<string, string>; payload: Payload | null
 
 // ---- media ---------------------------------------------------------------------------------
 
-/** The focused item's media: only while the payload's media names that item. */
-export const mediaOf = (p: Payload | null, key: string): MediaItem[] =>
-  p?.media?.key === key ? arr(p.media.items).filter((m) => m && m.kind) : [];
-
-/** Shown only as data: images: the frame's CSP blocks every other source. */
+/** The preview in the entry: a data: image, since the frame's CSP loads nothing from a URL. */
 export const shownImage = (m: MediaItem) => m.kind === "image" && /^data:image\//.test(m.src || "");
 export const posterOf = (m: MediaItem) => (m.kind === "video" && /^data:image\//.test(m.poster || "") ? m.poster! : "");
 

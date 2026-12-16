@@ -51,7 +51,43 @@ function taskBoxes() {
   return (tree: El) => walk(tree);
 }
 
-/** After the sanitizer: a div that is not a callout is unwrapped, and each fold is numbered. */
+/** What a link's text may hold, each once: no block, line or box of its own can push the address beside it away. */
+const IN_LINK = ["strong", "em", "del", "code", "kbd", "mark", "sub", "sup", "img"];
+/** characters that draw nothing, with those that turn the direction; not the joiners, which emoji and some scripts need */
+const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu;
+/** white space, and the letters that draw as it */
+const BLANK = /[\s\u115f\u1160\u2800\u3164\uffa0]+/g;
+const oneLine = (s: string) => s.replace(UNSEEN, "").replace(BLANK, " ");
+
+/** A link's content as one run of inline text, with single spaces. */
+function inline(kids: El[]): El[] {
+  let space = true; // none at the start
+  const walk = (l: El[], open: string[]): El[] =>
+    l.flatMap((c): El[] => {
+      if (c.type === "text") {
+        let value = oneLine(c.value || "");
+        if (space) value = value.replace(/^ /, "");
+        if (value) space = value.endsWith(" ");
+        return value ? [{ ...c, value }] : [];
+      }
+      if (c.type !== "element") return [];
+      const tag = c.tagName!;
+      if (tag === "img") {
+        space = false;
+        return [{ ...c, properties: { ...c.properties, alt: oneLine(String(c.properties?.alt || "")).trim() } }];
+      }
+      if (IN_LINK.includes(tag) && !open.includes(tag)) {
+        const children = walk(c.children || [], [...open, tag]);
+        return children.length ? [{ ...c, children }] : [];
+      }
+      const apart = IN_LINK.includes(tag) ? [] : [{ type: "text", value: " " }];
+      return walk([...apart, ...(c.children || []), ...apart], open);
+    });
+  return walk(kids, []);
+}
+
+/** After the sanitizer: a div that is not a callout is unwrapped, each fold is numbered, and a link holds one line
+ *  of text. */
 function settle() {
   return (tree: El) => {
     let fold = 0;
@@ -59,6 +95,7 @@ function settle() {
       if (!n.children) return;
       n.children = n.children.flatMap((c) => {
         if (c.type !== "element") return [c];
+        if (c.tagName === "a") return [{ ...c, children: inline(c.children || []) }];
         walk(c);
         const cls = c.properties?.className;
         if (c.tagName === "div" && !(Array.isArray(cls) && cls.includes("callout"))) return c.children || [];

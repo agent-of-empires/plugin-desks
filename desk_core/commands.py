@@ -10,7 +10,7 @@ import secrets
 import shlex
 
 from . import card as cards
-from . import changes, fields
+from . import changes, fields, media
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -373,7 +373,7 @@ def put_card(w, p):
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
     said = {**item_fields(p, item or {}), **context_of(p)}
     name, pr = item["key"] if item else "a new item", said.get("pr") or (item or {}).get("pr")
-    warnings = []
+    warnings, looked = [], None
     if p.get("session"):
         sid = p["session"]
         if not item or sid not in {s["session"] for s in w.item_sessions(item)}:
@@ -397,7 +397,13 @@ def put_card(w, p):
         if head:
             c["head"] = head  # the commit the session reviewed
     if "media" in p:
-        c["media"], warnings = cards.media(w.session_dir(c.get("session") or (item or {}).get("session")), p["media"])
+        folder = w.session_dir(c.get("session") or (item or {}).get("session"))
+        c["media"], warnings = cards.media(folder, p["media"])
+        with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
+            looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
+        warnings += more
+        if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
+            raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
     if item:
         item.update(said)
     else:
@@ -409,8 +415,9 @@ def put_card(w, p):
     c["at"] = w.iso_now()
     item.update({"card": c, "state": "open", "result": None, "updatedAt": w.stamp()})
     w.store.items[item["key"]] = item
-    w.keep_media(item)
+    w.keep_media(item, looked)
     w.show_media(item["key"])
+    w.host.make(w.desk.id, item["key"])
     return {"ok": True, "key": item["key"], "card": c["n"], "stage": item.get("stage"),
             **({"warnings": warnings} if warnings else {})}
 

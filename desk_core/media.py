@@ -2,80 +2,327 @@
 (screenshots, a recording), each with its caption. The desk copies them into its store when the card
 is written, so they outlive the session, and deletes them with the item.
 
-The page can only show data: and blob: images: aoe's page CSP is default-src 'none' with img-src
-data: blob: and no media-src, so no video plays there (aoe issue #6911). An image goes as a
-data: URL, shrunk when too big (ffmpeg, or macOS sips); a video goes as a poster frame (ffmpeg,
-when installed) with its caption and, when the session gave one, the link to the recording."""
+aoe's page CSP allows images from data: and blob: and no video (no media-src, aoe issue #6911), and a
+page's state is at most 64 KiB. So each file is kept in up to four forms, beside its copy:
+- small: a preview of at most PREVIEW_MAX bytes, in the card's payload itself;
+- full: the picture, sharp enough to read a desktop screenshot's text;
+- still and play: a frame of a video, and the video as a silent animated image.
+The payload names the last three by an id ("ref"), and the page asks for them in pieces (pieces.py).
+ffmpeg makes them; macOS sips can make a still picture's; with neither, a picture goes as it is when
+it is at most PLAY_MAX, and a video is a plain sentence."""
 import base64
+import contextlib
+import functools
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import folder as folders
 from .rpc import log
 
-IMAGE_MAX = 36 * 1024  # raw bytes; base64 makes it about 48 KB of the 63 KB page payload
-READ_MAX = 25 * 1024 * 1024
+READ_MAX = 25 * 1024 * 1024  # a session's file
 KEEP_MAX = 200 * 1024 * 1024  # all the copies of one desk
-SHRINK_SIDES = (960, 720, 480, 360)
+PIXELS_MAX = 50_000_000  # a picture's or a frame's width times height, checked before it is decoded
+PREVIEW_MAX = 2 * 1024  # raw bytes; four are about 11 KB of the payload
+FULL_MAX = 600 * 1024  # a picture or a still frame
+PLAY_MAX = 1536 * 1024  # a moving picture, or a file sent as it is
+AS_IS = 200 * 1024  # a picture this small is sent as it is
+SECONDS_MAX = 30  # of a video; the rest is cut off
+LOOK_TIME = 6  # seconds for one file while card.put waits; four go side by side
+STILL_TIME, PLAY_TIME = 20, 60  # seconds for one ffmpeg run after that, and PLAY_TIME for a look that was too slow
+
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 VIDEOS = (".mp4", ".mov", ".webm", ".m4v")
+TYPES = {"webp": "image/webp", "jpg": "image/jpeg", "avif": "image/avif", "gif": "image/gif", "png": "image/png"}
+FORMS = ("small", "full", "still", "play")
+SMALL = ((200, 35), (200, 15), (160, 10), (120, 5), (80, 5))  # (longest side, WebP quality), until it fits
+FULL = ((1920, 8000, 75), (1920, 8000, 55), (1440, 6000, 55), (1080, 4500, 45), (720, 3000, 40))
+NO_FFMPEG = "the desk has no ffmpeg, which makes the moving picture"
+UNREADABLE = "the file could not be read as a picture or a video"
 
 
-def run(argv):
+class Bad(Exception):
+    """Why a file can't be shown, for the page and for card.put's reply; the forms that could be made all the same."""
+
+    def __init__(self, why, forms=None):
+        super().__init__(why)
+        self.forms = forms or {}
+
+
+class Slow(Bad):
+    """Nothing known against the file: the machine was too busy to say in time."""
+
+
+def mb(n):
+    return f"{n / 1024 / 1024:.1f} MB"
+
+
+# ffmpeg and sips --------------------------------------------------------------------------------
+
+def run(argv, timeout):
+    """The command's output, else None. It is nobody's foreground work: niced, with no stdin."""
+    nice = ["nice", "-n", "10"] if shutil.which("nice") else []
     try:
-        return subprocess.run(argv, capture_output=True, timeout=60).returncode == 0
+        r = subprocess.run([*nice, *argv], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return None
+    return r.stdout if r.returncode == 0 else None
 
 
-def small(path):
-    """A file the desk made itself, when it fits."""
+def has_ffmpeg():
+    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+@functools.lru_cache(maxsize=1)
+def _encoders():
+    out = run(["ffmpeg", "-hide_banner", "-encoders"], 10)
+    if out is None:
+        raise OSError("ffmpeg did not name its encoders")  # not kept: asked again for the next file
+    return set(out.decode(errors="replace").split())
+
+
+def encoders():
+    """The names of ffmpeg's encoders: which of WebP and AVIF it can write depends on its build."""
     try:
-        with open(path, "rb") as f:
-            data = f.read()
+        return _encoders()
+    except OSError:
+        return set()
+
+
+def sniff(data):
+    """(kind, ffmpeg's format) by the file's first bytes, never by its name: ffmpeg would follow the paths a
+    playlist names. None for anything else."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image", "png_pipe"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image", "jpeg_pipe"
+    if data.startswith((b"GIF87a", b"GIF89a")):  # one that loops is a moving picture
+        return ("video" if b"NETSCAPE2.0" in data[:4096] and has_ffmpeg() else "image"), "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image", "webp_pipe"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video", "matroska"
+    if data[4:8] in (b"moov", b"mdat", b"wide", b"free") or (
+            data[4:8] == b"ftyp" and data[8:12] not in (b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1")):
+        return "video", "mov"
+    return None
+
+
+def source(fmt, src):
+    return ["-protocol_whitelist", "file", "-f", fmt, "-i", src]
+
+
+def probe(fmt, src, timeout):
+    """(width, height, seconds or None) of what ffmpeg reads in the file."""
+    out = run(["ffprobe", "-v", "error", *source(fmt, src), "-select_streams", "v:0", "-of", "json",
+               "-show_entries", "stream=width,height,duration:format=duration"], timeout)
+    try:
+        got = json.loads(out)
+        s = got["streams"][0]
+        w, h = int(s["width"]), int(s["height"])
+    except (TypeError, ValueError, LookupError):
+        raise Bad(UNREADABLE) from None
+    if not 0 < w * h <= PIXELS_MAX:
+        raise Bad(f"{w} by {h} pixels is too many (at most {PIXELS_MAX // 1_000_000} million)")
+    for d in (s.get("duration"), (got.get("format") or {}).get("duration")):
+        with contextlib.suppress(TypeError, ValueError):
+            if float(d) > 0:
+                return w, h, float(d)
+    return w, h, None
+
+
+def seconds(fmt, src, timeout):
+    """A recording that does not say how long it is (a browser's WebM): its last packet's time."""
+    out = run(["ffprobe", "-v", "error", *source(fmt, src), "-select_streams", "v:0",
+               "-show_entries", "packet=pts_time", "-of", "csv=p=0"], timeout) or b""
+    times = [float(x) for x in re.findall(rb"^([\d.]+)", out, re.M)]
+    return max(times, default=0.0) or None
+
+
+def made(argv, dst, most, timeout):
+    """What the command wrote at dst, when it did and it fits."""
+    if run([*argv, dst], timeout) is None:
+        return None
+    try:
+        with open(dst, "rb") as f:
+            data = f.read(most + 1)
     except OSError:
         return None
-    return data if len(data) <= IMAGE_MAX else None
+    return data if 0 < len(data) <= most else None
 
 
-def shrink(src):
-    """A JPEG of the image no larger than IMAGE_MAX, else None."""
-    with tempfile.TemporaryDirectory() as d:
-        dst = os.path.join(d, "out.jpg")
-        for side in SHRINK_SIDES:
-            if shutil.which("ffmpeg"):
-                ok = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vf", f"scale='min({side},iw)':-2",
-                          "-q:v", "7", dst])
-            elif shutil.which("sips"):
-                ok = run(["sips", "-Z", str(side), "-s", "format", "jpeg", "-s", "formatOptions", "60", str(src),
-                          "--out", dst])
-            else:
-                return None
-            got = small(dst) if ok else None
-            if got:
-                return got
+def frame(fmt, src, d, w, h, q, most, timeout, at=None):
+    """(extension, bytes) of one frame, no larger than w by h pixels, else None."""
+    webp = "libwebp" in encoders()
+    ext = "webp" if webp else "jpg"
+    # WebP's quality counts up to 100, the JPEG encoder's down to 2
+    how = ["-c:v", "libwebp", "-quality", str(q)] if webp else ["-q:v", str(round(31 - q * 0.36))]
+    data = made(["ffmpeg", "-y", "-loglevel", "error", *(["-ss", f"{at:.2f}"] if at else []), *source(fmt, src),
+                 "-frames:v", "1", "-vf", fit(w, h), "-map_metadata", "-1", *how], os.path.join(d, f"out.{ext}"), most, timeout)
+    return (ext, data) if data else None
+
+
+def fit(w, h):
+    return f"scale=w='min({w},iw)':h='min({h},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+
+
+def sips(src, d, side, q, most, timeout):
+    data = made(["sips", "-Z", str(side), "-s", "format", "jpeg", "-s", "formatOptions", str(q), src, "--out"],
+                os.path.join(d, "out.jpg"), most, timeout)
+    return ("jpg", data) if data else None
+
+
+def moving(fmt, src, d):
+    """(extension, bytes) of the video's first SECONDS_MAX seconds as an animated image, else None. AVIF is
+    a video codec and the smallest by far; WebP and GIF are for an ffmpeg that can't write it."""
+    have, tries = encoders(), []
+    if "libsvtav1" in have:
+        tries += [("avif", 8, side, ["-c:v", "libsvtav1", "-preset", "8", "-crf", crf, "-pix_fmt", "yuv420p"], "")
+                  for side, crf in ((1280, "45"), (960, "52"))]
+    if "libwebp_anim" in have:
+        tries += [("webp", fps, side, ["-c:v", "libwebp_anim", "-quality", q], "")
+                  for fps, side, q in ((8, 720, "50"), (5, 600, "30"))]
+    tries += [("gif", fps, side, [], ",split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none")
+              for fps, side in ((5, 640), (3, 420))]
+    for ext, fps, side, how, more in tries:
+        data = made(["ffmpeg", "-y", "-loglevel", "error", "-t", str(SECONDS_MAX), *source(fmt, src), "-an",
+                     "-vf", f"fps={fps},{fit(side, side)}{more}", "-map_metadata", "-1", *how, "-loop", "0"],
+                    os.path.join(d, f"play.{ext}"), PLAY_MAX, PLAY_TIME)
+        if data:
+            return ext, data
     return None
 
 
-def poster(src):
-    """A JPEG frame of a video no larger than IMAGE_MAX via ffmpeg, else None."""
-    if not shutil.which("ffmpeg"):
-        return None
+# one file ---------------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def alone(data, name):
+    """A folder of its own holding the bytes: ffmpeg and sips never get a path in the session's folder or the store."""
     with tempfile.TemporaryDirectory() as d:
-        dst = os.path.join(d, "out.jpg")
-        for side in SHRINK_SIDES:
-            for at in (["-ss", "0.5"], []):  # shorter than half a second: the first frame
-                if run(["ffmpeg", "-y", "-loglevel", "error", *at, "-i", str(src), "-frames:v", "1",
-                        "-vf", f"scale='min({side},iw)':-2", "-q:v", "7", dst]):
-                    got = small(dst)
-                    if got:
-                        return got
-                    break
-    return None
+        src = os.path.join(d, "in" + os.path.splitext(name)[1].lower())
+        with open(src, "wb") as f:
+            f.write(data)
+        yield d, src
+
+
+def look(data, name, limit=LOOK_TIME):
+    """What card.put has to know of a file while it waits: {kind, small: (extension, bytes), w, h, at, note}. Making the
+    preview decodes the file, so one that can't be shown is known now. Bad says why it can't, Slow that it took more
+    than `limit` seconds."""
+    got = sniff(data)
+    if not got:
+        raise Bad(UNREADABLE)
+    kind, fmt = got
+    until = time.monotonic() + limit
+
+    def left():
+        n = until - time.monotonic()
+        if n <= 0:
+            raise Slow(f"reading it took more than {limit} seconds")
+        return n
+    with alone(data, name) as (d, src):
+        if not has_ffmpeg():
+            if kind == "video":
+                raise Bad(NO_FFMPEG)
+            small = None
+            if shutil.which("sips"):
+                small = next(filter(None, (sips(src, d, s, q, PREVIEW_MAX, left()) for s, q in SMALL)), None)
+                if not small:
+                    left()
+                    raise Bad(UNREADABLE)
+            elif len(data) > PLAY_MAX:
+                raise Bad(f"{mb(len(data))} is too large to show as it is (at most {mb(PLAY_MAX)}), and the desk has no "
+                          "ffmpeg to make it smaller")
+            return {"kind": kind, **({"small": small} if small else {})}
+
+        def measured(fmt, path):
+            try:
+                return probe(fmt, path, left())
+            except Bad:
+                left()  # it ran out of time, which says nothing of the file
+                raise
+        w, h, secs = measured(fmt, src)
+        out = {"kind": kind, "w": w, "h": h}
+        if kind == "video":
+            secs = secs or seconds(fmt, src, left())
+            if secs and secs > SECONDS_MAX + 0.5:
+                out["note"] = f"Shortened: the first {SECONDS_MAX} of {round(secs)} seconds."
+            out["at"] = round(min(secs or 0, SECONDS_MAX) / 2, 2)
+        for side, q in SMALL:
+            small = frame(fmt, src, d, side, side, q, PREVIEW_MAX, left(), out.get("at"))
+            if small:
+                # a phone keeps a picture on its side, with a note to turn it: ffmpeg does, and so do browsers, but
+                # ffprobe gives the size it is kept in
+                if w != h:
+                    sw, sh, _ = measured({"webp": "webp_pipe", "jpg": "jpeg_pipe"}[small[0]], os.path.join(d, f"out.{small[0]}"))
+                    if sw != sh and (sw > sh) != (w > h):
+                        out.update(w=h, h=w)
+                return {**out, "small": small}
+        left()
+    raise Bad(UNREADABLE)
+
+
+def convert(data, name, at=None):
+    """The large forms, {form: (extension, bytes)}: "full" of a picture, "still" and "play" of a video. Bad when there
+    is none to show."""
+    kind, fmt = sniff(data) or (None, None)
+    if not kind:
+        raise Bad(UNREADABLE)
+    if kind == "image" and len(data) <= (AS_IS if has_ffmpeg() or shutil.which("sips") else PLAY_MAX):
+        return {"full": ({"png_pipe": "png", "jpeg_pipe": "jpg", "webp_pipe": "webp", "gif": "gif"}[fmt], data)}
+    with alone(data, name) as (d, src):
+        if not has_ffmpeg():
+            got = next(filter(None, (sips(src, d, w, q, FULL_MAX, STILL_TIME) for w, _h, q in FULL)), None)
+            if kind == "video" or not got:
+                raise Bad(NO_FFMPEG if kind == "video" else UNREADABLE)
+            return {"full": got}
+        still = next(filter(None, (frame(fmt, src, d, w, h, q, FULL_MAX, STILL_TIME, at) for w, h, q in FULL)), None)
+        if kind == "image":
+            if not still:
+                raise Bad("no sharp picture could be made of it")
+            return {"full": still}
+        forms_ = {"still": still} if still else {}
+        play = moving(fmt, src, d)
+        if not play:
+            raise Bad("no moving picture could be made of it; only a frame of it shows", forms_)
+        return {**forms_, "play": play}
+
+
+# a card's pick ----------------------------------------------------------------------------------
+
+def shortened(note):
+    """What the orchestrator hears of a recording that is cut off."""
+    return f"{note[0].lower()}{note[1:]} Cut the recording to what matters, or say in the body what the rest shows"
+
+
+def prepare(folder, picks):
+    """look() at each picked file, side by side: card.put waits for it. Returns (what each showed, None for one that is
+    no picture or video; what the orchestrator has to hear about each)."""
+    def one(p):
+        ext = os.path.splitext(p["file"])[1].lower()
+        if ext not in IMAGES and ext not in VIDEOS:
+            return None, f"it shows as a name only: not a picture ({', '.join(IMAGES)}) or a video ({', '.join(VIDEOS)})"
+        try:
+            got = look(folders.read(folder, p["file"], READ_MAX), p["file"])
+        except folders.TooLarge:
+            return {"why": f"over {mb(READ_MAX)}, the most the desk takes"}, f"can't be shown: over {mb(READ_MAX)}"
+        except OSError:
+            return {"why": UNREADABLE}, f"can't be shown: {UNREADABLE}"
+        except Slow as e:  # looked at again beside the jobs, with more time (worker.make_media)
+            return {}, f"{e}; the desk goes on with it, and an event says so if it can't be shown or is shortened"
+        except Bad as e:
+            return {"why": str(e)}, f"can't be shown: {e}"
+        return got, shortened(got["note"]) if got.get("note") else None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        got = list(pool.map(one, picks))
+    return [g for g, _ in got], [f"media: {p['file']}: {w}" for p, (_, w) in zip(picks, got) if w]
 
 
 def data_url(ctype, data):
@@ -88,32 +335,47 @@ def copies(key):
 
 
 def room(root, size, shown):
-    """Whether `size` more bytes fit under KEEP_MAX. Copies no open card shows make way, the oldest first."""
+    """Whether `size` more bytes fit under KEEP_MAX. Copies no open card shows make way, the oldest first; the forms
+    of a copy stay as long as it does."""
     files = sorted((f.stat().st_mtime, f.stat().st_size, f) for f in Path(root).glob("*/*"))
     total = size + sum(n for _, n, _ in files)
     for _, n, f in files:
-        if total > KEEP_MAX and f"{f.parent.name}/{f.name}" not in shown:
+        if total > KEEP_MAX and not any(f"{f.parent.name}/{f.name}.".startswith(f"{s}.") for s in shown if s):
             f.unlink()
             total -= n
     return total <= KEEP_MAX
 
 
-def keep(root, key, card, folder, shown):
-    """Copy the card's pick into <root>/<item>/<card>-<i>.<ext>, each copy's name on its pick ("kept").
-    One that does not copy is read from the session's folder, as before. shown(): the copies the
-    open cards show."""
+def put(root, rel, data, shown):
+    """A file into the store, when there is room."""
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    if not room(root, len(data), shown):
+        return False
+    folders.write(root, rel, data)
+    return True
+
+
+def keep(root, key, card, folder, shown, looked=None):
+    """Copy the card's pick into <root>/<item>/<card>-<i>.<ext>, each copy's name on its pick ("kept"), with what
+    look() found: its preview beside it, the rest on the pick. One that does not copy shows from the session's
+    folder, small only. shown(): the copies the open cards show."""
     for i, p in enumerate(card["media"], 1):
         ext = os.path.splitext(p["file"])[1].lower()
         if p.get("kept") or ext not in IMAGES and ext not in VIDEOS:
             continue
+        got = looked[i - 1] if looked else None
+        if got:
+            p.update({k: got[k] for k in ("kind", "w", "h", "at", "note", "why") if got.get(k)})
+        if p.get("why"):
+            continue
         rel = f"{copies(key)}/{card['n']}-{i}{ext}"
         try:
             data = folders.read(folder, p["file"], READ_MAX)
-            os.makedirs(root, mode=0o700, exist_ok=True)
-            if not room(root, len(data), shown()):
+            if not put(root, rel, data, {*shown(), rel}):
                 log(f"media: no room for a copy of {p['file']} ({key}); the card reads it from the session's folder")
                 continue
-            folders.write(root, rel, data)
+            if got and got.get("small"):
+                put(root, f"{rel}.small.{got['small'][0]}", got["small"][1], {*shown(), rel})
         except OSError as e:
             log(f"media: {p['file']} ({key}) not copied: {e}")
             continue
@@ -125,48 +387,70 @@ def drop(root, key):
     shutil.rmtree(Path(root) / copies(key), ignore_errors=True)
 
 
-def load(folder, picks, shrink_=shrink, poster_=poster, root=None):
-    """[{kind, name, caption, link, src | poster | why}] for the page, in the pick's order, from the
-    desk's copies in `root`, else the session's folder. ffmpeg and sips get a copy of their own,
-    never a path in either."""
-    def read(p):
-        if root and p.get("kept") and folders.is_file(root, p["kept"]):
-            return folders.read(root, p["kept"], READ_MAX)
-        if folder is None:
-            raise FileNotFoundError(p["file"])
-        return folders.read(folder, p["file"], READ_MAX)
+# what the page gets -----------------------------------------------------------------------------
 
-    def made(fn, name, data):
-        with tempfile.TemporaryDirectory() as d:
-            src = os.path.join(d, "in" + os.path.splitext(name)[1].lower())
-            with open(src, "wb") as f:
-                f.write(data)
-            return fn(src)
+def forms(root, rel):
+    """The forms of a copy that are in the store: {form: (its file, extension, stat)}."""
+    out = {}
+    for form in FORMS:
+        for ext in TYPES:
+            f = f"{rel}.{form}.{ext}"
+            with contextlib.suppress(OSError):
+                out[form] = (f, ext, folders.stat(root, f))
+                break
+    return out
 
-    out = []
+
+def ref(made_):
+    """What the page asks for a form by: an id that says nothing of where it is, its type and its size."""
+    f, ext, st = made_
+    return {"id": hashlib.sha256(f"{f}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:16],
+            "type": TYPES[ext], "size": st.st_size}
+
+
+def todo(root, p):
+    """Whether the copy's large forms are still to be made."""
+    return bool(p.get("kept")) and not p.get("why") and not p.get("failed") \
+        and not {"full", "play"} & set(forms(root, p["kept"]))
+
+
+def load(folder, picks, root=None):
+    """(the items for the page in the pick's order, {id: file in the store} of what it may ask for). An item is
+    {kind, name, caption, link, src | poster (the preview), w, h, full | play, still, note, why, wait}."""
+    out, files = [], {}
     for p in picks:
         ext = os.path.splitext(p["file"])[1].lower()
-        item = {"name": os.path.basename(p["file"]), **({"caption": p["caption"]} if p.get("caption") else {}),
-                **({"link": p["link"]} if p.get("link") else {})}
-        try:
-            raw = read(p) if ext in IMAGES or ext in VIDEOS else None
-        except folders.TooLarge:
-            raw = None
-        except OSError:
-            out.append({**item, "kind": "file", "why": "the session's file is gone"})
+        item = {"name": os.path.basename(p["file"]), **{k: p[k] for k in ("caption", "link", "note") if p.get(k)}}
+        out.append(item)
+        if ext not in IMAGES and ext not in VIDEOS:
+            item.update(kind="file", why="not an image or a video")
             continue
-        if ext in IMAGES:
-            if raw and len(raw) <= IMAGE_MAX:
-                out.append({**item, "kind": "image", "src": data_url(IMAGES[ext], raw)})
-                continue
-            data = made(shrink_, p["file"], raw) if raw else None
-            out.append({**item, "kind": "image", **({"src": data_url("image/jpeg", data)} if data
-                                                    else {"why": "too large to show, and it would not shrink"})})
-        elif ext in VIDEOS:
-            frame = made(poster_, p["file"], raw) if raw else None
-            out.append({**item, "kind": "video", **({"poster": data_url("image/jpeg", frame)} if frame else {}),
-                        "why": "the page cannot play video; " + ("open the recording" if p.get("link")
-                                                                 else "the session has the file")})
-        else:
-            out.append({**item, "kind": "file", "why": "not an image or a video"})
-    return out
+        kind = p.get("kind") or ("image" if ext in IMAGES else "video")
+        item.update(kind=kind, **{k: p[k] for k in ("w", "h") if p.get(k)})
+        got = forms(root, p["kept"]) if root and p.get("kept") else {}
+        small = None
+        with contextlib.suppress(OSError):
+            if got.get("small"):
+                small = data_url(TYPES[got["small"][1]], folders.read(root, got["small"][0], PREVIEW_MAX))
+        if not p.get("kept") and not p.get("why"):
+            try:  # no room for a copy, or a card from before there were copies
+                if folder is None:
+                    raise FileNotFoundError(p["file"])
+                s = look(folders.read(folder, p["file"], READ_MAX), p["file"]).get("small")
+                small = s and data_url(TYPES[s[0]], s[1])
+                item["why"] = ("only a small picture: " if s else "") + "the desk had no room for a copy"
+            except Bad as e:
+                item["why"] = str(e)
+            except OSError:
+                item.update(kind="file", why="the session's file is gone")
+        if small:
+            item["src" if kind == "image" else "poster"] = small
+        for form in ("full", "still", "play"):
+            if form in got:
+                item[form] = ref(got[form])
+                files[item[form]["id"]] = got[form][0]
+        if p.get("why") or p.get("failed"):
+            item["why"] = p.get("why") or p["failed"]
+        elif root and todo(root, p):
+            item["wait"] = True  # being made
+    return out, files

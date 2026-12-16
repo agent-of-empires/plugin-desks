@@ -206,9 +206,7 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder; each image and video is copied into the desk's store (`media/<item>/`, named on the pick as
-`kept`) and the page shows the copy, so it outlives the session. An item's copies go with it, and a
-desk's are at most 200 MB: past that, the oldest no open card shows go first. `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
@@ -270,11 +268,9 @@ with the host-set origin `dashboard`: a signed-in browser session sent it, which
 person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
 the store says `by: "orchestrator"` for every change `instructions.put` saves.
 
-**A change to the instructions.** `rulesSeen` is the last version the maintainer opened in History (a
-`focus` with `version`, origin `dashboard`) or restored. While a desk command saved a later one the
-payload has `rulesChange: {id, at, why, n}` and the page a notice with "See the change". `focus`
-with `before: true` gets the text that version replaced in place of the one in use (`instructions.shows`
-is `before`).
+**A change to the instructions.** The Instructions page's History lists each version with who saved it,
+when and why; the page gives no notice of a new one. `focus` with `version` gets that version's diff, and
+with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
 is older (`desk_core.convert` holds the shared part): an open card of any old kind becomes the
@@ -290,6 +286,61 @@ Done. The card view shows the item's link, title, stage and state, its context, 
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records.
+
+**Pictures.** `card.put` copies each picked image and video into the desk's store (`media/<item>/`, named
+on the pick as `kept`), so it outlives the session, and looks at each before it answers: its reply's
+`warnings` name each file that can't be shown or is shortened, and why (`desk_core.media`). ffmpeg
+then makes the forms the page shows, kept beside the copy:
+
+| Form | What | At most |
+|---|---|---|
+| `small` | A WebP preview, 200 px on its longer side, in the payload itself. | 2 KB |
+| `full` | An image, at most 1920 px wide, as WebP; one under 200 KB as it is. | 600 KB |
+| `still` | A frame from the middle of a video. | 600 KB |
+| `play` | The video's first 30 seconds with no sound as an animated image: AVIF (1280 px, 8 frames a second), else WebP or GIF, by what ffmpeg can write. | 1.5 MB |
+
+Other limits: 4 files a card, 25 MB a file, 50 million pixels, 6 seconds a file while `card.put` waits,
+20 seconds for a picture and 60 for a video in one ffmpeg run after that, 200 MB of copies a desk (past
+that the oldest no open card shows go first; an item's go with it). A file that takes longer than the 6 seconds is
+looked at again after the reply, for up to 60. A file that fails after the reply is a
+`media_failed` event, and a recording found too long only then a `media_shortened` one. A file's type is read from its first bytes, and ffmpeg gets a copy in a folder of its own,
+the format by name and no protocol but `file`, so a playlist dressed up as a picture opens nothing. With no
+ffmpeg, macOS's `sips` makes the pictures; with neither, a picture goes as it is up to 1.5 MB, with no preview,
+and a video is a sentence.
+
+The payload's `media` is `{key, n, items}` of the card in focus; an item is `{kind, name, caption?, link?, src? or
+poster? (the preview), w?, h?, full? or play? and still?, note?, why?, wait?}`. `full`, `still` and `play` are
+`{id, type, size}`. The large forms never go into a desk's payload: the page asks for a range
+of one by its id and the host's sender puts one piece of it into the page entry, beside the desks' `bodies`
+(`desk_core.pieces`, `page-src/src/pictures.ts`):
+
+- `media.want {desk, page, id, at}`: the file's bytes from `at` on, for the page that calls itself `page` (a random
+  name per visit). The entry then holds `piece: {id, at, size, b}`, `b` in base64, up to what the state leaves of the
+  64 KiB, or `{id, gone: true}`. The next `media.want` also says that the last piece came.
+- `media.stop {desk, page}`: the card closed, or everything came.
+- `media.refs {desk, page, key}`: the media of a card that is not the one in focus, for a second page; the answer is
+  `piece: {page, desk, key, n, items}`.
+
+An id names only a form of a card the desk shows now; nothing the page sends is a path. A changed state is
+sent at once, with the piece that is up; a piece waits for its turn. Meanwhile the desks no page shows are left out of
+`bodies`, and the page keeps them as they were. Pages take turns, and a piece stays up until each
+page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as
+small as the room, and the state is built again without the previews, which the page keeps, until the pages have what
+they asked for. Only with under 2 KB left do the rows' texts and the open item's older lines get shorter too. Pictures
+never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
+memory. A page keeps up to 48 MB of pictures for its visit.
+
+**Links.** The page's frame can open no window, and a link that navigates it makes the dashboard remove it.
+So a click on a web link in a body, a context line, a feed line or the instructions, and on an item's link (Enter, a middle click and
+a Cmd or Ctrl click too), asks the dashboard to open it in a new tab: the bridge's `openUrl {url}`, with the
+capability `browser_open`. An aoe from before plugin API 45 does not have it; the page finds out
+with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
+are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
+can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
+one, or on github.com the repository and number, else the path. Only a github.com link whose whole text is its own
+address goes without (`page-src/src/links.ts`). A link's text is one line with no direction marks, so that it cannot
+push or turn the address beside it. An item's own links follow the same rule: in its repository "widgets#74" and
+"PR #80", anywhere else the host or the full repository and number.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
@@ -337,7 +388,8 @@ store (3 until the page action `cap.set {n}`).
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, bodies}`.
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, bodies, piece?}`
+(`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
 
 - `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
@@ -362,7 +414,7 @@ maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, rulesChange?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
+instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,

@@ -318,6 +318,7 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   const refreshes = () => readFileSync(`${STATE}/review-events.jsonl`, "utf8").split("\n").filter((l) => l.includes('"typed"') && l.includes("Desk refresh")).length;
   const before = refreshes();
   const t0 = Date.now();
+  await frame.getByRole("button", { name: /^Desk status/ }).click(); // its menu stays open over the two clicks
   await frame.getByRole("button", { name: "Pause" }).click();
   await expect(frame.getByRole("button", { name: "Resume" })).toBeVisible({ timeout: 3000 });
   note(`pause shown after ${Date.now() - t0} ms`);
@@ -339,13 +340,11 @@ test("instructions: the orchestrator's command saves them, and the page shows th
   const { frame } = await openDesk(page, "instructions", "review");
   const doc = frame.getByRole("article", { name: "Desk instructions" });
   await expect(doc).toContainText(line);
-  // the page says it changed until the change is opened; the text before it can be read
-  const note = frame.locator('[data-warning="rules"]');
-  await expect(note).toContainText("Its note: “e2e”");
-  await note.getByRole("button", { name: "See the change" }).click();
+  // its History shows the change, with no notice of it; the text before it can be read
+  await frame.getByRole("button", { name: "History" }).click();
   const hist = frame.getByRole("complementary", { name: "History" });
+  await hist.getByRole("button", { name: /e2e/ }).first().click();
   await expect(hist.getByLabel("Change")).toContainText(line);
-  await expect(note).toHaveCount(0);
   await hist.getByRole("button", { name: "Show the text before" }).click();
   await expect(doc).toContainText("Not in use.");
   await expect(doc).not.toContainText(line);

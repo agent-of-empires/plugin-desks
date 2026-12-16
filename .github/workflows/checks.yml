@@ -32,9 +32,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      # The desk makes a card's pictures with it; without it their tests would be skipped.
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+
       # No network and no gh: tests/fake_gh.py stands in for gh, and the
       # contract test drives the worker over stdio as the host would.
       - name: Unit tests
+        env:
+          NEEDS_FFMPEG: "1"
         run: python3 -m unittest discover -s tests -v
 
       # The build step is the only thing between a clean checkout and a runnable
