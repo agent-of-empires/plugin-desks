@@ -1,6 +1,6 @@
 // The warnings, each only while its condition holds, worst first, with no dismiss. One that needs
 // the maintainer is a line of the page's banner; one that passes by itself has a `badge` and is a
-// small badge in the top bar, with its text behind a click (both in components/Warnings.tsx).
+// small badge beside the desk's status, with its text behind a click (both in components/Warnings.tsx).
 import { clock, when } from "./model";
 import type { Desk } from "./useDesk";
 

@@ -280,7 +280,7 @@ export function Msg({
   );
 }
 
-/** A panel that opens under the control that owns it (the top bar's status and notices), as
+/** A panel that opens under the control that owns it (the desk's status and warnings), as
  *  aoe's dropdowns do: Escape or a click outside closes it and focus goes back to the control.
  *  Fixed to the frame, so a pane's overflow never clips it; under 640px it spans the width. */
 export function Popover({

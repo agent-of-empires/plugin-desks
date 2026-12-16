@@ -1,4 +1,4 @@
-// The list beside the open card, the top bar, the warnings and the Instructions view, on a
+// The list beside the open card, the desk's status, the warnings and the Instructions view, on a
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, RULES_NOW, RULES_VERSIONS, changedPayload, parkedPayload, payloadFor } from "../harness/fixtures";

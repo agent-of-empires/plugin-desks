@@ -886,7 +886,7 @@ describe("one page for every desk", () => {
     expect(screen.queryByRole("main", { name: "Desk off" })).toBeNull();
   });
 
-  it("Turn off is in the desk status details, asks first, and leaves the desk off", async () => {
+  it("Turn off is in the desk's menu, asks first, and leaves the desk off", async () => {
     const t = twoDesks({});
     await t.user.click(await screen.findByRole("button", { name: /Desk status/ }));
     const dlg = within(screen.getByRole("dialog", { name: "Desk status" }));

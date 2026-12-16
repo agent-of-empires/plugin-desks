@@ -28,7 +28,7 @@ function useMedia(q: string) {
 export const isPhone = () => !!media(PHONE)?.matches;
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
-/** A frame with no room for the top bar's buttons beside the tabs. */
+/** A frame with no room for Manage desks beside the tabs. */
 export const useNarrow = () => useMedia("(width < 640px)");
 
 /** On a phone the keyboard covers the frame's lower half, which the frame cannot see: a field
