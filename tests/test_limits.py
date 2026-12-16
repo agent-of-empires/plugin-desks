@@ -10,7 +10,7 @@ import desk_core.worker as W
 from desk_core import media, state as S
 from desk_core.times import iso
 from tests.base import CONTEXT, REPO, Case
-from tests.helpers import page_of
+from tests.helpers import page_of, png
 
 
 class Floors(Case):
@@ -94,7 +94,7 @@ class Media(Case):
     def test_a_card_shows_files_from_its_sessions_folder(self):
         self.started()
         d = self.w.aoe_dir / "artifacts" / "S1"
-        (d / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        (d / "shot.png").write_bytes(png())
         out = self.run_("card.put", key="w1", body="It works.", buttons=["Looks right"],
                         media=[{"file": "shot.png", "caption": "The new row"}, {"file": "gone.mp4"}, {"file": "../x.png"}])
         self.assertTrue(out["ok"], out)
@@ -103,7 +103,7 @@ class Media(Case):
         (shot,) = self.w.media["w1"]["items"]
         self.assertEqual((shot["name"], shot["caption"], shot["kind"]), ("shot.png", "The new row", "image"))
         for i in range(5):
-            (d / f"{i}.png").write_bytes(b"x")
+            (d / f"{i}.png").write_bytes(png())
         out = self.run_("card.put", key="w1", body="b", media=[{"file": f"{i}.png"} for i in range(5)])
         self.assertIn("at most 4", " ".join(out["warnings"]))
         self.assertEqual(len(self.item()["card"]["media"]), 4)
@@ -114,9 +114,9 @@ class Media(Case):
         self.w.show_media(key)
         return (self.w.media.get(key) or {"items": []})["items"]
 
-    def shot(self, name="shot.png", size=60, **card):
-        """A card showing one picture of `size` bytes its session wrote."""
-        (self.w.aoe_dir / "artifacts" / "S1" / name).write_bytes(b"x" * size)
+    def shot(self, name="shot.png", noise=0, **card):
+        """A card showing one picture its session wrote."""
+        (self.w.aoe_dir / "artifacts" / "S1" / name).write_bytes(png(noise=noise))
         out = self.run_("card.put", **{"key": "w1", "body": "b", "media": [{"file": name, "caption": "The row"}], **card})
         self.assertTrue(out["ok"], out)
         return self.item(out["key"])["card"]["media"][0].get("kept")
@@ -129,38 +129,39 @@ class Media(Case):
         self.listed.clear()
         self.w.sync_sessions()
         self.assertIsNone(self.item().get("session"))
-        self.assertEqual((before[0]["kind"], "src" in before[0], self.shown()), ("image", True, before))
+        self.assertEqual((before[0]["kind"], "full" in before[0], self.shown()), ("image", True, before))
         self.run_("item.end", key="w1", **{"as": "done"}, why="Merged.")
-        self.assertEqual(len(list(self.w.media_dir.glob("*/*"))), 1)
+        self.assertTrue(list(self.w.media_dir.glob("*/1-1.png.full.*")))
         self.item()["closedAt"] = iso(W.now() - timedelta(days=15))
         self.w.prune()
         self.assertEqual(list(self.w.media_dir.iterdir()), [])
 
     def test_the_copies_are_capped_and_those_no_open_card_shows_go_first(self):
         self.started()
-        with mock.patch.object(media, "KEEP_MAX", 150):
+        size = 2 * len(png())  # its copy, and the form the page gets: the same file, with nothing to shrink it
+        with mock.patch.object(media, "KEEP_MAX", 2 * size + 20), mock.patch.object(media.shutil, "which", lambda _: None):
             old = self.shot("a.png")
             key = self.run_("item.put", title="Another", repo=REPO)["key"]
             self.started(sid="S2", key=key)
-            (self.w.aoe_dir / "artifacts" / "S2" / "b.png").write_bytes(b"x" * 60)
+            (self.w.aoe_dir / "artifacts" / "S2" / "b.png").write_bytes(png())
             self.assertTrue(self.run_("card.put", key=key, body="b", media=[{"file": "b.png"}])["ok"])
             new = self.shot("c.png")  # its first card closed: that copy makes way
+            kept = self.item(key)["card"]["media"][0]["kept"]
             self.assertEqual({str(f.relative_to(self.w.media_dir)) for f in self.w.media_dir.glob("*/*")},
-                             {self.item(key)["card"]["media"][0]["kept"], new})
+                             {kept, f"{kept}.full.png", new, f"{new}.full.png"})
             self.assertNotEqual(old, new)
-            self.assertIsNone(self.shot("d.png", size=120))  # no room beside what the open cards show
-        self.assertIn("src", self.shown()[0])  # still read from the session's folder
+            self.assertIsNone(self.shot("d.png", noise=4 * size))  # no room beside what the open cards show
+        self.assertIn("no room for a copy", self.shown()[0]["why"])
 
     def test_a_card_from_before_copies_still_shows_and_is_copied_at_start(self):
         self.started()
         self.shot()
         del self.item()["card"]["media"][0]["kept"]  # as 87e03b7 wrote it
         shutil.rmtree(self.w.media_dir)
-        before = self.shown()
-        self.assertIn("src", before[0])
+        self.assertNotIn("full", self.shown()[0])
         self.w.start()
         shutil.rmtree(self.w.aoe_dir / "artifacts" / "S1")
-        self.assertEqual(self.shown(), before)
+        self.assertIn("full", self.shown()[0])
 
     def test_a_key_with_a_slash_and_a_hash_names_one_folder(self):
         self.started()

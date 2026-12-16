@@ -140,7 +140,8 @@ A release installs from the git tree of its tag: the built page (`page/desk.html
 committed, so no Node is needed, and the one build step writes a launcher that pins the
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.29.0 or later,
 or a build of its main with plugin API 43 (the manifest's `api_version`, for Split view), a container
-runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
+runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
+cards show recordings, and previews of their pictures.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
@@ -321,8 +322,11 @@ requires the file.
   1,500 GitHub requests are left; the desk reads the quota every refresh.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
-- **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`
-  (aoe issue #6911), so no video plays on the page: a card shows a poster frame and the link.
+- **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
+  wide. The page frame's CSP allows only `data:` and `blob:` images and has no `media-src` (aoe issue
+  #6911), so a recording plays as an animated image, with no sound: its first 30 seconds, at 8 frames
+  a second. That needs ffmpeg on the machine aoe runs on; without it a card shows pictures only. The
+  copies a desk keeps are at most 200 MB.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.

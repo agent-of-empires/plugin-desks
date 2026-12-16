@@ -25,7 +25,6 @@ import {
   listMax,
   linkOf,
   mediaName,
-  mediaOf,
   MANAGE,
   queueOf,
   tabsOf,
@@ -172,6 +171,11 @@ describe("one page, several desks", () => {
     const f = shows("review") as Frame;
     s = entry(s, { ...f, bodies: { review: f.bodies!.review } });
     expect([s.desk, s.payload?.desk?.id, s.bodies.build]).toEqual(["build", "build", undefined]);
+    // a piece of a picture has the room of the desks no page shows: they stay as they came
+    s = entry(s, { ...f, bodies: { build: f.bodies!.build }, piece: { id: "a1" } });
+    expect(Object.keys(s.bodies).sort()).toEqual(["build", "review"]);
+    s = entry(s, { ...f, bodies: { build: f.bodies!.build } });
+    expect(Object.keys(s.bodies)).toEqual(["build"]);
     const p = deskPayload();
     p.items = [];
     s = entry(s, build(p));
@@ -470,11 +474,6 @@ describe("words", () => {
 });
 
 describe("media", () => {
-  it("shows the focused item's media only", () => {
-    const p = deskPayload("w3");
-    expect(mediaOf(p, "w3").map((m) => m.kind)).toEqual(["image", "video", "file"]);
-    expect(mediaOf(p, "w1")).toEqual([]);
-  });
   it("names an item by its file name, else its link, else its kind", () => {
     expect(mediaName({ kind: "file", name: "trace.json" })).toBe("trace.json");
     expect(mediaName({ kind: "video", link: "https://x.test/a/rec%20one.webm?x=1" })).toBe("rec one.webm");

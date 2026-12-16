@@ -38,7 +38,8 @@
 // (desks.waiting has cards for it); setRefused is what it says to Turn on and Turn off. ctx.headerTabs draws the page's
 // tabs in this host's own header, as an aoe with `header.tabs` does. split = { on, side:
 // "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
-// of the selection push, as an aoe without it does.
+// of the selection push, as an aoe without it does. files = { id: base64 } are the large pictures the worker
+// sends in pieces of pieceBytes (a multiple of 3), each pieceDelay ms after it is asked for.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
 const empty = {};
@@ -95,6 +96,14 @@ function opened(id, by) {
   const d = H.desks;
   d.viewed = [id, ...(d.viewed || []).filter((x) => x !== id)].filter((x) => x !== ALL).slice(0, 3);
   d.acks = { ...d.acks, [by]: id };
+}
+// the frame with its count, and the piece that is up: it has the room of the desks no page shows
+let frames = 0, frameLast = "";
+function frameOf(f) {
+  const now = JSON.stringify(f);
+  if (now !== frameLast) [frameLast, frames] = [now, frames + 1];
+  if (!H.piece) return { ...f, rev: frames };
+  return { ...f, rev: frames, bodies: Object.fromEntries(Object.entries(f.bodies).filter(([id]) => f.viewed.includes(id))), piece: H.piece };
 }
 window.__bodies = () => Object.fromEntries(H.desks.meta.map((m) => [m.id, bodyOf(m)]));
 const on = (id) => H.desks.on.includes(id);
@@ -309,7 +318,7 @@ function onRequest({ data: m }) {
       if (Object.keys(bodies).length)
         entries.push({
           plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
-          payload: { v: 1, desks: list, waiting: waiting(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies },
+          payload: frameOf({ v: 1, desks: list, waiting: waiting(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
         });
       return reply(m.id, { entries });
     }
@@ -343,6 +352,22 @@ function onRequest({ data: m }) {
         };
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
+      }
+      if (m.params.method === "media.want" && p) {
+        const { id, at } = m.params.params;
+        const put = () => {
+          const f = (H.files || {})[id];
+          const n = H.pieceBytes || 30000;
+          const size = f && (f.length * 3) / 4 - (f.endsWith("==") ? 2 : f.endsWith("=") ? 1 : 0);
+          H.piece = f ? { id, at, size, b: f.slice((at / 3) * 4, ((at + n) / 3) * 4) } : { id, gone: true };
+        };
+        if (H.pieceDelay) setTimeout(put, H.pieceDelay);
+        else put();
+      }
+      if (m.params.method === "media.stop") H.piece = undefined;
+      if (m.params.method === "media.refs" && p) {
+        const { key, page } = m.params.params;
+        H.piece = { page, desk: m.params.params.desk, n: null, items: [], ...(H.media || {})[key], key };
       }
       if (m.params.method === "answer" && p) answer(m.params.params);
       if (m.params.method === "undo" && p) undo(m.params.params);

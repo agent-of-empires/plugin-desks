@@ -7,6 +7,7 @@ from unittest import mock
 
 from desk_core import folder, media
 from tests.base import Case
+from tests.helpers import png
 
 LIMIT = 1000
 
@@ -145,23 +146,26 @@ class Folder(Case):
         out = self.run_("card.put", key="w1", body="b", session="S1", media=picks)
         self.assertEqual((len(out["warnings"]), self.item()["card"]["media"]), (3, []))
         # one that turns into a symlink after the card was written
-        self.assertEqual([m["why"] for m in media.load(self.d, picks)], ["the session's file is gone"] * 3)
+        self.assertEqual([m["why"] for m in media.load(self.d, picks)[0]], ["the session's file is gone"] * 3)
+        self.assertEqual(media.prepare(self.d, picks)[0], [{"why": media.UNREADABLE}] * 3)
         media.keep(self.w.media_dir, "w1", {"n": 1, "media": picks}, self.d, set)
         self.assertEqual((list(self.w.media_dir.glob("*/*")), [p.get("kept") for p in picks]), ([], [None] * 3))
 
-    def test_a_big_picture_is_shrunk_from_a_copy(self):
-        raw = b"\x89PNG" + b"0" * media.IMAGE_MAX
-        (self.d / "a.png").write_bytes(raw)
-        seen = []
+    def test_ffmpeg_gets_a_copy_never_a_path_in_the_folder_and_only_the_format_the_bytes_say(self):
+        (self.d / "a.png").write_bytes(png())
+        (self.d / "list.png").write_bytes(b"#EXTM3U\n#EXTINF:1,\n/etc/passwd\n")  # a playlist names other files
+        runs = []
 
-        def shrink(src):
-            seen.append(src)
-            with open(src, "rb") as f:
-                return b"small" if f.read() == raw else None
-        (m,) = media.load(self.d, [{"file": "a.png"}], shrink_=shrink)
-        self.assertEqual(m["src"], media.data_url("image/jpeg", b"small"))
-        self.assertFalse(seen[0].startswith(str(self.d)))
-        self.assertTrue(seen[0].endswith(".png"))
+        def run(argv, timeout):
+            runs.append(argv)
+            return b'{"streams": [{"width": 4, "height": 3}]}' if argv[0] == "ffprobe" else None
+        with mock.patch.multiple(media, run=run, has_ffmpeg=lambda: True, encoders=lambda: {"libwebp"}):
+            media.prepare(self.d, [{"file": "a.png"}, {"file": "list.png"}])
+        self.assertTrue(runs)
+        for argv in runs:
+            src = argv[argv.index("-i") + 1]
+            self.assertFalse(src.startswith(str(self.d)))
+            self.assertEqual((argv[argv.index("-f") + 1], argv[argv.index("-protocol_whitelist") + 1]), ("png_pipe", "file"))
 
     def test_a_name_swapped_between_the_check_and_the_open_is_refused(self):
         (self.d / "a.json").write_text("{}")
