@@ -60,8 +60,14 @@ class Desks(unittest.TestCase):
     def on(self):
         return sorted(self.host.workers)
 
+    def shown(self):
+        """What the page shows now."""
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+
     def page(self, did):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", did)][-1]
+        """The page opened on a desk."""
+        self.host.handle("desk.open", {"desk": did})
+        return self.shown()
 
     def home_pane(self):
         return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
@@ -104,7 +110,10 @@ class OnAndOff(Desks):
         self.settings = {"desk_build": False}
         self.host.start()
         self.assertEqual(self.on(), ["notes"])
-        self.assertEqual(self.page("build"), {"v": 1, "off": True, "title": "Build desk", "turnOn": True})
+        page = self.page("build")
+        desks = page.pop("desks")
+        self.assertEqual(page, {"v": 1, "off": True, "id": "build", "title": "Build desk", "turnOn": True})
+        self.assertEqual([(r["id"], r.get("state")) for r in desks["rows"]], [("build", "off"), ("notes", None)])
         out = self.host.provider_call("provider.build.state", {})
         self.assertEqual(out, {"ok": False, "error": "The Build desk is off: nothing done. The maintainer "
                                                      "turns it on on its page."})
@@ -121,8 +130,8 @@ class OnAndOff(Desks):
         self.settings = {"desk_build": False, "desk_notes": "false"}
         self.host.start()
         self.assertEqual(self.on(), [])
-        self.assertEqual(self.home_pane()["blocks"],
-                         [{"kind": "note", "text": "No desk is on: open a desk's page to turn it on", "tone": "neutral"}])
+        (row,) = self.home_pane()["blocks"]
+        self.assertEqual((row["label"], row["href"]), ("No desk is on", "/plugins/dev.njbrake.desks/desks"))
         self.assertTrue(self.page("notes")["off"])
 
     def test_a_desk_turned_off_keeps_its_data_and_gets_no_message(self):
@@ -138,7 +147,7 @@ class OnAndOff(Desks):
         self.host.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
         self.assertFalse(any(m == "sessions.message.send" and p.get("session_id") == w.orch.st.get("session")
                              for m, p in self.calls))
-        self.assertFalse(any(m == "ui.state.set" and p["id"] == "build" for m, p in self.calls))
+        self.assertFalse(any(m == "ui.state.set" and p["slot"] == "page" for m, p in self.calls))  # off: nothing new
         self.choose("build", "notes")
         self.assertIn("at most 2 work sessions", self.host.workers["build"].instructions())
         self.assertNotIn("off", self.page("build"))
@@ -343,8 +352,6 @@ class SideBySide(Desks):
         self.assertEqual(list(self.host.provider_call("provider.build.state", {})["items"][0].values())[0], kb)
         self.host.handle("focus", {"desk": "notes", "key": "w1", "origin": "dashboard"})
         self.assertEqual((self.b.store.data.get("focus"), self.n.store.data["focus"]), (None, "w1"))
-        pages = {p["id"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"}
-        self.assertEqual(pages, {"build", "notes"})  # each desk's payload under its own id; no Desks page
         self.host.handle("focus", {"key": "w2", "origin": "dashboard"})  # two desks on: which one? neither
         self.assertEqual((self.b.store.data.get("focus"), self.n.store.data["focus"]), (None, "w1"))
 
@@ -376,14 +383,12 @@ class SideBySide(Desks):
         self.assertEqual(pane["title"], "Desks")
         self.assertEqual(pane["blocks"][0], {"kind": "note", "text": "2 need you", "tone": "warn"})
         desks = [(b["label"], b["value"], b["href"]) for b in pane["blocks"] if b["kind"] == "row" and not b.get("prefix")]
-        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/dev.njbrake.desks/build"),
-                                 ("Notes desk", "1 needs you", "/plugins/dev.njbrake.desks/notes")])
+        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/dev.njbrake.desks/desks?link=build"),
+                                 ("Notes desk", "1 needs you", "/plugins/dev.njbrake.desks/desks?link=notes")])
         rows = [b for b in pane["blocks"] if b.get("prefix")]
         self.assertEqual([(r["value"], r["href"]) for r in rows],
-                         [("Build · Start", "/plugins/dev.njbrake.desks/build?link=w1"),
-                          ("Notes · Start", "/plugins/dev.njbrake.desks/notes?link=w1")])
-        self.assertFalse(any("/desk" == b.get("href", "").rsplit("/plugins/dev.njbrake.desks", 1)[-1][:5]
-                             for b in pane["blocks"]))
+                         [("Build · Start", "/plugins/dev.njbrake.desks/desks?link=build.w1"),
+                          ("Notes · Start", "/plugins/dev.njbrake.desks/desks?link=notes.w1")])
         pause = pane["blocks"][-1]
         self.assertEqual((pause["label"], pause["params"]), ("Pause all", {"paused": True, "desk": "*"}))
         self.host.handle("desk.pause", {**pause["params"], "origin": "dashboard"})
@@ -394,7 +399,98 @@ class SideBySide(Desks):
         self.choose("notes")
         self.put_card("notes", "A note item")
         head = self.home_pane()["blocks"][0]
-        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/dev.njbrake.desks/notes"))
+        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/dev.njbrake.desks/desks?link=notes"))
+
+
+class OnePage(Desks):
+    """One page entry and 64 KiB of state for every desk."""
+
+    def many(self, n):
+        self.host.templates = {f"d{i}": replace(NOTES, id=f"d{i}", prefix=f"d{i}", title=f"Desk é {i} with a long name")
+                               for i in range(n)}
+        self.host.registry = dict(self.host.templates)
+        self.host.by_prefix = {d: d for d in self.host.registry}
+
+    def test_it_shows_the_desk_last_opened_and_the_list_says_which_needs_the_maintainer(self):
+        self.host.start()
+        for w in self.host.workers.values():
+            w.save_rules("Rules.", "orchestrator", "setup", "")
+        self.put_card("build", "A build item")
+        self.put_card("notes", "A note item")
+        self.assertEqual(self.shown()["desk"]["id"], "build")  # none opened yet: the first that is on
+        self.assertEqual(self.shown()["desks"], {"rows": [
+            {"id": "build", "title": "Build desk", "icon": "hammer", "need": 1},
+            {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "need": 2})
+        self.host.handle("desk.open", {"desk": "notes", "by": "tab-1"})
+        page = self.shown()
+        self.assertEqual((page["desk"]["id"], page["by"], page["items"][0]["title"]), ("notes", "tab-1", "A note item"))
+        self.put_card("build", "Another")  # a desk that is not shown: its row changes, the page stays
+        page = self.shown()
+        self.assertEqual((page["desk"]["id"], page["desks"]["rows"][0]["need"]), ("notes", 2))
+        self.calls.clear()
+        self.host.workers["build"].push()  # nothing the page shows changed
+        self.assertFalse([1 for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"])
+        self.host.handle("desk.open", {"desk": "nope", "by": "tab-2"})
+        self.assertEqual((self.shown()["desk"]["id"], self.shown()["by"]), ("notes", "tab-2"))
+
+    def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
+        self.host.start()
+        w = self.host.workers["notes"]
+        state = lambda: self.page("build")["desks"]["rows"][1].get("state")
+        with mock.patch.object(w, "setting_up", lambda: True):
+            self.assertEqual(state(), "setup")
+        for status, paused, word in (("blocked", None, "stopped"), ("waiting", None, "waits"), ("idle", "2026-12-10T10:00:00Z", "paused"),
+                                     ("idle", None, None)):
+            w.store.data["orch"]["status"], w.store.data["paused"] = status, paused
+            self.assertEqual(state(), word)
+
+    def test_the_payload_and_the_home_pane_hold_however_many_desks_there_are(self):
+        self.many(300)
+        self.host.start()
+        first, last = self.host.workers["d0"], self.host.workers["d299"]
+        for w in self.host.workers.values():
+            w.store.data["instructions"] = "Rules."
+        last.store.data["orch"]["status"] = "blocked"
+        first.store.data["instructions"] = "é" * 16000  # 32 KB of instructions open on the page
+        first.focus({"key": "instructions"})
+        for i in range(200):
+            first.store.items[f"w{i}"] = {"key": f"w{i}", "title": "x" * 200, "note": "y" * 300, "state": "open"}
+        self.calls.clear()
+        first.push()
+        sent = {p["slot"]: p["payload"] for m, p in self.calls if m == "ui.state.set"}
+        for slot, payload in sent.items():
+            self.assertLess(len(json.dumps(payload, ensure_ascii=False).encode()), 64 * 1024, slot)
+        desks = sent["page"]["desks"]
+        self.assertEqual((desks["from"], desks["total"], desks["need"]), (0, 300, 200))
+        self.assertTrue(20 < len(desks["rows"]) < 300)
+        labels = [b.get("label") for b in sent["home-pane"]["blocks"]]
+        self.assertIn(last.desk.title, labels)  # stopped: shown before the ones that are fine
+        self.assertIn("+288 more desks", labels)
+        seen = []
+        while len(seen) < 300:  # the rest of the list, a part at a time
+            self.host.handle("desk.list", {"from": len(seen)})
+            part = self.shown()["desks"]
+            self.assertEqual(part["from"], len(seen))
+            seen += [r["id"] for r in part["rows"]]
+        self.assertEqual(seen, list(self.host.registry))
+        for bad in (-5, 10 ** 9, "x", None, True):
+            self.host.handle("desk.list", {"from": bad})
+            self.assertTrue(self.shown()["desks"]["rows"])
+
+    def test_a_page_the_host_refused_is_sent_again(self):
+        self.settings = {"desk_build": False}
+        self.host.start()
+        self.page("build")
+        call = self.host.call
+
+        def refuse(m, p=None, **kw):
+            if m == "ui.state.set":
+                raise HostError({"message": "busy"})
+            return call(m, p, **kw)
+        self.host.call = refuse
+        self.host.handle("desk.open", {"desk": "notes"})
+        self.host.call = call
+        self.assertEqual(self.page("notes")["desk"]["id"], "notes")
 
 
 class SharedLimits(Desks):

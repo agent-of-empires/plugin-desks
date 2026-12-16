@@ -6,6 +6,7 @@ import { age, deskStatus, deskTitle, when } from "../model";
 import type { Desk } from "../useDesk";
 import type { Warning } from "../warnings";
 import { OpenSession } from "./OpenSession";
+import { Switcher } from "./Switcher";
 import { Button, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -25,8 +26,8 @@ const SHORT: Record<string, string> = {
   "GitHub quota low": "Quota low",
 };
 
-/** The top bar, with no visible title (aoe titles the page above it; the heading is for
- *  screen readers). At the left, what the desk is doing now (its details, Retry when it
+/** The top bar. At the left, which desk this is and the way to the others (the heading is for screen
+ *  readers), then what the desk is doing now (its details, Retry when it
  *  stopped, behind a click), how many cards need you, and a badge for the warnings that pass by
  *  themselves; at the right one toolbar: Pause, Instructions and Open orchestrator. The warnings
  *  that need you are the banner under it.
@@ -61,6 +62,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
   return (
     <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5">
       <h1 className="sr-only">{p ? deskTitle(p) : d.s.off?.title || "Desk"}</h1>
+      <Switcher d={d} />
       {!p && shown && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
       {p && (
         <button

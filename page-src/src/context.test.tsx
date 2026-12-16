@@ -21,7 +21,7 @@ function fakeBridge(payload: Payload) {
       return null as T;
     },
     subscribe(l) {
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "build", link: null });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: null });
       return () => {};
     },
   };

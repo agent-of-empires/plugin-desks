@@ -12,8 +12,9 @@ import { InstructionsView } from "./components/Instructions";
 import { ListColumn } from "./components/Split";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
+import { Elsewhere } from "./components/Switcher";
 import { Button, Msg, Note } from "./components/ui";
-import { HOME } from "./model";
+import { elsewhere, HOME } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -186,6 +187,7 @@ export default function App({ store }: { store: DeskStore }) {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
       <TopBar key={off ? "off" : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+      {elsewhere(s) && <Elsewhere d={d} />}
       <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       {off ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">

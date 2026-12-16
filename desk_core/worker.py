@@ -45,7 +45,7 @@ REFRESH_MINUTES = 15
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
-PAGE_ACTIONS = {"focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -381,10 +381,6 @@ class Worker:
 
     def save(self):
         self.store.save()
-
-    def send_state(self, slot, sid, payload):
-        if self.host.workers.get(self.desk.id) is self:  # a command that outlived Turn off leaves the page alone
-            self.host.send_state(slot, sid, payload)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
@@ -742,6 +738,10 @@ class Worker:
 
     # the page --------------------------------------------------------------------------------------
     def push(self):
+        self.host.pushed(self)
+
+    def payload(self, limit):
+        """The desk's part of the page, within `limit` bytes."""
         self.rev += 1
         cutoff = time.time() - 120
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
@@ -771,10 +771,8 @@ class Worker:
         status["disk"] = self.disk()
         focus = data.get("focus")
         m = self.media.get(focus)
-        payload = build(data, focus, ctx=ctx, extra=extra, status=status, recent=data.get("recent") or (),
-                        media=m and {"key": focus, "items": m["items"]})
-        self.send_state("page", self.desk.id, payload)
-        self.host.push_home()
+        return build(data, focus, ctx=ctx, extra=extra, status=status, recent=data.get("recent") or (), limit=limit,
+                     media=m and {"key": focus, "items": m["items"]})
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

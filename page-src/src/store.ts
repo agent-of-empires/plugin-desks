@@ -5,9 +5,11 @@ import {
   answerParams,
   arr,
   draftKey,
+  elsewhere,
   fullOf,
   initialState,
   INSTRUCTIONS,
+  PAGE_ID,
   pageEntries,
   reducer,
   selOf,
@@ -29,6 +31,12 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
+  /** show another desk */
+  openDesk(id: string): void;
+  /** have the worker show this page's desk again, after another page took it */
+  takeBack(): void;
+  /** the switcher's list from this desk on, when not all of them fit */
+  listDesks(from: number): void;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
@@ -70,13 +78,25 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // and whether the text it replaced is shown in place of the one in use
   let before = false;
   let layoutTimer: ReturnType<typeof setTimeout> | undefined;
+  // this page among the ones open on the worker, and its desk.open calls so far
+  const me = Math.random().toString(36).slice(2, 10);
+  let asks = 0;
+  // the desk the last desk.open asked for, until the worker shows it
+  let asking = "";
+  // the desk the focus sent was about
+  let focusDesk = "";
   const subs = new Set<() => void>();
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
   // view focuses "instructions", so the worker publishes the text only while it is shown; Home
   // focuses nothing, so the orchestrator never reads a card that is no longer open
   const syncFocus = () => {
-    if (!state.payload || !state.desk || isReadOnly(state)) return;
+    if (!state.payload || !state.desk || state.away || isReadOnly(state)) return;
+    if (focusDesk !== state.desk) {
+      focusDesk = state.desk;
+      focusSent = null;
+      version = null;
+    }
     const sel = selOf(state);
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
@@ -128,6 +148,33 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     );
   };
 
+  // The worker publishes one desk at a time. A page whose desk it does not show asks for it, unless
+  // another page has it open: two pages must not take it from each other at every poll.
+  const syncDesk = () => {
+    if (!state.away) asking = "";
+    else if (state.connected && state.desks && !isReadOnly(state) && asking !== state.desk && !elsewhere(state)) askDesk();
+  };
+  const askDesk = () => {
+    const id = state.desk;
+    asking = id;
+    const by = `${me}.${++asks}`;
+    dispatch({ type: "asked", by });
+    act("desk.open", { by }).then(
+      async () => {
+        for (const wait of CATCH_UP) {
+          if (wait) await new Promise((r) => setTimeout(r, wait));
+          if (asking !== id) return;
+          await poll();
+        }
+        if (asking === id) asking = ""; // asked again at the next poll
+      },
+      (e) => {
+        if (asking === id) asking = "";
+        dispatch({ type: "error", err: `Couldn't open the desk: ${errText(e)}` });
+      },
+    );
+  };
+
   // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
   // failed session) takes the pane over from the last, and with Split view on an empty pane is
   // filled once per session, so one the maintainer closes stays closed. An aoe that does not say
@@ -145,14 +192,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
 
   // a page action of this desk: the worker routes it by `desk`
-  const act = (method: string, params: Record<string, unknown>) =>
-    bridge.call("action", { method, params: { ...params, desk: state.desk } });
+  const act = (method: string, params: Record<string, unknown>, desk = state.desk) => {
+    // what the action changes is only seen while the worker shows this desk
+    if (method !== "desk.open" && elsewhere(state)) askDesk();
+    return bridge.call("action", { method, params: { ...params, desk } });
+  };
 
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
     state = next;
     for (const fn of subs) fn();
+    syncDesk();
     syncFocus();
     syncPane();
   };
@@ -160,10 +211,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
-      const all = pageEntries(body, state.ctx.pluginId);
-      // an older aoe names no page entry: the first desk's
-      if (!state.desk && Object.keys(all).length) dispatch({ type: "context", ctx: { pageId: Object.keys(all)[0] } });
-      const entry = state.desk ? all[state.desk] : undefined;
+      const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
       dispatch({ type: "entry", body: entry, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
@@ -236,6 +284,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           dispatch({ type: "selection", pane: { session: x.sessionId ?? null, on: x.splitView } });
         }
       });
+      const seen = () => {
+        if (document.visibilityState === "visible" && elsewhere(state)) askDesk();
+      };
+      document.addEventListener("visibilitychange", seen);
       bridge.ready.then(
         () => {
           if (stopped) return;
@@ -248,8 +300,16 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       return () => {
         stopped = true;
         off();
+        document.removeEventListener("visibilitychange", seen);
         clearInterval(timer);
       };
+    },
+    openDesk(id) {
+      dispatch({ type: "desk", id });
+    },
+    takeBack: askDesk,
+    listDesks(from) {
+      act("desk.list", { from }).then(poll, () => {});
     },
     async answer(key, button) {
       const it = fullOf(state, key);
@@ -357,9 +417,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     setLayout(l, later = 0) {
       dispatch({ type: "layout", ...l });
       if (isReadOnly(state)) return;
+      const { desk } = state;
+      const { width, collapsed } = state.layout;
       const save = () => {
-        const { width, collapsed } = state.layout;
-        act("layout.set", { listWidth: width, listCollapsed: collapsed }).catch(() => {});
+        act("layout.set", { listWidth: width, listCollapsed: collapsed }, desk).catch(() => {});
       };
       clearTimeout(layoutTimer);
       if (later) layoutTimer = setTimeout(save, later);

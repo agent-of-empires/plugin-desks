@@ -1,9 +1,9 @@
-// One page per desk: each opens straight on its desk with no switcher, and a desk that is off
-// says so with Turn on, and Turn off is in the desk status details. SCREENSHOTS=1 writes pictures to
-// ../screenshots.
+// One page for every desk: a link opens it on its desk, the switcher opens the others, a desk that is
+// off says so with Turn on, and Turn off is in the desk status details. SCREENSHOTS=1 writes pictures
+// to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { FULL, REVIEW_FULL, RM, RP } from "../harness/fixtures";
+import { REVIEW_FULL, RM, RP } from "../harness/fixtures";
 import { actions, loaded, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
@@ -16,14 +16,11 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-test("each desk's page opens on that desk alone, with no switcher", async ({ page }) => {
-  const { frame, errors } = await open(page, { pageId: "review" });
-  await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
-  await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
+test("a link opens the page on its desk and item, and only that desk's cards show", async ({ page }) => {
+  const { frame, errors } = await open(page, { link: `review.${RM.replace(/[/#]/g, "~")}` });
   const list = frame.getByRole("navigation", { name: "Cards" });
   await expect(list.locator(`[data-key="${RP}"]`)).toBeVisible();
   await expect(list.locator('[data-key="w1"]')).toHaveCount(0);
-  await list.locator(`[data-key="${RM}"]`).click();
   await expect((await loaded(frame)).getByText(REVIEW_FULL[RM].title!).first()).toBeVisible();
   // every action names the desk it is for
   await expect.poll(async () => (await actions(page, "focus", "review")).map((a) => a.key)).toContain(RM);
@@ -32,17 +29,62 @@ test("each desk's page opens on that desk alone, with no switcher", async ({ pag
   expect(errors).toEqual([]);
 });
 
-test("the Build desk's page shows only the Build desk's cards", async ({ page }) => {
-  const { frame } = await open(page, { pageId: "build" });
-  await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
-  const list = frame.getByRole("navigation", { name: "Cards" });
-  await expect(list.locator('[data-key="w1"]')).toBeVisible();
-  await expect(list.locator(`[data-key="${RP}"]`)).toHaveCount(0);
-  await expect((await loaded(frame)).getByText(FULL.w1.title!).first()).toBeVisible();
+const META = [
+  { id: "build", title: "Build desk", icon: "hammer" },
+  { id: "review", title: "Review desk", icon: "git-pull-request" },
+  { id: "releases", title: "Release desk", icon: "rocket" },
+  { id: "docs", title: "Docs and translations desk", icon: "book-open" },
+  { id: "triage", title: "Triage desk", icon: "tag" },
+];
+const MANY = { meta: META, on: ["build", "review", "releases", "docs"], desks: { state: { releases: "setup", docs: "stopped" } } };
+
+for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", ...PHONE }]) {
+  test(`${size.name}: the switcher lists every desk, says which needs you, and opens it`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...MANY });
+    await loaded(frame);
+    await shot(page, `desks-closed-${size.width}`);
+    await frame.getByRole("button", { name: /^Build desk. Switch desk/ }).click();
+    const dlg = frame.getByRole("dialog", { name: "Desks" });
+    await expect(dlg.getByRole("button")).toHaveText([/Build desk/, /Review desk.*need.* you/, /Release desk.*Set it up/, /Docs and translations desk.*Stopped/, /Triage desk.*Off/]);
+    const box = (await dlg.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    await shot(page, `desks-switcher-${size.width}`);
+    await dlg.getByRole("button", { name: /Review desk/ }).click();
+    await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
+    await expect(frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RP}"]`)).toBeAttached();
+    expect((await sentActions(page)).filter((a) => a.method === "desk.open").map((a) => a.params?.desk)).toEqual(["review"]);
+    expect(await pageFrame(page).evaluate(FITS)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test(`${size.name}: another window on another desk leaves this one as it is, with a way back`, async ({ page }) => {
+    const { frame } = await open(page, { ...size, link: "w1" });
+    await loaded(frame);
+    await page.evaluate(() => (window as unknown as { __openElsewhere: (d: string) => void }).__openElsewhere("review"));
+    const note = frame.getByRole("status").filter({ hasText: "Another window shows a different desk" });
+    await expect(note).toBeVisible();
+    await expect(frame.getByRole("heading", { name: "Build desk", level: 1 })).toBeAttached();
+    expect(await pageFrame(page).evaluate(FITS)).toBe(true);
+    await shot(page, `desks-elsewhere-${size.width}`);
+    await note.getByRole("button", { name: "Show it here" }).click();
+    await expect(note).toHaveCount(0);
+  });
+}
+
+test("more desks than fit the page's payload: the list goes on a part at a time", async ({ page }) => {
+  const meta = Array.from({ length: 60 }, (_, i) => ({ id: `d${i}`, title: `Desk ${i}`, icon: "tag" }));
+  const { frame } = await open(page, { meta: [META[0], ...meta], on: ["build"], desks: { fit: 40 } });
+  await frame.getByRole("button", { name: /Switch desk/ }).click();
+  const dlg = frame.getByRole("dialog", { name: "Desks" });
+  await expect(dlg).toContainText("1 to 40 of 61");
+  await dlg.getByRole("button", { name: "Later" }).click();
+  await expect(dlg).toContainText("41 to 61 of 61");
+  await expect(dlg.getByRole("button", { name: /^Desk 59/ })).toBeVisible();
+  await expect(dlg.getByRole("button", { name: "Later" })).toBeDisabled();
 });
 
 test("a desk that is off: one line and Turn on, which brings the desk back", async ({ page }) => {
-  const { frame, errors } = await open(page, { pageId: "review", on: ["build"] });
+  const { frame, errors } = await open(page, { desk: "review", on: ["build"] });
   const off = frame.getByRole("main", { name: "Desk off" });
   await expect(off).toContainText("The Review desk is off. Its data is kept.");
   await expect(off.getByRole("button")).toHaveCount(1);
@@ -58,7 +100,7 @@ test("a desk that is off: one line and Turn on, which brings the desk back", asy
 });
 
 test("phone: a desk that is off fits the screen", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, pageId: "build", on: ["review"] });
+  const { frame } = await open(page, { ...PHONE, desk: "build", on: ["review"] });
   const off = frame.getByRole("main", { name: "Desk off" });
   await expect(off).toContainText("The Build desk is off.");
   await expect(off).toBeInViewport();

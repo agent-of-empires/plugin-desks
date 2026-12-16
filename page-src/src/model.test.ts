@@ -11,7 +11,6 @@ import {
   deskStatus,
   draftKey,
   entries,
-  findEntry,
   fullOf,
   groupOf,
   groups,
@@ -20,11 +19,12 @@ import {
   LIST_MAX,
   LIST_MIN,
   listMax,
-  keyOfLink,
   linkOf,
   mediaName,
   mediaOf,
-  offOf,
+  elsewhere,
+  pageEntries,
+  splitLink,
   reducer,
   refOf,
   replyLink,
@@ -100,52 +100,79 @@ describe("names", () => {
   });
   it("uses the key as the deep link, / and # as ~", () => {
     expect(linkOf("w12")).toBe("w12");
-    expect(keyOfLink("w12")).toBe("w12");
     expect(linkOf(RM)).toBe("acme~widgets~m19");
+    expect(splitLink(`review.${linkOf("acme/widgets.js#4")}`)).toEqual(["review", "acme~widgets.js~4"]);
+    expect(splitLink("build")).toEqual(["build", ""]);
   });
 });
 
-describe("findEntry", () => {
-  it("finds this plugin's page entries by id among others", () => {
-    const b = deskPayload();
-    const r = reviewPayload();
-    const body = uiBody({ build: b, review: r });
-    expect(findEntry(body, PLUGIN, "build")).toBe(b);
-    expect(findEntry(body, PLUGIN, "review")).toBe(r);
-    // the other plugin's entry of the same id is not this desk's
-    expect(findEntry(body, "other.plugin", "build")).toEqual({ bogus: true });
-    expect(findEntry({ entries: [] }, PLUGIN, "build")).toBeNull();
-  });
-  it("a desk that is off has an entry that says so", () => {
-    const body = uiBody({ build: deskPayload(), review: reviewPayload() }, ["build"]);
-    expect(offOf(findEntry(body, PLUGIN, "build"))).toBeNull();
-    expect(offOf(findEntry(body, PLUGIN, "review"))).toEqual({ v: 1, off: true, title: "Review desk", turnOn: true });
+describe("pageEntries", () => {
+  it("finds this plugin's page entry among others", () => {
+    const body = uiBody({ build: deskPayload(), review: reviewPayload() });
+    expect((pageEntries(body, PLUGIN).desks as Payload).desk?.title).toBe("Build desk");
+    // the other plugin's entry of the same id is not this one's
+    expect(pageEntries(body, "other.plugin").desks).toEqual({ bogus: true });
+    expect(pageEntries({ entries: [] }, PLUGIN)).toEqual({});
   });
 });
 
-describe("one desk per page", () => {
+describe("one page, several desks", () => {
+  const BOTH = { build: deskPayload(), review: reviewPayload() };
+  /** What the worker publishes with this desk open, by whom. */
+  const shows = (open: string, by?: string, on?: string[]) => pageEntries(uiBody(BOTH, on, open, by), PLUGIN).desks;
   const entry = (s: DeskState, body: unknown) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0 });
 
-  it("opened as a desk's page entry: that desk, from its own entry", () => {
-    let s = reducer(initialState, { type: "context", ctx: { pageId: "review" } });
-    expect(s.desk).toBe("review");
-    s = entry(s, reviewPayload());
-    expect(s.payload?.desk?.title).toBe("Review desk");
-    expect(selOf(s).key).toBe(RP);
-    expect(s.off).toBeNull();
+  it("with no link: the desk the worker shows", () => {
+    const s = entry(reducer(initialState, { type: "context", ctx: { pageId: "desks", link: null } }), shows("review"));
+    expect([s.desk, s.payload?.desk?.title, selOf(s).key, s.away]).toEqual(["review", "Review desk", RP, false]);
+    expect(s.desks?.rows.map((r) => r.id)).toEqual(["build", "review"]);
   });
 
-  it("a deep link names an item of the page's desk", () => {
-    let s = reducer(initialState, { type: "context", ctx: { pageId: "review", link: "acme~widgets~m19" } });
-    s = entry(s, reviewPayload());
-    expect(selOf(s).key).toBe(RM);
-    expect(s.view).toBe("card");
+  it("a link names a desk and an item in it; the worker's other desk is not shown in its place", () => {
+    let s = reducer(initialState, { type: "context", ctx: { link: "review.acme~widgets~m19" } });
+    s = entry(s, shows("build"));
+    expect([s.desk, s.away, s.payload, elsewhere(s)]).toEqual(["review", true, null, false]);
+    s = entry(s, shows("review", "me.1"));
+    expect([s.away, selOf(s).key, s.view]).toEqual([false, RM, "card"]);
+    s = reducer(s, { type: "link", link: "build" });
+    expect([s.desk, s.page]).toEqual(["build", "desk"]);
+    s = entry(s, shows("build", "me.2"));
+    expect(selOf(s).key).toBe("w1");
+  });
+
+  it("each desk keeps what was typed and selected on it, also where two have an item of one name", () => {
+    let s = entry(initialState, shows("build"));
+    s = reducer(reducer(s, { type: "select", key: "w2", view: true }), { type: "draft", key: "w2@1", text: "mine" });
+    s = reducer(s, { type: "desk", id: "review" });
+    expect([s.drafts, s.cur, s.view, s.away]).toEqual([{}, "", "list", true]);
+    s = entry(s, shows("review", "me.1"));
+    s = reducer(s, { type: "draft", key: "w2@1", text: "another desk's w2" });
+    s = reducer(s, { type: "desk", id: "build" });
+    expect([s.drafts["w2@1"], s.cur, s.view, s.payload?.desk?.id]).toEqual(["mine", "w2", "card", "build"]);
+  });
+
+  it("another page opening another desk leaves this one's as it was, and says so", () => {
+    let s = entry(initialState, shows("build"));
+    s = entry(s, shows("review", "other.1"));
+    expect([s.desk, s.payload?.desk?.id, s.away, elsewhere(s)]).toEqual(["build", "build", true, true]);
+    s = entry(s, shows("build", "me.1"));
+    expect([s.away, elsewhere(s)]).toEqual([false, false]);
+  });
+
+  it("a desk there is none of, or a dashboard that can't ask: the desk the worker shows", () => {
+    let s = reducer(initialState, { type: "context", ctx: { link: "gone.w1" } });
+    s = reducer(entry(s, shows("build")), { type: "asked", by: "me.1" });
+    expect(s.desk).toBe("gone");
+    s = entry(s, shows("build", "me.1"));
+    expect([s.desk, s.payload?.desk?.id]).toEqual(["build", "build"]);
+    s = entry(reducer(initialState, { type: "context", ctx: { link: "review", readOnly: true } }), shows("build"));
+    expect(s.desk).toBe("build");
   });
 
   it("a desk turned off shows no payload, and its cards come back when it is on again", () => {
-    let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    let s = entry(initialState, deskPayload());
     s = reducer(s, { type: "select", key: "w2" });
-    s = entry(s, { v: 1, off: true, title: "Build desk", turnOn: true });
+    s = entry(s, { v: 1, off: true, id: "build", title: "Build desk", turnOn: true });
     expect(s.payload).toBeNull();
     expect(s.off?.title).toBe("Build desk");
     s = entry(s, deskPayload());
@@ -154,9 +181,9 @@ describe("one desk per page", () => {
   });
 
   it("Turn on and Turn off are busy until the desk is that, refuses, or 15 seconds have passed", () => {
-    const off = { v: 1, off: true, title: "Build desk", turnOn: true };
+    const off = { v: 1, off: true, id: "build", title: "Build desk", turnOn: true };
     const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "power", busy: { at: 0, state: String(on) } });
-    const on = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    const on = entry(initialState, deskPayload());
     const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
     let s = press(on, false);
     expect(entry(s, rev(7)).busy.power).toBeTruthy(); // a push from before the click was handled
@@ -171,7 +198,7 @@ describe("one desk per page", () => {
   });
 
   it("no entry yet: an error, and the payload stays", () => {
-    let s = entry(reducer(initialState, { type: "context", ctx: { pageId: "build" } }), deskPayload());
+    let s = entry(initialState, deskPayload());
     s = entry(s, undefined);
     expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
@@ -202,16 +229,16 @@ describe("selection", () => {
     expect(s.cur).toBe("w8");
   });
   it("follows a deep link, and Instructions", () => {
-    let s = withPayload(deskPayload());
-    s = reducer(s, { type: "link", link: "w11" });
+    let s = withPayload(deskPayload(), { ...initialState, desk: "build" });
+    s = reducer(s, { type: "link", link: "build.w11" });
     expect(s.cur).toBe("w11");
     expect(s.folded.done).toBe(false);
-    s = reducer(s, { type: "link", link: "instructions" });
+    s = reducer(s, { type: "link", link: "build.instructions" });
     expect(s.page).toBe("instructions");
   });
   it("opens Parked when a link names an item there", () => {
-    let s = withPayload(parkedPayload());
-    s = reducer(s, { type: "link", link: "w30" });
+    let s = withPayload(parkedPayload(), { ...initialState, desk: "build" });
+    s = reducer(s, { type: "link", link: "build.w30" });
     expect(s.cur).toBe("w30");
     expect(s.folded.park).toBe(false);
     expect(s.folded.done).toBe(true);

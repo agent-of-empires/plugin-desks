@@ -266,9 +266,11 @@ export interface DeskSession {
 
 /** The desk's own words: its title and stages. */
 export interface DeskSchema {
-  /** the desk's id: its page entry and the `desk` param of its actions */
+  /** the desk's id: the `desk` param of its actions */
   id?: string;
   title?: string;
+  /** a lucide icon's name */
+  icon?: string;
   prefix?: string;
   stages?: { id: string; label: string }[];
 }
@@ -288,7 +290,34 @@ export interface PayloadCtx {
   msgAt?: Record<string, number>;
 }
 
-export interface Payload {
+/** A desk in the switcher. */
+export interface DeskRow {
+  id: string;
+  title: string;
+  icon?: string;
+  /** cards that need the maintainer */
+  need?: number;
+  /** held: it could not start. stopped, waits: its orchestrator stopped, or shows a prompt */
+  state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits";
+}
+
+/** Every desk, or the part of them from `from` on that fits the page. */
+export interface DeskList {
+  rows: DeskRow[];
+  from: number;
+  total: number;
+  /** cards that need the maintainer, across every desk */
+  need: number;
+}
+
+/** What every page body carries, whichever desk it shows. */
+export interface Frame {
+  desks?: DeskList;
+  /** the page that opened the shown desk: the token it sent with desk.open */
+  by?: string;
+}
+
+export interface Payload extends Frame {
   v?: number;
   status?: Status;
   /** the orchestrator's order, ended items last */
@@ -332,15 +361,17 @@ export interface Context {
   readOnly: boolean;
   cityhall: boolean;
   pluginId: string | null;
-  /** the page entry the dashboard opened: the desk's id */
+  /** the page entry the dashboard opened; an older aoe names none */
   pageId?: string | null;
+  /** "<desk>" or "<desk>.<item>" */
   link: string | null;
 }
 
-/** A desk's page entry while the desk is off or held back: no payload. */
-export interface DeskOffBody {
+/** The page on a desk that is off or held back: no payload. */
+export interface DeskOffBody extends Frame {
   v?: number;
   off: true;
+  id?: string;
   /** the desk's title, "Build desk" */
   title?: string;
   /** why it has not started, when it was not turned off */

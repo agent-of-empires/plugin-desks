@@ -25,16 +25,38 @@
 <script>
 // window.__HARNESS = { payload, full, media?, theme, ctx, review?, desks } is set by the
 // Playwright test before load. payload and full are the Build desk's; review is a second desk's
-// { payload, full }; desks = { meta: [{ id, title, icon }], on, held: { id: { why, turnOn } } }. A desk
-// that is off or held back publishes { off: true, title, turnOn, why? } instead of its payload, as the
-// worker does; setRefused is what it says to Turn on and Turn off. split = { on, side:
+// { payload, full }; desks = { meta: [{ id, title, icon }], on, held: { id: { why, turnOn } }, open }. The
+// one page entry shows the open desk and lists them all, as the worker's does; one that is off or held back
+// is { off: true, id, title, turnOn, why? } there, and any other desk than these two has an empty payload; setRefused is what it says to Turn on and Turn off. split = { on, side:
 // "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
 // of the selection push, as an aoe without it does.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
+H.desks.open = H.desks.open || "build";
+const empty = {};
+function bodyOf(m) {
+  if (!H.desks.on.includes(m.id))
+    return { v: 1, off: true, id: m.id, title: m.title, turnOn: true, ...(H.desks.held || {})[m.id], ...(H.desks.msg || {})[m.id] };
+  const b = deskOf(m.id);
+  if (!b) return undefined;
+  if (b.payload && b.payload.desk) b.payload.desk = { ...b.payload.desk, id: m.id, title: m.title, icon: m.icon };
+  return b.payload;
+}
+const needOf = (id) => ((H.desks.on.includes(id) && (deskOf(id).payload || {}).items) || []).filter((x) => x.state === "open").length;
+function deskList() {
+  const all = H.desks.meta.map((m) => {
+    const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] : "off";
+    const need = needOf(m.id);
+    return { id: m.id, title: m.title, icon: m.icon, ...(need ? { need } : {}), ...(state ? { state } : {}) };
+  });
+  const from = H.desks.from || 0;
+  return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, need: all.reduce((n, r) => n + (r.need || 0), 0) };
+}
 // the desk an action is for (params.desk): its payload and full items
 let D = H;
-const deskOf = (id) => (id === "review" ? H.review : H);
+const deskOf = (id) =>
+  id === "build" ? H : id === "review" ? H.review
+    : (empty[id] ||= { payload: { v: 1, items: [], focus: null, status: {}, orch: { status: "idle" }, sessions: [], ctx: { rev: 1 }, desk: {} }, full: {} });
 // the card list's layout, kept across a reload as the worker keeps it across restarts
 const layoutKey = (id) => `harness-layout-${id}`;
 for (const id of ["build", "review"]) {
@@ -78,6 +100,8 @@ function select(id) {
   push("selection", { sessionId: shown, ...(H.split.mute ? {} : { splitView: !!H.split.on }) });
 }
 window.__select = select;
+// another page opens a desk, as a second window does
+window.__openElsewhere = (desk) => Object.assign(H.desks, { open: desk, by: "other.1" });
 window.__split = (on) => {
   H.split.on = on;
   select(null);
@@ -182,15 +206,10 @@ function onRequest({ data: m }) {
   const p = D.payload;
   switch (m.method) {
     case "plugins.uiState": {
-      // other plugins' entries ride in the same body; each desk has its own entry
-      const entries = [{ plugin_id: "other.plugin", slot: "page", id: "build", payload: { bogus: true } }];
-      for (const m of H.desks.meta) {
-        const b = deskOf(m.id);
-        const payload = H.desks.on.includes(m.id)
-          ? b && b.payload
-          : { v: 1, off: true, title: m.title, turnOn: true, ...(H.desks.held || {})[m.id], ...(H.desks.msg || {})[m.id] };
-        if (payload) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: m.id, payload });
-      }
+      // other plugins' entries ride in the same body
+      const entries = [{ plugin_id: "other.plugin", slot: "page", id: "desks", payload: { bogus: true } }];
+      const body = bodyOf(H.desks.meta.find((x) => x.id === H.desks.open));
+      if (body) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: "desks", payload: { ...body, desks: deskList(), by: H.desks.by } });
       return reply(m.id, { entries });
     }
     case "action": {
@@ -239,6 +258,16 @@ function onRequest({ data: m }) {
         p.ctx.msgAt = { ...(p.ctx.msgAt || {}), fresh: Date.now() / 1000 };
         p.ctx.rev += 1;
       }
+      if (m.params.method === "desk.open") {
+        const { desk, by } = m.params.params;
+        const apply = () => {
+          if (H.desks.meta.some((x) => x.id === desk)) H.desks.open = desk;
+          H.desks.by = by;
+        };
+        if (H.openDelay) setTimeout(apply, H.openDelay);
+        else apply();
+      }
+      if (m.params.method === "desk.list") H.desks.from = m.params.params.from;
       if (m.params.method === "desk.set") {
         const { desk, enabled } = m.params.params;
         const on = H.desks.on.filter((x) => x !== desk);
@@ -286,7 +315,7 @@ addEventListener("message", (e) => {
   port = e.ports[0];
   port.onmessage = onRequest;
   reply(m.id, null);
-  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: H.ctx.pageId ?? "build", bridgeVersion: 1, link: H.ctx.link ?? null });
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null });
   push("theme", H.theme);
   select(shown);
 });

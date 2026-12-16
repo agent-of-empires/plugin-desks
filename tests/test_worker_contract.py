@@ -191,7 +191,7 @@ class WorkerContract(unittest.TestCase):
         return host.wait_for("sessions.message.send", lambda p: p["session_id"] == "orch-1" and pred(p["message"]))
 
     def page(self, host, pred):
-        return host.wait_for("ui.state.set", lambda p: p["id"] == "build" and pred(p["payload"]))["params"]["payload"]
+        return host.wait_for("ui.state.set", lambda p: p["id"] == "desks" and pred(p["payload"]))["params"]["payload"]
 
     def told(self, host, pred, since):
         """The orchestrator was sent a message matching pred after line `since`, in any order with the pushes."""
@@ -246,7 +246,7 @@ class WorkerContract(unittest.TestCase):
         self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
-                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/build?link=w1")
+                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/desks?link=build.w1")
 
         # the answer: the button and the reply go to the orchestrator at once
         self.idle(host, "orch-1")

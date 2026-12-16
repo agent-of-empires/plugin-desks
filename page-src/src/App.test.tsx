@@ -40,7 +40,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
     },
     subscribe(l) {
       listener = l;
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "build", link: null, ...ctx });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: null, ...ctx, ...(ctx.link ? { link: `build.${ctx.link}` } : {}) });
       return () => {
         listener = null;
       };
@@ -726,10 +726,12 @@ describe("what the orchestrator reads as open", () => {
   });
 });
 
-/** A dashboard with two desks, each its own page entry; `on` says which are on, and desk.set changes it. */
-function twoDesks(o: { on?: string[]; pageId: string; link?: string; off?: object }) {
+/** A dashboard with two desks on the one page: `on` says which are on, and desk.set changes it; `desk` is the one
+ *  the worker shows, and desk.open changes it. */
+function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
+  const open = { desk: o.desk ?? "build", by: undefined as string | undefined };
   let on = o.on ?? ["build", "review"];
   const bridge: Bridge = {
     ready: Promise.resolve(),
@@ -737,10 +739,11 @@ function twoDesks(o: { on?: string[]; pageId: string; link?: string; off?: objec
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
       if (method === "plugins.uiState") {
-        const body = uiBody(bodies, on);
+        const body = uiBody(bodies, on, open.desk, open.by);
         for (const e of body.entries) if ("off" in e.payload) Object.assign(e.payload, o.off);
         return body as T;
       }
+      if (method === "action" && p?.method === "desk.open") Object.assign(open, p.params);
       if (method === "action" && p?.method === "desk.set") {
         const q = p.params as { desk: string; enabled: boolean };
         on = [...on.filter((d) => d !== q.desk), ...(q.enabled ? [q.desk] : [])];
@@ -748,33 +751,77 @@ function twoDesks(o: { on?: string[]; pageId: string; link?: string; off?: objec
       if (method === "action" && p?.method === "focus") {
         const q = p.params as { key: string; desk: string };
         if (q.desk === "review") bodies.review.focus = structuredClone(REVIEW_FULL[q.key]) ?? null;
+        else bodies.build.focus = structuredClone(FULL[q.key]) ?? null;
       }
       return null as T;
     },
     subscribe(l) {
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: o.pageId, link: o.link ?? null });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link ?? null });
       return () => {};
     },
   };
-  render(<App store={createDeskStore(bridge, 60_000)} />);
-  return { calls, user: userEvent.setup() };
+  const store = createDeskStore(bridge, 60_000);
+  render(<App store={store} />);
+  return { calls, store, open, user: userEvent.setup() };
 }
 
 const actionsOf = (calls: Call[], m: string) =>
   calls.filter((c) => c.method === "action" && c.params?.method === m).map((c) => c.params!.params as Record<string, unknown>);
 
-describe("one page per desk", () => {
-  it("the Review desk's page opens on that desk, with no switcher; its actions name it", async () => {
-    const t = twoDesks({ pageId: "review", link: "acme~widgets~m19" });
+describe("one page for every desk", () => {
+  it("a link opens its desk and item, whichever desk the worker showed; actions name the desk", async () => {
+    const t = twoDesks({ link: "review.acme~widgets~m19" });
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(await main().findByText(REVIEW_FULL[RM].title!)).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "Desks" })).toBeNull();
+    expect(actionsOf(t.calls, "desk.open")).toEqual([{ desk: "review", by: expect.stringMatching(/\.1$/) }]);
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: RM, desk: "review" });
     expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
 
+  it("the switcher says which desk needs you and opens it, and the reply typed on the other stays", async () => {
+    const t = twoDesks({});
+    const box = await main().findByRole("textbox", { name: /Reply/ });
+    await t.user.type(box, "half a thought");
+    const sw = screen.getByRole("button", { name: /Build desk. Switch desk/ });
+    await t.user.click(sw);
+    const list = within(screen.getByRole("dialog", { name: "Desks" }));
+    expect(list.getByRole("button", { name: /Build desk/ }).getAttribute("aria-current")).toBe("page");
+    expect(list.getByRole("button", { name: /Review desk/ }).textContent).toMatch(/need.* you/);
+    await t.user.click(list.getByRole("button", { name: /Review desk/ }));
+    expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    expect(screen.queryByDisplayValue("half a thought")).toBeNull();
+    await t.user.click(screen.getByRole("button", { name: /Review desk. Switch desk/ }));
+    await t.user.click(within(screen.getByRole("dialog", { name: "Desks" })).getByRole("button", { name: /Build desk/ }));
+    expect(await screen.findByDisplayValue("half a thought")).toBeTruthy();
+  });
+
+  it("another page opening another desk: this one stays, says so, and takes it back at a click or an action", async () => {
+    const t = twoDesks({});
+    await screen.findByRole("heading", { name: "Build desk", level: 1 });
+    const taken = async () => {
+      Object.assign(t.open, { desk: "review", by: "other.1" });
+      await act(() => t.store.poll());
+      await act(() => t.store.poll());
+    };
+    await taken();
+    expect(actionsOf(t.calls, "desk.open")).toEqual([]); // two pages never fight over it
+    expect(screen.getByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
+    expect(screen.getByText(/Another window shows a different desk/)).toBeTruthy();
+    await t.user.click(screen.getByRole("button", { name: "Show it here" }));
+    expect(t.open.desk).toBe("build");
+    await act(() => t.store.poll());
+    expect(screen.queryByText(/Another window shows a different desk/)).toBeNull();
+    await taken();
+    await act(() => t.store.setPaused(true));
+    expect(t.open.desk).toBe("build");
+    t.open.by = undefined; // the worker restarted: it shows its first desk, and nobody asked for that
+    t.open.desk = "review";
+    await act(() => t.store.poll());
+    expect(t.open.desk).toBe("build");
+  });
+
   it("a desk that is off: Turn on sends desk.set, and the desk is back", async () => {
-    const t = twoDesks({ pageId: "review", on: ["build"] });
+    const t = twoDesks({ desk: "review", on: ["build"] });
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
     expect(off.getByText("The Review desk is off. Its data is kept.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
@@ -788,7 +835,7 @@ describe("one page per desk", () => {
   });
 
   it("Turn off is in the desk status details, asks first, and leaves the desk off", async () => {
-    const t = twoDesks({ pageId: "build" });
+    const t = twoDesks({});
     await t.user.click(await screen.findByRole("button", { name: /Desk status/ }));
     const dlg = within(screen.getByRole("dialog", { name: "Desk status" }));
     await t.user.click(dlg.getByRole("button", { name: "Turn off" }));
@@ -805,14 +852,14 @@ describe("one page per desk", () => {
   });
 
   it("a desk held back says why, with Turn on only when that can help", async () => {
-    twoDesks({ pageId: "review", on: ["build"], off: { why: "/d/definition.json can't be used: it is cut short.", turnOn: false } });
+    twoDesks({ desk: "review", on: ["build"], off: { why: "/d/definition.json can't be used: it is cut short.", turnOn: false } });
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
     expect(off.getByText("The Review desk has not started. /d/definition.json can't be used: it is cut short.")).toBeTruthy();
     expect(off.queryByRole("button")).toBeNull();
   });
 
   it("a refused Turn on says why", async () => {
-    twoDesks({ pageId: "review", on: ["build"], off: { msg: "Refused: the dashboard is read-only.", msgAt: 1 } });
+    twoDesks({ desk: "review", on: ["build"], off: { msg: "Refused: the dashboard is read-only.", msgAt: 1 } });
     const off = within(await screen.findByRole("main", { name: "Desk off" }));
     expect(off.getByText("Refused: the dashboard is read-only.")).toBeTruthy();
     expect(off.getByRole("button", { name: "Turn on" })).toBeTruthy();

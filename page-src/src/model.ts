@@ -1,9 +1,11 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskOffBody, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
+/** The plugin's one page entry (the manifest's). */
+export const PAGE_ID = "desks";
 /** The desk home: what the right pane shows when no card is open. */
 export const HOME = "home";
 
@@ -14,7 +16,11 @@ export const repoName = (repo?: string) => String(repo || "").split("/").pop() |
 /** An item's deep link: its key with "/" and "#" as "~" (desk_core/slots.py link_value), so
  *  "acme/widgets#17" links as "acme~widgets~17" and w12 as itself. */
 export const linkOf = (key: string) => key.replace(/[/#]/g, "~");
-export const keyOfLink = (link: string) => link;
+/** A deep link's desk and the item in it: "build.w12"; a desk's id has no dot. */
+export const splitLink = (link: string): [string, string] => {
+  const i = link.indexOf(".");
+  return i < 0 ? [link, ""] : [link.slice(0, i), link.slice(i + 1)];
+};
 /** A row's key matches the selection by its key or by its link. */
 export const sameKey = (key: string, cur: string) => key === cur || linkOf(key) === cur;
 
@@ -34,11 +40,6 @@ export function pageEntries(v: unknown, pid: string | null, out: Record<string, 
     for (const x of Object.values(o)) pageEntries(x, pid, out, depth + 1);
   }
   return out;
-}
-
-/** One desk's page entry, by its id. */
-export function findEntry(v: unknown, pid: string | null, id: string): Payload | null {
-  return (pageEntries(v, pid)[id] as Payload | undefined) || null;
 }
 
 /** A desk that is off: its entry says so. */
@@ -386,8 +387,20 @@ export interface Pane {
 }
 
 export interface DeskState {
-  /** the desk this page entry shows (the bridge's pageId) */
+  /** the desk this page shows; "" until a link or the worker names one */
   desk: string;
+  /** the desks the switcher lists */
+  desks: DeskList | null;
+  /** the worker shows another desk than this page's: it publishes one at a time */
+  away: boolean;
+  /** this page had its desk before, so another page took the worker from it */
+  had: boolean;
+  /** the page that opened the desk the worker shows: the token of its desk.open */
+  by: string;
+  /** the token of this page's last desk.open */
+  asked: string;
+  /** the other desks as this page left them: what was typed, opened and selected */
+  kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
   off: DeskOffBody | null;
   /** the desk's payload */
@@ -429,6 +442,12 @@ export interface DeskState {
 
 export const initialState: DeskState = {
   desk: "",
+  desks: null,
+  away: false,
+  had: false,
+  by: "",
+  asked: "",
+  kept: {},
   off: null,
   payload: null,
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
@@ -483,6 +502,8 @@ export type Action =
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
+  | { type: "desk"; id: string }
+  | { type: "asked"; by: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
@@ -522,11 +543,37 @@ function pick(s: DeskState, key: string): DeskState {
   };
 }
 
-/** A deep link names an item of the page's desk, or its Instructions. */
+/** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
+const PER_DESK = [
+  "off", "payload", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout", "view", "page", "cache",
+] as const satisfies readonly (keyof DeskState)[];
+const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
+
+/** The page moves to another desk, as it was left there. */
+function toDesk(s: DeskState, id: string): DeskState {
+  if (id === s.desk) return s;
+  const kept = s.desk ? { ...s.kept, [s.desk]: perDesk(s) } : s.kept;
+  return {
+    ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, away: !!s.desks, had: false,
+    lastRev: initialState.lastRev, busy: {}, msgs: {}, aside: "", armed: undefined, err: "",
+  };
+}
+
+/** Another page took the worker from this one, so this one shows its desk as it was. */
+export const elsewhere = (s: DeskState) => s.away && s.had && !!s.by;
+
+/** The desk's row in the switcher. */
+export const deskRow = (s: DeskState): DeskRow | undefined => arr(s.desks?.rows).find((r) => r.id === s.desk);
+
+/** A deep link names a desk, and an item of it or its Instructions. */
 function jump(s: DeskState, link: string | null | undefined): DeskState {
   if (!link) return s;
-  if (link === INSTRUCTIONS) return { ...s, page: "instructions" };
-  return { ...pick(s, keyOfLink(String(link))), view: "card", page: "desk" };
+  const [id, item] = splitLink(String(link));
+  // the item is looked for in what the worker sends, not in what this page last saw of the desk
+  if (id !== s.desk) s = { ...toDesk(s, id), ...(item ? { payload: null } : {}) };
+  if (!item) return s;
+  if (item === INSTRUCTIONS) return { ...s, page: "instructions" };
+  return { ...pick(s, item), view: "card", page: "desk" };
 }
 
 export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
@@ -541,11 +588,13 @@ function step(s: DeskState, a: Action): DeskState {
     case "connected":
       return { ...s, connected: true };
     case "context": {
-      const pid = a.ctx.pageId;
-      // the page entry the dashboard opened is the desk shown
-      const x = { ...s, ctx: { ...s.ctx, ...a.ctx }, ...(pid && pid !== s.desk ? { desk: pid, payload: null, off: null } : {}) };
+      const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
       return "link" in a.ctx ? jump(x, a.ctx.link) : x;
     }
+    case "desk":
+      return toDesk(s, a.id);
+    case "asked":
+      return { ...s, asked: a.by };
     case "link":
       return jump(s, a.link);
     case "selection":
@@ -554,6 +603,19 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "entry": {
       const off = offOf(a.body);
+      if (a.body) {
+        const b = a.body as Payload;
+        const shown = (off ? off.id : b.desk?.id) || s.desk;
+        s = { ...s, desks: b.desks || s.desks, by: b.by || "", err: "" };
+        if (shown !== s.desk) {
+          // with no desk of its own yet, no way to ask for it, or the answer that there is none by that id,
+          // the page shows what the worker does
+          const ro = s.ctx.readOnly || s.ctx.cityhall;
+          if (s.desk && !ro && !(s.asked && s.asked === s.by)) return { ...s, away: true };
+          s = toDesk(s, shown);
+        }
+        s = { ...s, away: false, had: true };
+      }
       if (off) {
         // a Turn on or Turn off is answered by the desk's new state or a refusal
         const b = s.busy.power;

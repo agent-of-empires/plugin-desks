@@ -65,7 +65,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(h), rules.HISTORY_MAX)
         self.assertEqual((h[0]["id"], h[-1]["id"]), (6, 55))
         self.w.focus({"key": "instructions", "version": 55})
-        pushed = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
+        pushed = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
         ins = pushed["instructions"]
         self.assertEqual([v["id"] for v in ins["history"]][:2], [55, 54])
         self.assertNotIn("text", ins["history"][0])
@@ -73,7 +73,7 @@ class Rules(unittest.TestCase):
         self.assertIn("+- rule 54", ins["version"]["diff"])
 
     def page(self):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")][-1]
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
 
     def test_the_page_tells_of_a_change_until_the_maintainer_opens_it(self):
         self.w.push()

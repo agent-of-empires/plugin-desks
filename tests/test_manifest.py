@@ -96,11 +96,8 @@ class Manifest(unittest.TestCase):
     def test_ui_slots_and_their_api_versions(self):
         # slot -> the api_version that introduced it (plugin-api.md, UI slots table)
         minimum = {"page": 16, "home-pane": 13}
-        # no header-start chip: each desk page is a sidebar row, not a header chip
-        # a page per desk (its own 64 KiB of page state), no Desks page, then the home pane
-        from desks import registry
-        self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]],
-                         [*[("page", d) for d in registry()], ("home-pane", "desk")])
+        # one page for every desk, a desk made later among them, then the home pane; no header-start chip
+        self.assertEqual([(u["slot"], u["id"]) for u in M["ui"]], [("page", "desks"), ("home-pane", "desk")])
         for u in M["ui"]:
             self.assertLessEqual(set(u), UI_KEYS)
             self.assertLessEqual(minimum[u["slot"]], M["api_version"])
@@ -111,19 +108,12 @@ class Manifest(unittest.TestCase):
         text = DOC.read_text()
         self.assertRegex(text, r"\| `home-pane` \| global \|[^\n]*api_version >= 13")
 
-    def test_pages(self):
-        from desks import registry
-        pages = [u for u in M["ui"] if u["slot"] == "page"]
-        self.assertEqual([(p["id"], p["title"]) for p in pages], [(d.id, d.title) for d in registry().values()])
-        self.assertEqual({p["entry"] for p in pages}, {"page/desk.html"})  # one page, opened on each desk
-        for page in pages:
-            self.assertLessEqual(set(page), UI_KEYS)
-            self.assertEqual(page["placement"], "sidebar")  # desktop sidebar; api_version >= 41
-            self.assertIs(page["split_view"], True)  # the orchestrator's pane; api_version >= 43
-            self.assertTrue(page["deep_link"])
-            self.assertRegex(page["icon"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
-        self.assertNotIn("..", pages[0]["entry"])
-        self.assertTrue((ROOT / pages[0]["entry"]).is_file())
+    def test_the_page(self):
+        (page,) = [u for u in M["ui"] if u["slot"] == "page"]
+        self.assertEqual(page, {"slot": "page", "id": "desks", "title": "Desks", "icon": "layout-grid", "entry": "page/desk.html",
+                                "deep_link": True, "placement": "sidebar",  # desktop sidebar; api_version >= 41
+                                "split_view": True})  # the orchestrator's pane; api_version >= 43
+        self.assertTrue((ROOT / page["entry"]).is_file())
 
     def test_worker_publishes_to_the_declared_slots(self):
         """Every ui.state.set the worker sends names a [[ui]] entry (aoe refuses any other)."""

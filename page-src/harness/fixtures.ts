@@ -514,18 +514,19 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
   return p;
 }
 
-/** A plugins.uiState body: each desk's page entry (a desk that is off says so), beside another
- *  plugin's entry of the same id. */
-export function uiBody(bodies: Record<string, Payload>, on: string[] = Object.keys(bodies)) {
+/** A plugins.uiState body: the one page entry, showing the desk that is open (one that is off says so) and
+ *  listing them all, beside another plugin's entry of the same id. */
+export function uiBody(bodies: Record<string, Payload>, on: string[] = Object.keys(bodies), open = Object.keys(bodies)[0], by?: string) {
+  const rows = Object.entries(bodies).map(([id, b]) => {
+    const need = (b.items || []).filter((x) => x.state === "open").length;
+    return { id, title: b.desk!.title!, ...(!on.includes(id) ? { state: "off" as const } : need ? { need } : {}) };
+  });
+  const desks = { rows, from: 0, total: rows.length, need: rows.reduce((n, r) => n + ((r as { need?: number }).need || 0), 0) };
+  const shown = on.includes(open) ? bodies[open] : { v: 1, off: true, id: open, title: bodies[open].desk?.title, turnOn: true };
   return {
     entries: [
-      { plugin_id: "other.plugin", slot: "page", id: "build", payload: { bogus: true } },
-      ...Object.entries(bodies).map(([id, payload]) => ({
-        plugin_id: PLUGIN,
-        slot: "page",
-        id,
-        payload: on.includes(id) ? payload : { v: 1, off: true, title: payload.desk?.title, turnOn: true },
-      })),
+      { plugin_id: "other.plugin", slot: "page", id: "desks", payload: { bogus: true } },
+      { plugin_id: PLUGIN, slot: "page", id: "desks", payload: { ...shown, desks, by } },
     ],
   };
 }

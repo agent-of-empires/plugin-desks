@@ -26,6 +26,7 @@ export const INSTRUCTIONS_TEXT = [
 
 export type Opts = {
   payload?: PayloadName;
+  /** "review" or "review.<item>"; one without a dot is an item of the Build desk */
   link?: string | null;
   theme?: "dark" | "light";
   width?: number;
@@ -36,8 +37,12 @@ export type Opts = {
   data?: { payload: Payload; full: Record<string, Item> };
   /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split */
   extra?: Record<string, unknown>;
-  /** the page entry the dashboard opened, a desk id; default "build" */
-  pageId?: string;
+  /** the desk the worker shows; default "build" */
+  desk?: string;
+  /** every desk there is; default DESK_META */
+  meta?: { id: string; title: string; icon: string }[];
+  /** more of the harness's desks: state, fit */
+  desks?: Record<string, unknown>;
   /** which desks are on; default both */
   on?: string[];
   /** desks that are not on because they can't start, and why */
@@ -46,7 +51,7 @@ export type Opts = {
 
 export const DESK_META = [
   { id: "build", title: "Build desk", icon: "hammer" },
-  { id: "review", title: "Review desk", icon: "inbox" },
+  { id: "review", title: "Review desk", icon: "git-pull-request" },
 ];
 
 export async function open(page: Page, o: Opts = {}) {
@@ -71,14 +76,16 @@ export async function open(page: Page, o: Opts = {}) {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   }
   const data = o.data ?? { payload: payloadFor(o.payload || "desk"), full: structuredClone(FULL) };
+  const meta = o.meta ?? DESK_META;
+  const link = !o.link || o.link.includes(".") || meta.some((x) => x.id === o.link) ? (o.link ?? null) : `build.${o.link}`;
   const harness = {
     media: MEDIA,
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly, pageId: o.pageId ?? "build" },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
-    desks: { meta: DESK_META, on: o.on ?? ["build", "review"], held: o.held },
+    desks: { meta, on: o.on ?? ["build", "review"], held: o.held, open: o.desk ?? "build", ...o.desks },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {
@@ -86,7 +93,7 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  const h1 = DESK_META.find((x) => x.id === harness.ctx.pageId)!.title;
+  const h1 = meta.find((x) => x.id === (link ? link.split(".")[0] : harness.desks.open))!.title;
   await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }
