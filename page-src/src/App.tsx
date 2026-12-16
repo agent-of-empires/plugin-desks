@@ -5,6 +5,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { AllDesks } from "./components/AllDesks";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
@@ -14,7 +15,7 @@ import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
 import { Elsewhere } from "./components/Switcher";
 import { Button, Msg, Note } from "./components/ui";
-import { elsewhere, HOME } from "./model";
+import { ALL, elsewhere, HOME } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -172,8 +173,9 @@ export default function App({ store }: { store: DeskStore }) {
 
   // a desk that is off says so and can be turned on; what needs the maintainer is the banner under the top
   // bar, and what passes by itself a badge in it (components/Warnings.tsx)
+  const all = s.desk === ALL;
   const off = !!s.off;
-  const warnings = off ? [] : warningsOf(d);
+  const warnings = off || all ? [] : warningsOf(d);
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && s.view === "card" && d.sel.key === HOME;
@@ -186,10 +188,14 @@ export default function App({ store }: { store: DeskStore }) {
   const ins = s.page === "instructions";
   return (
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
-      <TopBar key={off ? "off" : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+      <TopBar key={off ? "off" : all ? ALL : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       {elsewhere(s) && <Elsewhere d={d} />}
       <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      {off ? (
+      {all ? (
+        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+          <AllDesks d={d} className={PHONE_SHEET} />
+        </div>
+      ) : off ? (
         <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
           <DeskOff d={d} className={PHONE_SHEET} />
         </div>

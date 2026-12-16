@@ -37,6 +37,8 @@ export interface DeskStore {
   takeBack(): void;
   /** the switcher's list from this desk on, when not all of them fit */
   listDesks(from: number): void;
+  /** a click on the page on all the desks: the worker shows what it led to, or says why not */
+  changeDesks(method: string, params: Record<string, unknown>, desk?: string): Promise<void>;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
@@ -154,11 +156,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     if (!state.away) asking = "";
     else if (state.connected && state.desks && !isReadOnly(state) && asking !== state.desk && !elsewhere(state)) askDesk();
   };
+  const token = () => {
+    const by = `${me}.${++asks}`;
+    dispatch({ type: "asked", by });
+    return by;
+  };
   const askDesk = () => {
     const id = state.desk;
     asking = id;
-    const by = `${me}.${++asks}`;
-    dispatch({ type: "asked", by });
+    const by = token();
     act("desk.open", { by }).then(
       async () => {
         for (const wait of CATCH_UP) {
@@ -194,7 +200,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // a page action of this desk: the worker routes it by `desk`
   const act = (method: string, params: Record<string, unknown>, desk = state.desk) => {
     // what the action changes is only seen while the worker shows this desk
-    if (method !== "desk.open" && elsewhere(state)) askDesk();
+    if (!("by" in params) && elsewhere(state)) askDesk();
     return bridge.call("action", { method, params: { ...params, desk } });
   };
 
@@ -310,6 +316,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     takeBack: askDesk,
     listDesks(from) {
       act("desk.list", { from }).then(poll, () => {});
+    },
+    async changeDesks(method, params, desk) {
+      const key = "all";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: method } });
+      try {
+        await act(method, { ...params, by: token() }, desk);
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      follow(key, () => !state.busy[key], 15_000);
     },
     async answer(key, button) {
       const it = fullOf(state, key);

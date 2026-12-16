@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { FileText, Info, LoaderCircle, Pause, Play, RotateCcw } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { age, deskStatus, deskTitle, when } from "../model";
+import { age, ALL, deskStatus, deskTitle, when } from "../model";
 import type { Desk } from "../useDesk";
 import type { Warning } from "../warnings";
 import { OpenSession } from "./OpenSession";
@@ -36,8 +36,9 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"fresh" | "off" | null>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
-  // a desk that is off has no status, Needs you or toolbar
-  const shown = !d.s.off;
+  // a desk that is off, and the page on all of them, have no status, Needs you or toolbar
+  const all = d.s.desk === ALL;
+  const shown = !d.s.off && !all;
   const p = shown ? d.s.payload : null;
   const o = p?.orch;
   const paused = p?.ctx?.paused || null;
@@ -61,7 +62,7 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
   const need = g.need.length;
   return (
     <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5">
-      <h1 className="sr-only">{p ? deskTitle(p) : d.s.off?.title || "Desk"}</h1>
+      <h1 className="sr-only">{all ? "Desks" : p ? deskTitle(p) : d.s.off?.title || "Desk"}</h1>
       <Switcher d={d} />
       {!p && shown && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
       {p && (

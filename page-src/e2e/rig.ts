@@ -125,14 +125,15 @@ export async function signIn(page: Page) {
   return origin;
 }
 
-/** Open a desk's own page (optionally on an item), signed in. */
+/** Open the Desks page on a desk (optionally on an item of it), signed in. */
 export async function openDesk(page: Page, link?: string, desk: "build" | "review" = "build"): Promise<{ frame: FrameLocator; errors: string[] }> {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   const origin = await signIn(page);
-  await page.goto(`${origin}/plugins/${PLUGIN}/${desk}${link ? `?link=${link}` : ""}`);
-  const frame = page.frameLocator(`iframe[title="${desk === "build" ? "Build desk" : "Review desk"}"]`);
+  await page.goto(`${origin}/plugins/${PLUGIN}/desks?link=${desk}${link ? `.${link}` : ""}`);
+  const frame = page.frameLocator('iframe[title="Desks"]');
   // the list or the card: on a phone a deep link shows the card alone
+  await expect(frame.getByRole("heading", { name: desk === "build" ? "Build desk" : "Review desk", level: 1 })).toBeAttached({ timeout: 30_000 });
   await expect(frame.locator('nav[aria-label="Cards"], main').filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
   return { frame, errors };
 }

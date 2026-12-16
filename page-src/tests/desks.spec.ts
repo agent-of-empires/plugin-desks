@@ -45,7 +45,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await shot(page, `desks-closed-${size.width}`);
     await frame.getByRole("button", { name: /^Build desk. Switch desk/ }).click();
     const dlg = frame.getByRole("dialog", { name: "Desks" });
-    await expect(dlg.getByRole("button")).toHaveText([/Build desk/, /Review desk.*need.* you/, /Release desk.*Set it up/, /Docs and translations desk.*Stopped/, /Triage desk.*Off/]);
+    await expect(dlg.getByRole("button")).toHaveText([/Build desk/, /Review desk.*need.* you/, /Release desk.*Set it up/, /Docs and translations desk.*Stopped/, /Triage desk.*Off/, "Manage desks"]);
     const box = (await dlg.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(size.width);
     await shot(page, `desks-switcher-${size.width}`);

@@ -1,11 +1,11 @@
 // The desk the page shows, at the left of the top bar, and behind it every desk: which one needs the
 // maintainer, and a click to open it.
 import clsx from "clsx";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Settings2 } from "lucide-react";
 import { createElement, useRef, useState } from "react";
 import { iconOf } from "../icons";
-import { arr, deskRow } from "../model";
-import type { DeskRow } from "../types";
+import { ALL, arr, deskRow } from "../model";
+import type { DeskList, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { Button, Popover } from "./ui";
 
@@ -19,8 +19,43 @@ const WORDS: Record<NonNullable<DeskRow["state"]>, [string, boolean]> = {
   waits: ["Orchestrator waits", true],
 };
 
-const DeskIcon = ({ name, className }: { name?: string; className?: string }) =>
+export const DeskIcon = ({ name, className }: { name?: string; className?: string }) =>
   createElement(iconOf(name), { size: 14, "aria-hidden": true, className: clsx("flex-none", className) });
+
+/** What a desk's row says at its end: its state, and how many of its cards need the maintainer. */
+export function RowState({ r }: { r: DeskRow }) {
+  const [word, waits] = r.state ? WORDS[r.state] || ["", false] : ["", false];
+  return (
+    <>
+      {word && <span className={clsx("text-xs whitespace-nowrap", waits ? "text-status-warning" : "text-text-secondary")}>{word}</span>}
+      {!!r.need && (
+        <span className="text-xs whitespace-nowrap text-status-warning">
+          <b className="font-mono font-semibold tabular-nums">{r.need}</b> need{r.need === 1 ? "s" : ""} you
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The way through a list of desks too long for the page's one entry. */
+export function Pager({ d, list, className }: { d: Desk; list: DeskList; className?: string }) {
+  const n = list.rows.length;
+  const last = list.from + n;
+  if (n >= list.total) return null;
+  return (
+    <div className={clsx("flex items-center gap-2 text-xs text-text-secondary", className)}>
+      <span className="mr-auto">
+        {list.from + 1} to {last} of {list.total}
+      </span>
+      <Button small disabled={d.ro || !list.from} onClick={() => d.listDesks(Math.max(0, list.from - n))}>
+        Earlier
+      </Button>
+      <Button small disabled={d.ro || last >= list.total} onClick={() => d.listDesks(last)}>
+        Later
+      </Button>
+    </div>
+  );
+}
 
 export function Switcher({ d }: { d: Desk }) {
   const [open, setOpen] = useState(false);
@@ -29,10 +64,10 @@ export function Switcher({ d }: { d: Desk }) {
   const list = s.desks;
   const rows = arr(list?.rows);
   const mine = deskRow(s);
-  const title = s.payload?.desk?.title || s.off?.title || mine?.title;
+  const all = s.desk === ALL;
+  const title = all ? "Desks" : s.payload?.desk?.title || s.off?.title || mine?.title;
   if (!list || !title) return null;
   const others = list.need - (mine?.need || 0);
-  const last = list.from + rows.length;
   const close = () => setOpen(false);
   return (
     <>
@@ -59,7 +94,6 @@ export function Switcher({ d }: { d: Desk }) {
       <Popover anchor={ref} open={open} onClose={close} label="Desks" id="desk-list" align="start" className="w-[20rem] p-1.5">
         <ul className="m-0 min-h-0 list-none overflow-y-auto p-0">
           {rows.map((r) => {
-            const [word, waits] = r.state ? WORDS[r.state] || ["", false] : ["", false];
             const here = r.id === s.desk;
             return (
               <li key={r.id}>
@@ -79,29 +113,26 @@ export function Switcher({ d }: { d: Desk }) {
                 >
                   <DeskIcon name={r.icon} className="text-text-secondary" />
                   <span className="min-w-0 flex-1 truncate font-medium">{r.title}</span>
-                  {word && <span className={clsx("text-xs", waits ? "text-status-warning" : "text-text-secondary")}>{word}</span>}
-                  {!!r.need && (
-                    <span className="text-xs text-status-warning">
-                      <b className="font-mono font-semibold tabular-nums">{r.need}</b> need{r.need === 1 ? "s" : ""} you
-                    </span>
-                  )}
+                  <RowState r={r} />
                 </button>
               </li>
             );
           })}
         </ul>
-        {rows.length < list.total && (
-          <div className="flex items-center gap-2 border-t border-surface-700 px-2 pt-1.5 text-xs text-text-secondary">
-            <span className="mr-auto">
-              {list.from + 1} to {last} of {list.total}
-            </span>
-            <Button small disabled={d.ro || !list.from} onClick={() => d.listDesks(Math.max(0, list.from - rows.length))}>
-              Earlier
-            </Button>
-            <Button small disabled={d.ro || last >= list.total} onClick={() => d.listDesks(last)}>
-              Later
-            </Button>
-          </div>
+        <Pager d={d} list={list} className="border-t border-surface-700 px-2 pt-1.5" />
+        {!all && (
+          <button
+            type="button"
+            disabled={d.ro}
+            onClick={() => {
+              close();
+              d.openDesk(ALL);
+            }}
+            className="mt-1 flex min-h-9 w-full flex-none cursor-pointer items-center gap-2 rounded-lg border-t border-surface-700 px-2 text-left text-text-secondary hover:bg-surface-800 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:min-h-11"
+          >
+            <Settings2 size={14} aria-hidden className="flex-none" />
+            Manage desks
+          </button>
         )}
       </Popover>
     </>

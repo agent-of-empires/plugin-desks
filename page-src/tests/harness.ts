@@ -54,6 +54,12 @@ export const DESK_META = [
   { id: "review", title: "Review desk", icon: "git-pull-request" },
 ];
 
+/** The starters, as a new install offers them. */
+export const STARTERS = [
+  { ...DESK_META[0], about: "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on." },
+  { ...DESK_META[1], about: "The PRs and issues that need you, each with a review session's draft." },
+];
+
 export async function open(page: Page, o: Opts = {}) {
   const errors: string[] = [];
   page.on("console", (m) => {
@@ -93,7 +99,7 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  const h1 = meta.find((x) => x.id === (link ? link.split(".")[0] : harness.desks.open))!.title;
+  const h1 = meta.find((x) => x.id === (link ? link.split(".")[0] : harness.desks.open))?.title ?? "Desks";
   await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }

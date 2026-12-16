@@ -23,6 +23,7 @@ export function useDesk(store: DeskStore) {
     openDesk: store.openDesk,
     takeBack: store.takeBack,
     listDesks: store.listDesks,
+    changeDesks: store.changeDesks,
     answer: store.answer,
     undo: store.undo,
     openSession: store.openSession,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
+  ALL,
   answerParams,
   buttonsOf,
   choose,
@@ -555,5 +556,31 @@ describe("the PR's line from the desk's watch", () => {
     expect(watchLine({ pr: 12, state: "open", changes: 1, next: "pushed since robin's review" })).toBe(
       "PR #12: open · pushed since robin's review",
     );
+  });
+});
+
+describe("the page on all the desks", () => {
+  const list = { rows: [{ id: "build", title: "Build desk" }], from: 0, total: 1, need: 0 };
+  const entry = (s: DeskState, body: unknown, now = 1000) => reducer(s, { type: "entry", body, err: "", now });
+
+  it("shows when there is no desk, and gives way to the one that was added", () => {
+    let s = entry(initialState, { v: 1, all: true, starters: [], desks: { rows: [], from: 0, total: 0, need: 0 } });
+    expect([s.desk, !!s.all, s.payload]).toEqual([ALL, true, null]);
+    s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.add" } });
+    s = reducer(s, { type: "asked", by: "me.2" });
+    s = entry(s, { v: 1, all: true, desks: list, by: "me.1" });
+    expect(s.busy.all).toBeTruthy(); // not answered yet
+    s = entry(s, { v: 1, desk: { id: "build" }, items: [], ctx: { rev: 1 }, desks: list, by: "me.2" });
+    expect([s.desk, s.all, !!s.payload, s.busy.all]).toEqual(["build", null, true, undefined]);
+  });
+
+  it("a refusal ends the wait, and an old one does not", () => {
+    let s = entry(initialState, { all: true, msg: "Refused", msgAt: 1, desks: list });
+    s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.remove" } });
+    s = reducer(s, { type: "asked", by: "me.1" });
+    s = entry(s, { all: true, msg: "Refused", msgAt: 1, desks: list });
+    expect(s.busy.all).toBeTruthy();
+    expect(entry(s, { all: true, msg: "Refused", msgAt: 2, desks: list }).busy.all).toBeUndefined();
+    expect(entry(s, { all: true, msg: "Refused", msgAt: 1, desks: list }, 20_000).busy.all).toBeUndefined();
   });
 });

@@ -43,8 +43,10 @@ test("the Review desk, off by the setting an older version saved: its page says 
 
 test("new work from the session becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
-  // its own page: no switcher between desks
-  await expect(frame.getByRole("navigation", { name: "Desks" })).toHaveCount(0);
+  // an install from before has both desks and is not asked to choose
+  await frame.getByRole("button", { name: /^Build desk. Switch desk/ }).click();
+  await expect(frame.getByRole("dialog", { name: "Desks" }).getByRole("button")).toHaveText(["Build desk", /^Review desk.*Off$/, "Manage desks"]);
+  await page.keyboard.press("Escape");
 
   // the list has no desk-wide conversation: new work is asked in the orchestrator's session; it
   // answers on the item's feed and asks on a card

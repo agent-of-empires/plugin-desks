@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from desk_core import definition
+from desk_core import definition, roster
 from desk_core import worker as W
 from desk_core.errors import CommandError
 from desk_core.host import Host
@@ -34,6 +34,7 @@ class Desks(unittest.TestCase):
         self.root = Path(self.tmp.name) / "data"
         self.gh = FakeGh()
         self.host = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
+        self.chosen("build", "notes")
         self.settings = {}  # the plugin's settings, desk_<id> from before definitions among them
         self.unread = None  # a HostError every config.get gets
         self.calls = []
@@ -56,6 +57,12 @@ class Desks(unittest.TestCase):
         p = mock.patch.object(W.Worker, "spawn", lambda w, argv, done: self.spawned.append(argv))
         p.start()
         self.addCleanup(p.stop)
+
+    def chosen(self, *ids):
+        """An install where the maintainer has these desks, none started yet."""
+        for did in ids:
+            (self.root / did).mkdir(parents=True, exist_ok=True)
+        roster.save(self.root, ids)
 
     def on(self):
         return sorted(self.host.workers)
@@ -253,10 +260,11 @@ class Adopt(Desks):
     def setUp(self):
         super().setUp()
         self.host_call = self.host.call
+        shutil.rmtree(self.root)
         self.host.templates = {"build": DESK, "review": REVIEW}
         self.before = {}
         for did, fixture in (("build", "build-store-v1.json"), ("review", "review-store-23a20b7.json")):
-            (self.root / did).mkdir(parents=True)
+            (self.root / did).mkdir(parents=True, exist_ok=True)
             shutil.copy(FIX / fixture, self.root / did / "desk.json")
             self.before[did] = (self.root / did / "desk.json").read_bytes()
 
@@ -447,8 +455,8 @@ class OnePage(Desks):
     def many(self, n):
         self.host.templates = {f"d{i}": replace(NOTES, id=f"d{i}", prefix=f"d{i}", title=f"Desk é {i} with a long name")
                                for i in range(n)}
-        self.host.registry = dict(self.host.templates)
-        self.host.by_prefix = {d: d for d in self.host.registry}
+        self.host.by_prefix = {d: d for d in self.host.templates}
+        self.chosen(*self.host.templates)
 
     def test_it_shows_the_desk_last_opened_and_the_list_says_which_needs_the_maintainer(self):
         self.host.start()
@@ -511,7 +519,7 @@ class OnePage(Desks):
             part = self.shown()["desks"]
             self.assertEqual(part["from"], len(seen))
             seen += [r["id"] for r in part["rows"]]
-        self.assertEqual(seen, list(self.host.registry))
+        self.assertEqual(seen, [f"d{i}" for i in range(300)])
         for bad in (-5, 10 ** 9, "x", None, True):
             self.host.handle("desk.list", {"from": bad})
             self.assertTrue(self.shown()["desks"]["rows"])

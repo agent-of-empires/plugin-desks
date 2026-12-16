@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
+import type { AllDesksBody, CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -41,6 +41,10 @@ export function pageEntries(v: unknown, pid: string | null, out: Record<string, 
   }
   return out;
 }
+
+/** In place of a desk's id, which no desk may have: the page on all the desks. */
+export const ALL = "desks";
+const allOf = (body: unknown): AllDesksBody | null => ((body as AllDesksBody | null)?.all === true ? (body as AllDesksBody) : null);
 
 /** A desk that is off: its entry says so. */
 export const offOf = (p: unknown): DeskOffBody | null =>
@@ -403,6 +407,8 @@ export interface DeskState {
   kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
   off: DeskOffBody | null;
+  /** the page on all the desks, in place of a payload */
+  all: AllDesksBody | null;
   /** the desk's payload */
   payload: Payload | null;
   ctx: import("./types").Context;
@@ -449,6 +455,7 @@ export const initialState: DeskState = {
   asked: "",
   kept: {},
   off: null,
+  all: null,
   payload: null,
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
@@ -545,7 +552,7 @@ function pick(s: DeskState, key: string): DeskState {
 
 /** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
 const PER_DESK = [
-  "off", "payload", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout", "view", "page", "cache",
+  "off", "all", "payload", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout", "view", "page", "cache",
 ] as const satisfies readonly (keyof DeskState)[];
 const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
 
@@ -603,9 +610,10 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "entry": {
       const off = offOf(a.body);
+      const all = allOf(a.body);
       if (a.body) {
         const b = a.body as Payload;
-        const shown = (off ? off.id : b.desk?.id) || s.desk;
+        const shown = (all ? ALL : off ? off.id : b.desk?.id) || s.desk;
         s = { ...s, desks: b.desks || s.desks, by: b.by || "", err: "" };
         if (shown !== s.desk) {
           // with no desk of its own yet, no way to ask for it, or the answer that there is none by that id,
@@ -616,15 +624,21 @@ function step(s: DeskState, a: Action): DeskState {
         }
         s = { ...s, away: false, had: true };
       }
+      if (all) {
+        // a click here is answered when its token comes back, or by a refusal
+        const b = s.busy.all;
+        const done = b && (s.asked === s.by || all.msgAt !== s.all?.msgAt || a.now - b.at > 15000);
+        return { ...s, all, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "all") : s.busy };
+      }
       if (off) {
         // a Turn on or Turn off is answered by the desk's new state or a refusal
         const b = s.busy.power;
         const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || a.now - b.at > 15000);
         // a worker that starts later counts its revisions afresh
-        return { ...s, off, payload: null, err: "", lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
+        return { ...s, off, all: null, payload: null, err: "", lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
       }
       if (!a.body) return { ...s, err: a.err };
-      const x = s.off ? { ...s, off: null } : s;
+      const x = s.off || s.all ? { ...s, off: null, all: null } : s;
       return step(x, { type: "payload", payload: a.body as Payload, err: "", now: a.now });
     }
     case "error":

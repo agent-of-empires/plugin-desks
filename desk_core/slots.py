@@ -184,5 +184,10 @@ def home_one(s):
     return {"title": TITLE, "icon": desk.icon, "blocks": blocks}
 
 
-def build_slots(sections):
+def build_slots(sections, desks=True):
+    """`desks`: whether there are any, on or off; with none, the pane's one row is the way to choose them."""
+    if not desks:
+        return [("home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "blocks": [
+            {"kind": "row", "icon": ICON, "label": "Choose your desks", "value": "Open desks", "tone": LOUD, "href": PAGE,
+             "tooltip": "Open the Desks page to choose them"}]})]
     return [("home-pane", HOME_ID, home(sections))]

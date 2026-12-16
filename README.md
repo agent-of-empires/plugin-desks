@@ -2,13 +2,13 @@
 
 An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
 GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
-instructions and its own page, where the orchestrator asks you in plain words and you answer or
+instructions and its own cards on one page, where the orchestrator asks you in plain words and you answer or
 tell it what you want. The orchestrator then does the work with its own `gh`, `git` and `aoe`,
 following your `CLAUDE.md`, your skills and the desk instructions. A section on the dashboard
-overview lists what needs you across the desks. Both desks are built on one framework,
+overview lists what needs you across the desks. Every desk is built on one framework,
 `desk_core` (see [docs/framework.md](docs/framework.md)).
 
-There are two desks:
+It comes with two desks:
 
 - The **Build desk** takes your ideas and GitHub issues to merged pull requests: the **Build
   orchestrator** routes each piece of work through a **work session** that builds it on its own
@@ -24,24 +24,35 @@ or post anything only after your answer. You change those lines like any other.
 
 ## Desks
 
-**Which desks are on.** Both, until you turn one off: **Turn off** is in the desk status details at
-the top of its page, with a confirm step. A desk that is off starts no orchestrator and no
+**Choosing desks.** A new install starts nothing: the *Desks* page asks which desks you want. Tick
+the Build desk, the Review desk or both. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+
+**The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
+Search, and in the command palette). The switcher at its top left names the open desk, says how many cards
+need you elsewhere, and opens another desk; **Manage desks** at its end is where desks are added, removed and
+brought back. Every window shows one desk at a time, the last one opened: a window left on another desk
+says so and takes it back with a click, or when you return to it.
+The dashboard overview's *Desks* section counts what needs you across the desks that are on,
+with a row per desk opening it, lists the top three with their desk, and pauses or
+resumes every orchestrator at once.
+
+**On and off.** **Turn off** is in the desk status details at
+the top of the page, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
 session and data stay for when it is on again. The choice is kept in the desk's `definition.json`,
 next to its `desk.json`. An update from a version with the switches *Build desk on* and *Review
 desk on* in the plugin's settings takes their values over once. If a definition can't be read,
 that desk alone stops, and its page says what is wrong with which file.
 
-**The pages.** Each desk has its own page (*Build desk*, *Review desk*, a row in the desktop
-sidebar under New session and Search, and in the command palette) that opens straight on it.
-The dashboard overview's *Desks* section counts what needs you across the desks that are on,
-with a row per desk opening its page, lists the top three with their desk, and pauses or
-resumes every orchestrator at once.
+**Removing a desk** asks first. Its orchestrator session is archived, and its folder moves whole to
+`removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
+follows them until you bring it back. **Bring back** restores its cards, instructions and history,
+and starts a new orchestrator session with the desk's memory.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 session cap, its batched messages, its Retry and Fresh orchestrator, its `<desk>.*` commands and
-its page state (the 64 KiB page state cap is per desk). **What the desks share**: the disk floor and the GitHub
+its page state. **What the desks share**: the disk floor and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
 ## The page
@@ -107,7 +118,8 @@ when, when the orchestrator read it, and what it reported doing. The last 30 per
 token is refused. The origin says where a click came from, not that a person made it: an agent that
 can use your signed-in browser session can answer too. Serve aoe with `--auth
 passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
-arrives as `token` and the desk refuses it, saying so.
+arrives as `token`, which an agent on the machine can read too, and the plugin refuses it, saying how to
+sign in. That holds for choosing, adding and removing desks as well, so a new install needs a signed-in dashboard.
 
 ## Install
 
@@ -121,12 +133,11 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 or a build of its main with plugin API 43 (the manifest's `api_version`, for Split view), a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in.
 
-Then register the projects the desks work in (any aoe project with a GitHub remote), open a
-desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which
+Then register the projects the desks work in (any aoe project with a GitHub remote), open the
+*Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
 repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
 waits for your answer and what does not, and how posted text should read; then it proposes the
-desk instructions and saves them once you agree. A desk you do not want is turned off on its
-page.
+desk instructions and saves them once you agree.
 
 To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
 the manifest, `desks/`, `desk_core/`, the built page and the build script. The checkout
@@ -144,9 +155,9 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
 the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

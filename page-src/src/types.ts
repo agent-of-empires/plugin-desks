@@ -383,6 +383,26 @@ export interface DeskOffBody extends Frame {
   msgAt?: number;
 }
 
+/** The page on all the desks, where they are chosen, added and removed; also what there is with no desk. */
+export interface AllDesksBody extends Frame {
+  v?: number;
+  all: true;
+  /** the starter desks that are not there, to add */
+  starters?: { id: string; title: string; icon?: string; about?: string }[];
+  /** what a listed desk holds that removing it leaves: its open cards, its work sessions */
+  counts?: Record<string, [number, number]>;
+  /** the last one first; `at`: YYYYMMDD-HHMMSS */
+  removed?: { folder: string; id: string; title: string; icon?: string; at: string }[];
+  /** how many more there are, and the folder that has them */
+  older?: number;
+  where?: string;
+  /** nothing can be chosen yet, and why */
+  wait?: string;
+  /** why the last click did nothing, and when */
+  msg?: string;
+  msgAt?: number;
+}
+
 export interface Theme {
   appearance?: "dark" | "light";
   cssVars?: Record<string, string>;

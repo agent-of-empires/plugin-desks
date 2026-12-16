@@ -45,7 +45,7 @@ REFRESH_MINUTES = 15
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
-PAGE_ACTIONS = {"desk.open", "desk.list", "focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", "focus", "answer", "undo", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -67,9 +67,15 @@ def stamp():
     return _last_stamp
 
 
+LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
+             "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
+
+
 def not_signed_in(params, what):
-    """The refusal for a click whose host-set origin is not a signed-in dashboard login."""
-    why = {"cityhall": "a City Hall page can't act on the desk", "readonly": "the dashboard is read-only"}.get(
+    """The refusal for a click whose host-set origin is not a signed-in dashboard login. "token" is anyone who
+    holds the access link, and a session running as the maintainer can read it: they can't be told apart."""
+    why = {"cityhall": "a City Hall page can't act on the desk", "readonly": "the dashboard is read-only",
+           "token": LINK_ONLY, "socket": "it came from a program on this machine, not from the dashboard"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
 

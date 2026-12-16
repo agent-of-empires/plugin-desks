@@ -59,6 +59,12 @@ def save(root, did, data):
     write_json(path(root, did), data)
 
 
+def blank(did):
+    """A desk whose definition can't be read, as far as its page and the list show it."""
+    return Desk(id=did, title=did, prefix=SHARED, icon="layout-grid", orch_title=did, group=did, issues_url="", stages=[],
+                roles=[], rules="", setup="")
+
+
 def starter(did, enabled):
     return {"version": VERSION, "starter": did, "enabled": enabled}
 
