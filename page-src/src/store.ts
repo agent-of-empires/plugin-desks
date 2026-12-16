@@ -48,8 +48,6 @@ export interface DeskStore {
   setLayout(l: { width?: number | null; collapsed?: boolean }, later?: number): void;
   /** History: show this version's diff (null: none); `before`: and the text it replaced */
   showVersion(id: number | null, before?: boolean): void;
-  /** the changed-instructions notice: the Instructions view with that version open in History */
-  seeChange(id: number): void;
   restoreInstructions(id: number): Promise<void>;
   /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
   setPaused(paused: boolean): Promise<void>;
@@ -347,12 +345,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       follow(key, () => !state.busy[key], 15_000);
     },
     showVersion,
-    seeChange(id) {
-      dispatch({ type: "toggle", key: "rules:history", open: true });
-      if (state.page === "instructions") return showVersion(id);
-      version = id;
-      dispatch({ type: "page", page: "instructions" });
-    },
     async restoreInstructions(id) {
       before = false;
       const key = INSTRUCTIONS;

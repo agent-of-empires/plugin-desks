@@ -42,7 +42,6 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
-        "rulesSeen": None,  # the id of the last version the maintainer opened on the page or put there
         "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
@@ -95,6 +94,7 @@ class Store:
             data = self.set_aside(f"it does not parse ({e})")
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
+        data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions
         base = empty()
         base.update(data)
         # a null or wrongly typed section reads as empty, like a missing one

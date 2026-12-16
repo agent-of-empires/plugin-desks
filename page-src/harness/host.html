@@ -216,7 +216,6 @@ function onRequest({ data: m }) {
           if (k === "instructions") {
             H.rulesVersion = m.params.params.version ?? null;
             H.rulesBefore = !!m.params.params.before;
-            if (p.rulesChange && H.rulesVersion >= p.rulesChange.id) delete p.rulesChange;
             syncRules();
             p.instructions = H.instructions;
           } else delete p.instructions;

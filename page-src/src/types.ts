@@ -342,8 +342,6 @@ export interface Payload {
   desk?: DeskSchema;
   /** only while the page shows the Instructions view */
   instructions?: Instructions;
-  /** the latest change to them a desk command saved that was not opened yet, and how many */
-  rulesChange?: { id: number; at: string; why: string; n: number };
   /** the focused item's media pick */
   media?: Media;
 }
