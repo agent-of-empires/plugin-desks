@@ -28,6 +28,8 @@ function useMedia(q: string) {
 export const isPhone = () => !!media(PHONE)?.matches;
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** The system asks for less motion: a video shows its still frame until it is played. */
+export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)");
 
 /** On a phone the keyboard covers the frame's lower half, which the frame cannot see: a field
  *  that takes focus scrolls to the top of its pane. The pane keeps the room below it for as long

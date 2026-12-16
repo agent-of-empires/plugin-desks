@@ -14,6 +14,7 @@ SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "pa
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
+LEAST = 2 * 1024  # of the entry, for a piece of a picture
 HISTORY_SHOWN = 12
 
 
@@ -21,6 +22,11 @@ def size(obj):
     """Bytes of the payload as JSON with non-ASCII escaped: an upper bound on any compact
     serialization the host does."""
     return len(json.dumps(obj).encode())
+
+
+def compact(obj):
+    """The bytes the host counts: compact JSON in UTF-8."""
+    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 def clip(s, n):
@@ -102,7 +108,8 @@ def full(it, sessions=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)}}
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)},
+                       **({"media": len(c["media"])} if c.get("media") else {})}
     if it.get("answer"):
         a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
         out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
@@ -128,9 +135,11 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None):
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0):
     """The payload for the page. Trims, in order: summary text, ended items, other summaries, the
-    focused item's feed and records, and last its card's body (the page then sends no answer from it)."""
+    focused item's feed and records, and last its card's body (the page then sends no answer from it).
+    Its card's media and the `spare` bytes for a piece of a picture then take what room is left, or can be
+    made without a row or a word of the card going (add_media, make_room)."""
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
@@ -142,9 +151,12 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = full(items[focus_key], data.get("sessions"))
     if size(payload) <= limit:
         add_media(payload, media, limit)
-        add_details(payload, order, focus_key, recent, limit, data.get("sessions"))
+        if spare:
+            make_room(payload, limit, spare)
+        else:
+            add_details(payload, order, focus_key, recent, limit, data.get("sessions"))
         return payload
-    payload["items"] = [summary(it, {k: 80 for k in SHORT}) for it in order]
+    payload["items"] = short(payload["items"])
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
         payload["omitted"] += len(payload["items"]) - len(keep)
@@ -176,25 +188,50 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state") if k in f}
         payload["focus"]["cut"] = True
     add_media(payload, media, limit)
+    if spare:
+        make_room(payload, limit, spare)
     return payload
 
 
+def short(rows):
+    return [{k: clip(v, 80) if k in SHORT else v for k, v in s.items()} for s in rows]
+
+
+def bare(media):
+    """The media with no previews: what the page needs to ask for the pictures."""
+    return {**media, "items": [{k: v for k, v in m.items() if k not in ("src", "poster")} for m in media["items"]]}
+
+
 def add_media(payload, media, limit):
-    """The focused card's media, in order, while it fits; one that does not fit goes as its caption."""
-    if not media or not media.get("items"):
+    """The media of the focused card, with its previews when they fit, else its names and ids. Its room comes from
+    the rows' texts, then from the item's feed and records, never from a row or the card; past that, as many
+    in order as fit."""
+    if not (media and media.get("items")):
         return
-    out = []
-    payload["media"] = {"key": media["key"], "items": out}
-    for m in media["items"]:
-        out.append(m)
-        if (m.get("src") or m.get("poster")) and size(payload) > limit:
-            out[-1] = {**{k: v for k, v in m.items() if k not in ("src", "poster")},
-                       "why": m.get("why") or "too large to show with this card"}
-        if size(payload) > limit:
-            out.pop()
-            break
-    if not out:
-        del payload["media"]
+    rows, names = payload["items"], bare(media)
+    for items, m in ((rows, media), (short(rows), media), (rows, names), (short(rows), names)):
+        if size({**payload, "items": items, "media": m}) <= limit:
+            payload.update(items=items, media=m)
+            return
+    payload["items"] = short(rows)
+    if "feed" in (payload["focus"] or {}):
+        shrink(payload["focus"])
+    for n in range(len(names["items"]), 0, -1):
+        payload["media"] = {**names, "items": names["items"][:n]}
+        if compact(payload) <= limit:
+            return
+    del payload["media"]
+
+
+def make_room(payload, limit, spare):
+    """Room for a piece of a picture: the previews go, which the page that asks has already, and only when there is
+    still next to none, the rows' texts and the item's older lines. A piece is as small as it has to be."""
+    if payload.get("media") and compact(payload) > limit - spare:
+        payload["media"] = bare(payload["media"])
+    if compact(payload) > limit - LEAST:
+        payload["items"] = short(payload["items"])
+    if compact(payload) > limit - LEAST and "feed" in (payload["focus"] or {}):
+        shrink(payload["focus"])
 
 
 def add_details(payload, order, focus_key, recent, limit, sessions):

@@ -28,5 +28,6 @@ export default defineConfig({
     ...(webkit ? [{ name: "review-iphone-webkit", testMatch: /e2e\/review-phone\.spec\.ts$/, use: devices["iPhone 13"], dependencies: ["review-iphone"] }] : []),
     { name: "review-orchestrator", testMatch: /e2e\/review-orchestrator\.spec\.ts$/, use: DESKTOP,
       dependencies: [webkit ? "review-iphone-webkit" : "review-iphone"] },
+    { name: "pictures", testMatch: /e2e\/pictures\.spec\.ts$/, use: DESKTOP, dependencies: ["review-orchestrator"] },
   ],
 });

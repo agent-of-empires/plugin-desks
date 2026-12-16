@@ -23,7 +23,6 @@ import {
   keyOfLink,
   linkOf,
   mediaName,
-  mediaOf,
   offOf,
   reducer,
   refOf,
@@ -395,11 +394,6 @@ describe("words", () => {
 });
 
 describe("media", () => {
-  it("shows the focused item's media only", () => {
-    const p = deskPayload("w3");
-    expect(mediaOf(p, "w3").map((m) => m.kind)).toEqual(["image", "video", "file"]);
-    expect(mediaOf(p, "w1")).toEqual([]);
-  });
   it("names an item by its file name, else its link, else its kind", () => {
     expect(mediaName({ kind: "file", name: "trace.json" })).toBe("trace.json");
     expect(mediaName({ kind: "video", link: "https://x.test/a/rec%20one.webm?x=1" })).toBe("rec one.webm");

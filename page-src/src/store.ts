@@ -15,7 +15,8 @@ import {
   type DeskState,
   type GroupName,
 } from "./model";
-import type { Context, Item } from "./types";
+import { createPictures, type Pictures } from "./pictures";
+import type { Context, Item, Payload, Piece } from "./types";
 import { isPhone } from "./usePhone";
 
 export const POLL_MS = 3000;
@@ -29,6 +30,8 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
+  /** the cards' large pictures */
+  pictures: Pictures;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
@@ -157,18 +160,26 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     syncPane();
   };
 
-  const poll = async () => {
+  // `quiet`: read for a picture's next piece, many a second: the desk itself only when it changed, and never
+  // an older one than a poll beside it brought
+  const poll = async (quiet = false) => {
     try {
       const body = await bridge.call("plugins.uiState");
       const all = pageEntries(body, state.ctx.pluginId);
       // an older aoe names no page entry: the first desk's
       if (!state.desk && Object.keys(all).length) dispatch({ type: "context", ctx: { pageId: Object.keys(all)[0] } });
       const entry = state.desk ? all[state.desk] : undefined;
+      const now = entry as (Payload & { piece?: Piece }) | undefined;
+      pictures.take(now?.piece, now?.media);
+      if (now) delete now.piece;
+      if (quiet && (!now?.ctx || (now.ctx.rev || 0) <= (state.payload?.ctx?.rev || 0))) return;
       dispatch({ type: "entry", body: entry, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
   };
+
+  const pictures = createPictures({ act, read: () => poll(true), can: () => state.connected && !!state.payload && !isReadOnly(state) });
 
   // a click's effect arrives in a push the page has to read: after one, read quickly until it
   // settles, then back to the slow poll
@@ -225,6 +236,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     },
     dispatch,
     poll,
+    pictures,
     start() {
       let stopped = false;
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -241,7 +253,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           if (stopped) return;
           dispatch({ type: "connected" });
           poll();
-          timer = setInterval(poll, pollMs);
+          timer = setInterval(() => poll(), pollMs);
         },
         (e) => dispatch({ type: "error", err: "The page bridge did not open: " + errText(e) }),
       );
@@ -347,7 +359,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         dispatch({ type: "msg", key, text: "Could not restore: " + errText(e) });
       }
       dispatch({ type: "busy", key, busy: null });
-      setTimeout(poll, 300);
+      setTimeout(() => poll(), 300);
     },
     setFold(group, folded) {
       dispatch({ type: "fold", group, folded });

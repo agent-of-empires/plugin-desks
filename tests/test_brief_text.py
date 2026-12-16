@@ -9,12 +9,12 @@ from desk_core.orchestrator import brief_text
 from desks import registry
 from tests.helpers import cfg
 
-# of main at ef0e829, before a desk had a definition: sha256 of the brief, {(desk, with instructions)}
-AT = (11, {
+# sha256 of the brief, {(desk, with instructions)}
+AT = (12, {
     ("build", False): "9581344e1b5fb8371716b3e48298e696a8dff91bdc4c55afd4350ba13753693c",
-    ("build", True): "4ef8c5607a7ae282609a2e407dd9c780485de0dd9bb9a562c2f7c03572c78901",
+    ("build", True): "7017a553e013e82e102b27c7c60417dfda5732cc2b71a2f0e84aac1edd2b96c3",
     ("review", False): "daf7f0b279ccb0f25c8c37f569da840c806ef13193471cdc858e5f7a5395eb54",
-    ("review", True): "7565fe83bb1e8ea5fb40e86b2ae01b261b01e1c10bd8bdc96f4faf2ec7636a01",
+    ("review", True): "b366c49b078cb34b58c71a07c18c0118bc4456dd2f8b3f92407f00adffd85a83",
 })
 
 

@@ -29,7 +29,8 @@
 // that is off or held back publishes { off: true, title, turnOn, why? } instead of its payload, as the
 // worker does; setRefused is what it says to Turn on and Turn off. split = { on, side:
 // "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
-// of the selection push, as an aoe without it does.
+// of the selection push, as an aoe without it does. files = { id: base64 } are the large pictures the worker
+// sends in pieces of pieceBytes (a multiple of 3), each pieceDelay ms after it is asked for.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
 // the desk an action is for (params.desk): its payload and full items
@@ -223,6 +224,22 @@ function onRequest({ data: m }) {
         };
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
+      }
+      if (m.params.method === "media.want" && p) {
+        const { id, at } = m.params.params;
+        const put = () => {
+          const f = (H.files || {})[id];
+          const n = H.pieceBytes || 30000;
+          const size = f && (f.length * 3) / 4 - (f.endsWith("==") ? 2 : f.endsWith("=") ? 1 : 0);
+          p.piece = f ? { id, at, size, b: f.slice((at / 3) * 4, ((at + n) / 3) * 4) } : { id, gone: true };
+        };
+        if (H.pieceDelay) setTimeout(put, H.pieceDelay);
+        else put();
+      }
+      if (m.params.method === "media.stop" && p) delete p.piece;
+      if (m.params.method === "media.refs" && p) {
+        const { key, page } = m.params.params;
+        p.piece = { page, n: null, items: [], ...(H.media || {})[key], key };
       }
       if (m.params.method === "answer" && p) answer(m.params.params);
       if (m.params.method === "undo" && p) undo(m.params.params);
