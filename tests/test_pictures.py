@@ -277,6 +277,7 @@ class Warned(CardCase):
             out = self.put("a.png")
         self.assertEqual(times, [media.LOOK_TIME, media.PLAY_TIME])
         self.assertIn("a.png: reading it took more than 6 seconds; the desk goes on with it", out["warnings"][0])
+        self.assertIn("an event says so", out["warnings"][0])
         (m,) = self.focus()["items"]
         self.assertEqual((m["w"], "full" in m, "why" in m, "wait" in m), (7, True, False, False))
         self.assertFalse([e for e in self.read()["events"] if e["type"] == "media_failed"])
@@ -394,6 +395,36 @@ class WithFfmpeg(CardCase):
         self.assertLessEqual(len(base64.b64decode(m["src"].split(",")[1])), media.PREVIEW_MAX)
         self.assertLessEqual(m["full"]["size"], media.FULL_MAX)
         self.assertNotIn("wait", m)
+
+    def test_a_slow_measure_of_the_preview_is_not_a_bad_file_either(self):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x400", "-frames:v", "1",
+                        str(self.d / "a.png")], check=True, stdin=subprocess.DEVNULL)
+        real, probes = media.run, []
+
+        def run(argv, timeout):
+            if argv[0] == "ffprobe":
+                probes.append(argv)
+                if len(probes) == 2:
+                    time.sleep(timeout)  # killed at its timeout
+                    return None
+            return real(argv, timeout)
+        with mock.patch.object(media, "run", run), self.assertRaises(media.Slow):
+            media.look((self.d / "a.png").read_bytes(), "a.png", 3)
+        self.assertEqual(len(probes), 2)
+
+    def test_a_long_recording_read_only_after_the_reply_is_an_event(self):
+        self.clip("long.mp4", 45, "-pix_fmt", "yuv420p")
+        real = media.look
+
+        def look(data, name, limit=media.LOOK_TIME):
+            if limit == media.LOOK_TIME:
+                raise media.Slow("reading it took more than 6 seconds")
+            return real(data, name, limit)
+        with mock.patch.object(media, "look", look):
+            self.put("long.mp4")
+        (ev,) = [e for e in self.read()["events"] if e["type"].startswith("media_")]
+        self.assertEqual((ev["type"], ev["key"], ev["card"], ev["file"]), ("media_shortened", "w1", 1, "long.mp4"))
+        self.assertIn("shortened: the first 30 of 45 seconds. Cut the recording", ev["why"])
 
     def test_a_video_plays_as_an_image_and_a_long_one_is_shortened_and_says_so(self):
         self.clip("long.mp4", 45, "-pix_fmt", "yuv420p")

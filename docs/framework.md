@@ -288,7 +288,7 @@ Other limits: 4 files a card, 25 MB a file, 50 million pixels, 6 seconds a file 
 20 seconds for a picture and 60 for a video in one ffmpeg run after that, 200 MB of copies a desk (past
 that the oldest no open card shows go first; an item's go with it). A file that takes longer than the 6 seconds is
 looked at again after the reply, for up to 60. A file that fails after the reply is a
-`media_failed` event. A file's type is read from its first bytes, and ffmpeg gets a copy in a folder of its own,
+`media_failed` event, and a recording found too long only then a `media_shortened` one. A file's type is read from its first bytes, and ffmpeg gets a copy in a folder of its own,
 the format by name and no protocol but `file`, so a playlist dressed up as a picture opens nothing. With no
 ffmpeg, macOS's `sips` makes the pictures; with neither, a picture goes as it is up to 1.5 MB, with no preview,
 and a video is a sentence.
