@@ -101,7 +101,7 @@ class Replaced(Desk):
                 self.assertEqual(self.o["session"], "O1")
                 self.assertIn("The desk plugin was updated", self.sent()[-1])
                 out = commands.run(self.w, "build.events", {})
-                self.assertIn("carry on instead", out["changes"][-1]["text"])
+                self.assertIn("carry on instead", out["changes"][0]["text"])
                 self.assertEqual([e["type"] for e in out["events"]], ["session_file"])
 
     def test_a_replacement_under_way_at_the_update_still_starts(self):
