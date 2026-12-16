@@ -320,8 +320,9 @@ a Cmd or Ctrl click too), asks the dashboard to open it in a new tab: the bridge
 capability `browser_open`. An aoe from before plugin API 45 does not have it; the page finds out
 with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
 are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
-can quote strangers: when a link's text is or holds another address than the one it opens, or the address is written to be misread (a
-user name before the host, letters of another script in it), the real one shows beside it (`page-src/src/links.ts`).
+can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
+one, or on github.com the repository and number, else the path. Only a github.com link whose whole text is its own
+address goes without (`page-src/src/links.ts`).
 
 **Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.

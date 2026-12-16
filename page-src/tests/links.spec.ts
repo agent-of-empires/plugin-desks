@@ -29,7 +29,8 @@ for (const [name, width] of [["desktop", 1440], ["phone", 390]] as const)
     await expect.poll(() => sent(page)).toEqual(Array(4).fill({ openUrl: "https://example.com/fix", active: true }));
     await main.locator("a[data-pr-link]").first().click();
     await expect.poll(async () => (await sent(page)).at(-1)?.openUrl).toMatch(/^https:\/\/github\.com\//);
-    await expect(main.getByText("github.com/acme/widgets (evil.example/login)")).toBeVisible();
+    await expect(main.getByText("github.com/acme/widgets (evil.example)")).toBeVisible();
+    await expect(main.getByText("the fix (example.com)")).toBeVisible();
     await expect(main.getByRole("link", { name: "write" })).toHaveCount(0);
     expect(pageFrame(page).url()).toBe(at);
     expect(page.context().pages()).toHaveLength(1);
@@ -40,7 +41,7 @@ test("an aoe without openUrl: links are text with their address, and an item's l
   const { main } = await openCard(page, 1440, { noOpenUrl: true });
   await expect(main.getByTitle("https://example.com/fix")).toHaveText("the fix");
   await expect(main.getByRole("link", { name: "the fix" })).toHaveCount(0);
-  await expect(main.getByText("(evil.example/login)")).toBeVisible();
+  await expect(main.getByText("(evil.example)")).toBeVisible();
   await expect(main.getByRole("button", { name: /^Copy https:\/\/github/ }).first()).toBeVisible();
   await main.locator("a[data-pr-link]").first().click();
   expect(await sent(page)).toEqual([]);

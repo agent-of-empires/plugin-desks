@@ -107,7 +107,7 @@ export function Chip({
 
 /** "PR #6807" or "Issue #52" for a GitHub URL; with `repo`, "widgets PR #6807". */
 function linkLabel(url: string, repo = false) {
-  const m = /github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/.exec(url);
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/.exec(url);
   if (!m) return url.replace(/^https:\/\//, "");
   const what = `${m[2] === "pull" ? "PR" : "Issue"} #${m[3]}`;
   return repo ? `${m[1].split("/")[1]} ${what}` : what;

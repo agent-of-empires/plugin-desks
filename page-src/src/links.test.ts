@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { realTarget, webUrl } from "./links";
+import { goesTo, webUrl } from "./links";
 
-const real = (text: string, href: string) => realTarget(text, webUrl(href)!);
+const goes = (text: string, href: string) => goesTo(text, webUrl(href)!);
 
 describe("what a link opens", () => {
   it("only an absolute web address", () => {
@@ -11,33 +11,45 @@ describe("what a link opens", () => {
   });
 });
 
-describe("where a link really goes", () => {
-  it("shows when its text is another address", () => {
-    expect(real("github.com/acme/widgets", "https://evil.example/login")).toBe("evil.example/login");
-    expect(real("https://github.com/acme", "https://github.com.evil.example/acme")).toBe("github.com.evil.example/acme");
-    expect(real("see https://github.com/acme/widgets/pull/1 first", "https://github.com/acme/widgets/pull/2")).toBe("github.com/acme/widgets/pull/2");
-    expect(real("www.example.com", "https://evil.example")).toBe("evil.example");
-    expect(real("github​.com", "https://evil.example")).toBe("evil.example");
-    expect(real("github.com…", "https://evil.example")).toBe("evil.example");
-    expect(real("README.md", "https://evil.example/")).toBe("evil.example");
+describe("where a link goes, beside its text", () => {
+  it("is the real host, whatever the text says", () => {
+    for (const t of ["Sign in at github.com", "see github.com/acme/widgets/pull/1", "(github.com/acme)", "→ github.com/acme",
+      "github.com/acme/widgets, PR 12", "140.82.121.4", "github\u200b.com", "[github.com/acme]", "the fix", "evil.example", "https://evil.example/"])
+      expect(goes(t, "https://evil.example/"), t).toBe("evil.example");
+    expect(goes("github.com", "http://2130706433/")).toBe("http://127.0.0.1");
+    expect(goes("github.com", "https://github.com@evil.example/a")).toBe("evil.example");
+    expect(goes("https://github.com/acme", "https://x:y@github.com/acme")).toBe("github.com");
+    expect(goes("github.com", "https://gіthub.com/")).toMatch(/^xn--/); // a Cyrillic і
+    expect(goes("github.com", "https://github.com:8443/acme")).toBe("github.com:8443");
+    expect(goes("github.com", "https://gist.github.com/acme")).toBe("gist.github.com");
   });
-  it("shows when the address is written to be misread", () => {
-    expect(real("https://github.com@evil.example/a", "https://github.com@evil.example/a")).toBe("evil.example/a");
-    expect(real("gіthub.com", "https://gіthub.com/")).toMatch(/^xn--/); // a Cyrillic і
+  it("keeps the end of a long host", () => {
+    const shown = goes("github.com", `https://github.com.login.session.${"a".repeat(60)}.evil.example/acme`);
+    expect(shown).toMatch(/^…a+\.evil\.example$/);
+    expect(shown).toHaveLength(60);
   });
-  it("and not when the text says it, or names no address", () => {
+  it("says when the address is not encrypted", () => {
+    expect(goes("https://example.com/a", "http://example.com/a")).toBe("http://example.com");
+    expect(goes("https://github.com/acme/widgets", "http://github.com/acme/widgets")).toBe("http://github.com");
+  });
+  it("on github.com is the repository and number, or the path", () => {
+    const pull = "https://github.com/acme/widgets/pull/12";
+    for (const t of ["acme/widgets#13", "acme/other#12", "#13", "PR 13", "widgets", "the fix", "https://github.com/acme/widgets/pull/13", "evil.example",
+      "acme/widgets#12 [evil.example]"])
+      expect(goes(t, pull), t).toBe("acme/widgets#12");
+    expect(goes("acme/widgets#12", `${pull}/files#diff-1`)).toBe("acme/widgets#12");
+    expect(goes("media.py", "https://github.com/acme/widgets/blob/main/a.py#L3")).toBe("github.com/acme/widgets/blob/main/a.py");
+    expect(goes("acme/widgets", "https://github.com/login/oauth/authorize?client_id=1")).toBe("github.com/login/oauth/authorize");
+  });
+  it("and is left out only for a github.com link whose whole text is its address", () => {
     for (const [t, h] of [
-      ["https://github.com/acme/widgets/", "https://github.com/acme/widgets"],
-      ["www.example.com", "http://www.example.com"],
-      ["example.com/a", "https://www.example.com/a"],
-      ["https://github.com/acme/widgets/pull…", "https://github.com/acme/widgets/pull/12"],
-      ["the fix", "https://github.com/acme/widgets/pull/12"],
       ["acme/widgets#12", "https://github.com/acme/widgets/pull/12"],
-      ["v1.28.0", "https://github.com/acme/widgets/releases/tag/v1.28.0"],
-      ["media.py", "https://github.com/acme/widgets/blob/main/media.py#L3"],
-      ["https://example.com/a?b=1#c", "https://example.com/a?b=1#c"],
-      ["https://example.com/ä", "https://example.com/%C3%A4"],
+      ["https://github.com/acme/widgets/pull/12", "https://github.com/acme/widgets/pull/12"],
+      ["github.com/acme/widgets", "https://github.com/acme/widgets/"],
+      ["acme/widgets", "https://github.com/acme/widgets"],
+      ["https://github.com/acme/widgets/pull/12#discussion_r1", "https://github.com/acme/widgets/pull/12#discussion_r1"],
     ])
-      expect(real(t, h), t).toBe("");
+      expect(goes(t, h), t).toBe("");
+    expect(goes("acme/widgets", "https://github.com/acme/widgets?tab=x")).toBe("github.com/acme/widgets");
   });
 });

@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { ShortLink } from "./components/ui";
 import { Markdown, type Folds } from "./components/Markdown";
 import { LinksCtx } from "./links";
 import { hasFolds } from "./sanitize";
@@ -94,6 +95,12 @@ describe("the body sanitizer", () => {
     expect(root.textContent).toContain("☐ not yet");
   });
 
+  it("an item's link is named a PR only when it goes to github.com", () => {
+    const label = (url: string) => render(<ShortLink url={url} />).container.querySelector("a")?.textContent;
+    expect(label("https://github.com/acme/widgets/pull/12")).toBe("PR #12");
+    expect(label("https://evil.example/github.com/acme/widgets/pull/12")).toBe("evil.example/github.com/acme/widgets/pull/12");
+  });
+
   it("web links become real ones where the dashboard can open them; every other stays text", () => {
     const opened: string[] = [];
     const open = async (u: string) => !!opened.push(u) && !u.includes("refused");
@@ -109,6 +116,8 @@ describe("the body sanitizer", () => {
     );
     expect([...container.querySelectorAll("span.md-link")].map((x) => x.getAttribute("title"))).toEqual(["mailto:a@example.com", "/x"]);
     expect(container.textContent).toContain("github.com (evil.example)");
+    const img = render(<Markdown text="[acme/widgets#12![sign in at evil.example](https://a.example/b.png)](https://github.com/acme/widgets/pull/12)" />);
+    expect(img.container.textContent).toContain("(acme/widgets#12)"); // an image's text is part of what it claims
     for (const go of [
       () => fireEvent.click(links[0]),
       () => fireEvent.click(links[0], { ctrlKey: true }),

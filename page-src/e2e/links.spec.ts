@@ -17,7 +17,7 @@ test("a link in a card opens in a new tab", async ({ page, context }) => {
     expect(await opened.evaluate(() => window.opener)).toBeNull();
     await opened.close();
   }
-  await expect(frame.getByText("(example.com/other)")).toBeVisible();
+  await expect(frame.getByText("github.com/acme/widgets (example.com)")).toBeVisible();
   await shot(page, "links");
   expect(errors).toEqual([]);
 });

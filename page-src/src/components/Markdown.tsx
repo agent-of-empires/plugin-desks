@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { LinksCtx, realTarget, webUrl } from "../links";
+import { LinksCtx, goesTo, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
 import { WebLink } from "./WebLink";
 
@@ -33,15 +33,17 @@ function Fold({ i, dflt, children }: { i: unknown; dflt: boolean; children: Reac
 
 const tone = (t: unknown) => (TONES.includes(String(t)) ? String(t) : "info");
 
-type Node = { value?: string; children?: Node[] };
-const textOf = (n: Node | undefined): string => n?.value ?? (n?.children || []).map(textOf).join("");
+type Node = { value?: string; tagName?: string; properties?: { alt?: unknown }; children?: Node[] };
+/** the text as it shows, an image's too */
+const textOf = (n: Node | undefined): string =>
+  n?.value ?? (n?.tagName === "img" ? `[${n.properties?.alt || "image"}]` : (n?.children || []).map(textOf).join(""));
 
 /** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
  *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes. */
 function Anchor({ href, text, children }: { href?: string; text: string; children: ReactNode }) {
   const open = useContext(LinksCtx);
   const to = webUrl(href);
-  const real = to && realTarget(text, to);
+  const real = to && goesTo(text, to);
   return (
     <>
       {to && open ? (

@@ -123,6 +123,10 @@ runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `
 cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
 API 45 on; with an older aoe, links are text to copy.
 
+**An update that asks for another permission needs your approval**; until you give it, the version you have keeps
+running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
+`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`.
+
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which
 repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
