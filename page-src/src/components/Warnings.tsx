@@ -1,11 +1,11 @@
-// The warnings that need the maintainer, as one banner across the top of the page: one line
-// each, worst first, shown only while the condition holds. Nothing to dismiss: a warning goes
-// when what it says is no longer true. None, no banner.
+// The warnings. Those that need the maintainer are one banner across the top of the page: one
+// line each, worst first. Those that pass by themselves are one small badge in the top bar that
+// opens to their text. Nothing to dismiss: a warning goes when what it says is no longer true.
 import clsx from "clsx";
 import { CircleAlert, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Warning } from "../warnings";
-import { Button } from "./ui";
+import { Button, Popover } from "./ui";
 
 export function WarningBanner({ warnings, footer }: { warnings: Warning[]; footer?: ReactNode }) {
   if (!warnings.length) return null;
@@ -50,5 +50,46 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
       </ul>
       {footer && <div className="mt-1">{footer}</div>}
     </section>
+  );
+}
+
+export function WarningBadge({ warnings }: { warnings: Warning[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  if (!warnings.length) return null;
+  const words = warnings.map((w) => w.badge).join(" · ");
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        data-warning-badge
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls="warning-details"
+        aria-label={`${words}. Details`}
+        onClick={() => setOpen(!open)}
+        className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 phone:max-sm:w-11 phone:max-sm:justify-center phone:max-sm:px-0"
+      >
+        <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
+        <span className="phone:max-sm:hidden">{words}</span>
+      </button>
+      <Popover
+        anchor={ref}
+        open={open}
+        onClose={() => setOpen(false)}
+        label="Warning details"
+        id="warning-details"
+        align="start"
+        className="w-[22rem] gap-2 p-3"
+      >
+        {warnings.map((w) => (
+          <div key={w.key} data-warning={w.key.split(":")[0]}>
+            <p className="m-0 font-medium">{w.text}</p>
+            {w.detail && <p className="m-0 text-text-secondary">{w.detail}</p>}
+          </div>
+        ))}
+      </Popover>
+    </>
   );
 }

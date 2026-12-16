@@ -1,5 +1,6 @@
-// The warnings that need the maintainer, as the page's banner (components/Warnings.tsx): each
-// shows only while its condition holds, worst first, with no dismiss.
+// The warnings, each only while its condition holds, worst first, with no dismiss. One that needs
+// the maintainer is a line of the page's banner; one that passes by itself has a `badge` and is a
+// small badge in the top bar, with its text behind a click (both in components/Warnings.tsx).
 import { clock, when } from "./model";
 import type { Desk } from "./useDesk";
 
@@ -13,6 +14,8 @@ export interface Warning {
   /** higher is worse; the banner leads with the worst */
   severity: number;
   alert?: boolean;
+  /** nothing to do about it: the few words of its badge, in place of a banner line */
+  badge?: string;
   action?: WarningAction;
 }
 
@@ -82,15 +85,16 @@ export function warningsOf(d: Desk): Warning[] {
       text: `GitHub quota ${q.state === "low" ? "low" : "used up"}, resets at ${clock(q.resetAt)}`,
       detail: q.detail || undefined,
       severity: q.state === "low" ? 2 : 3,
+      badge: q.state === "low" ? "Quota low" : "Quota used up",
     });
   const disk = p?.status?.disk;
   if (disk?.low)
     out.push({
       key: `disk:${disk.floorGB}`,
       text: `Disk low: ${disk.freeGB} GB free, no new sessions`,
-      detail: `No session starts while the disk has under ${disk.floorGB} GB free. Each session's sandbox holds its build until it is purged; the orchestrator purges finished ones, and sessions start again once there is room.`,
+      detail: `No session starts with under ${disk.floorGB} GB free. The orchestrator purges finished ones, and sessions start again by themselves once there is room.`,
       severity: 3,
-      alert: true,
+      badge: `${disk.freeGB} GB free`,
     });
   const rule = p?.rulesChange;
   if (rule)
