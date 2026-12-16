@@ -318,6 +318,7 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   const refreshes = () => readFileSync(`${STATE}/review-events.jsonl`, "utf8").split("\n").filter((l) => l.includes('"typed"') && l.includes("Desk refresh")).length;
   const before = refreshes();
   const t0 = Date.now();
+  await frame.getByRole("button", { name: /^Desk status/ }).click(); // its menu stays open over the two clicks
   await frame.getByRole("button", { name: "Pause" }).click();
   await expect(frame.getByRole("button", { name: "Resume" })).toBeVisible({ timeout: 3000 });
   note(`pause shown after ${Date.now() - t0} ms`);
