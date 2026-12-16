@@ -120,7 +120,12 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.29.0 or later,
 or a build of its main with plugin API 43 (the manifest's `api_version`, for Split view), a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
-cards show recordings, and previews of their pictures.
+cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
+API 45 on; with an older aoe, links are text to copy.
+
+**An update that asks for another permission needs your approval**; until you give it, the version you have keeps
+running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
+`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open a
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which

@@ -29,5 +29,6 @@ export default defineConfig({
     { name: "review-orchestrator", testMatch: /e2e\/review-orchestrator\.spec\.ts$/, use: DESKTOP,
       dependencies: [webkit ? "review-iphone-webkit" : "review-iphone"] },
     { name: "pictures", testMatch: /e2e\/pictures\.spec\.ts$/, use: DESKTOP, dependencies: ["review-orchestrator"] },
+    { name: "links", testMatch: /e2e\/links\.spec\.ts$/, use: DESKTOP, dependencies: ["pictures"] },
   ],
 });

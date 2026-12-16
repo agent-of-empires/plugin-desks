@@ -684,6 +684,8 @@ class Worker:
         if look:
             p.update({k: look[k] for k in ("kind", "w", "h", "at", "note") if look.get(k)})
             forms = {**forms, **({"small": look["small"]} if look.get("small") else {})}
+            if look.get("note"):  # card.put answered before it was known
+                self.event({"type": "media_shortened", "key": key, "card": n, "file": p["file"], "why": media.shortened(look["note"])})
         try:
             for form, (ext, data) in forms.items():
                 if not media.put(self.media_dir, f"{kept}.{form}.{ext}", data, self.media_shown()):

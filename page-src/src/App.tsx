@@ -13,6 +13,7 @@ import { ListColumn } from "./components/Split";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
 import { Button, Msg, Note } from "./components/ui";
+import { LinksCtx } from "./links";
 import { HOME } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
@@ -184,26 +185,28 @@ export default function App({ store }: { store: DeskStore }) {
   const card = s.view === "card";
   const ins = s.page === "instructions";
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
-      <TopBar key={off ? "off" : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      {off ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
-          <DeskOff d={d} className={PHONE_SHEET} />
-        </div>
-      ) : ins ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
-          <InstructionsView d={d} className={PHONE_SHEET} />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
-          <ListColumn d={d} cardOpen={card} />
-          <Detail
-            d={d}
-            className={clsx(!card && "phone:hidden", PHONE_SHEET)}
-          />
-        </div>
-      )}
-    </div>
+    <LinksCtx value={s.links ? store.openUrl : null}>
+      <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
+        <TopBar key={off ? "off" : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+        <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+        {off ? (
+          <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+            <DeskOff d={d} className={PHONE_SHEET} />
+          </div>
+        ) : ins ? (
+          <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+            <InstructionsView d={d} className={PHONE_SHEET} />
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
+            <ListColumn d={d} cardOpen={card} />
+            <Detail
+              d={d}
+              className={clsx(!card && "phone:hidden", PHONE_SHEET)}
+            />
+          </div>
+        )}
+      </div>
+    </LinksCtx>
   );
 }
