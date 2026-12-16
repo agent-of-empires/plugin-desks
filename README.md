@@ -175,7 +175,8 @@ Each desk has the same 14:
 | `build.instructions.put` | Save the desk instructions. |
 | `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
-The Review desk's are the same under `review.`.
+The Review desk's are the same under `review.`. `desk.<command>` is the same command for the desk its
+params name: `desk.state` with `{"desk": "build"}` is `build.state`.
 
 ## Configuring the orchestrator
 

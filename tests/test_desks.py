@@ -348,6 +348,27 @@ class SideBySide(Desks):
         self.host.handle("focus", {"key": "w2", "origin": "dashboard"})  # two desks on: which one? neither
         self.assertEqual((self.b.store.data.get("focus"), self.n.store.data["focus"]), (None, "w1"))
 
+    def test_a_desk_command_reaches_the_desk_it_names_as_its_own_prefix_does(self):
+        a = self.host.provider_call("provider.desk.item.put", {"desk": "build", "title": "By id"})
+        b = self.host.provider_call("provider.build.item.put", {"title": "By prefix"})
+        self.assertEqual((a["key"], b["key"], len(self.n.store.items)), ("w1", "w2", 0))
+        self.assertEqual(self.host.provider_call("provider.desk.state", {"desk": "build", "key": "w2"})["item"]["title"], "By prefix")
+        # a starter's own prefix takes no "desk", as before: it can't be aimed at another desk
+        out = self.host.provider_call("provider.build.item.put", {"desk": "notes", "title": "x"})
+        self.assertIn('build.item.put: no field "desk"', out["error"])
+        self.assertEqual((len(self.b.store.items), len(self.n.store.items)), (2, 0))
+
+    def test_a_desk_command_for_no_desk_or_one_that_is_off_is_refused(self):
+        for params in ({}, {"desk": "nope"}, {"desk": ["build"]}, {"desk": None}, "build"):
+            out = self.host.provider_call("provider.desk.item.put", params)
+            self.assertFalse(out["ok"])
+            self.assertIn('desk.item.put: "desk" is the desk it is for, one of build, notes, not', out["error"])
+        self.choose("notes")
+        self.assertEqual(self.host.provider_call("provider.desk.state", {"desk": "build"}),
+                         self.host.provider_call("provider.build.state", {}))
+        with self.assertRaises(LookupError):
+            self.host.provider_call("provider.desk.nope", {"desk": "notes"})
+
     def test_the_home_pane_counts_across_desks_and_each_row_opens_its_desk(self):
         self.put_card("build", "A build item")
         self.put_card("notes", "A note item")

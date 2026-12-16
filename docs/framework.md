@@ -226,6 +226,10 @@ what is new. A call with no `ack` (an orchestrator from before batches, a new se
 went out once again, and clears what went out twice. A message typed on the page before version 8,
 when it had a box, is a `message` event until acknowledged, and is never dropped either.
 
+**Two names for a command.** `<prefix>.<command>` is a starter's own, as its brief says.
+`desk.<command>` takes the desk's id in its params (`"desk": "build"`) and is the same command with
+the same timeout; an unknown desk is refused with the ones there are.
+
 **What a command takes.** `desk_core/fields.py` lists every command's fields and their types. An unknown
 field or a wrong type is refused with its name and the fields the command takes, before anything
 changes; `card.put` is checked whole, the session's files it shows included, before it changes the
@@ -298,7 +302,7 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
-its session cap (`cap_<id>`) and its 14 commands to the manifest.
+its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command>` covers it already).
 
 | Field | What |
 |---|---|

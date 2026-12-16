@@ -79,13 +79,14 @@ class Manifest(unittest.TestCase):
         # work sessions are the orchestrator's terminal sessions: the desk publishes no Suggested list
         self.assertNotIn("suggestions", M)
         from desks import registry
-        from desk_core.commands import handlers
+        from desk_core.commands import CORE, handlers
         prefixes = "|".join(d.prefix for d in registry().values())
         for c in M["provider_calls"]:
-            self.assertRegex(c["name"], rf"^({prefixes})\.[a-z_.]+$")
+            self.assertRegex(c["name"], rf"^(desk|{prefixes})\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
             self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
-        every = {}
+        every = {f"desk.{n}": t for n, (_, t) in CORE.items()}  # any desk's, named in the params
+        self.assertEqual(len(every), 14)
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())
             self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler

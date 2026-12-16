@@ -17,7 +17,9 @@ import time
 from pathlib import Path
 
 from . import definition, slots
+from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir
+from .fields import shown
 from .gh import Gh
 from .rpc import NAME, HostError, Transport, log
 from .store import data_dir
@@ -226,12 +228,22 @@ class Host:
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
+        """build.state is the Build desk's; desk.state {"desk": "build"} is the same command, for the desk it names."""
         name = method[len("provider."):]
-        desk = self.registry.get(self.by_prefix.get(name.split(".", 1)[0]))
-        if not desk or name not in desk.commands():
+        prefix, _, cmd = name.partition(".")
+        if cmd not in CORE or not (prefix == definition.SHARED or prefix in self.by_prefix):
             raise LookupError(name)
-        if self.threaded and not self.started.wait(max(desk.commands()[name] / 1000 - 3, 1)):
+        if self.threaded and not self.started.wait(max(CORE[cmd][1] / 1000 - 3, 1)):
             return {"ok": False, "error": "the desks are still starting; try again in a few seconds"}
+        did = self.by_prefix.get(prefix)
+        if prefix == definition.SHARED:
+            did = params.get("desk") if isinstance(params, dict) else None
+            if not isinstance(did, str) or did not in self.registry:
+                return {"ok": False, "error": f'{name}: "desk" is the desk it is for, one of {", ".join(self.registry)}, '
+                                              f"not {shown(did)}; nothing changed"}
+            method = f"provider.{self.registry[did].prefix}.{cmd}"
+            params = {k: v for k, v in params.items() if k != "desk"}
+        desk = self.registry[did]
         w = self.workers.get(desk.id)
         if not w:
             return {"ok": False, "error": off_reason(desk, self.held.get(desk.id))}
