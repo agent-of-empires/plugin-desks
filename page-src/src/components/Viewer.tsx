@@ -1,0 +1,204 @@
+// The card's pictures over the whole frame: one at a time, the next and the one before, zoom, and for a video
+// play and pause. Its Back or close button, Escape, a swipe down and a click beside the picture close it. Not the
+// browser's Back: a step back in the frame's history fires its load event, which aoe takes for a reload
+// of the page, and closes it.
+import clsx from "clsx";
+import { ArrowLeft, ChevronLeft, ChevronRight, LoaderCircle, Pause, Play, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { nameOf, previewOf } from "../gallery";
+import type { Pictures } from "../pictures";
+import type { MediaItem } from "../types";
+import { usePanZoom } from "../usePanZoom";
+import { CopyLink } from "./ui";
+
+function Tool({ className, ...rest }: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx(
+        "inline-flex h-9 min-w-9 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-35 tap:h-11 tap:min-w-11",
+        className,
+      )}
+    />
+  );
+}
+
+export function Viewer(o: {
+  items: MediaItem[];
+  at: number;
+  pics: Pictures;
+  readOnly: boolean;
+  playing: boolean;
+  setPlaying: (on: boolean) => void;
+  go: (to: number) => void;
+  close: () => void;
+}) {
+  const { items, at, close } = o;
+  const m = items[at];
+  const box = useRef<HTMLDivElement>(null);
+  const step = (by: 1 | -1) => {
+    if (items[at + by]) o.go(at + by);
+  };
+  const video = m.kind === "video";
+
+  const latest = useRef({ close, step, playing: o.playing, setPlaying: o.setPlaying, video });
+  useEffect(() => {
+    latest.current = { close, step, playing: o.playing, setPlaying: o.setPlaying, video };
+  });
+  useEffect(() => {
+    box.current?.focus();
+    // no key reaches the desk behind it: the arrows there change the card, and Ctrl+Enter answers it
+    const key = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      const now = latest.current;
+      if (e.key === "Escape") now.close();
+      else if (e.key === "ArrowRight") now.step(1);
+      else if (e.key === "ArrowLeft") now.step(-1);
+      else if (e.key === " " && now.video && e.target === box.current) now.setPlaying(!now.playing);
+      else if (e.key === "Tab") {
+        const all = [...box.current!.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+        const i = all.indexOf(document.activeElement as HTMLElement);
+        all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
+      } else if (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0") {
+        box.current!.querySelector<HTMLElement>(`[data-zoom="${e.key === "-" ? "out" : e.key === "0" ? "fit" : "in"}"]`)?.click();
+      } else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, []);
+
+  return (
+    <div
+      ref={box}
+      role="dialog"
+      aria-modal="true"
+      aria-label={nameOf(m)}
+      tabIndex={-1}
+      data-media-full
+      data-aoe-gesture="off"
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none"
+    >
+      <Shown key={at} m={m} step={step} {...o} />
+    </div>
+  );
+}
+
+function Shown({
+  m, at, items, pics, readOnly, playing, setPlaying, step, close,
+}: Parameters<typeof Viewer>[0] & { m: MediaItem; step: (by: 1 | -1) => void }) {
+  const video = m.kind === "video";
+  const ref = video ? (playing && m.play ? m.play : m.still) : m.full;
+  const pic = pics.get(ref);
+  const still = video ? pics.get(m.still)?.url : undefined;
+  const [broken, setBroken] = useState<string | null>(null);
+  const url = pic?.url && pic.url !== broken ? pic.url : undefined;
+  const src = url || still || previewOf(m);
+  // the original's size, so nothing jumps when the sharp one takes the preview's place
+  const [loaded, setLoaded] = useState({ w: 16, h: 10 });
+  const natural = m.w && m.h ? { w: m.w, h: m.h } : { w: 1600, h: (1600 * loaded.h) / loaded.w };
+  const { ref: stage, on, view, pic: size, zoom, toggle, max } = usePanZoom(natural, { close, go: step });
+
+  const moving = video && playing;
+  const status = broken
+    ? `This browser can't show the ${moving ? "moving" : "full"} picture.`
+    : url
+      ? ""
+      : m.wait && !ref
+        ? `The ${video ? "moving" : "full"} picture is still being made.`
+        : !ref || m.why
+          ? ""
+          : readOnly
+            ? "This dashboard is read-only: only a small picture shows."
+            : pic?.failed
+              ? `The ${moving ? "moving" : "full"} picture did not come.`
+              : `Loading ${Math.floor((pic?.got || 0) * 100)}%`;
+  return (
+    <>
+      <div className="flex flex-none items-center gap-1 px-2 py-1.5">
+        <Tool onClick={close} aria-label="Back to the card" data-media-close>
+          <ArrowLeft size={18} aria-hidden className="hidden phone:block" />
+          <X size={18} aria-hidden className="phone:hidden" />
+          <span className="hidden phone:inline">Back</span>
+        </Tool>
+        {items.length > 1 && (
+          <span data-media-at className="px-1 font-mono text-xs whitespace-nowrap text-white/75 tabular-nums">
+            {at + 1} of {items.length}
+          </span>
+        )}
+        <span className="flex-1" />
+        {video && m.play && (
+          <Tool onClick={() => setPlaying(!playing)} data-media-play={playing ? "on" : "off"}>
+            {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
+            {playing ? "Pause" : "Play"}
+          </Tool>
+        )}
+        <Tool aria-label="Zoom out" data-zoom="out" disabled={view.z <= 1} onClick={() => zoom(view.z / 1.5)}>
+          <ZoomOut size={17} aria-hidden />
+        </Tool>
+        <Tool data-zoom="fit" title="Fit, or its full size" onClick={() => toggle()} className="w-14 font-mono text-xs tabular-nums">
+          {Math.round(((size.w * view.z) / natural.w) * 100)}%
+        </Tool>
+        <Tool aria-label="Zoom in" data-zoom="in" disabled={view.z >= max} onClick={() => zoom(view.z * 1.5)}>
+          <ZoomIn size={17} aria-hidden />
+        </Tool>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={stage}
+          {...on}
+          data-media-stage
+          data-zoomed={view.z > 1 || undefined}
+          className={clsx("absolute inset-0 touch-none overflow-hidden select-none", view.z > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in")}
+        >
+          {src && (
+            <img
+              src={src}
+              alt={nameOf(m)}
+              draggable={false}
+              data-media-big
+              data-sharp={url ? "" : undefined}
+              onLoad={(e) => setLoaded({ w: e.currentTarget.naturalWidth || 16, h: e.currentTarget.naturalHeight || 10 })}
+              onError={() => url && setBroken(url)}
+              style={{
+                width: size.w,
+                height: size.h,
+                transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.z})`,
+              }}
+              className="pointer-events-none absolute top-1/2 left-1/2 max-w-none"
+            />
+          )}
+        </div>
+        {items.length > 1 && (
+          <>
+            <Tool aria-label="Previous picture" disabled={!at} onClick={() => step(-1)} className={clsx("absolute top-1/2 left-2 -translate-y-1/2 bg-black/55", view.z > 1 && "phone:hidden")}>
+              <ChevronLeft size={20} aria-hidden />
+            </Tool>
+            <Tool aria-label="Next picture" disabled={at >= items.length - 1} onClick={() => step(1)} className={clsx("absolute top-1/2 right-2 -translate-y-1/2 bg-black/55", view.z > 1 && "phone:hidden")}>
+              <ChevronRight size={20} aria-hidden />
+            </Tool>
+          </>
+        )}
+      </div>
+      <div className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-[13px]">
+        <span className="max-h-24 min-w-0 flex-1 overflow-auto">
+          {nameOf(m)}
+          {(m.note || m.why) && <span className="block text-xs text-white/75">{[m.note, m.why].filter(Boolean).join(" ")}</span>}
+        </span>
+        {status && (
+          <span role="status" data-media-status className="inline-flex items-center gap-1.5 text-xs text-white/75">
+            {!broken && !pic?.failed && !readOnly && <LoaderCircle size={12} aria-hidden className="animate-spin motion-reduce:animate-none" />}
+            {status}
+          </span>
+        )}
+        {pic?.failed && ref && (
+          <Tool onClick={() => pics.retry(ref)} className="underline underline-offset-2">
+            Try again
+          </Tool>
+        )}
+        {m.link?.startsWith("https://") && <CopyLink url={m.link} />}
+      </div>
+    </>
+  );
+}

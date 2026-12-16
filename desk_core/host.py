@@ -21,6 +21,7 @@ from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir
 from .fields import shown
 from .gh import Gh
+from .pieces import Pieces
 from .rpc import NAME, HostError, Transport, log
 from .store import data_dir
 from .worker import PAGE_ACTIONS, StateLock, Worker, not_signed_in
@@ -81,6 +82,8 @@ class Host:
         self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
         self.slot_sent = {}
+        self.pieces = Pieces(self.picture, lambda did: did, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
+        self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.off_counts = {}  # desk id -> (mtime, sessions holding disk) for desks that are off
 
     # which desks are on --------------------------------------------------------------------
@@ -225,6 +228,10 @@ class Host:
             return self.t.call(method, params, **kw)
 
     def route(self, method, params):
+        if method in ("media.want", "media.stop"):  # at once, not behind a job: they change no state
+            if isinstance(params, dict) and isinstance(params.get("desk"), str):
+                (self.pieces.want if method == "media.want" else self.pieces.stop)(params)
+            return
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
@@ -255,6 +262,7 @@ class Host:
         self.jobs.put(("__start__", {}))
         threading.Thread(target=self.sender, daemon=True).start()
         threading.Thread(target=self.serve_actions, daemon=True).start()
+        threading.Thread(target=self.maker, daemon=True).start()
         threading.Thread(target=self.t.reader, daemon=True).start()
         if TICK > 0:
             threading.Thread(target=self.ticker, daemon=True).start()
@@ -282,11 +290,46 @@ class Host:
     def sender(self):
         while True:
             with self.out_ready:
-                while not self.outbox:
-                    self.out_ready.wait()
-                (slot, sid), payload = next(iter(self.outbox.items()))
-                del self.outbox[(slot, sid)]
-            self.set_state(slot, sid, payload)
+                again = None
+                while not self.outbox and (again := self.pieces.step()) is None:
+                    self.out_ready.wait(self.pieces.wait())
+                if self.outbox:  # state goes before a piece, and takes the one that is up along
+                    (slot, sid), payload = next(iter(self.outbox.items()))
+                    del self.outbox[(slot, sid)]
+                else:
+                    slot, sid, payload = "page", again, self.pieces.sent.get(again)
+            if payload is not None:
+                self.set_state(slot, sid, payload)
+
+    def wake_sender(self):
+        if self.threaded:
+            with self.out_ready:
+                self.out_ready.notify()
+            return
+        while (sid := self.pieces.step()) is not None and sid in self.pieces.sent:
+            self.set_state("page", sid, self.pieces.sent[sid])
+
+    # a card's pictures ---------------------------------------------------------------------
+    def picture(self, did, fid):
+        w = self.workers.get(did)
+        return w.picture(fid) if w else None
+
+    def make(self, did, key):
+        if self.threaded:
+            self.making.put((did, key))
+        elif did in self.workers:
+            self.workers[did].make_media(key)
+
+    def maker(self):
+        """The large forms of the cards' pictures, one file at a time and beside everything else."""
+        while True:
+            did, key = self.making.get()
+            w = self.workers.get(did)
+            try:
+                if w:
+                    w.make_media(key)
+            except Exception as e:  # one card's media never stops the next one's
+                log(f"{did}: media of {key}: {type(e).__name__}: {e}")
 
     def send_state(self, slot, sid, payload):
         if not self.threaded:
@@ -298,7 +341,8 @@ class Host:
 
     def set_state(self, slot, sid, payload):
         try:
-            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": payload})
+            out = self.pieces.add(sid, payload) if slot == "page" else payload
+            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": out})
             if slot != "page" or payload.get("off"):
                 self.slot_sent[(slot, sid)] = payload
             else:
@@ -327,7 +371,7 @@ class Host:
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
             self.push_home()
-        elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__"):
+        elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__", "__media__", "__again__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):

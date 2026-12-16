@@ -102,7 +102,8 @@ def full(it, sessions=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)}}
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)},
+                       **({"media": len(c["media"])} if c.get("media") else {})}
     if it.get("answer"):
         a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
         out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
@@ -130,7 +131,18 @@ def shrink(f):
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None):
     """The payload for the page. Trims, in order: summary text, ended items, other summaries, the
-    focused item's feed and records, and last its card's body (the page then sends no answer from it)."""
+    focused item's feed and records, the previews of its card's media, and last its card's body (the page then
+    sends no answer from it)."""
+    if media and media.get("items"):
+        bare = {**media, "items": [{k: v for k, v in m.items() if k not in ("src", "poster")} for m in media["items"]]}
+        for m in (media, bare):
+            payload = build(data, focus_key, ctx, limit - size({"media": m}), extra, status, recent)
+            f = payload["focus"] or {}
+            if not f.get("cut") and not (f.get("card") or {}).get("cut"):
+                return {**payload, "media": m}
+        payload = build(data, focus_key, ctx, limit, extra, status, recent)
+        add_media(payload, bare, limit)
+        return payload
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
@@ -141,7 +153,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     if focus_key in items:
         payload["focus"] = full(items[focus_key], data.get("sessions"))
     if size(payload) <= limit:
-        add_media(payload, media, limit)
         add_details(payload, order, focus_key, recent, limit, data.get("sessions"))
         return payload
     payload["items"] = [summary(it, {k: 80 for k in SHORT}) for it in order]
@@ -175,21 +186,15 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     if f and size(payload) > limit:
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state") if k in f}
         payload["focus"]["cut"] = True
-    add_media(payload, media, limit)
     return payload
 
 
 def add_media(payload, media, limit):
-    """The focused card's media, in order, while it fits; one that does not fit goes as its caption."""
-    if not media or not media.get("items"):
-        return
+    """What a card cut for its length can still name of its media, in order, while it fits."""
     out = []
-    payload["media"] = {"key": media["key"], "items": out}
+    payload["media"] = {**media, "items": out}
     for m in media["items"]:
         out.append(m)
-        if (m.get("src") or m.get("poster")) and size(payload) > limit:
-            out[-1] = {**{k: v for k, v in m.items() if k not in ("src", "poster")},
-                       "why": m.get("why") or "too large to show with this card"}
         if size(payload) > limit:
             out.pop()
             break

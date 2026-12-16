@@ -739,11 +739,7 @@ export const msgOf = (s: { msgs: Record<string, string>; payload: Payload | null
 
 // ---- media ---------------------------------------------------------------------------------
 
-/** The focused item's media: only while the payload's media names that item. */
-export const mediaOf = (p: Payload | null, key: string): MediaItem[] =>
-  p?.media?.key === key ? arr(p.media.items).filter((m) => m && m.kind) : [];
-
-/** Shown only as data: images: the frame's CSP blocks every other source. */
+/** The preview in the entry: a data: image, since the frame's CSP loads nothing from a URL. */
 export const shownImage = (m: MediaItem) => m.kind === "image" && /^data:image\//.test(m.src || "");
 export const posterOf = (m: MediaItem) => (m.kind === "video" && /^data:image\//.test(m.poster || "") ? m.poster! : "");
 
