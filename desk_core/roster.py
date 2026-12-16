@@ -142,7 +142,7 @@ def retire(root, did):
     if not isinstance(o, dict):
         return []
     sids = [s for s in [o.get("session"), *(o.get("old") or [])] if isinstance(s, str) and s]
-    o.update({"session": None, "old": [], "briefed": False, "nudged": None, "fresh": None, "blocked": None, "status": "starting",
+    o.update({"session": None, "old": [], "briefed": False, "nudged": None, "blocked": None, "status": "starting",
               "reason": ""})
     write_json(Path(root) / did / "desk.json", d)
     return sids

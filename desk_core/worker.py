@@ -442,8 +442,6 @@ class Worker:
             self.restore_instructions(params)
         elif method == "orch.retry":
             self.retry_orchestrator(params)
-        elif method == "orch.fresh":
-            self.fresh_orchestrator(params)
         elif method == "plugin.settings.changed":
             self.settings_changed(params)
         elif method == "session.status.changed":
@@ -607,14 +605,6 @@ class Worker:
             return self.push()
         if self.orch.retry():
             log("orchestrator: Retry clicked; creates may start again")
-        self.save()
-        self.push()
-
-    def fresh_orchestrator(self, params):
-        """Fresh orchestrator: the session hands over, then a new one starts with the full brief."""
-        why = not_signed_in(params, "A fresh orchestrator") if params.get("origin") != "dashboard" else self.orch.fresh()
-        if why:
-            self.msg("fresh", why)
         self.save()
         self.push()
 

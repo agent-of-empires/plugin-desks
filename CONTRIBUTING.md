@@ -77,8 +77,8 @@ The desktop project (1440x900) runs the whole flow: the Review desk's page sayin
 and its `review.state` refusing (only the *Build orchestrator* runs), then on the Build
 desk new work typed in the orchestrator's session, Start (a session on a `build/` branch), Approve plan (the answer in
 the session's folder), Open PR with a reply, a "this one" typed to the orchestrator, Merge, then
-the item done with each card's record and its session purged. It also turns Split view on: the pane
-shows the orchestrator and keeps it, and a work session opens in a browser tab. The iPhone project (Chromium with iPhone
+the item done with each card's record and its session purged. It also opens the orchestrator in aoe's
+split pane, which keeps it, and a work session opens in a browser tab. The iPhone project (Chromium with iPhone
 13 emulation) has new work typed with an issue URL, answers Not now with a reply (the
 orchestrator parks it and starts nothing) and reads its update on the item.
 

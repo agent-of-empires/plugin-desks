@@ -388,7 +388,6 @@ export const clampWidth = (w: number, frame: number) => Math.round(Math.min(Math
 
 export interface Pane {
   session: string | null;
-  on?: boolean;
 }
 
 export interface DeskState {
@@ -441,8 +440,7 @@ export interface DeskState {
   layout: ListLayout;
   /** on a phone the list and the card are two views */
   view: "list" | "card";
-  /** aoe's Split view: the session its pane shows, and whether it is on (undefined: an aoe that
-   *  does not say) */
+  /** the session aoe's split pane shows beside the page */
   pane: Pane;
   /** the open card's key while what the maintainer types to the orchestrator is not about it;
    *  "" otherwise, and again once another card is open */
@@ -744,8 +742,6 @@ function step(s: DeskState, a: Action): DeskState {
           const old = a.now - b.at > 15000;
           if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
-          } else if (k === "fresh") {
-            if (said(k) || old || p.orch?.fresh) delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "pause") {
@@ -837,8 +833,6 @@ export function deskStatus(p: Payload | null): DeskStatus {
   const paused = p.ctx?.paused;
   if (o.status === "blocked") return { tone: "err", label: "Stopped", sub: "needs Retry" };
   if (paused) return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
-  if (o.fresh?.state === "handover") return { tone: "busy", label: "Handing over", sub: "to a fresh orchestrator" };
-  if (o.fresh?.state === "starting") return { tone: "busy", label: "Starting", sub: "a fresh orchestrator" };
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };

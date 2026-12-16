@@ -590,26 +590,19 @@ describe("Split view", () => {
     expect(orchButton()).toBeTruthy();
   });
 
-  it("an aoe that does not say whether Split view is on: nothing opens by itself", async () => {
+  it.each([undefined, false, true])("splitView %s: an empty pane stays empty", async (splitView) => {
     const t = await desk();
-    await t.pane(null);
+    await t.pane(null, splitView);
     await t.orch("orch-9");
-    await t.pane(null, false);
     expect(openedBy(t.calls)).toEqual([]);
   });
 
-  it("Split view on and the pane empty: the orchestrator opens once, and a pane the maintainer closed stays closed", async () => {
+  it("a pane the maintainer closed stays closed, also when a new orchestrator comes", async () => {
     const t = await desk();
-    await t.pane(null, true);
-    expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
     await t.pane(t.first, true);
-    await t.pane(null, true); // closed with its X
-    await act(() => t.store.poll());
-    expect(openedBy(t.calls)).toHaveLength(1);
-    // off and on again
-    await t.pane(null, false);
     await t.pane(null, true);
-    expect(openedBy(t.calls)).toHaveLength(2);
+    await t.orch("orch-9");
+    expect(openedBy(t.calls)).toEqual([]);
   });
 
   it("a new orchestrator takes the pane over from the last, across the time there is none", async () => {

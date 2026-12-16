@@ -651,20 +651,13 @@ def instructions_put(w, p):
     return {"ok": True, "version": v["id"] if v else None, **({} if v else {"note": "the same text: nothing changed"})}
 
 
-def handover(w, p):
-    """The orchestrator saved what the next session needs: the desk replaces it when it is quiet."""
-    if not w.orch.handover():
-        raise CommandError("no handover was asked: the maintainer has not asked for a fresh orchestrator")
-    return {"ok": True, "note": "end your turn now; a new session takes over with the full brief"}
-
-
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
     "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),
-    "instructions.put": (instructions_put, 10000), "orch.handover": (handover, 10000),
+    "instructions.put": (instructions_put, 10000),
 }
 
 
