@@ -41,7 +41,7 @@ test("Parked is its own group, folded, and an open card on a parked item stays i
   await expect(frame.getByRole("region", { name: "Needs you" }).locator("[data-key]")).toHaveCount(1);
   await expect(frame.getByRole("region", { name: "In progress" }).locator('[data-key="w30"]')).toHaveCount(0);
   await expect(card(frame).locator("[data-watch]")).toHaveText(
-    "PR #141: open · CI passing · changes requested by jerome, nothing pushed since",
+    "PR #141: open · CI passing · changes requested by robin, nothing pushed since",
   );
   await park.getByRole("button", { name: /Parked/ }).click();
   await expect(park.locator('[data-key="w30"]')).toBeVisible();

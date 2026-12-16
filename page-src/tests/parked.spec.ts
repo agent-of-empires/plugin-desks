@@ -7,8 +7,8 @@ import { card, open } from "./harness";
 const OUT = process.env.DEMO_SHOTS || "";
 const KEYS = ["w31", "w8", "w32", "w30", "w11"];
 const PHONE = { width: 390, height: 844 };
-const NOTHING = "PR #141: open · CI passing · changes requested by jerome, nothing pushed since";
-const PUSHED = "PR #142: open · CI running · pushed since jerome's review";
+const NOTHING = "PR #141: open · CI passing · changes requested by robin, nothing pushed since";
+const PUSHED = "PR #142: open · CI running · pushed since robin's review";
 
 async function shot(page: Page, name: string) {
   if (!OUT) return;
