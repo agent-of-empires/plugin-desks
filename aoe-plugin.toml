@@ -14,6 +14,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   terminal session and to read a stopped session's last pane lines (stall alerts).
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.
+# browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
+#   plugin API 45; an older one has the capability already and leaves links as text to copy).
 capabilities = [
   "runtime.worker",
   "session.read",
@@ -22,6 +24,7 @@ capabilities = [
   "net",
   "fs.read",
   "fs.write",
+  "browser_open",
 ]
 
 [runtime]

@@ -1,6 +1,8 @@
 import { createContext, useContext, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import { LinksCtx, realTarget, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
+import { WebLink } from "./WebLink";
 
 /** Where a body's folds keep their open state: d.s.open, under the card's id. */
 export interface Folds {
@@ -31,15 +33,39 @@ function Fold({ i, dflt, children }: { i: unknown; dflt: boolean; children: Reac
 
 const tone = (t: unknown) => (TONES.includes(String(t)) ? String(t) : "info");
 
+type Node = { value?: string; children?: Node[] };
+const textOf = (n: Node | undefined): string => n?.value ?? (n?.children || []).map(textOf).join("");
+
+/** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
+ *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes. */
+function Anchor({ href, text, children }: { href?: string; text: string; children: ReactNode }) {
+  const open = useContext(LinksCtx);
+  const to = webUrl(href);
+  const real = to && realTarget(text, to);
+  return (
+    <>
+      {to && open ? (
+        <WebLink url={to.href} className="md-link">
+          {children}
+        </WebLink>
+      ) : (
+        <span className="md-link" title={href}>
+          {children}
+        </span>
+      )}
+      {real && <span className="md-real"> ({real})</span>}
+    </>
+  );
+}
+
 // one set for every body, so a fold keeps its element (and focus) across renders
 const COMPONENTS: Components = {
-    // A click on a link would navigate the sandboxed frame, which the dashboard then removes, and
-    // images cannot load: render both inert, keeping the target visible as a tooltip.
-  a: ({ href, children }) => (
-      <span className="md-link" title={href}>
+  a: ({ href, node, children }) => (
+      <Anchor href={href} text={textOf(node as Node)}>
         {children}
-      </span>
+      </Anchor>
     ),
+  // images cannot load: their text, with the address as the tooltip
   img: ({ alt, src }) => <span title={typeof src === "string" ? src : undefined}>[{alt || "image"}]</span>,
   table: ({ children }) => (
       <div className="md-table">

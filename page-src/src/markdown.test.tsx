@@ -2,6 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { Markdown, type Folds } from "./components/Markdown";
+import { LinksCtx } from "./links";
 import { hasFolds } from "./sanitize";
 
 const html = (text: string) => render(<Markdown text={text} />).container.querySelector(".draft-md")!;
@@ -91,6 +92,32 @@ describe("the body sanitizer", () => {
     expect(root.querySelector("details")?.hasAttribute("open")).toBe(false);
     expect(root.textContent).toContain("☑ done");
     expect(root.textContent).toContain("☐ not yet");
+  });
+
+  it("web links become real ones where the dashboard can open them; every other stays text", () => {
+    const opened: string[] = [];
+    const open = async (u: string) => !!opened.push(u) && !u.includes("refused");
+    const text = "[fix](https://example.com/1) [mail](mailto:a@example.com) [path](/x) <https://example.com/2> [github.com](https://evil.example/)";
+    const { container } = render(
+      <LinksCtx value={open}>
+        <Markdown text={text} />
+      </LinksCtx>,
+    );
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((a) => [a.getAttribute("href"), a.title])).toEqual(
+      ["https://example.com/1", "https://example.com/2", "https://evil.example/"].map((u) => [u, u]),
+    );
+    expect([...container.querySelectorAll("span.md-link")].map((x) => x.getAttribute("title"))).toEqual(["mailto:a@example.com", "/x"]);
+    expect(container.textContent).toContain("github.com (evil.example)");
+    for (const go of [
+      () => fireEvent.click(links[0]),
+      () => fireEvent.click(links[0], { ctrlKey: true }),
+      () => fireEvent.click(links[0], { metaKey: true }),
+      () => fireEvent(links[0], new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })),
+    ])
+      expect(go(), "the frame itself never follows it").toBe(false);
+    fireEvent(links[0], new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
+    expect(opened).toEqual(Array(4).fill("https://example.com/1"));
   });
 
   it("a fold keeps its open state in the store, its markup's open as the default", () => {

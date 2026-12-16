@@ -314,6 +314,15 @@ they asked for. Only with under 2 KB left do the rows' texts and the open item's
 never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
 memory. A page keeps up to 48 MB of pictures for its visit.
 
+**Links.** The page's frame can open no window, and a link that navigates it makes the dashboard remove it.
+So a click on a web link in a body, a context line, a feed line or the instructions, and on an item's link (Enter, a middle click and
+a Cmd or Ctrl click too), asks the dashboard to open it in a new tab: the bridge's `openUrl {url}`, with the
+capability `browser_open`. An aoe from before plugin API 45 does not have it; the page finds out
+with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
+are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
+can quote strangers: when a link's text is or holds another address than the one it opens, or the address is written to be misread (a
+user name before the host, letters of another script in it), the real one shows beside it (`page-src/src/links.ts`).
+
 **Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
 A work session opens with `newTab: true` from a card, and in place on a phone. The host's

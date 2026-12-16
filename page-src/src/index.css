@@ -216,6 +216,12 @@ label:has(> input[type="checkbox"]),
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* where a link goes, when its text names another address */
+.draft-md .md-real {
+  color: var(--color-text-secondary);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
 /* Nothing in a body can stack above the card's controls (Markdown.tsx allows no style or class). */
 .draft-md {
   position: relative;

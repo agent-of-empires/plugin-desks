@@ -43,7 +43,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(len(caps), len(set(caps)))
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
-                                     "fs.read", "fs.write"})
+                                     "fs.read", "fs.write", "browser_open"})
 
     def test_nothing_needs_api_above_43(self):
         # split_view needs 43, sidebar placement 41. Still unused above 35: 36

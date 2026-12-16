@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
 // and 44px phone tap targets.
@@ -185,17 +186,13 @@ export function ShortLink({
   const label = shown || linkLabel(url, repo);
   return (
     <span className={clsx("inline-flex items-center gap-0.5 align-middle", className)}>
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        draggable={false}
-        title={`Open ${url}`}
+      <WebLink
+        url={url}
         data-pr-link
         className="rounded-sm font-mono text-xs text-text-secondary underline-offset-2 select-text hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500"
       >
         {label}
-      </a>
+      </WebLink>
       <CopyLink url={url} />
     </span>
   );
