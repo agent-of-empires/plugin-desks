@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Frame, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -413,6 +413,8 @@ export interface DeskState {
   off: DeskOffBody | null;
   /** Manage desks, in place of a payload */
   manage: ManageBody | null;
+  /** each draft as it was first shown: what the maintainer read, also when its session writes another */
+  read: Record<number, DraftBody>;
   /** the desk's payload */
   payload: Payload | null;
   ctx: import("./types").Context;
@@ -464,6 +466,7 @@ export const initialState: DeskState = {
   kept: {},
   off: null,
   manage: null,
+  read: {},
   payload: null,
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
@@ -537,6 +540,7 @@ export type Action =
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: "desk" | "instructions" }
   | { type: "draft"; key: string; text: string }
+  | { type: "reread"; n: number }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
@@ -644,7 +648,11 @@ function show(s: DeskState, body: unknown, now: number): DeskState {
     // a click here is answered when its token comes back, or by a refusal
     const b = s.busy[MANAGE];
     const done = b && (manage.msgAt !== s.manage?.msgAt || now - b.at > 15000);
-    return { ...s, manage, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, MANAGE) : s.busy };
+    const x = manage.design;
+    const had = x && s.read[x.n];
+    // one that the maintainer asked for takes the old one's place, and so does the whole of one that came cut
+    const read = x && (!had || had.asked !== x.asked || (had.rev === x.rev && had.cut)) ? { ...s.read, [x.n]: x } : s.read;
+    return { ...s, manage, read, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, MANAGE) : s.busy };
   }
   if (off) {
     // a Turn on or Turn off is answered by the desk's new state or a refusal
@@ -682,6 +690,10 @@ function step(s: DeskState, a: Action): DeskState {
       const at = placeIn(q, s.desk, selOf(s).key);
       const to = at < 0 ? undefined : q[at + a.by];
       return to ? openCard(s, to.desk, to.key, s.fromAll) : s;
+    }
+    case "reread": {
+      const x = s.manage?.design;
+      return x?.n === a.n ? { ...s, read: { ...s.read, [a.n]: x } } : s;
     }
     case "sent":
       return { ...s, sent: a.sent };

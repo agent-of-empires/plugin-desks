@@ -5,6 +5,12 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 
+def setup_parts(setup):
+    """(the interview's questions, what the instructions must hold): the brief and the page's draft split it here."""
+    q, _, holds = setup.partition("\n---\n")
+    return q.strip(), holds.strip()
+
+
 @dataclass
 class File:
     name: str  # the session writes <name>.json (and may write <name>.md) next to its brief

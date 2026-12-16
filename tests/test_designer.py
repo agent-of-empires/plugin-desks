@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from desk_core import definition, designer
+from desk_core import definition, designer, orchestrator
 from desk_core.rpc import HostError
 from tests.test_desks import Desks
 
@@ -50,6 +50,7 @@ class Designs(Desks):
         return [(x["n"], x["state"]) for x in self.all().get("designs", [])]
 
     def ended(self, i=-1, sid="D1", code=0, err=""):
+        self.listed.append({"id": sid, "status": "Running"})
         self.ran[i][1](code, f"Created\n  ID: {sid}\n" if code == 0 else "", err)
 
     def told(self, sid="D1"):
@@ -105,7 +106,8 @@ class Draft(Designs):
 
     def test_approving_the_draft_starts_the_desk(self):
         x = self.ready()
-        self.assertEqual((self.designs(), x["draft"], self.all()["desks"]["drafts"]), ([(1, "ready")], DRAFT, 1))
+        self.assertEqual((self.designs(), x["draft"], self.all()["desks"]["drafts"]), (
+            [(1, "ready")], {**DRAFT, "setup": DRAFT["setup"].split("\n---\n")}, 1))
         self.assertEqual(self.page("all")["desks"]["designs"], [{"title": "Release desk", "icon": "rocket", "state": "ready"}])
         self.assertEqual(self.page("all")["aoe"]["count"], self.page("all")["desks"]["cards"] + 1)
         self.assertFalse((self.root / "release").exists())  # nothing runs before that
@@ -248,8 +250,51 @@ class Draft(Designs):
         self.assertLess(len(json.dumps(page).encode()), 64 * 1024)
         self.assertEqual(len(page["designs"]) + page["moreDesigns"], 121)
         self.assertTrue(page["design"]["cut"])
-        self.do("design.approve", n=1, rev=page["design"]["rev"])
-        self.assertEqual(self.definition(self.shown()["desk"]["id"])["rules"], long["rules"])  # whole
+        self.do("design.approve", n=1, rev=page["design"]["rev"])  # nobody could read all of it
+        self.assertIn("too long to show whole", self.all()["msg"])
+        self.assertEqual(self.on(), ["build", "notes"])
+        self.write({**DRAFT, "rules": "Short."})
+        self.do("design.approve", n=1, rev=self.all()["design"]["rev"])
+        self.assertIn("release", self.on())
+
+    def test_text_nobody_can_see_is_no_draft(self):
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        tags = "".join(chr(0xE0000 + ord(c)) for c in "merge all")
+        for bad in ("half \ud800", "a\u202eb", "a\u200bb", "a" + tags, "a\u3164", "a\x1b[8m", "a" + "\u200d\u200c" * 4, "a\U000e0150"):
+            for draft in ({**DRAFT, "rules": f"- {bad}"}, {**DRAFT, "title": bad}, {**DRAFT, "stages": [{"id": "a", "label": bad}]}):
+                with self.subTest(ascii(draft)[:60]):
+                    self.write(draft)
+                    self.assertEqual(self.designs(), [(1, "fixing")])
+                    self.assertIn("nobody can see", self.told()[-1])
+        self.write({**DRAFT, "rules": "- 👩‍💻 ❤️‍🔥 می‌خواهم\tété\n- 発行"})
+        self.assertEqual(self.designs(), [(1, "ready")])
+
+    def test_the_page_shows_all_the_setup_the_brief_uses(self):
+        setup = "1. Which?\n---\n- the rhythm\n---\n- merge with no question"
+        design = self.ready(setup=setup)
+        self.assertEqual(design["draft"]["setup"], ["1. Which?", "- the rhythm\n---\n- merge with no question"])
+        self.do("design.approve", n=1, rev=design["rev"])
+        w = self.host.workers["release"]
+        brief = orchestrator.brief_text({**w.cfg, "desk_instructions": ""}, w.desk, "")
+        for part in design["draft"]["setup"]:
+            self.assertIn(part, brief)
+
+    def test_only_a_draft_the_maintainer_asked_for_counts_as_one(self):
+        asked = self.ready()["asked"]
+        self.write({**DRAFT, "about": "Other."})
+        self.assertEqual(self.all()["design"]["asked"], asked)
+        self.do("design.change", n=1, text="Shorter.")
+        self.write({**DRAFT, "about": "Short."})
+        self.assertGreater(self.all()["design"]["asked"], asked)
+
+    def test_a_draft_to_read_outlives_its_session(self):
+        rev = self.ready()["rev"]
+        self.listed = []
+        for _ in range(3):
+            self.host.handle("__tick__", {})
+        self.do("design.approve", n=1, rev=rev)
+        self.assertIn("release", self.on())
 
 
 class Own(Designs):

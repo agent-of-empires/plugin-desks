@@ -708,6 +708,8 @@ describe("the page's tabs", () => {
   const two: DeskRow[] = [{ id: "build", title: "Build desk", icon: "hammer", need: 3 }, { id: "docs", title: "Docs desk", state: "stopped" }];
 
   it("All with what waits, a desk each with its count and mark, and Manage desks", () => {
+    const paused: DeskRow = { id: "x", title: "Review desk", state: "paused", need: 3 };
+    expect(tabsOf(on("docs", list([...two, paused]))).tabs[3].label).toBe("Review desk, 3 need you, Paused");
     expect(headerTabs(on("docs", list(two)))).toEqual({
       selected: "docs",
       tabs: [

@@ -9,6 +9,7 @@ Reading never writes: a file that is no definition is refused in words (Bad) and
 import json
 import re
 import string
+import unicodedata
 from pathlib import Path
 
 from .desk import SHARED, Desk, File, Role
@@ -22,6 +23,9 @@ ICON = re.compile(r"(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*")
 FILE = re.compile(r"[a-z][a-z0-9-]{0,20}")
 URL = re.compile(r"https://[^\s]{1,190}")
 LINE = re.compile(r"(?![\s-])[^\x00-\x1f\x7f]*(?<!\s)")  # no leading "-": aoe add would read a flag
+# white space and marks that draw nothing (the page's BLANK in sanitize.ts, and what Unicode says to ignore), and a run of joiners
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\ufe00-\ufe0d\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]"
+                   "|[\u200c\u200d\ufe0e\ufe0f]{3}")
 LABEL_MAX, ABOUT_MAX = 40, 200
 STAGES_MAX, FILES_MAX = 12, 8
 BRIEF_MAX, RULES_MAX, SETUP_MAX = 8000, 12000, 8000
@@ -170,6 +174,17 @@ def text(what, v, most):
         raise Bad(f'"{what}" is {shown(v)}, not a text')
     if len(v) > most:
         raise Bad(f'"{what}" has {len(v)} characters, more than {most}')
+    at = unseen(v)
+    if at is not None:
+        raise Bad(f'"{what}" has the character U+{ord(v[at]):04X} at {at}, which nobody can see or which turns the text around it; leave it out')
+
+
+def unseen(v):
+    """Where a text first holds something its reader can't see, or that turns its direction; None: nowhere. The
+    joiners that emoji and some scripts need are fine, one or two at a time."""
+    m = BLANK.search(v)
+    return m.start() if m else next((i for i, c in enumerate(v) if c not in "\n\t\u200c\u200d"
+                                     and unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")), None)
 
 
 def line(what, v, most):

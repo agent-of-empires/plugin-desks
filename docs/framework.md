@@ -34,7 +34,9 @@ files written in its place meanwhile are set aside as `removed/<id>-<date>-<time
 (`design.start {desk, note}`) starts a session of its own, which reads a brief with both starters as examples and writes `draft.json` in its artifact
 folder. The Host reads it at every tick and when the session goes Idle, makes the definition (the id from the title, prefix `desk`)
 and checks it as it would read it from disk; a draft that can't be one goes back to the session with the reason. `design.approve {n, rev}`
-writes the definition of the draft the page showed: `rev` is its digest, so a file that changed since is refused. `design.change`,
+writes the definition of the draft the page showed: `rev` is its digest, so a file that changed since is refused, and so is a draft cut to
+fit the page. The page keeps the draft it first showed and says when the session wrote another. A draft with characters nobody can see, or that
+turn the text's direction, is no definition. `design.change`,
 `design.redo`, `design.drop` and `design.show` are the other clicks. An edit keeps the id, the item keys and the store; the running Worker goes
 on by the new definition and its orchestrator gets an urgent `desk_changed` event to read its brief again. `designs.json` keeps the designs across a restart.
 

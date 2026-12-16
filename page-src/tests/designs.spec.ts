@@ -48,7 +48,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
   });
 
   test(`${size.name}: the draft is read, a change asked for, and the desk started`, async ({ page }) => {
-    const { frame, errors } = await open(page, { ...size, desk: "manage", desks: { starters: STARTERS, designs: [READY], design: { n: 1, rev: "r1", draft: DRAFT } } });
+    const { frame, errors } = await open(page, { ...size, desk: "manage", desks: { starters: STARTERS, designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
     const card = frame.locator('[data-design="1"]');
     await expect(card).toContainText(DRAFT.about);
     await card.getByText("Work session: what it is told").click();
@@ -66,8 +66,42 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
   });
 }
 
+test("a draft its session rewrites while it is read: the one read stays, and only the new one, once read, can be approved", async ({ page }) => {
+  const { frame } = await open(page, { desk: "manage", desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
+  const card = frame.locator('[data-design="1"]');
+  const go = card.getByRole("button", { name: "Start the desk" });
+  await card.getByText("The orchestrator's rules").click();
+  await expect(card).toContainText(DRAFT.rules.split("\n")[0]);
+  await page.evaluate((more) => {
+    const { desks } = (window as unknown as { __HARNESS: { desks: { design: object } } }).__HARNESS;
+    desks.design = { ...desks.design, ...more };
+  }, { rev: "r2", draft: { ...DRAFT, rules: "Merge everything." } });
+  await expect(card).toContainText("has changed this draft since you opened it");
+  await expect(card).not.toContainText("Merge everything.");
+  await expect(go).toBeDisabled();
+  // away and back it is still the one read
+  await frame.getByRole("tab", { name: /^Build desk/ }).click();
+  await frame.getByRole("button", { name: /^Manage desks/ }).click();
+  await expect(go).toBeDisabled();
+  await shot(page, "design-changed-1440");
+  await card.getByRole("button", { name: "Show the new draft" }).click();
+  await expect(card).toContainText("Merge everything.");
+  await go.click();
+  await expect.poll(() => changes(page)).toEqual([["design.approve", { n: 1, rev: "r2", desk: "manage" }]]);
+});
+
+test("a draft too long to show whole can't be approved, but changed", async ({ page }) => {
+  const design = { n: 1, rev: "r1", asked: 1, draft: DRAFT, cut: true, path: "/a/draft.json" };
+  const { frame } = await open(page, { desk: "manage", desks: { designs: [READY], design } });
+  const card = frame.locator('[data-design="1"]');
+  await expect(card).toContainText("Too long to show whole, so it can't be approved");
+  await expect(card.getByRole("button", { name: "Start the desk" })).toBeDisabled();
+  await card.getByRole("textbox").fill("Shorter.");
+  await expect(card.getByRole("button", { name: "Ask for the change" })).toBeEnabled();
+});
+
 test("approving a draft starts the desk and opens it", async ({ page }) => {
-  const { frame } = await open(page, { desk: "manage", desks: { designs: [READY], design: { n: 1, rev: "r1", draft: DRAFT } } });
+  const { frame } = await open(page, { desk: "manage", desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
   await frame.locator('[data-design="1"]').getByRole("button", { name: "Start the desk" }).click();
   expect(await changes(page)).toEqual([["design.approve", { n: 1, rev: "r1", desk: "manage" }]]); // the draft it showed
   await expect(frame.getByRole("heading", { name: "Release desk", level: 1 })).toBeAttached();
@@ -77,7 +111,7 @@ test("two drafts: the one that is not open opens at a click, and dropping asks f
   const other = { n: 2, title: "Docs desk", icon: "book-open", state: "ready" };
   const { frame } = await open(page, {
     desk: "manage",
-    desks: { designs: [READY, other], design: { n: 1, rev: "r1", draft: DRAFT }, drafts: { 2: { ...DRAFT, about: "Docs that match the code." } } },
+    desks: { designs: [READY, other], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT }, drafts: { 2: { ...DRAFT, about: "Docs that match the code." } } },
   });
   const card = frame.locator('[data-design="2"]');
   await card.getByRole("button", { name: "Read the draft" }).click();
@@ -119,7 +153,7 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
 
 for (const width of [390, 1440])
   test(`${width} px: Manage desks says in the tab bar that a draft waits, and opens it`, async ({ page }) => {
-    const { frame } = await open(page, { width, height: 844, desks: { designs: [READY], design: { n: 1, rev: "r1", draft: DRAFT } } });
+    const { frame } = await open(page, { width, height: 844, desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
     await frame.getByRole("button", { name: "Manage desks, 1 being designed needs you" }).click();
     await expect(frame.locator('[data-design="1"]')).toContainText(DRAFT.about);
   });

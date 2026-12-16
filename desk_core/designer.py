@@ -12,7 +12,7 @@ import unicodedata
 
 from . import definition, folder, state
 from .config import ORCH_SETTINGS, Config, aoe_app_dir, aoe_bin, aoe_profile, orch_settings
-from .desk import SHARED
+from .desk import SHARED, setup_parts
 from .fields import shown
 from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip
 from .rpc import HostError, log
@@ -104,6 +104,8 @@ class Designer:
         self.designs, self.next, self.titles = [], 1, 1
         self.open = None  # the design whose draft the page shows in full
         self.half = {}  # design number -> the draft file that did not parse at the last read
+        self.went = {}  # design number -> why its session looked gone at the last tick
+        self.whole = {}  # design number -> (the rev the page was last sent, whether all of it was)
         self.aoe_dir = aoe_app_dir()
 
     # the store ---------------------------------------------------------------------------------
@@ -181,6 +183,8 @@ class Designer:
             raise No("There is no draft to approve now.")
         if rev != x["rev"]:
             raise No("The draft changed since you opened it: read it again.")
+        if self.whole.get(n) == (rev, False):
+            raise No("The draft is too long to show whole here, and you approve what you read. Ask the designer for a shorter one.")
         try:
             did, data = self.made(x, x["draft"])
         except definition.Bad as e:
@@ -409,17 +413,21 @@ class Designer:
         return {**({"designs": rows} if rows else {}), **({"moreDesigns": more} if more else {})}
 
     def full(self, limit):
-        """The open design's draft, its longest texts cut until it fits."""
+        """The open design's draft, its longest texts cut until it fits. `asked` grows with each draft the maintainer
+        asks for: a draft that changed with no such click is new to them."""
         ready = [x for x in self.designs if x["state"] == "ready" and x.get("draft")]
         x = next((x for x in ready if x["n"] == self.open), ready[-1] if ready else None)
         if not x:
             return {}
-        out = {"n": x["n"], "rev": x["rev"], "draft": json.loads(json.dumps(x["draft"]))}
+        out = {"n": x["n"], "rev": x["rev"], "asked": x["try"] + len(x["notes"]), "draft": json.loads(json.dumps(x["draft"]))}
+        out["draft"]["setup"] = list(setup_parts(x["draft"]["setup"]))
         while state.size(out) > limit:
             d = out["draft"]
-            at, k = max([(d, "rules"), (d, "setup"), *((r, "brief") for r in d["roles"])], key=lambda p: len(p[0][p[1]]))
+            at, k = max([(d, "rules"), (d["setup"], 0), (d["setup"], 1), *((r, "brief") for r in d["roles"])], key=lambda p: len(p[0][p[1]]))
             at[k] = at[k][:len(at[k]) * 3 // 4]
             out.update({"cut": True, "path": str(self.aoe_dir / "artifacts" / x["session"] / "draft.json")})
+        rev, whole = self.whole.get(x["n"], (None, False))
+        self.whole[x["n"]] = (x["rev"], "cut" not in out or rev == x["rev"] and whole)
         return {"design": out}
 
 

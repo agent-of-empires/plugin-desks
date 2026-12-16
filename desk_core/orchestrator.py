@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import changes
 from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, PLUGIN_ID, aoe_bin, cap_where
+from .desk import setup_parts
 from .times import iso, ts
 from .rpc import HostError, log
 
@@ -231,8 +232,8 @@ def brief_text(cfg, desk, memory):
     if desk.own:
         shell += f'Every {desk.prefix}.* command takes "desk": "{desk.id}", also where a line below leaves it out. '
     if not cfg["desk_instructions"].strip():
-        q, _, holds = desk.setup.partition("\n---\n")
-        setup = SETUP.replace("{questions}", q.strip()).replace("{holds}", holds.strip())
+        q, holds = setup_parts(desk.setup)
+        setup = SETUP.replace("{questions}", q).replace("{holds}", holds)
         return (f"{who}\n\n{shell}\n\n{fill(setup, cfg, desk)}\n\n"
                 f"Memory from your previous session:\n{memory or '(none)'}\n")
     return (

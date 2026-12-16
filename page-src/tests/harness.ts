@@ -84,7 +84,7 @@ export const DRAFT: DeskDraft = {
     { name: "review", brief: "Read the notes against the merged PRs and say what is missing in review.json.", branch: "", files: [{ name: "review", urgent: true }] },
   ],
   rules: "- One item is one release, keyed by its version.\n- The notes come to the maintainer on a card before anything is tagged.\n- A failed build on the release branch is a card at once.",
-  setup: "1. Which repositories does the desk release? acme/widgets and acme/docs were named.\n2. How often, and on which day?\n3. Who tags, you or the session?\n---\n- the repositories and their release branches\n- the rhythm\n- who tags",
+  setup: ["1. Which repositories does the desk release? acme/widgets and acme/docs were named.\n2. How often, and on which day?\n3. Who tags, you or the session?", "- the repositories and their release branches\n- the rhythm\n- who tags"],
 };
 
 export async function open(page: Page, o: Opts = {}) {

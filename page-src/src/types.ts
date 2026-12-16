@@ -494,7 +494,18 @@ export interface DeskDraft {
   stages: { id: string; label: string }[];
   roles: { name: string; brief: string; branch: string; files: { name: string; urgent: boolean }[] }[];
   rules: string;
-  setup: string;
+  /** what it asks first, and what its instructions hold after that */
+  setup: [string, string];
+}
+
+/** A draft to approve. `asked` grows with each draft the maintainer asked for. */
+export interface DraftBody {
+  n: number;
+  rev: string;
+  asked: number;
+  draft: DeskDraft;
+  cut?: boolean;
+  path?: string;
 }
 
 /** Manage desks, where they are chosen, added and removed; also what there is with no desk. */
@@ -513,7 +524,7 @@ export interface ManageBody {
   /** desks the designer drafts, or a change to one (`desk`), in the order they were asked for */
   designs?: Design[];
   /** one of them in full: its draft */
-  design?: { n: number; rev: string; draft: DeskDraft; cut?: boolean; path?: string };
+  design?: DraftBody;
   /** how many more there are than fit */
   moreDesigns?: number;
   /** nothing can be chosen yet, and why */

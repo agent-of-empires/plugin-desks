@@ -81,7 +81,7 @@ function changeDesks(method, q) {
     if (method === "design.start") {
       const m = d.meta.find((y) => y.id === q.desk);
       d.designs = [...designs, { n: designs.length + 1, title: m.title, icon: m.icon, desk: m.id, state: "starting" }];
-    } else if (method === "design.show") d.design = { n: q.n, rev: "r2", draft: d.drafts[q.n] };
+    } else if (method === "design.show") d.design = { n: q.n, rev: "r2", asked: 1, draft: d.drafts[q.n] };
     else if (method === "design.change" || method === "design.redo") x.state = "working";
     else {
       d.designs = designs.filter((y) => y !== x);

@@ -9,7 +9,7 @@ import type { ManageBody, Design, DeskDraft } from "../types";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
 import { DeskIcon } from "./Tabs";
-import { Button, Chip, FIELD, Fold, Note } from "./ui";
+import { Button, Chip, FIELD, Fold, Msg, Note } from "./ui";
 
 const LINE = clsx(FIELD, "h-9 min-h-0! tap:h-11");
 export function NewDesk({ d }: { d: Desk }) {
@@ -142,7 +142,7 @@ function Draft({ d, n, draft }: { d: Desk; n: number; draft: DeskDraft }) {
     open: !!d.s.open[`design:${n}:${id}`],
     onToggle: (open: boolean) => d.dispatch({ type: "toggle", key: `design:${n}:${id}`, open }),
   });
-  const [ask, rest] = draft.setup.split("\n---\n");
+  const [ask, rest] = draft.setup;
   return (
     <div data-draft className="grid gap-3">
       <p className="m-0 text-text-primary">{draft.about}</p>
@@ -181,7 +181,9 @@ function Draft({ d, n, draft }: { d: Desk; n: number; draft: DeskDraft }) {
 function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
   const [sure, setSure] = useState<"redo" | "drop" | null>(null);
   const [word, tone] = SAYS[x.state] || ["", "none"];
-  const full = all.design?.n === x.n ? all.design : null;
+  const now = all.design?.n === x.n ? all.design : null;
+  const full = now && (d.s.read[x.n] || now);
+  const changed = !!now && full?.rev !== now.rev;
   const key = `change:${x.n}`;
   const note = typed(d, key).trim();
   const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE];
@@ -209,7 +211,20 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
         (full ? (
           <>
             <Draft d={d} n={x.n} draft={full.draft} />
-            {full.cut && <Note className="text-xs wrap-anywhere">Cut to fit the page. All of it is in {full.path}.</Note>}
+            {changed ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Msg>The designer has changed this draft since you opened it. Read it again before you approve it.</Msg>
+                <Button small onClick={() => d.dispatch({ type: "reread", n: x.n })}>
+                  Show the new draft
+                </Button>
+              </div>
+            ) : (
+              full.cut && (
+                <Note className="wrap-anywhere">
+                  Too long to show whole, so it can't be approved: ask for a shorter one. All of it is in {full.path}.
+                </Note>
+              )
+            )}
             <textarea
               value={typed(d, key)}
               rows={2}
@@ -248,7 +263,7 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
         <div className="flex flex-wrap gap-2">
           {full && x.state === "ready" && (
             <>
-              <Button main={!note} disabled={inert || !!note} pending={busy("design.approve")} onClick={() => void act("design.approve", { rev: full.rev })}>
+              <Button main={!note} disabled={inert || !!note || changed || !!full.cut} pending={busy("design.approve")} onClick={() => void act("design.approve", { rev: full.rev })}>
                 {x.desk ? "Change the desk" : "Start the desk"}
               </Button>
               <Button
