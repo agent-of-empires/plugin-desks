@@ -38,6 +38,11 @@ REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
+# and for what is in progress on them: bytes in all, and the characters of a title and of a note, the fullest first.
+# The last one is always sent; a longer one only when no desk's body has to make way for it.
+PROGRESS = ((10 * 1024, 120, 140), (6 * 1024, 90, 70), (3 * 1024, 60, 0))
+PROGRESS_ROWS = 8  # of a desk, at most
+DONE_SHOWN = 3  # titles of what a desk finished today
 STUCK = ("stopped", "waits", "setup", "held")  # what a desk itself needs the maintainer for
 PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
@@ -105,6 +110,7 @@ class Host:
         self.built = {}  # desk id -> (its Worker, its part of the page as last built, that packed once it was)
         self.list_from = 0  # the first desk in the page's part of the list
         self.front_sent = None
+        self.progress_seen = None  # what is in progress at its fullest, whichever was sent
         self.page_last = None  # the last payload given to the sender, and how many there were
         self.page_rev = 0
         self.slot_sent = {}
@@ -754,6 +760,56 @@ class Host:
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
+    def progress(self, room, title, note):
+        """What is in progress on each desk of the list, and what it finished today, for the boxes on the overview:
+        every desk's first item, then what is done, then each one's next item, while they fit."""
+        dids = [r["id"] for r in self.front_sent["desks"]["rows"] if r["id"] in self.workers]
+        lines = {did: self.workers[did].progress() for did in dids}
+        out = {}
+
+        def put(did, what, v):
+            nonlocal room
+            room -= state.size({did: {what: v}}) + 2
+            if room < 0:
+                return False
+            box = out.setdefault(did, {})
+            if what == "rows":
+                box.setdefault("rows", []).append(v)
+            else:
+                box[what] = v
+            return True
+
+        def row(r):
+            r = {**r, "title": slots.at_word(r["title"], title), "stage": state.clip(r["stage"], 40),
+                 "note": note and slots.at_word(r["note"], note)}
+            return {k: v for k, v in r.items() if v}
+
+        for n in range(PROGRESS_ROWS):
+            for did in dids:
+                if n < len(lines[did][0]) and not put(did, "rows", row(lines[did][0][n])):
+                    return out
+            for did in dids if n == 0 else ():
+                done = lines[did][1]
+                if done and not put(did, "done", {"n": len(done), "titles": [slots.at_word(t, 60) for t in done[:DONE_SHOWN]]}):
+                    return out
+        return out
+
+    def fitted(self, viewed, room):
+        """The progress and the desks' bodies in one entry: the fullest progress that costs no desk any of its body."""
+        *longer, least = (self.progress(*p) for p in PROGRESS)
+        bodies = self.bodies(viewed, room - state.size(least))
+        if any(self.pieces.reserve(did) for did in viewed):
+            return least, bodies
+        largest = max((state.size(had[1]) for had in self.built.values()), default=0)
+        for progress in longer:
+            left = room - state.size(progress)
+            if largest > left - 100:
+                continue
+            same = self.bodies(viewed, left)
+            if same.keys() == bodies.keys() and same.get(MANAGE) == bodies.get(MANAGE):
+                return progress, same
+        return least, bodies
+
     def manage_body(self, limit):
         """Manage desks: the ones to add, what removing each listed one would leave (its open cards
         and its sessions), and the ones removed before, the last ones as far as they fit."""
@@ -783,7 +839,7 @@ class Host:
             return
         self.built.pop(did, None)
         viewed = self.viewed()  # none: the pages are on the overview, from where any desk opens at once
-        if not viewed or did in viewed or self.front() != self.front_sent:
+        if not viewed or did in viewed or self.front() != self.front_sent or self.progress(*PROGRESS[0]) != self.progress_seen:
             self.push_page()
         self.push_home()
 
@@ -826,9 +882,11 @@ class Host:
 
     def push_page(self):
         self.front_sent = self.front()
+        self.progress_seen = self.progress(*PROGRESS[0])
         viewed = self.viewed()
         frame = {"v": 1, **self.front_sent, "viewed": viewed, "acks": dict(self.acks)}
-        payload = {**frame, "bodies": self.bodies(viewed, state.LIMIT - state.MARGIN - state.size(frame))}
+        progress, bodies = self.fitted(viewed, state.LIMIT - state.MARGIN - state.size(frame) - 20)
+        payload = {**frame, "progress": progress, "bodies": bodies}
         if payload != self.page_last:
             self.page_last = payload
             self.page_rev += 1

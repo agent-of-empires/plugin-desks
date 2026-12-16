@@ -26,8 +26,25 @@ function useMedia(q: string) {
 }
 
 export const isPhone = () => !!media(PHONE)?.matches;
+/** Neither of the two: the list beside the card. */
+export const isWide = () => !isPhone() && !media(STACK)?.matches;
+/** Calls back when the frame turns wide or no longer is; returns the stop function. */
+export function watchWide(cb: (wide: boolean) => void) {
+  const all = [media(PHONE), media(STACK)];
+  const tell = () => cb(isWide());
+  for (const m of all) m?.addEventListener("change", tell);
+  return () => {
+    for (const m of all) m?.removeEventListener("change", tell);
+  };
+}
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** How many columns of desks fit beside what waits. */
+export function useColumns() {
+  const two = useMedia("(width >= 1000px)");
+  const three = useMedia("(width >= 1680px)");
+  return three ? 3 : two ? 2 : 1;
+}
 /** A frame with no room for Manage desks beside the tabs. */
 export const useNarrow = () => useMedia("(width < 640px)");
 /** The system asks for less motion: a video shows its still frame until it is played. */

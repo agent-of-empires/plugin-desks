@@ -149,7 +149,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await ended.getByRole("button", { name: /Done/ }).first().click();
   await expect(ended).toContainText("Fix #7");
   await frame.getByRole("tab", { name: /^All desks/ }).click();
-  await expect(frame.getByRole("main", { name: "All desks" })).toContainText("Nothing needs you");
+  await expect(frame.getByRole("navigation", { name: "What waits" })).toContainText("Nothing needs you");
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
 });

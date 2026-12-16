@@ -384,6 +384,23 @@ export interface WaitingCard {
   ask?: string;
 }
 
+/** An item in progress, in a line of its desk's box on the overview. */
+export interface ProgressRow {
+  key: string;
+  title: string;
+  /** the stage's label */
+  stage?: string;
+  note?: string;
+  /** a session of it works */
+  live?: boolean;
+}
+
+/** A desk's box: its items in progress, as many as fit (`way` of its row has them all), and what it finished today. */
+export interface DeskProgress {
+  rows?: ProgressRow[];
+  done?: { n: number; titles: string[] };
+}
+
 /** A tab, as aoe's header takes it (the `header.tabs` request). */
 export interface Tab {
   id: string;
@@ -403,6 +420,8 @@ export interface Frame {
   desks?: DeskList;
   /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
   waiting?: WaitingCard[];
+  /** what is in progress on the desks of the list */
+  progress?: Record<string, DeskProgress>;
   /** the desks the open pages show, the last one opened first */
   viewed?: string[];
   /** the token of a page's click, and the desk it led to */

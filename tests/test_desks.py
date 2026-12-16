@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +21,7 @@ from desk_core.errors import CommandError
 from desk_core.host import Host
 from desk_core.rpc import HostError, Transport
 from desk_core.state import compact
+from desk_core.times import iso
 from desks.build import DESK
 from desks.review import DESK as REVIEW
 from tests.helpers import REPO, FakeGh, page_of
@@ -650,6 +652,72 @@ class OnePage(Desks):
         for i, (st, stage) in enumerate([("active", "Waiting"), ("active", "queued"), ("active", "build"), ("answered", "waiting")]):
             w.store.items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": st, "stage": stage}
         self.assertEqual([it["key"] for it in w.under_way()], ["w2", "w3"])
+
+    def under_way(self, did, n, **more):
+        items = self.host.workers[did].store.items
+        for i in range(n):
+            items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": "active", "stage": "build", "note": f"Note {i}", **more}
+
+    def test_the_overview_has_a_line_for_each_item_in_progress_and_what_is_done_today(self):
+        self.host.start()
+        w = self.host.workers["build"]
+        w.store.items.clear()
+        self.under_way("build", 2)
+        w.store.data["sessions"] = {"s1": {"session": "s1", "key": "w1", "lastStatus": "Running"}, "s0": {"session": "s0", "key": "w0", "lastStatus": "Idle"}}
+        today, before = iso(datetime.now(timezone.utc)), iso(datetime.now(timezone.utc) - timedelta(days=2))
+        for key, st, at in (("d1", "done", today), ("d2", "done", before), ("d3", "dropped", today)):
+            w.store.items[key] = {"key": key, "title": f"Ended {key}", "state": st, "closedAt": at}
+        w.push()
+        self.assertEqual(self.entry()["progress"]["build"], {
+            "rows": [{"key": "w0", "title": "Item 0", "note": "Note 0", "stage": "Build"},
+                     {"key": "w1", "title": "Item 1", "note": "Note 1", "stage": "Build", "live": True}],
+            "done": {"n": 1, "titles": ["Ended d1"]}})
+        self.choose("notes")  # a desk that is off has no lines
+        self.assertNotIn("build", self.entry()["progress"])
+
+    def test_a_session_that_starts_or_stops_working_is_on_the_overview_at_once(self):
+        self.host.start()
+        self.under_way("notes", 1)
+        w = self.host.workers["notes"]
+        w.store.data["sessions"]["s1"] = {"session": "s1", "key": "w0", "lastStatus": "Idle"}
+        self.look("tab", "build")  # the open page shows another desk
+        live = lambda: self.entry()["progress"]["notes"]["rows"][0].get("live", False)
+        for status, want in (("Running", True), ("Waiting", False)):
+            w.session_status("s1", status)
+            self.assertEqual(live(), want)
+
+    def test_the_progress_is_shortened_before_a_desk_goes_without_its_body(self):
+        self.many(12)
+        self.host.start()
+        for did in self.host.workers:
+            self.under_way(did, 6, title="A title of some length " * 5, note="what the item waits for " * 8)
+        self.host.push_page()
+        full = self.entry()
+        self.assertEqual({len(x["rows"]) for x in full["progress"].values()} - {2, 3, 4, 5, 6}, set())
+        self.assertIn("note", full["progress"]["d0"]["rows"][0])
+        self.assertEqual(len(full["bodies"]), 12)
+        # two heavy desks leave less than the fullest lines need
+        noise = {did: {"v": 1, "desk": {"id": did}, "noise": "".join(random.Random(did).choices("abcdefghijklmnopqrstuvwxyz0123456789", k=31_000 if i < 2 else 10))}
+                 for i, did in enumerate(self.host.workers)}
+        for did, w in self.host.workers.items():
+            p = mock.patch.object(w, "payload", lambda left, did=did: noise[did])
+            p.start()
+            self.addCleanup(p.stop)
+        self.host.built.clear()
+        self.host.push_page()
+        tight = self.entry()
+        self.assertEqual(set(tight["bodies"]), set(full["bodies"]))
+        self.assertLess(len(json.dumps(tight["progress"])), len(json.dumps(full["progress"])))
+        self.assertEqual(set(tight["progress"]), set(full["progress"]))  # each still has its first
+        self.assertLess(compact(tight), 64 * 1024)
+
+    def test_an_open_desk_keeps_its_whole_body_beside_the_progress(self):
+        self.host.start()
+        self.under_way("notes", 8, note="what the item waits for " * 8)
+        self.heavy("build", "Build", 50)
+        body = page_of(self.look("tab", "build"), "build")
+        self.assertEqual([x["note"] for x in body["items"]], ["a note on it " * 20] * 50)
+        self.assertTrue(self.entry()["progress"]["notes"]["rows"])
 
     def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
         self.host.start()

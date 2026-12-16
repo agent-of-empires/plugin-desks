@@ -19,6 +19,7 @@ import {
   headerTabs,
   HOME,
   homeOf,
+  inAll,
   initialState,
   LIST_MAX,
   LIST_MIN,
@@ -696,6 +697,67 @@ describe("what waits, over every desk", () => {
     expect(reducer(s, { type: "back" }).desk).toBe(ALL);
     expect(reducer(reducer(s, { type: "home" }), { type: "back" }).desk).toBe("review"); // its tab leads to its cards
     expect(reducer(reducer(initialState, { type: "link", link: "build.w1" }), { type: "back" })).toMatchObject({ desk: "build", view: "list" });
+  });
+});
+
+describe("a card opened from All on a wide frame", () => {
+  const bodies = () => ({ build: deskPayload(), review: reviewPayload() });
+  const frame = (b: Record<string, Payload>, on?: string[]) => pageEntries(uiBody(b, on), PLUGIN).desks as Frame;
+  const entry = (s: DeskState, f: Frame) => reducer(s, { type: "entry", body: f, err: "", now: 5000 });
+  const all = entry({ ...initialState, wide: true }, frame(bodies()));
+  const q = queueOf(all);
+  const pick = (c: { desk: string; key: string }, s = all) => reducer(s, { type: "card", desk: c.desk, key: c.key, fromAll: true });
+
+  it("stays on All, with its tab, as the desk's own card; closing it, its desk's tab and a link leave", () => {
+    const s = pick(q[0]);
+    expect([inAll(s), s.desk, selOf(s).key, tabsOf(s).selected, headerTabs(s).selected]).toEqual([true, q[0].desk, q[0].key, ALL, ALL]);
+    expect(reducer(s, { type: "back" })).toMatchObject({ desk: ALL, payload: null });
+    expect(reducer(s, { type: "link", link: null }).desk).toBe(ALL); // Back, or aoe's Desks row
+    for (const a of [{ type: "home" }, { type: "link", link: "review.acme~widgets~m19" }, { type: "select", key: "w2", view: true }] as const)
+      expect(inAll(reducer(s, a))).toBe(false);
+    // the frame gets narrow, as with aoe's split view beside it, and wide again
+    const narrow = reducer(s, { type: "wide", wide: false });
+    expect([inAll(narrow), tabsOf(narrow).selected, selOf(narrow).key]).toEqual([false, q[0].desk, q[0].key]);
+    expect(inAll(reducer(narrow, { type: "wide", wide: true }))).toBe(true);
+    const one = entry({ ...initialState, wide: true }, frame({ build: deskPayload() }));
+    expect(inAll(pick(q[0], one))).toBe(false); // one desk: no All to stay on
+  });
+
+  it("the arrow keys go through what waits on every desk, from the first", () => {
+    const go = (s: DeskState, to: "prev" | "next") => reducer(s, { type: "go", to });
+    expect(go(all, "prev")).toBe(all);
+    let s = all;
+    for (const c of q) {
+      s = go(s, "next");
+      expect([inAll(s), s.desk, selOf(s).key]).toEqual([true, c.desk, c.key]);
+    }
+    expect(new Set(q.map((c) => c.desk)).size).toBe(2);
+    expect(go(s, "next")).toBe(s);
+    expect(selOf(go(s, "prev")).key).toBe(q.at(-2)!.key);
+    expect(go({ ...all, wide: false }, "next").desk).toBe(ALL); // a narrow frame's overview has no keys
+  });
+
+  it("read-only, the keys pass over a desk the worker had no room for", () => {
+    const f = frame(bodies());
+    delete f.bodies!.build;
+    const ro = entry({ ...initialState, wide: true, ctx: { ...initialState.ctx, readOnly: true } }, f);
+    expect(reducer(ro, { type: "go", to: "next" }).desk).toBe("review");
+  });
+
+  it("a card taken back, or whose desk was turned off, makes way for the progress", () => {
+    const b = bodies();
+    const s = pick({ desk: "review", key: RM }, entry(all, frame(b)));
+    b.review.items = b.review.items!.filter((x) => x.state !== "open");
+    b.review.ctx!.rev! += 1;
+    expect(entry(s, frame(b)).desk).toBe(ALL);
+    expect(entry(pick(q[0]), frame(bodies(), ["review"])).desk).toBe(ALL);
+    expect(entry({ ...s, wide: false }, frame(b)).desk).toBe("review"); // a phone goes to the desk's cards, as before
+  });
+
+  it("the lines in progress are the last the worker sent", () => {
+    const progress = { build: { rows: [{ key: "w8", title: "Plugin config format", live: true }] } };
+    const s = entry(all, { ...frame(bodies()), progress });
+    expect([s.progress, entry(s, frame(bodies())).progress]).toEqual([progress, {}]);
   });
 });
 

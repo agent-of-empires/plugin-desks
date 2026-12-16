@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, Undo2 } from "lucide-react";
+import { ChevronRight, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { webUrl } from "../links";
 import {
@@ -17,6 +17,7 @@ import {
   cutAtLine,
   deskTitle,
   draftKey,
+  inAll,
   manyDesks,
   msgOf,
   refOf,
@@ -592,11 +593,18 @@ function History({ d, c }: { d: Desk; c: Item }) {
  *  the orchestrator covers the desk and the card's bar has no room for it. */
 function About({ d }: { d: Desk }) {
   const orch = d.s.payload?.orch?.session;
-  if (!orch) return null;
+  // beside what waits on All, where the progress is behind it
+  const close = inAll(d.s) && (
+    <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
+      <X size={14} aria-hidden />
+    </Button>
+  );
+  const bar = "flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden";
+  if (!orch) return close && <div className={clsx(bar, "justify-end")}>{close}</div>;
   const aside = d.s.aside === d.sel.key;
   const { session } = d.s.pane;
   return (
-    <div className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden">
+    <div className={bar}>
       <div
         role="radiogroup"
         aria-labelledby="about-label"
@@ -628,6 +636,7 @@ function About({ d }: { d: Desk }) {
         {/* the split pane shows another session, such as another desk's orchestrator */}
         {session ? `Show the ${deskTitle(d.s.payload).replace(/ desk$/, "")} orchestrator` : "Open orchestrator"}
       </OpenSession>
+      {close}
     </div>
   );
 }

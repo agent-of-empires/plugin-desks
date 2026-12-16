@@ -35,7 +35,7 @@
 // room for); one that is off or held back
 // is { off: true, id, title, turnOn, why? } there; "manage" (or no desk) is Manage desks, with
 // desks.starters to add, desks.removed and desks.counts; allRefused is what it says to a click; and any other desk than these two has an empty payload
-// (desks.waiting has cards for it); setRefused is what it says to Turn on and Turn off. ctx.headerTabs draws the page's
+// (desks.waiting has cards for it, desks.way and desks.progress what is in progress); setRefused is what it says to Turn on and Turn off. ctx.headerTabs draws the page's
 // tabs in this host's own header, as an aoe with `header.tabs` does. split = { on, side:
 // "below" | "beside", width?, toggle?, session?, titles?, text? } is aoe's split view; toggle plays an aoe that still has
 // the button for it: its pane stays while empty, and the selection push has no splitView. files = { id: base64 } are the large pictures the worker
@@ -146,6 +146,22 @@ function deskList() {
   const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state)).length;
   return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
     ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}) };
+}
+// what is in progress on each desk and what it finished today (the fixtures' day); H.desks.progress has made-up lines
+function progress() {
+  const out = {};
+  for (const m of H.desks.meta.filter((x) => on(x.id))) {
+    const p = deskOf(m.id).payload || {};
+    const label = (id) => ((p.desk?.stages || []).find((s) => s.id === id) || {}).label || id;
+    const grouped = (id) => (p.desk?.stages || []).some((s) => s.group && s.id === id);
+    const works = new Set((p.sessions || []).filter((x) => x.state === "running").map((x) => x.key));
+    const rows = (p.items || []).filter((x) => x.state === "answered" || (x.state === "active" && !x.parked && !grouped(x.stage)))
+      .map((x) => ({ key: x.key, title: x.title, ...(x.stage ? { stage: label(x.stage) } : {}), ...(x.note ? { note: x.note } : {}), ...(works.has(x.key) ? { live: true } : {}) }));
+    const done = (p.items || []).filter((x) => x.state === "done" && (x.closedAt || "").startsWith("2026-12-10")).map((x) => x.title);
+    const box = { ...(rows.length ? { rows } : {}), ...(done.length ? { done: { n: done.length, titles: done.slice(0, 3) } } : {}), ...(H.desks.progress || {})[m.id] };
+    if (Object.keys(box).length) out[m.id] = box;
+  }
+  return out;
 }
 // the cards that wait on every desk, the longest waiting first; H.desks.waiting has made-up ones for desks with no payload
 function waiting() {
@@ -339,7 +355,7 @@ function onRequest({ data: m }) {
       if (Object.keys(bodies).length)
         entries.push({
           plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
-          payload: frameOf({ v: 1, desks: list, waiting: waiting(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
+          payload: frameOf({ v: 1, desks: list, waiting: waiting(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
         });
       return reply(m.id, { entries });
     }
