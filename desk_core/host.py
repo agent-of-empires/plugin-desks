@@ -197,6 +197,14 @@ class Host:
         self.show(go or MANAGE, params)
         self.apply()
 
+    def designing(self, what, *args):
+        """Something the designer does beside the desks: when it fails, they go on."""
+        try:
+            return getattr(self.designer, what)(*args)
+        except Exception as e:
+            log(f"designer: {what} failed: {type(e).__name__}: {e}")
+            return None
+
     def approved(self, did, data):
         """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
         there = did in self.registry
@@ -608,7 +616,7 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
-            self.designer.tick()
+            self.designing("tick")
             if not self.settled:
                 self.read_roster()
                 self.apply()
@@ -640,7 +648,7 @@ class Host:
             at = params.get("from")
             self.list_from = at if isinstance(at, int) and not isinstance(at, bool) else 0
             self.push_page()
-        elif method == "session.status.changed" and self.designer.status(params.get("session_id"), params.get("to")):
+        elif method == "session.status.changed" and self.designing("status", params.get("session_id"), params.get("to")):
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
@@ -667,7 +675,7 @@ class Host:
             self.each(lambda w: w.start(), "start")
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        self.designer.load()
+        self.designing("load")
         self.read_roster()
         self.apply()
 
@@ -733,7 +741,7 @@ class Host:
                 if room < 0:
                     break
                 shown.append(r)
-        drafts = self.designer.waiting()
+        drafts = self.designing("waiting") or []
         cards = sum(r.get("need", 0) for r in rows)
         need = cards + sum(r.get("state") in STUCK for r in rows) + len(drafts)
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
@@ -759,9 +767,9 @@ class Host:
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
                 **({} if self.settled else {"wait": "aoe has not said yet whether desks were set up here before. It is asked "
                                                     "again every minute."}),
-                **self.designer.public(),
+                **(self.designing("public") or {}),
                 **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
-        return {**body, **self.designer.full(limit - state.size(body) - 100)}
+        return {**body, **(self.designing("full", limit - state.size(body) - 100) or {})}
 
     def pushed(self, w):
         """A desk changed: the page, when one shows that desk, or its tab changed."""
@@ -828,7 +836,7 @@ class Host:
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects,
                      "setup": w.setting_up()} for w in self.workers.values()]
         for slot, sid, payload in slots.build_slots(sections, bool(self.registry) or not self.settled, self.front()["desks"]["need"],
-                                                    self.designer.waiting()):
+                                                    self.designing("waiting") or []):
             if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
                 continue
             self.send_state(slot, sid, payload)

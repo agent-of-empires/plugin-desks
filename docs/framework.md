@@ -38,7 +38,9 @@ writes the definition of the draft the page showed: `rev` is its digest, so a fi
 fit the page. The page keeps the draft it first showed and says when the session wrote another. A draft with characters nobody can see, or that
 turn the text's direction, is no definition. `design.change`,
 `design.redo`, `design.drop` and `design.show` are the other clicks. An edit keeps the id, the item keys and the store; the running Worker goes
-on by the new definition and its orchestrator gets an urgent `desk_changed` event to read its brief again. `designs.json` keeps the designs across a restart.
+on by the new definition and its orchestrator gets an urgent `desk_changed` event to read its brief again. `designs.json` keeps the designs across a restart; one that can't be used is set aside as `designs.json.unreadable-<time>`.
+A session gone or stopped at two ticks ends its design as failed, with Start over. Sessions keep the result files they were started with (`watch` in their record) when an
+edit renames or drops them.
 
 **The definition.** (`desk_core.definition`) `definition.json`, next to the desk's `desk.json` and
 written as atomically, in one of two forms. A starter's holds only what the maintainer chose,

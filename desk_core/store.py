@@ -67,6 +67,16 @@ def write_json(path, data):
         raise
 
 
+def set_aside(path, why):
+    """A file that can't be used, out of the way of the next save."""
+    dest = path.with_name(f"{path.name}.unreadable-{int(time.time())}")
+    try:
+        os.replace(path, dest)
+        print(f"desk: {path} is unreadable: {why}; moved to {dest}, starting empty", file=sys.stderr, flush=True)
+    except OSError as e:
+        print(f"desk: {path} is unreadable: {why}; could not move it ({e})", file=sys.stderr, flush=True)
+
+
 class Store:
     def __init__(self, path, convert=None):
         self.path = Path(path)
@@ -111,12 +121,7 @@ class Store:
         return base
 
     def set_aside(self, why):
-        dest = self.path.with_name(f"{self.path.name}.unreadable-{int(time.time())}")
-        try:
-            os.replace(self.path, dest)
-            print(f"desk: {self.path} is unreadable: {why}; moved to {dest}, starting empty", file=sys.stderr, flush=True)
-        except OSError as e:
-            print(f"desk: {self.path} is unreadable: {why}; could not move it ({e})", file=sys.stderr, flush=True)
+        set_aside(self.path, why)
         return {}
 
     def save(self):

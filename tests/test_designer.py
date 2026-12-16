@@ -4,6 +4,7 @@ import copy
 import json
 import re
 from pathlib import Path
+from unittest import mock
 
 from desk_core import definition, designer, orchestrator
 from desk_core.rpc import HostError
@@ -235,10 +236,38 @@ class Draft(Designs):
         again.load()
         self.assertEqual([(x["n"], x["state"]) for x in again.designs], [(1, "ready"), (2, "failed")])
         self.assertEqual(again.approve(1, rev)[0], "release")
-        (self.root / "designs.json").write_text("{")
-        again = designer.Designer(self.host)
-        again.load()
-        self.assertEqual(again.designs, [])
+
+    def test_a_design_file_that_can_not_be_used_is_set_aside_and_the_desks_run(self):
+        self.ready()
+        file = self.root / "designs.json"
+        good = json.loads(file.read_text())
+        bad = ["{", "[]", "null", {**good, "designs": [{}]}, {**good, "designs": [None]}, {**good, "next": None},
+               {**good, "designs": [{**good["designs"][0], "state": "odd"}]}, {**good, "designs": [{**good["designs"][0], "draft": {}}]}]
+        for i, b in enumerate(bad):
+            with self.subTest(b=b):
+                said = b if isinstance(b, str) else json.dumps(b)
+                file.write_text(said)
+                with mock.patch("desk_core.store.time.time", lambda: i):
+                    self.restart()
+                self.assertEqual((self.on(), self.designs()), (["build", "notes"], []))
+                self.assertEqual((self.root / f"designs.json.unreadable-{i}").read_text(), said)
+                self.host.handle("__tick__", {})
+
+    def test_a_designer_that_fails_leaves_the_desks_running(self):
+        def fail(*a):
+            raise RuntimeError("a bug")
+        self.ready()
+        ticked = []
+        with mock.patch.multiple(designer.Designer, load=fail, tick=fail, status=fail, waiting=fail, public=fail, full=fail):
+            self.restart()
+            self.assertEqual(self.on(), ["build", "notes"])
+            for w in self.host.workers.values():
+                w.tick = lambda w=w: ticked.append(w.desk.id)
+                w.handle = lambda method, p, w=w: ticked.append(method)
+            self.host.handle("__tick__", {})
+            self.host.handle("session.status.changed", {"session_id": "S1", "to": "Idle"})
+            self.assertEqual(sorted(ticked), ["build", "notes", "session.status.changed", "session.status.changed"])
+            self.assertTrue(self.all()["manage"])
 
     def test_the_page_holds_however_many_and_however_long(self):
         long = {**DRAFT, "rules": "é" * 12000, "setup": "é" * 7000 + "\n---\n" + "é" * 900,
@@ -288,6 +317,23 @@ class Draft(Designs):
         self.write({**DRAFT, "about": "Short."})
         self.assertGreater(self.all()["design"]["asked"], asked)
 
+    def test_a_session_that_died_is_said_and_can_be_started_over(self):
+        for row, why in ((None, "gone from aoe"), ({"trashed": True}, "gone from aoe"), ({"archived": True}, "was archived"),
+                         ({"status": "Stopped"}, "has stopped"), ({"status": "Error"}, "has stopped")):
+            with self.subTest(row):
+                self.do("desk.add", starters=[], forms=[FORM])
+                n = self.all()["designs"][-1]["n"]
+                self.ended(sid=f"D{n}")
+                self.listed = [{"id": f"D{n}", "status": "Running", **row}] if row else []
+                self.host.handle("__tick__", {})
+                self.assertEqual(self.designs()[-1], (n, "working"))  # aoe may list a new one late
+                self.host.handle("__tick__", {})
+                self.assertEqual(self.designs()[-1], (n, "failed"))
+                self.assertIn(why, self.all()["designs"][-1]["why"])
+                self.do("design.redo", n=n)
+                self.assertEqual(self.designs()[-1], (n, "starting"))
+                self.do("design.drop", n=n)
+
     def test_a_draft_to_read_outlives_its_session(self):
         rev = self.ready()["rev"]
         self.listed = []
@@ -336,6 +382,41 @@ class Own(Designs):
         self.set("release", False)
         self.set("release", True)  # said once
         self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)
+
+    def test_a_change_can_not_take_another_desk_s_name(self):
+        self.do("design.start", desk="release", note="Another name.")
+        self.ended(sid="D2")
+        for title in ("Build desk", "build", "NOTES desk", "Manage desk"):
+            with self.subTest(title):
+                self.write({**DRAFT, "title": title}, "D2")
+                self.assertEqual(self.designs(), [(2, "fixing")])
+                self.assertIn("there is a desk by that name", self.told("D2")[-1])
+        self.write({**DRAFT, "title": "Shipping desk"}, "D2")
+        self.do("design.approve", n=2, rev=self.all()["design"]["rev"])
+        self.do("desk.add", starters=[], forms=[{**FORM, "name": "Shipping desk"}])
+        self.ended(sid="D3")
+        self.write({**DRAFT, "title": "Shipping desk"}, "D3")  # its id would be free
+        self.assertEqual(self.designs(), [(3, "fixing")])
+
+    def test_a_session_keeps_the_files_it_was_started_with(self):
+        key = self.put_card("release", "1.4.0")
+        self.listed += [{"id": i, "title": i, "status": "Running"} for i in ("S1", "S2")]
+        for sid in ("S1", "S2"):
+            out = self.host.provider_call("provider.desk.session.attach", {"desk": "release", "key": key, "session": sid, "role": "work"})
+            self.assertTrue(out["ok"], out)
+        self.do("design.start", desk="release", note="Other files.")
+        self.ended(sid="D2")
+        for i, role in enumerate(({**DRAFT["roles"][0], "files": [{"name": "draft", "urgent": False}]}, {**DRAFT["roles"][0], "name": "review"})):
+            if i:
+                self.do("design.start", desk="release", note="Another role.")
+                self.ended(sid="D3")
+            self.write({**DRAFT, "roles": [role]}, f"D{i + 2}")
+            self.do("design.approve", n=i + 2, rev=self.all()["design"]["rev"])
+            folder = self.w.session_dir(f"S{i + 1}")
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "notes.json").write_text("{}")
+            self.w.watch_files()
+            self.assertIn((f"S{i + 1}", "notes"), [(e["session"], e["file"]) for e in self.w.store.data["orch"]["events"] if e["type"] == "session_file"])
 
     def test_a_desk_that_is_off_stays_off_after_a_change(self):
         self.set("release", False)

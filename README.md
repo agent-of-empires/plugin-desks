@@ -61,6 +61,9 @@ next to its `desk.json`. An update from a version with the switches *Build desk 
 desk on* in the plugin's settings takes their values over once. If a definition can't be read,
 that desk alone stops, and its page says what is wrong with which file.
 
+**Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
+commands, while their orchestrators would run on. Their data stays.
+
 **Removing a desk** asks first. Its orchestrator session is archived, and its folder moves whole to
 `removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,

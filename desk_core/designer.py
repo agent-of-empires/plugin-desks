@@ -16,11 +16,12 @@ from .desk import SHARED, setup_parts
 from .fields import shown
 from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip
 from .rpc import HostError, log
-from .store import write_json
+from .store import set_aside, write_json
 
 NAME_MAX, TEXT_MAX, REPOS_MAX = definition.LABEL_MAX, 4000, 50
 DRAFT = ("title", "icon", "about", "stages", "roles", "rules", "setup")
 OPEN = ("working", "asks", "fixing", "ready")  # it has a session whose draft is read
+BUSY = OPEN[:3]  # it waits for its session
 LIST_BYTES = 8 * 1024  # of the page's payload for the designs
 TITLES = 20  # an aoe session title may be taken: how many to try
 GROUP = "Desks"
@@ -98,6 +99,19 @@ def form(f):
             "icon": icon if isinstance(icon, str) and definition.ICON.fullmatch(icon) else ""}
 
 
+def kept(x):
+    """A design of designs.json, with what the code below takes from it; anything else is an error."""
+    ok = (type(x["n"]) is int and isinstance(x["title"], str) and x["state"] in ("starting", "failed", *OPEN) and type(x["try"]) is int
+          and all(isinstance(n, str) for n in x["notes"]) and (isinstance(x["desk"], str) if "desk" in x else form(x["form"]))
+          and (x["state"] not in OPEN or isinstance(x["session"], str)))
+    if ok and x["state"] == "ready":
+        ok = isinstance(x["rev"], str) and setup_parts(x["draft"]["setup"]) and all(
+            isinstance(t, str) for t in (x["draft"]["rules"], *(r["brief"] for r in x["draft"]["roles"])))
+    if not ok:
+        raise ValueError(f"design {x['n']!r} is not as it was saved")
+    return x
+
+
 class Designer:
     def __init__(self, host):
         self.host = host
@@ -116,12 +130,11 @@ class Designer:
     def load(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            self.designs, self.next, self.titles = list(d["designs"]), int(d["next"]), int(d["titles"])
+            self.designs, self.next, self.titles = [kept(x) for x in d["designs"]], int(d["next"]), int(d["titles"])
         except FileNotFoundError:
             return
-        except (OSError, ValueError, RecursionError, KeyError, TypeError) as e:
-            log(f"designs.json can't be read, so no design is kept: {e}")
-            return
+        except (OSError, ValueError, RecursionError, LookupError, TypeError, AttributeError) as e:
+            return set_aside(self.path, f"{type(e).__name__}: {e}")
         for x in self.designs:
             if x["state"] == "starting":
                 self.failed(x, "The plugin restarted while its session was made.")
@@ -298,7 +311,29 @@ class Designer:
             if x["state"] in OPEN:
                 self.send(x)
                 self.look(x)
+        self.find_gone()
         self.changed(before)
+
+    def find_gone(self):
+        """A session that ended, or that aoe lists no more, writes no draft: its design says so. At the second tick
+        that finds it so: aoe may list a new one late, and one that stops can have written its draft just then."""
+        busy = [x for x in self.designs if x["state"] in BUSY]
+        was, self.went = self.went, {}
+        if not busy:
+            return
+        try:
+            rows = (self.host.call("sessions.list", {}) or {}).get("sessions") or []
+        except HostError as e:
+            return log(f"sessions.list: {e}")
+        rows = {r.get("id"): r for r in rows}
+        for x in busy:
+            r = rows.get(x["session"]) or {"trashed": True}
+            why = ("Its session is gone from aoe." if r.get("trashed") else "Its session was archived." if r.get("archived")
+                   else "Its session has stopped." if r.get("status") in ("Stopped", "Error") else None)
+            if why and x["n"] in was:
+                self.failed(x, f"{why} Start over to have a new one draft it.")
+            elif why:
+                self.went[x["n"]] = why
 
     def status(self, sid, to):
         """aoe's status of a session; whether it is a designer's."""
@@ -384,9 +419,11 @@ class Designer:
                 raise definition.Bad("the desk it changes is gone")
             prefix = desk.item_prefix
         else:
-            did, prefix = slug(title), "w"
-            if did in host.registry or did in host.templates or did in definition.RESERVED:
-                raise definition.Bad(f'"title" is {shown(title)}, and there is a desk by that name; give it another')
+            did, desk, prefix = slug(title), None, "w"
+        others = {i: d.title.casefold() for i, d in {**host.templates, **host.registry}.items() if d is not desk}
+        if not (desk and title == desk.title) and (slug(title) in others or title.casefold() in others.values()
+                                                   or slug(title) in definition.RESERVED):
+            raise definition.Bad(f'"title" is {shown(title)}, and there is a desk by that name; give it another')
         name = re.sub(r"\s+desk$", "", title, flags=re.I)
         data = {"version": definition.VERSION, "enabled": True, "id": did, "prefix": SHARED,
                 "orchTitle": f"{name[:definition.LABEL_MAX - 13].rstrip()} orchestrator", "group": title,

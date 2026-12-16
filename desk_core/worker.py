@@ -26,6 +26,7 @@ from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
+from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
@@ -900,11 +901,10 @@ class Worker:
         for sid, s in list(self.store.data["sessions"].items()):
             if only and not only(s):
                 continue
-            role = self.desk.role(s.get("role") or "")
             folder = self.session_dir(sid)
-            if not role or folder is None or s.get("state") != "running":
+            if folder is None or s.get("state") != "running":
                 continue
-            for f in role.watched:
+            for f in self.watched(s):
                 path = folder / f"{f.name}.json"
                 try:
                     at = folders.stat(folder, path.name).st_mtime
@@ -918,6 +918,12 @@ class Worker:
                 if f.name == "posted":
                     ev["posted"] = self.posted(sid, s, folder)
                 self.event(ev, urgent=f.urgent)
+
+    def watched(self, s):
+        """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
+        role = self.desk.role(s.get("role") or "")
+        files = {f["name"]: File(**f) for f in s.get("watch") or []}
+        return {**files, **{f.name: f for f in (role.watched if role else [])}}.values()
 
     def posted(self, sid, s, folder):
         """Links from an optional posted.json: each new one goes on its item's feed, as a report
