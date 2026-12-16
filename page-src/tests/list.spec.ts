@@ -1,7 +1,7 @@
 // The list beside the open card, the top bar, the warnings and the Instructions view, on a
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { expect, test, type Page } from "@playwright/test";
-import { FULL, RULES_NOW, RULES_VERSIONS, changedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
+import { FULL, RULES_NOW, RULES_VERSIONS, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, open, opened } from "./harness";
 
 const shot = (page: Page, name: string) =>
@@ -150,22 +150,24 @@ test("Instructions: the text, History with a version's change, Restore", async (
 });
 
 for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 390 }])
-  test(`${size.name}: a change to the instructions says so, shows itself and the text before it`, async ({ page }) => {
+  test(`${size.name}: the instructions' History shows a change, its why and the text before it, with no notice`, async ({ page }) => {
     const { frame } = await open(page, {
-      link: "w2", width: size.width, data: { payload: changedPayload(), full: structuredClone(FULL) },
+      link: "w2", width: size.width, data: { payload: payloadFor("desk"), full: structuredClone(FULL) },
       extra: { rules: RULES_VERSIONS, instructions: { text: RULES_NOW, default: "", custom: true } },
     });
-    const note = frame.locator('[data-warning="rules"]');
-    await expect(note).toContainText("Desk instructions changed");
-    await expect(note).toContainText("Saved by a desk command; the desk cannot tell which agent ran it. Its note: “Draft PRs without asking”");
-    await shot(page, `instructions-changed-${size.name}`);
-    await note.getByRole("button", { name: "See the change" }).click();
+    await expect(frame.getByRole("region", { name: "Warnings" })).toHaveCount(0);
+    if (size.name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
+    await frame.getByRole("button", { name: "Instructions" }).click();
     const view = frame.getByRole("main", { name: "Instructions" });
+    await shot(page, `instructions-${size.name}`);
+    const open_ = view.getByRole("button", { name: "History" });
+    await expect(open_.getByText("History").filter({ visible: true })).toHaveCount(1); // its name, not the icon alone
+    await open_.click();
     const hist = view.getByRole("complementary", { name: "History" });
+    await hist.getByRole("button", { name: /Draft PRs without asking/ }).click();
     await expect(hist.getByLabel("Change")).toContainText("open a draft PR without asking");
     await expect(hist.getByRole("button", { name: /^A desk command/ }).first()).toBeVisible();
     await expect(hist.getByRole("button", { name: /^The page/ })).toBeVisible();
-    await expect(note).toHaveCount(0);
     await shot(page, `instructions-change-${size.name}`);
     await hist.getByRole("button", { name: "Show the text before" }).click();
     const doc = view.getByRole("article", { name: "Desk instructions" });

@@ -251,11 +251,9 @@ with the host-set origin `dashboard`: a signed-in browser session sent it, which
 person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
 the store says `by: "orchestrator"` for every change `instructions.put` saves.
 
-**A change to the instructions.** `rulesSeen` is the last version the maintainer opened in History (a
-`focus` with `version`, origin `dashboard`) or restored. While a desk command saved a later one the
-payload has `rulesChange: {id, at, why, n}` and the page a notice with "See the change". `focus`
-with `before: true` gets the text that version replaced in place of the one in use (`instructions.shows`
-is `before`).
+**A change to the instructions.** The Instructions page's History lists each version with who saved it,
+when and why; the page gives no notice of a new one. `focus` with `version` gets that version's diff, and
+with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
 is older (`desk_core.convert` holds the shared part): an open card of any old kind becomes the
@@ -377,7 +375,7 @@ maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, rulesChange?, media?}`, and beside it, while a page fetches a picture, `piece`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
+instructions?, media?}`, and beside it, while a page fetches a picture, `piece`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,

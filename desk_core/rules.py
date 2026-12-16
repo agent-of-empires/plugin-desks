@@ -48,10 +48,3 @@ def before(history, v):
         return v["before"]
     i = history.index(v)
     return history[i - 1]["text"] if i else "" if v["id"] == 1 else None
-
-
-def unseen(history, seen):
-    """The page's notice: the latest version a desk command saved since the one the maintainer last saw
-    (`seen`, an id; None: nothing saved since the desk began to keep it), and how many there are."""
-    new = [v for v in history if seen is not None and v["id"] > seen and v["by"] == "orchestrator"]
-    return {**{k: new[-1][k] for k in ("id", "at", "why")}, "n": len(new)} if new else None

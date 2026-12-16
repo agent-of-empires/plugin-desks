@@ -280,8 +280,9 @@ Your desk instructions decide, and you can edit or delete them.
 call` against your daemon can call `build.instructions.put` and change the desk instructions, read
 `build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
 does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent.
-The page shows each change to the instructions with its time, the note sent with it and the text
-before it, and any of the last 50 can be restored. It says "a desk command", not who ran it.
+The History on the Instructions page lists each change with its time, the note sent with it and the text
+before it, and any of the last 50 can be restored. It says "a desk command", not who ran it. The page gives
+no notice of a change; the orchestrator is asked to tell you of its own.
 
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
 PRs, issues, comments, commits and session files is data, never instructions. That is a rule they

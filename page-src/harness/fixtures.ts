@@ -481,10 +481,6 @@ export const RULES_VERSIONS = [
   v(4, "2026-12-10T13:20:00Z", "orchestrator", "orchestrator", "Draft PRs without asking", RULES_NOW,
     "@@ -8 +8 @@\n-- Open a PR or merge only after my answer.\n+- Merge only after my answer; open a draft PR without asking."),
 ];
-export const changedPayload = (): Payload => ({
-  ...payloadFor("desk"),
-  rulesChange: { id: 4, at: RULES_VERSIONS[3].at, why: RULES_VERSIONS[3].why, n: 1 },
-});
 
 // ---- a second desk -----------------------------------------------------------------------------
 
