@@ -30,7 +30,10 @@ OFF_WORDS = {"false", "0", "off", "no"}
 ALL = "desks"  # in place of a desk's id, which no desk may have: the page on all the desks, where they are
 # chosen, added and removed; its link is ?link=desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
-LIST_BYTES = 6 * 1024  # of the page's payload for the switcher's desks, however many there are
+LIST_BYTES = 6 * 1024  # of the page's payload for the list of desks, however many there are
+PAGES = 8  # open pages the worker keeps in mind
+VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
+SCREENS = ("phone", "wide")  # each starts on the desk last opened on one: a page can keep nothing in its browser
 
 
 def setting_key(desk):
@@ -89,9 +92,11 @@ class Host:
         self.enabled = {}  # desk id -> on or off, as its definition says
         self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
-        self.open = None  # the desk the page shows, once one was opened on it
-        self.opened_by = None  # the page (a browser tab) that opened it
-        self.list_from = 0  # the first desk in the switcher's part of the list
+        self.pages = {}  # an open page's token -> (the desk it shows, when it last said so), the latest last
+        self.acks = {}  # the token of a page's click -> the desk it led to, the last few
+        self.last = {}  # kind of screen -> the desk last opened on one
+        self.built = {}  # desk id -> (its Worker, its part of the page as last built, that packed once it was)
+        self.list_from = 0  # the first desk in the page's part of the list
         self.list_sent = None
         self.page_last = None  # the last payload given to the sender
         self.slot_sent = {}
@@ -115,6 +120,7 @@ class Host:
             if not new:
                 self.save_roster()
         self.registry = {did: self.templates.get(did) or definition.blank(did) for did in ids}
+        self.last = roster.last(self.root)
         self.read_definitions(ids)
 
     def new_install(self):
@@ -125,7 +131,7 @@ class Host:
 
     def save_roster(self):
         try:
-            roster.save(self.root, self.registry)
+            roster.save(self.root, self.registry, self.last)
         except OSError as e:  # the folders say which desks there are
             log(f"registry.json not written: {e}")
 
@@ -157,8 +163,18 @@ class Host:
     def show(self, did, params):
         """The page that asked goes on to this desk."""
         by = params.get("by")
-        self.open = did
-        self.opened_by = by if isinstance(by, str) and len(by) <= 40 else None
+        if not isinstance(by, str) or not 0 < len(by) <= 40:
+            return
+        page = by.split(".")[0]
+        for d, k, v in ((self.pages, page, (did, time.time())), (self.acks, by, did)):
+            d.pop(k, None)
+            d[k] = v
+            for old in list(d)[:-PAGES]:
+                del d[old]
+        screen = params.get("screen")
+        if did != ALL and screen in SCREENS and self.last.get(screen) != did:
+            self.last[screen] = did
+            self.save_roster()
 
     def remove_desk(self, params):
         """The desk goes: its orchestrator session is archived, its folder is kept under removed/. Sessions its
@@ -551,22 +567,30 @@ class Host:
         self.read_roster()
         self.apply()
 
-    # the page: one desk at a time, and the switcher's list of them all -----------------------
+    # the page: every desk somebody looks at, and the list of them all -------------------------
     def open_desk(self, params):
-        """The page shows another desk. Every open page gets the same payload, so it says which one asked ("by"):
-        another keeps what it had, and offers to take the page back."""
+        """A page shows this desk: its body comes first. The page finds its token in "acks", with the desk to show
+        (another one when there is none by that id any more)."""
         did = params.get("desk")
-        self.show(did if did in self.registry or did == ALL else self.open, params)
+        self.built.pop(did, None)
+        self.show(did if did in self.registry or did == ALL else self.first(params.get("screen")), params)
         self.push_page()
 
-    def shown(self):
-        """The desk the page shows: the one last opened on it, else the first that is on; ALL with no desk."""
-        if self.open in self.registry or self.open == ALL:
-            return self.open
+    def first(self, screen):
+        """The desk a page starts on: the one last opened on such a screen, else the first that is on."""
+        if self.last.get(screen) in self.registry:
+            return self.last[screen]
         return next((d for d in self.registry if d in self.workers), next(iter(self.registry), ALL))
 
+    def viewed(self):
+        """The desks on the open pages, the one last opened first. A page says again that it is there when its
+        desk is no longer among them (store.ts)."""
+        since = time.time() - VIEWED_FOR
+        dids = [did for did, at in reversed(self.pages.values()) if at > since and (did in self.registry or did == ALL)]
+        return list(dict.fromkeys(dids)) or [self.first("wide")]
+
     def desk_row(self, did):
-        """A desk in the switcher: how many cards need the maintainer, and in a word what else is to say."""
+        """A desk's tab: how many cards need the maintainer, and in a word what else is to say."""
         desk, w = self.registry[did], self.workers.get(did)
         row = {"id": did, "title": desk.title, "icon": desk.icon}
         if not w:
@@ -578,7 +602,7 @@ class Host:
         return {**row, **({"need": need} if need else {}), **({"state": word} if word else {})}
 
     def desk_list(self):
-        """The switcher's list: every desk, or as many from `list_from` on as fit in LIST_BYTES, and how many
+        """The list for the tabs: every desk, or as many from `list_from` on as fit in LIST_BYTES, and how many
         need the maintainer in all."""
         rows = [self.desk_row(did) for did in self.registry]
         at = min(max(self.list_from, 0), max(len(rows) - 1, 0))
@@ -614,27 +638,57 @@ class Host:
                 **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
 
     def pushed(self, w):
-        """A desk changed: the page when it shows that desk, or its row in the switcher changed."""
+        """A desk changed: the page, when one shows that desk, or its tab changed."""
         did = w.desk.id
         if self.workers.get(did) is not w:  # a command that outlived Turn off leaves the page alone
             return
-        if self.shown() == did or self.desk_list() != self.list_sent:
+        self.built.pop(did, None)
+        if did in self.viewed() or self.desk_list() != self.list_sent:
             self.push_page()
         self.push_home()
 
-    def push_page(self):
-        did = self.shown()
-        self.list_sent = self.desk_list()
-        frame = {"desks": self.list_sent, **({"by": self.opened_by} if self.opened_by else {})}
-        w = self.workers.get(did)
+    def body(self, did, room):
+        """A desk's part of the page, built again once the desk changed."""
         if did == ALL:
-            body = self.all_body()
-        elif w:
+            return self.all_body()
+        w = self.workers.get(did)
+        if not w:
+            return off_body(self.registry[did], self.held.get(did), self.refused.get(did))
+        had = self.built.get(did)
+        if not had or had[0] is not w or state.size(had[1]) > room:
             with as_desk(did):
-                body = w.payload(state.LIMIT - state.MARGIN - state.size(frame))
-        else:
-            body = off_body(self.registry[did], self.held.get(did), self.refused.get(did))
-        payload = {**body, **frame}
+                self.built[did] = had = [w, w.payload(room), None]
+        return had[1]
+
+    def packed(self, did, body):
+        had = self.built.get(did)
+        if not had or had[1] is not body:
+            return state.pack(body)
+        had[2] = had[2] or state.pack(body)
+        return had[2]
+
+    def bodies(self, viewed, room):
+        """The desks the open pages show, and the others while they fit, so that a page has them at once. All as
+        they are when that fits, else packed. One that does not fit packed is left out: its page asks for it, and
+        so the two take turns."""
+        plain = {did: self.body(did, room - 100) for did in dict.fromkeys([*viewed, *self.registry])}
+        if state.size(plain) <= room:
+            return plain
+        out = {}
+        for did, body in plain.items():
+            best = min(body, self.packed(did, body), key=state.size)
+            size = state.size({did: best})
+            if size <= room:
+                out[did] = best
+                room -= size
+        return out
+
+    def push_page(self):
+        self.list_sent = self.desk_list()
+        viewed = self.viewed()
+        frame = {"v": 1, "desks": self.list_sent, "viewed": viewed, "acks": dict(self.acks),
+                 "first": {screen: self.first(screen) for screen in SCREENS}}
+        payload = {**frame, "bodies": self.bodies(viewed, state.LIMIT - state.MARGIN - state.size(frame))}
         if payload != self.page_last:
             self.page_last = payload
             self.send_state("page", slots.PAGE_ID, payload)

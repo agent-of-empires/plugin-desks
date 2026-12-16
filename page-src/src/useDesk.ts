@@ -21,7 +21,6 @@ export function useDesk(store: DeskStore) {
     dispatch: store.dispatch,
     full: (key: string): Item | null => fullItem(s, key),
     openDesk: store.openDesk,
-    takeBack: store.takeBack,
     listDesks: store.listDesks,
     changeDesks: store.changeDesks,
     answer: store.answer,

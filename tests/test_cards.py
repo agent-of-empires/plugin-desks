@@ -4,6 +4,7 @@ the relay into the session the card names, and the record each card leaves."""
 from desk_core import card as cards
 from desk_core.errors import CommandError
 from tests.base import CONTEXT, Case, answers, ask
+from tests.helpers import page_of
 
 QS = [ask("Scope", "One file or two?", "One", "Two", rec="Two"),
       ask("Tests", "Which tests?", "Unit", "e2e", "Both", multi=True)]
@@ -169,7 +170,7 @@ class Record(Case):
         self.assertEqual([f["by"] for f in full["feed"]], ["you", "orch", "orch"])
         # the page shows the record, its answer in words
         self.w.focus({"key": key, "origin": "dashboard"})
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
         (shown,) = page["focus"]["history"]
         self.assertIn("Start", shown["answer"]["summary"])
 

@@ -38,6 +38,7 @@ import type { CardReply, FormQuestion, HistoryRecord, Item, MediaItem } from "..
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { lift } from "../usePhone";
+import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
@@ -713,11 +714,12 @@ export function CardView({ d, s, top }: { d: Desk; s: Item; top?: ReactNode }) {
   const asks = !!F?.card && !cut && st === "open";
   const sent = st === "answered";
   const msg = msgOf(d.s, s.key);
+  const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   return (
     <>
       {top}
       <About d={d} />
-      <div className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
+      <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
         <article aria-label={`${refOf(s)} ${titleOf(s)}`}>
           <Head d={d} s={s} c={c} />
           {F && <Context d={d} c={F} />}

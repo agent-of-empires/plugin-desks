@@ -28,6 +28,8 @@ function useMedia(q: string) {
 export const isPhone = () => !!media(PHONE)?.matches;
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** A frame with no room for the top bar's buttons beside the tabs. */
+export const useNarrow = () => useMedia("(width < 640px)");
 
 /** On a phone the keyboard covers the frame's lower half, which the frame cannot see: a field
  *  that takes focus scrolls to the top of its pane. The pane keeps the room below it for as long

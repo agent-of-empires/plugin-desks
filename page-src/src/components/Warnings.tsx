@@ -69,10 +69,10 @@ export function WarningBadge({ warnings }: { warnings: Warning[] }) {
         aria-controls="warning-details"
         aria-label={`${words}. Details`}
         onClick={() => setOpen(!open)}
-        className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 phone:max-sm:w-11 phone:max-sm:justify-center phone:max-sm:px-0"
+        className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
       >
         <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
-        <span className="phone:max-sm:hidden">{words}</span>
+        <span className="max-lg:hidden">{words}</span>
       </button>
       <Popover
         anchor={ref}

@@ -6,6 +6,7 @@ import unittest
 from desk_core import commands, rules
 from desk_core.config import INSTRUCTIONS_MAX
 from tests.base import Case
+from tests.helpers import page_of
 from tests.live import BUILD, REVIEW, live
 
 RULES = "## What to watch\n- acme/widgets only."
@@ -65,7 +66,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(len(h), rules.HISTORY_MAX)
         self.assertEqual((h[0]["id"], h[-1]["id"]), (6, 55))
         self.w.focus({"key": "instructions", "version": 55})
-        pushed = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+        pushed = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
         ins = pushed["instructions"]
         self.assertEqual([v["id"] for v in ins["history"]][:2], [55, 54])
         self.assertNotIn("text", ins["history"][0])
@@ -73,7 +74,7 @@ class Rules(unittest.TestCase):
         self.assertIn("+- rule 54", ins["version"]["diff"])
 
     def page(self):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+        return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
 
     def test_the_page_tells_of_a_change_until_the_maintainer_opens_it(self):
         self.w.push()
@@ -116,7 +117,7 @@ class Rules(unittest.TestCase):
 
     def test_a_live_desk_is_told_of_the_changes_after_the_update_only(self):
         w, run = live(self, BUILD)
-        page = lambda: [p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = lambda: page_of([p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
         w.push()
         self.assertNotIn("rulesChange", page())
         run("instructions.put", text="New.", why="w")

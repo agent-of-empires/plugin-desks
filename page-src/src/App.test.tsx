@@ -1,11 +1,11 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
-import { createDeskStore } from "./store";
-import type { Payload } from "./types";
+import { ASK_MS, createDeskStore } from "./store";
+import type { Frame, Payload } from "./types";
 
 type Call = { method: string; params?: Record<string, unknown> };
 
@@ -727,11 +727,12 @@ describe("what the orchestrator reads as open", () => {
 });
 
 /** A dashboard with two desks on the one page: `on` says which are on, and desk.set changes it; `desk` is the one
- *  the worker shows, and desk.open changes it. */
+ *  a page starts on. `gone`: the desks the worker has no room for. */
 function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
-  const open = { desk: o.desk ?? "build", by: undefined as string | undefined };
+  const acks: Record<string, string> = {};
+  const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
   let on = o.on ?? ["build", "review"];
   const bridge: Bridge = {
     ready: Promise.resolve(),
@@ -739,11 +740,19 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
       if (method === "plugins.uiState") {
-        const body = uiBody(bodies, on, open.desk, open.by);
-        for (const e of body.entries) if ("off" in e.payload) Object.assign(e.payload, o.off);
-        return body as T;
+        const body = uiBody(bodies, on, o.desk ?? "build", acks);
+        const f = body.entries[1].payload as Frame;
+        f.viewed = worker.viewed;
+        for (const b of Object.values(f.bodies!)) if ("off" in b) Object.assign(b, o.off);
+        for (const id of worker.gone) delete f.bodies![id];
+        return structuredClone(body) as T;
       }
-      if (method === "action" && p?.method === "desk.open") Object.assign(open, p.params);
+      if (method === "action" && p?.method === "desk.open") {
+        const q = p.params as { desk: string; by: string };
+        acks[q.by] = q.desk;
+        worker.viewed = [q.desk, ...worker.viewed.filter((x) => x !== q.desk)];
+        worker.gone = worker.gone.filter((x) => x !== q.desk);
+      }
       if (method === "action" && p?.method === "desk.set") {
         const q = p.params as { desk: string; enabled: boolean };
         on = [...on.filter((d) => d !== q.desk), ...(q.enabled ? [q.desk] : [])];
@@ -762,7 +771,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
   };
   const store = createDeskStore(bridge, 60_000);
   render(<App store={store} />);
-  return { calls, store, open, user: userEvent.setup() };
+  return { calls, store, worker, user: userEvent.setup() };
 }
 
 const actionsOf = (calls: Call[], m: string) =>
@@ -773,51 +782,83 @@ describe("one page for every desk", () => {
     const t = twoDesks({ link: "review.acme~widgets~m19" });
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(await main().findByText(REVIEW_FULL[RM].title!)).toBeTruthy();
-    expect(actionsOf(t.calls, "desk.open")).toEqual([{ desk: "review", by: expect.stringMatching(/\.1$/) }]);
+    expect(actionsOf(t.calls, "desk.open")).toEqual([{ desk: "review", by: expect.stringMatching(/\.1$/), screen: "wide" }]);
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: RM, desk: "review" });
     expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
 
-  it("the switcher says which desk needs you and opens it, and the reply typed on the other stays", async () => {
+  const tab = (name: RegExp) => within(screen.getByRole("tablist", { name: "Desks" })).getByRole("tab", { name });
+
+  it("each tab says what its desk needs and opens it in one click, at once, and the reply typed on the other stays", async () => {
     const t = twoDesks({});
     const box = await main().findByRole("textbox", { name: /Reply/ });
     await t.user.type(box, "half a thought");
-    const sw = screen.getByRole("button", { name: /Build desk. Switch desk/ });
-    await t.user.click(sw);
-    const list = within(screen.getByRole("dialog", { name: "Desks" }));
-    expect(list.getByRole("button", { name: /Build desk/ }).getAttribute("aria-current")).toBe("page");
-    expect(list.getByRole("button", { name: /Review desk/ }).textContent).toMatch(/need.* you/);
-    await t.user.click(list.getByRole("button", { name: /Review desk/ }));
+    expect(tab(/Build desk, 5 need you/).getAttribute("aria-selected")).toBe("true");
+    t.user.click(tab(/Review desk, \d need/));
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull(); // sent along with the first
     expect(screen.queryByDisplayValue("half a thought")).toBeNull();
-    await t.user.click(screen.getByRole("button", { name: /Review desk. Switch desk/ }));
-    await t.user.click(within(screen.getByRole("dialog", { name: "Desks" })).getByRole("button", { name: /Build desk/ }));
+    await t.user.click(tab(/Build desk/));
     expect(await screen.findByDisplayValue("half a thought")).toBeTruthy();
+    expect(actionsOf(t.calls, "desk.open").map((a) => a.desk)).toEqual(["build", "review", "build"]);
   });
 
-  it("another page opening another desk: this one stays, says so, and takes it back at a click or an action", async () => {
+  it("arrow keys go from tab to tab, and leave the cards alone", async () => {
     const t = twoDesks({});
-    await screen.findByRole("heading", { name: "Build desk", level: 1 });
-    const taken = async () => {
-      Object.assign(t.open, { desk: "review", by: "other.1" });
+    await main().findByRole("textbox", { name: /Reply/ });
+    act(() => tab(/Build desk/).focus());
+    await t.user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(tab(/Review desk/));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Review desk");
+    await t.user.keyboard("{ArrowRight}"); // around
+    expect(document.activeElement).toBe(tab(/Build desk/));
+    await t.user.keyboard("{End}{Home}");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
+    expect(t.store.get().cur).toBe("w1");
+    expect([tab(/Build desk/).tabIndex, tab(/Review desk/).tabIndex]).toEqual([0, -1]);
+  });
+
+  it("another window on another desk changes nothing here; the worker is told again only when it lost this page", async () => {
+    const now = vi.spyOn(Date, "now");
+    try {
+      const t = twoDesks({});
+      await screen.findByRole("heading", { name: "Build desk", level: 1 });
+      const asked = () => actionsOf(t.calls, "desk.open").length;
+      t.worker.viewed = ["review", "build"];
       await act(() => t.store.poll());
+      expect([asked(), screen.getByRole("heading", { level: 1 }).textContent]).toEqual([1, "Build desk"]);
+      t.worker.viewed = ["review"]; // it restarted
+      t.worker.gone = ["build"]; // or has no room
       await act(() => t.store.poll());
-    };
-    await taken();
-    expect(actionsOf(t.calls, "desk.open")).toEqual([]); // two pages never fight over it
-    expect(screen.getByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
-    expect(screen.getByText(/Another window shows a different desk/)).toBeTruthy();
-    await t.user.click(screen.getByRole("button", { name: "Show it here" }));
-    expect(t.open.desk).toBe("build");
-    await act(() => t.store.poll());
-    expect(screen.queryByText(/Another window shows a different desk/)).toBeNull();
-    await taken();
-    await act(() => t.store.setPaused(true));
-    expect(t.open.desk).toBe("build");
-    t.open.by = undefined; // the worker restarted: it shows its first desk, and nobody asked for that
-    t.open.desk = "review";
-    await act(() => t.store.poll());
-    expect(t.open.desk).toBe("build");
+      expect(asked()).toBe(1); // not at once: two pages would take it from each other at every poll
+      expect(main().getByText(FULL.w1.title!)).toBeTruthy(); // and what it had stays
+      now.mockReturnValue(Date.now() + ASK_MS + 1);
+      await act(() => t.store.poll());
+      expect(asked()).toBe(2);
+      await act(() => t.store.poll());
+      expect([asked(), t.worker.viewed[0]]).toEqual([2, "build"]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("a hidden page asks for nothing", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const now = vi.spyOn(Date, "now");
+    try {
+      const t = twoDesks({});
+      await screen.findByRole("heading", { name: "Build desk", level: 1 });
+      t.worker.viewed = ["review"];
+      now.mockReturnValue(Date.now() + ASK_MS + 1);
+      await act(() => t.store.poll());
+      expect(actionsOf(t.calls, "desk.open")).toHaveLength(1);
+      hidden.mockReturnValue(false);
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(actionsOf(t.calls, "desk.open")).toHaveLength(2);
+    } finally {
+      hidden.mockRestore();
+      now.mockRestore();
+    }
   });
 
   it("a desk that is off: Turn on sends desk.set, and the desk is back", async () => {

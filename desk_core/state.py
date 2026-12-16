@@ -1,8 +1,10 @@
 """The page state pushed with ui.state.set: every item's summary in the orchestrator's order,
 the focused item in full (its context, its card, its feed and its cards' records),
 kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
+import base64
 import json
 import re
+import zlib
 
 from .card import summary as answer_line
 from .watch import line as watch_line
@@ -21,6 +23,11 @@ def size(obj):
     """Bytes of the payload as JSON with non-ASCII escaped: an upper bound on any compact
     serialization the host does."""
     return len(json.dumps(obj).encode())
+
+
+def pack(obj):
+    """The object in a third or less of its bytes, for a page that holds more than fits (the page's unpack.ts)."""
+    return {"z": base64.b64encode(zlib.compress(json.dumps(obj, separators=(",", ":")).encode())).decode()}
 
 
 def clip(s, n):

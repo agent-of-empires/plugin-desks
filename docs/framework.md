@@ -20,8 +20,8 @@ of a desk turned off, whose orchestrator session and data it leaves alone; a com
 is off answers `ok: false` with the reason, and its page entry says it is off. It sends the home
 pane its count across desks.
 
-**The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
-which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
+**The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...], "last": {...}}`, holds
+which desks there are, in the page's order, and the one last opened on each kind of screen. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
 starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
 nothing starts until the page action `desk.add {starters}`. Otherwise it has both starters, as it had. Until aoe answers,
@@ -283,7 +283,7 @@ media, the ask (the form, the buttons or Send, and the reply box), or once answe
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records.
 
-**Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
+**Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
 A work session opens with `newTab: true` from a card, and in place on a phone. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
@@ -327,10 +327,20 @@ its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), and its 64 KiB hold one desk at a time, the one last opened with the page action `desk.open {desk, by}`. With
-it goes `desks: {rows: [{id, title, icon, need?, state?}], from, total, need}`, the switcher's list, at most 6 KiB of it
-(`desk.list {from}` moves on), and `by`, the token of the page that opened the desk: a page whose desk another one replaced keeps what it
-had and says so. In place of a desk's id, `desks` is the page on all of them: `{v, all: true, starters, counts, removed, wait?, msg?}`,
+its own), so the desks share its 64 KiB: `{v, desks, viewed, acks, first, bodies}`.
+
+- `desks: {rows: [{id, title, icon, need?, state?}], from, total, need}` is the list for the tabs, at most 6 KiB of it
+  (`desk.list {from}` moves on).
+- `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
+  fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
+  JSON (`unpack.ts`). A desk with no room even so is left out, and two pages on such desks take turns.
+- A page says what it shows with `desk.open {desk, by: "<page>.<click>", screen: "phone" | "wide"}`, at a switch and again
+  when its desk is missing from `viewed` (the desks the worker knows to be shown) or from `bodies`, at most every 10
+  seconds. `acks` has the desk each of the last clicks led to, by its `by`.
+- `first` is the desk a new page starts on, by kind of screen: the one last opened on it (`last` in `registry.json`). aoe
+  gives a page no storage and no name for its browser.
+
+In place of a desk's id, `desks` is the page on all of them: `{v, all: true, starters, counts, removed, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the

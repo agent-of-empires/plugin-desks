@@ -7,6 +7,7 @@ from unittest import mock
 from desk_core import changes, commands
 from desk_core import orchestrator as O
 from tests.test_orchestrator import Desk
+from tests.helpers import page_of
 
 class Desk(Desk):
     def started(self):
@@ -190,7 +191,7 @@ class Fresh(Desk):
 class PageState(Desk):
     def test_the_page_sees_handing_over_then_starting_then_nothing(self):
         pushed = []
-        self.w.host.send_state = lambda slot, sid, payload: slot == "page" and pushed.append(payload)
+        self.w.host.send_state = lambda slot, sid, payload: slot == "page" and pushed.append(page_of(payload))
         self.started()
         self.w.handle("orch.fresh", {"origin": "dashboard"})
         self.assertEqual(pushed[-1]["orch"]["fresh"]["state"], "handover")

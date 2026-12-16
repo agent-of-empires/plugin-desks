@@ -1,12 +1,14 @@
 // The orchestrator's part of the page: the top bar.
 import clsx from "clsx";
-import { FileText, Info, LoaderCircle, Pause, Play, RotateCcw } from "lucide-react";
+import { Ellipsis, FileText, Info, LoaderCircle, Pause, Play, RotateCcw, Settings2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { age, ALL, deskStatus, deskTitle, when } from "../model";
+import { age, ALL, deskRow, deskStatus, deskTitle, when } from "../model";
+import type { Payload } from "../types";
 import type { Desk } from "../useDesk";
+import { useNarrow } from "../usePhone";
 import type { Warning } from "../warnings";
 import { OpenSession } from "./OpenSession";
-import { Switcher } from "./Switcher";
+import { DeskTabs } from "./Tabs";
 import { Button, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -26,22 +28,43 @@ const SHORT: Record<string, string> = {
   "GitHub quota low": "Quota low",
 };
 
-/** The top bar. At the left, which desk this is and the way to the others (the heading is for screen
- *  readers), then what the desk is doing now (its details, Retry when it
- *  stopped, behind a click), how many cards need you, and a badge for the warnings that pass by
- *  themselves; at the right one toolbar: Pause, Instructions and Open orchestrator. The warnings
- *  that need you are the banner under it.
- *  The details hold Fresh orchestrator and Turn off, each with a confirm step. */
+/** The top bar: the desks as tabs (the heading is for screen readers), then the open desk's own part. */
 export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; footer?: ReactNode }) {
+  const { s } = d;
+  const all = s.desk === ALL;
+  // a desk that is off, and the page on all of them, have no status or toolbar
+  const p = s.off || all ? null : s.payload;
+  const narrow = useNarrow();
+  const pauseMsg = s.msgs.pause || p?.ctx?.msgs?.pause;
+  return (
+    <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5 max-sm:px-2">
+      <h1 className="sr-only">{all ? "Desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk"}</h1>
+      <DeskTabs d={d} manage={!narrow || !p} />
+      {p ? (
+        <Controls key={s.desk} d={d} p={p} notices={notices} footer={footer} narrow={narrow} />
+      ) : (
+        !all && !s.off && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>
+      )}
+      {s.msgs.orch && <Msg className="basis-full">{s.msgs.orch}</Msg>}
+      {pauseMsg && <Msg className="basis-full">{pauseMsg}</Msg>}
+    </section>
+  );
+}
+
+const MENU = "w-full justify-start!";
+const TOOL = "tap:min-w-11";
+
+/** The open desk's part of the bar: what it is doing now (its details, Retry when it stopped, behind a click), a
+ *  badge for the warnings that pass by themselves, and one toolbar: Pause, Instructions and Open orchestrator. The
+ *  warnings that need you are the banner under it. In a narrow frame the toolbar and Manage desks are in the status's
+ *  panel, so that the tabs have the room; a status that is fine is then its dot alone.
+ *  The details hold Fresh orchestrator and Turn off, each with a confirm step. */
+function Controls({ d, p, notices, footer, narrow }: { d: Desk; p: Payload; notices: Warning[]; footer?: ReactNode; narrow: boolean }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"fresh" | "off" | null>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
-  // a desk that is off, and the page on all of them, have no status, Needs you or toolbar
-  const all = d.s.desk === ALL;
-  const shown = !d.s.off && !all;
-  const p = shown ? d.s.payload : null;
-  const o = p?.orch;
-  const paused = p?.ctx?.paused || null;
+  const o = p.orch;
+  const paused = p.ctx?.paused || null;
   const st = deskStatus(p);
   const gen = [
     o?.gen
@@ -51,22 +74,63 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
   ]
     .filter(Boolean)
     .join(". ");
-  const { g } = d;
-  const parked = g.done.length;
   const stopped = o?.status === "blocked";
   const fresh = o?.fresh;
-  const freshMsg = d.s.msgs.fresh || p?.ctx?.msgs?.fresh;
-  const offMsg = d.s.msgs.power || p?.ctx?.msgs?.power;
-  // a phone has room for icons only: each keeps its name for touch and screen readers
-  const phoneBtn = "phone:max-sm:w-11 phone:max-sm:px-0";
-  const need = g.need.length;
+  const freshMsg = d.s.msgs.fresh || p.ctx?.msgs?.fresh;
+  const offMsg = d.s.msgs.power || p.ctx?.msgs?.power;
+  const ins = d.s.page === "instructions";
+  const fine = st.tone === "ok" || st.tone === "busy";
+  const bare = narrow && fine && (d.s.desks?.total || 0) > 2;
+  const close = () => {
+    setOpen(false);
+    setConfirm(null);
+  };
+  // in the panel of a narrow frame each is a row with its name, else an icon with its name once there is room
+  const cls = narrow ? MENU : TOOL;
+  const label = (text: string) => <span className={narrow ? undefined : "max-lg:hidden"}>{text}</span>;
+  const tools = (
+    <>
+      <Button
+        small
+        aria-pressed={!!paused}
+        disabled={d.ro || !d.s.connected}
+        pending={d.s.busy.pause ? "sending" : false}
+        className={clsx(cls, paused && "border-status-warning/60")}
+        onClick={() => d.setPaused(!paused)}
+        title={
+          paused
+            ? `Paused at ${when(paused)}: the orchestrator gets no turns and no session starts. Resume catches up.`
+            : "Pause: no orchestrator turns and no new sessions; your answers wait"
+        }
+        aria-label={paused ? "Resume" : "Pause"}
+      >
+        {paused ? <Play size={13} aria-hidden /> : <Pause size={13} aria-hidden />}
+        {label(paused ? "Resume" : "Pause")}
+      </Button>
+      <Button
+        small
+        aria-pressed={ins}
+        className={clsx(cls, ins && "border-accent-500/60 bg-surface-700")}
+        onClick={() => {
+          close();
+          d.dispatch({ type: "page", page: ins ? "desk" : "instructions" });
+        }}
+        title={ins ? "Back to the cards" : "Edit the desk instructions"}
+        aria-label="Instructions"
+      >
+        <FileText size={13} aria-hidden />
+        {label("Instructions")}
+      </Button>
+      {o?.session && (
+        <OpenSession d={d} id={o.session} label="Open orchestrator" className={narrow ? "flex!" : undefined} buttonClass={cls}>
+          {label("Open orchestrator")}
+        </OpenSession>
+      )}
+    </>
+  );
   return (
-    <section aria-label="Orchestrator" className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 pb-2 max-sm:gap-x-1.5">
-      <h1 className="sr-only">{all ? "Desks" : p ? deskTitle(p) : d.s.off?.title || "Desk"}</h1>
-      <Switcher d={d} />
-      {!p && shown && <span className="h-7 text-[13px] leading-7 text-text-secondary">Connecting…</span>}
-      {p && (
-        <button
+    <>
+      <button
           ref={statusRef}
           type="button"
           title={gen}
@@ -76,95 +140,58 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
           aria-label={`Desk status: ${st.label}${st.sub ? `, ${st.sub}` : ""}. Details`}
           data-status={st.tone}
           onClick={() => setOpen(!open)}
-          className="relative inline-flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-xs hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
+          className={clsx(
+            "relative inline-flex h-7 max-w-72 min-w-0 flex-none cursor-pointer items-center gap-2 rounded-lg px-1.5 text-xs hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center",
+            narrow && "border border-surface-700 px-2",
+          )}
         >
           {st.tone === "busy" ? (
             <LoaderCircle size={12} className="flex-none animate-spin text-accent-500 motion-reduce:animate-none" aria-hidden />
           ) : (
             <span aria-hidden className={clsx("size-2 flex-none rounded-full", DOT[st.tone])} />
           )}
-          <span className="truncate font-medium text-text-primary">
-            <span className="max-sm:hidden">{st.label}</span>
-            <span className="hidden max-sm:inline">{SHORT[st.label] || st.label}</span>
-          </span>
-          {st.sub && <span className="truncate text-text-secondary max-[420px]:hidden">{st.sub}</span>}
-          <Info size={12} aria-hidden className="flex-none text-text-muted" />
-        </button>
-      )}
-      {p && (
-        <button
-          type="button"
-          disabled={!need}
-          onClick={() => d.dispatch({ type: "select", key: g.need[0].key, view: true })}
-          title={`${need} need you, ${g.wait.length} in progress, ${parked} done`}
-          aria-label={need ? `${need} need you: open the first` : "Nothing needs you"}
-          className={clsx(
-            "inline-flex h-7 flex-none items-center gap-1.5 rounded-lg px-2 text-xs phone:max-sm:hidden tap:h-11",
-            need
-              ? "cursor-pointer border border-status-warning/45 bg-status-warning/10 text-status-warning hover:bg-status-warning/15 focus-visible:outline-2 focus-visible:outline-accent-500"
-              : "text-text-secondary",
+          {!bare && (
+            <span className="truncate font-medium text-text-primary max-sm:max-w-24">{narrow ? SHORT[st.label] || st.label : st.label}</span>
           )}
-        >
-          {need ? (
-            <>
-              <b className="font-mono font-semibold tabular-nums">{need}</b> need you
-            </>
+          {st.sub && <span className="truncate text-text-secondary max-lg:hidden">{st.sub}</span>}
+          {narrow ? (
+            <Ellipsis size={14} aria-hidden className="flex-none text-text-secondary" />
           ) : (
-            "Nothing needs you"
+            <Info size={12} aria-hidden className="flex-none text-text-muted" />
           )}
         </button>
-      )}
-      {p && <WarningBadge warnings={notices} />}
-      {p && (
-        <div role="toolbar" aria-label="Desk controls" className="ml-auto flex flex-none items-center gap-1.5">
-          <Button
-            small
-            aria-pressed={!!paused}
-            disabled={d.ro || !d.s.connected}
-            pending={d.s.busy.pause ? "sending" : false}
-            className={clsx(phoneBtn, paused && "border-status-warning/60")}
-            onClick={() => d.setPaused(!paused)}
-            title={
-              paused
-                ? `Paused at ${when(paused)}: the orchestrator gets no turns and no session starts. Resume catches up.`
-                : "Pause: no orchestrator turns and no new sessions; your answers wait"
-            }
-            aria-label={paused ? "Resume" : "Pause"}
-          >
-            {paused ? <Play size={13} aria-hidden /> : <Pause size={13} aria-hidden />}
-            <span className="phone:max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
-          </Button>
-          <Button
-            small
-            aria-pressed={d.s.page === "instructions"}
-            className={clsx(phoneBtn, d.s.page === "instructions" && "border-accent-500/60 bg-surface-700")}
-            onClick={() => d.dispatch({ type: "page", page: d.s.page === "instructions" ? "desk" : "instructions" })}
-            title={d.s.page === "instructions" ? "Back to the cards" : "Edit the desk instructions"}
-            aria-label="Instructions"
-          >
-            <FileText size={13} aria-hidden />
-            <span className="phone:max-sm:hidden">Instructions</span>
-          </Button>
-          {o?.session && (
-            <OpenSession d={d} id={o.session} label="Open orchestrator" buttonClass={phoneBtn}>
-              <span className="phone:max-sm:hidden">Open orchestrator</span>
-            </OpenSession>
-          )}
+      <WarningBadge warnings={notices} />
+      {!narrow && (
+        <div role="toolbar" aria-label="Desk controls" className="flex flex-none items-center gap-1.5">
+          {tools}
         </div>
       )}
-      {p && (
         <Popover
           anchor={statusRef}
           open={open}
-          onClose={() => {
-            setOpen(false);
-            setConfirm(null);
-          }}
+          onClose={close}
           label="Desk status"
           id="orch-gen"
           align="start"
           className="w-[24rem] gap-2 p-3"
         >
+          {narrow && (
+            <div role="toolbar" aria-label="Desk controls" className="grid grid-cols-2 gap-2 border-b border-surface-700 pb-2">
+              {tools}
+              <Button
+                small
+                disabled={d.ro}
+                className={MENU}
+                onClick={() => {
+                  close();
+                  d.openDesk(ALL);
+                }}
+              >
+                <Settings2 size={13} aria-hidden />
+                Manage desks
+              </Button>
+            </div>
+          )}
           <p className="m-0 font-medium">
             {st.label}
             {st.sub ? ` ${st.sub}` : ""}
@@ -266,11 +293,6 @@ export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; fo
           </div>
           {footer}
         </Popover>
-      )}
-      {d.s.msgs.orch && <Msg className="basis-full">{d.s.msgs.orch}</Msg>}
-      {(d.s.msgs.pause || p?.ctx?.msgs?.pause) && (
-        <Msg className="basis-full">{d.s.msgs.pause || p?.ctx?.msgs?.pause}</Msg>
-      )}
-    </section>
+    </>
   );
 }

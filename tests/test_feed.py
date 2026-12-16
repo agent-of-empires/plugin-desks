@@ -9,12 +9,12 @@ from desk_core.store import Store
 from desk_core.worker import PAGE_ACTIONS, Worker
 from desks.review import DESK as REVIEW
 from tests.base import CONTEXT, Case
-from tests.helpers import FakeGh
+from tests.helpers import FakeGh, page_of
 
 
 class Feed(Case):
     def page(self):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
 
     def test_a_feed_line_needs_an_item_and_nothing_lands_on_a_desk_feed(self):
         out = self.run_("item.update", text="Looking: w1 follows it.")

@@ -12,6 +12,7 @@ import {
   deskStatus,
   draftKey,
   entries,
+  fitTabs,
   fullOf,
   groupOf,
   groups,
@@ -23,7 +24,6 @@ import {
   linkOf,
   mediaName,
   mediaOf,
-  elsewhere,
   pageEntries,
   splitLink,
   reducer,
@@ -41,7 +41,7 @@ import {
   unanswered,
   type DeskState,
 } from "./model";
-import type { CardReply, FormAnswer, Item, Payload } from "./types";
+import type { CardReply, FormAnswer, Frame, Item, Payload } from "./types";
 
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
@@ -110,7 +110,7 @@ describe("names", () => {
 describe("pageEntries", () => {
   it("finds this plugin's page entry among others", () => {
     const body = uiBody({ build: deskPayload(), review: reviewPayload() });
-    expect((pageEntries(body, PLUGIN).desks as Payload).desk?.title).toBe("Build desk");
+    expect(((pageEntries(body, PLUGIN).desks as Frame).bodies!.build as Payload).desk?.title).toBe("Build desk");
     // the other plugin's entry of the same id is not this one's
     expect(pageEntries(body, "other.plugin").desks).toEqual({ bogus: true });
     expect(pageEntries({ entries: [] }, PLUGIN)).toEqual({});
@@ -119,64 +119,84 @@ describe("pageEntries", () => {
 
 describe("one page, several desks", () => {
   const BOTH = { build: deskPayload(), review: reviewPayload() };
-  /** What the worker publishes with this desk open, by whom. */
-  const shows = (open: string, by?: string, on?: string[]) => pageEntries(uiBody(BOTH, on, open, by), PLUGIN).desks;
-  const entry = (s: DeskState, body: unknown) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0 });
+  /** What the worker publishes, with the desk a page starts on, and the desks its clicks led to. */
+  const shows = (open: string, acks?: Record<string, string>, on?: string[]) => pageEntries(uiBody(BOTH, on, open, acks), PLUGIN).desks;
+  const entry = (s: DeskState, body: unknown, phone = false) => reducer(s, { type: "entry", body, err: body ? "" : "none", now: 0, phone });
+  /** The Build desk's entry alone, with this body. */
+  const build = (body: unknown) => ({ ...(shows("build") as Frame), bodies: { build: body } });
 
-  it("with no link: the desk the worker shows", () => {
-    const s = entry(reducer(initialState, { type: "context", ctx: { pageId: "desks", link: null } }), shows("review"));
-    expect([s.desk, s.payload?.desk?.title, selOf(s).key, s.away]).toEqual(["review", "Review desk", RP, false]);
+  it("with no link: the desk last opened on such a screen", () => {
+    const body = { ...(shows("review") as Frame), first: { phone: "review", wide: "build" } };
+    const s = entry(reducer(initialState, { type: "context", ctx: { pageId: "desks", link: null } }), body, true);
+    expect([s.desk, s.payload?.desk?.title, selOf(s).key]).toEqual(["review", "Review desk", RP]);
     expect(s.desks?.rows.map((r) => r.id)).toEqual(["build", "review"]);
+    expect(entry(initialState, body).desk).toBe("build");
   });
 
-  it("a link names a desk and an item in it; the worker's other desk is not shown in its place", () => {
+  it("a link names a desk and an item in it, whichever desk another page shows", () => {
     let s = reducer(initialState, { type: "context", ctx: { link: "review.acme~widgets~m19" } });
     s = entry(s, shows("build"));
-    expect([s.desk, s.away, s.payload, elsewhere(s)]).toEqual(["review", true, null, false]);
-    s = entry(s, shows("review", "me.1"));
-    expect([s.away, selOf(s).key, s.view]).toEqual([false, RM, "card"]);
+    expect([s.desk, selOf(s).key, s.view]).toEqual(["review", RM, "card"]);
     s = reducer(s, { type: "link", link: "build" });
-    expect([s.desk, s.page]).toEqual(["build", "desk"]);
-    s = entry(s, shows("build", "me.2"));
-    expect(selOf(s).key).toBe("w1");
+    expect([s.desk, s.page, selOf(s).key]).toEqual(["build", "desk", "w1"]); // it was sent along: no wait
+    s = reducer(s, { type: "link", link: "review.later" });
+    expect(s.payload).toBeNull(); // looked for in what comes next
   });
 
-  it("each desk keeps what was typed and selected on it, also where two have an item of one name", () => {
+  it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {
     let s = entry(initialState, shows("build"));
     s = reducer(reducer(s, { type: "select", key: "w2", view: true }), { type: "draft", key: "w2@1", text: "mine" });
+    s = reducer(s, { type: "busy", key: "w2", busy: { at: 0 } });
     s = reducer(s, { type: "desk", id: "review" });
-    expect([s.drafts, s.cur, s.view, s.away]).toEqual([{}, "", "list", true]);
-    s = entry(s, shows("review", "me.1"));
+    expect([s.drafts, s.cur, s.view, s.busy]).toEqual([{}, RP, "list", {}]);
     s = reducer(s, { type: "draft", key: "w2@1", text: "another desk's w2" });
+    // the answer on the first desk fails while the other is shown
+    s = reducer(s, { type: "busy", key: "w2", busy: null, desk: "build" });
+    s = reducer(s, { type: "msg", key: "w2", text: "Could not send that", desk: "build" });
+    expect(s.msgs).toEqual({});
     s = reducer(s, { type: "desk", id: "build" });
-    expect([s.drafts["w2@1"], s.cur, s.view, s.payload?.desk?.id]).toEqual(["mine", "w2", "card", "build"]);
+    expect([s.drafts["w2@1"], s.cur, s.view, s.payload?.desk?.id, s.busy, s.msgs]).toEqual(["mine", "w2", "card", "build", {}, { w2: "Could not send that" }]);
   });
 
-  it("another page opening another desk leaves this one's as it was, and says so", () => {
+  it("a desk there was no room for keeps what it had, and follows once it is there", () => {
     let s = entry(initialState, shows("build"));
-    s = entry(s, shows("review", "other.1"));
-    expect([s.desk, s.payload?.desk?.id, s.away, elsewhere(s)]).toEqual(["build", "build", true, true]);
-    s = entry(s, shows("build", "me.1"));
-    expect([s.away, elsewhere(s)]).toEqual([false, false]);
+    const f = shows("review") as Frame;
+    s = entry(s, { ...f, bodies: { review: f.bodies!.review } });
+    expect([s.desk, s.payload?.desk?.id, s.bodies.build]).toEqual(["build", "build", undefined]);
+    const p = deskPayload();
+    p.items = [];
+    s = entry(s, build(p));
+    expect(s.payload?.items).toEqual([]);
   });
 
-  it("a desk there is none of, or a dashboard that can't ask: the desk the worker shows", () => {
+  it("a click leads where the worker says: a desk that is gone to another one", () => {
     let s = reducer(initialState, { type: "context", ctx: { link: "gone.w1" } });
     s = reducer(entry(s, shows("build")), { type: "asked", by: "me.1" });
     expect(s.desk).toBe("gone");
-    s = entry(s, shows("build", "me.1"));
-    expect([s.desk, s.payload?.desk?.id]).toEqual(["build", "build"]);
-    s = entry(reducer(initialState, { type: "context", ctx: { link: "review", readOnly: true } }), shows("build"));
+    s = entry(s, shows("review", { "other.1": "build" })); // another page's click
+    expect(s.desk).toBe("gone");
+    s = entry(s, shows("review", { "other.1": "review", "me.1": "build" }));
+    expect([s.desk, s.payload?.desk?.id, s.asked]).toEqual(["build", "build", ""]);
+    s = entry(s, shows("review", { "me.1": "review" })); // answered once
     expect(s.desk).toBe("build");
   });
 
+  it("the open desk's tab: back from Instructions, then the first that needs you, on a phone the list", () => {
+    let s = entry(initialState, shows("build"));
+    s = reducer(reducer(s, { type: "select", key: "w8", view: true }), { type: "page", page: "instructions" });
+    s = reducer(s, { type: "home" });
+    expect([s.page, s.cur, s.view]).toEqual(["desk", "w8", "card"]);
+    s = reducer(s, { type: "home" });
+    expect([s.cur, s.view]).toEqual(["w1", "list"]);
+  });
+
   it("a desk turned off shows no payload, and its cards come back when it is on again", () => {
-    let s = entry(initialState, deskPayload());
+    let s = entry(initialState, build(deskPayload()));
     s = reducer(s, { type: "select", key: "w2" });
-    s = entry(s, { v: 1, off: true, id: "build", title: "Build desk", turnOn: true });
+    s = entry(s, build({ v: 1, off: true, id: "build", title: "Build desk", turnOn: true }));
     expect(s.payload).toBeNull();
     expect(s.off?.title).toBe("Build desk");
-    s = entry(s, deskPayload());
+    s = entry(s, build(deskPayload()));
     expect(s.off).toBeNull();
     expect(selOf(s).key).toBe("w2");
   });
@@ -184,25 +204,41 @@ describe("one page, several desks", () => {
   it("Turn on and Turn off are busy until the desk is that, refuses, or 15 seconds have passed", () => {
     const off = { v: 1, off: true, id: "build", title: "Build desk", turnOn: true };
     const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "power", busy: { at: 0, state: String(on) } });
-    const on = entry(initialState, deskPayload());
+    const on = entry(initialState, build(deskPayload()));
     const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
     let s = press(on, false);
-    expect(entry(s, rev(7)).busy.power).toBeTruthy(); // a push from before the click was handled
-    expect(entry(s, rev(7, { msgAt: { power: 5 } })).busy.power).toBeUndefined();
-    s = entry(s, off);
+    expect(entry(s, build(rev(7))).busy.power).toBeTruthy(); // a push from before the click was handled
+    expect(entry(s, build(rev(7, { msgAt: { power: 5 } }))).busy.power).toBeUndefined();
+    s = entry(s, build(off));
     expect(s.busy.power).toBeUndefined();
-    s = entry(press(s, true), off);
+    s = entry(press(s, true), build(off));
     expect(s.busy.power).toBeTruthy();
-    expect(entry(s, { ...off, msg: "Refused.", msgAt: 5 }).busy.power).toBeUndefined();
-    expect(reducer(s, { type: "entry", body: off, err: "", now: 15_001 }).busy.power).toBeUndefined();
-    expect(entry(s, deskPayload()).busy.power).toBeUndefined(); // its revisions start over
+    expect(entry(s, build({ ...off, msg: "Refused.", msgAt: 5 })).busy.power).toBeUndefined();
+    expect(reducer(s, { type: "entry", body: build(off), err: "", now: 15_001 }).busy.power).toBeUndefined();
+    expect(entry(s, build(deskPayload())).busy.power).toBeUndefined(); // its revisions start over
   });
 
   it("no entry yet: an error, and the payload stays", () => {
-    let s = entry(initialState, deskPayload());
+    let s = entry(initialState, build(deskPayload()));
     s = entry(s, undefined);
     expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
+  });
+});
+
+describe("the tabs a bar takes", () => {
+  const full = [100, 110, 120, 130];
+  const small = [50, 50, 50, 50];
+  const fit = (room: number, at = 0) => fitTabs(full, small, at, room, 40, 4);
+  it("all names, then icons but the open one, then as many as fit beside +N, the open one always", () => {
+    expect(fit(472)).toEqual({ names: true, shown: [0, 1, 2, 3] });
+    expect(fit(471)).toEqual({ names: false, shown: [0, 1, 2, 3] });
+    expect(fit(262)).toEqual({ names: false, shown: [0, 1, 2, 3] });
+    expect(fit(261)).toEqual({ names: false, shown: [0, 1, 2] });
+    expect(fit(261, 3)).toEqual({ names: false, shown: [0, 3] });
+    expect(fit(60, 3)).toEqual({ names: false, shown: [3] });
+    expect(fit(150, -1)).toEqual({ names: false, shown: [0, 1] });
+    expect(fit(0)).toEqual({ names: true, shown: [0, 1, 2, 3] }); // not laid out yet
   });
 });
 
@@ -561,26 +597,28 @@ describe("the PR's line from the desk's watch", () => {
 
 describe("the page on all the desks", () => {
   const list = { rows: [{ id: "build", title: "Build desk" }], from: 0, total: 1, need: 0 };
-  const entry = (s: DeskState, body: unknown, now = 1000) => reducer(s, { type: "entry", body, err: "", now });
+  const entry = (s: DeskState, desks: unknown, body: object, acks = {}, now = 1000) =>
+    reducer(s, { type: "entry", body: { v: 1, desks, acks, viewed: [ALL], first: { phone: ALL, wide: ALL }, bodies: body }, err: "", now });
+  const page = (more = {}) => ({ [ALL]: { v: 1, all: true, starters: [], ...more } });
 
   it("shows when there is no desk, and gives way to the one that was added", () => {
-    let s = entry(initialState, { v: 1, all: true, starters: [], desks: { rows: [], from: 0, total: 0, need: 0 } });
+    let s = entry(initialState, { rows: [], from: 0, total: 0, need: 0 }, page());
     expect([s.desk, !!s.all, s.payload]).toEqual([ALL, true, null]);
     s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.add" } });
     s = reducer(s, { type: "asked", by: "me.2" });
-    s = entry(s, { v: 1, all: true, desks: list, by: "me.1" });
+    s = entry(s, list, page(), { "me.1": ALL });
     expect(s.busy.all).toBeTruthy(); // not answered yet
-    s = entry(s, { v: 1, desk: { id: "build" }, items: [], ctx: { rev: 1 }, desks: list, by: "me.2" });
+    s = entry(s, list, { build: { v: 1, desk: { id: "build" }, items: [], ctx: { rev: 1 } } }, { "me.2": "build" });
     expect([s.desk, s.all, !!s.payload, s.busy.all]).toEqual(["build", null, true, undefined]);
   });
 
   it("a refusal ends the wait, and an old one does not", () => {
-    let s = entry(initialState, { all: true, msg: "Refused", msgAt: 1, desks: list });
+    let s = entry(initialState, list, page({ msg: "Refused", msgAt: 1 }));
     s = reducer(s, { type: "busy", key: "all", busy: { at: 1000, action: "desk.remove" } });
     s = reducer(s, { type: "asked", by: "me.1" });
-    s = entry(s, { all: true, msg: "Refused", msgAt: 1, desks: list });
+    s = entry(s, list, page({ msg: "Refused", msgAt: 1 }));
     expect(s.busy.all).toBeTruthy();
-    expect(entry(s, { all: true, msg: "Refused", msgAt: 2, desks: list }).busy.all).toBeUndefined();
-    expect(entry(s, { all: true, msg: "Refused", msgAt: 1, desks: list }, 20_000).busy.all).toBeUndefined();
+    expect(entry(s, list, page({ msg: "Refused", msgAt: 2 })).busy.all).toBeUndefined();
+    expect(entry(s, list, page({ msg: "Refused", msgAt: 1 }), {}, 20_000).busy.all).toBeUndefined();
   });
 });

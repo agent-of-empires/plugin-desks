@@ -26,7 +26,8 @@
 // window.__HARNESS = { payload, full, media?, theme, ctx, review?, desks } is set by the
 // Playwright test before load. payload and full are the Build desk's; review is a second desk's
 // { payload, full }; desks = { meta: [{ id, title, icon }], on, held: { id: { why, turnOn } }, open }. The
-// one page entry shows the open desk and lists them all, as the worker's does; one that is off or held back
+// one page entry has every desk's body and lists them all, as the worker's does (crowded: the desks there is no
+// room for); one that is off or held back
 // is { off: true, id, title, turnOn, why? } there; "desks" (or no desk) is the page on all of them, with
 // desks.starters to add, desks.removed and desks.counts; allRefused is what it says to a click; and any other desk than these two has an empty payload; setRefused is what it says to Turn on and Turn off. split = { on, side:
 // "below" | "beside", width?, mute?, titles?, text? } is aoe's Split view; mute leaves splitView out
@@ -60,7 +61,10 @@ function changeDesks(method, q) {
     d.allMsg = { msg: H.allRefused, msgAt: Date.now() / 1000 };
     return;
   }
-  const show = (id) => Object.assign(d, { open: id, by: q.by, allMsg: undefined });
+  const show = (id) => {
+    opened(id, q.by);
+    d.allMsg = undefined;
+  };
   if (method === "desk.add") {
     const add = d.starters.filter((x) => q.starters.includes(x.id));
     for (const { id, title, icon } of add) {
@@ -80,6 +84,14 @@ function changeDesks(method, q) {
     show(m.id);
   }
 }
+// a page shows a desk: its token, and the desk it led to
+function opened(id, by) {
+  const d = H.desks;
+  d.open = id;
+  d.viewed = [id, ...(d.viewed || []).filter((x) => x !== id)].slice(0, 3);
+  d.acks = { ...d.acks, [by]: id };
+}
+window.__bodies = () => Object.fromEntries(H.desks.meta.map((m) => [m.id, bodyOf(m)]));
 const needOf = (id) => ((H.desks.on.includes(id) && (deskOf(id).payload || {}).items) || []).filter((x) => x.state === "open").length;
 function deskList() {
   const all = H.desks.meta.map((m) => {
@@ -139,7 +151,7 @@ function select(id) {
 }
 window.__select = select;
 // another page opens a desk, as a second window does
-window.__openElsewhere = (desk) => Object.assign(H.desks, { open: desk, by: "other.1" });
+window.__openElsewhere = (desk) => opened(desk, "other.1");
 window.__split = (on) => {
   H.split.on = on;
   select(null);
@@ -246,9 +258,19 @@ function onRequest({ data: m }) {
     case "plugins.uiState": {
       // other plugins' entries ride in the same body
       const entries = [{ plugin_id: "other.plugin", slot: "page", id: "desks", payload: { bogus: true } }];
-      const open = H.desks.meta.find((x) => x.id === H.desks.open);
-      const body = open ? bodyOf(open) : allBody();
-      if (body) entries.push({ plugin_id: H.ctx.pluginId, slot: "page", id: "desks", payload: { ...body, desks: deskList(), by: H.desks.by } });
+      const viewed = H.desks.viewed || [H.desks.meta.length ? H.desks.open : ALL];
+      const bodies = viewed.includes(ALL) ? { [ALL]: allBody() } : {};
+      for (const x of H.desks.meta) {
+        const body = bodyOf(x);
+        // too large together for the one entry: this desk is left out
+        if (body && !(H.crowded || []).includes(x.id)) bodies[x.id] = (H.packed || {})[x.id] || body;
+      }
+      const first = H.desks.meta.length ? H.desks.open : ALL;
+      if (Object.keys(bodies).length)
+        entries.push({
+          plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
+          payload: { v: 1, desks: deskList(), viewed, acks: H.desks.acks || {}, first: { phone: first, wide: first }, bodies },
+        });
       return reply(m.id, { entries });
     }
     case "action": {
@@ -300,8 +322,7 @@ function onRequest({ data: m }) {
       if (m.params.method === "desk.open") {
         const { desk, by } = m.params.params;
         const apply = () => {
-          if (desk === ALL || H.desks.meta.some((x) => x.id === desk)) H.desks.open = desk;
-          H.desks.by = by;
+          opened(desk === ALL || H.desks.meta.some((x) => x.id === desk) ? desk : H.desks.open, by);
         };
         if (H.openDelay) setTimeout(apply, H.openDelay);
         else apply();

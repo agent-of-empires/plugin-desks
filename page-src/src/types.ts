@@ -290,7 +290,7 @@ export interface PayloadCtx {
   msgAt?: Record<string, number>;
 }
 
-/** A desk in the switcher. */
+/** What a desk's tab says. */
 export interface DeskRow {
   id: string;
   title: string;
@@ -310,14 +310,21 @@ export interface DeskList {
   need: number;
 }
 
-/** What every page body carries, whichever desk it shows. */
+/** The page's entry: what every open page reads, whichever desk it shows. */
 export interface Frame {
+  v?: number;
   desks?: DeskList;
-  /** the page that opened the shown desk: the token it sent with desk.open */
-  by?: string;
+  /** the desks the open pages show, the last one opened first */
+  viewed?: string[];
+  /** the token of a page's click, and the desk it led to */
+  acks?: Record<string, string>;
+  /** the desk a page starts on, by its screen */
+  first?: { phone?: string; wide?: string };
+  /** by desk (and "desks", the page on all of them): those shown, and the others while they fit */
+  bodies?: Record<string, Payload | DeskOffBody | AllDesksBody>;
 }
 
-export interface Payload extends Frame {
+export interface Payload {
   v?: number;
   status?: Status;
   /** the orchestrator's order, ended items last */
@@ -368,7 +375,7 @@ export interface Context {
 }
 
 /** The page on a desk that is off or held back: no payload. */
-export interface DeskOffBody extends Frame {
+export interface DeskOffBody  {
   v?: number;
   off: true;
   id?: string;
@@ -384,7 +391,7 @@ export interface DeskOffBody extends Frame {
 }
 
 /** The page on all the desks, where they are chosen, added and removed; also what there is with no desk. */
-export interface AllDesksBody extends Frame {
+export interface AllDesksBody {
   v?: number;
   all: true;
   /** the starter desks that are not there, to add */

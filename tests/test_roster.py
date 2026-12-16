@@ -19,7 +19,9 @@ class Roster(Desks):
         self.host.spawn = lambda argv, done, worker=None: self.ran.append(argv)
 
     def do(self, method, origin="dashboard", **params):
-        self.host.handle(method, {**params, "origin": origin})
+        """A click on the page on all the desks."""
+        self.page("desks")
+        self.host.handle(method, {"by": "tab.2", **params, "origin": origin})
         return self.shown()
 
     def ids(self):
@@ -46,7 +48,7 @@ class FirstStart(Roster):
     def test_the_chosen_desks_start_and_the_page_goes_on_to_the_first(self):
         self.host.start()
         page = self.do("desk.add", starters=["notes", "build", "nope"], by="tab.1")
-        self.assertEqual((self.on(), self.ids(), page["desk"]["id"], page["by"]), (["build", "notes"], ["build", "notes"], "build", "tab.1"))
+        self.assertEqual((self.on(), self.ids(), page["desk"]["id"], list(page["acks"])[-1]), (["build", "notes"], ["build", "notes"], "build", "tab.1"))
         self.assertEqual(self.definition("notes"), {"version": 1, "starter": "notes", "enabled": True})
         self.assertTrue(self.host.provider_call("provider.build.state", {})["ok"])
         self.assertEqual(self.page("desks")["starters"], [])
@@ -164,7 +166,7 @@ class Remove(Roster):
                 self.ran.clear()
                 self.calls.clear()
                 page = self.do("desk.remove", desk="build", by="tab.1")
-                self.assertEqual((page["all"], page["by"], [r["id"] for r in page["desks"]["rows"]]), (True, "tab.1", ["notes"]))
+                self.assertEqual((page["all"], list(page["acks"])[-1], [r["id"] for r in page["desks"]["rows"]]), (True, "tab.1", ["notes"]))
                 self.assertEqual((self.on(), self.ids(), (self.root / "build").exists()), (["notes"], ["notes"], False))
                 # each orchestrator session of its own, and nothing else: S1 is left as it is
                 self.assertEqual([a[-3:] for a in self.ran], [["session", "archive", "O1"], ["session", "archive", "O0"]])
@@ -185,7 +187,7 @@ class Remove(Roster):
         self.spawned.clear()
         (folder,) = self.removed()
         page = self.do("desk.restore", folder=folder, by="tab.1")
-        self.assertEqual((page["desk"]["id"], page["by"], self.on(), self.ids()), ("build", "tab.1", ["build", "notes"], ["notes", "build"]))
+        self.assertEqual((page["desk"]["id"], list(page["acks"])[-1], self.on(), self.ids()), ("build", "tab.1", ["build", "notes"], ["notes", "build"]))
         now = self.host.workers["build"].store.data
         for part in ("items", "nextId", "instructions", "rulesHistory", "cap"):
             self.assertEqual(now[part], before[part], part)

@@ -6,11 +6,12 @@ from desk_core.store import Store
 from desk_core.worker import LIST_WIDTH, PAGE_ACTIONS, Worker
 from desks.build import DESK
 from tests.base import Case
+from tests.helpers import page_of
 
 
 class Layout(Case):
     def page(self):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
 
     def test_a_page_action(self):
         self.assertIn("layout.set", PAGE_ACTIONS)

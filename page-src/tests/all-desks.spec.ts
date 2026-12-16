@@ -38,7 +38,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
 
   test(`${size.name}: Manage desks removes a desk after saying what stays, and brings it back`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, desks: { starters: STARTERS, counts: { build: [5, 2] } } });
-    await frame.getByRole("button", { name: /Switch desk/ }).click();
+    if (size.name === "phone") await frame.getByRole("button", { name: /^Desk status/ }).click();
     await frame.getByRole("button", { name: "Manage desks" }).click();
     const all = frame.getByRole("main", { name: "All desks" });
     await expect(all.getByRole("heading", { name: "Manage desks" })).toBeVisible();

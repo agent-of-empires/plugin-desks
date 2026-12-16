@@ -4,8 +4,10 @@ commands refuse, its page says so) or held back by a damaged definition, two des
 home pane's count across desks and the shared disk floor."""
 import io
 import json
+import random
 import shutil
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +20,7 @@ from desk_core.host import Host
 from desk_core.rpc import HostError
 from desks.build import DESK
 from desks.review import DESK as REVIEW
-from tests.helpers import REPO, FakeGh
+from tests.helpers import REPO, FakeGh, page_of
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -51,12 +53,18 @@ class Desks(unittest.TestCase):
             if m == "projects.list":
                 return {"projects": []}
             return {}
-        self.host.call = call
+        self.host.call = self.host_call = call
         self.host.disk_free_gb = lambda: 500.0
         self.spawned = []  # every aoe CLI run, never run for real
         p = mock.patch.object(W.Worker, "spawn", lambda w, argv, done: self.spawned.append(argv))
         p.start()
         self.addCleanup(p.stop)
+
+    def restart(self):
+        self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
+        self.host.call, self.calls = self.host_call, []
+        self.host.disk_free_gb = lambda: 500.0
+        self.host.start()
 
     def chosen(self, *ids):
         """An install where the maintainer has these desks, none started yet."""
@@ -67,13 +75,23 @@ class Desks(unittest.TestCase):
     def on(self):
         return sorted(self.host.workers)
 
+    def entry(self):
+        """The page's entry as last sent to aoe."""
+        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+
+    def look(self, page, did, **params):
+        """An open page (a browser tab) shows this desk."""
+        self.clicks = getattr(self, "clicks", 0) + 1
+        self.host.handle("desk.open", {"desk": did, "by": f"{page}.{self.clicks}", **params})
+        return self.entry()
+
     def shown(self):
         """What the page shows now."""
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+        return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
 
     def page(self, did):
         """The page opened on a desk."""
-        self.host.handle("desk.open", {"desk": did})
+        self.host.handle("desk.open", {"desk": did, "by": "tab.1"})
         return self.shown()
 
     def home_pane(self):
@@ -117,9 +135,9 @@ class OnAndOff(Desks):
         self.settings = {"desk_build": False}
         self.host.start()
         self.assertEqual(self.on(), ["notes"])
-        page = self.page("build")
-        desks = page.pop("desks")
-        self.assertEqual(page, {"v": 1, "off": True, "id": "build", "title": "Build desk", "turnOn": True})
+        self.assertEqual(self.page("build")["turnOn"], True)
+        self.assertEqual(self.entry()["bodies"]["build"], {"v": 1, "off": True, "id": "build", "title": "Build desk", "turnOn": True})
+        desks = self.shown()["desks"]
         self.assertEqual([(r["id"], r.get("state")) for r in desks["rows"]], [("build", "off"), ("notes", None)])
         out = self.host.provider_call("provider.build.state", {})
         self.assertEqual(out, {"ok": False, "error": "The Build desk is off: nothing done. The maintainer "
@@ -250,16 +268,8 @@ class Late(Desks):
 class Adopt(Desks):
     """The first start on the version that has definitions, over what an install has."""
 
-    def restart(self):
-        self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
-        call, self.calls = self.host_call, []
-        self.host.call = call
-        self.host.disk_free_gb = lambda: 500.0
-        self.host.start()
-
     def setUp(self):
         super().setUp()
-        self.host_call = self.host.call
         shutil.rmtree(self.root)
         self.host.templates = {"build": DESK, "review": REVIEW}
         self.before = {}
@@ -468,17 +478,84 @@ class OnePage(Desks):
         self.assertEqual(self.shown()["desks"], {"rows": [
             {"id": "build", "title": "Build desk", "icon": "hammer", "need": 1},
             {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "need": 2})
-        self.host.handle("desk.open", {"desk": "notes", "by": "tab-1"})
-        page = self.shown()
-        self.assertEqual((page["desk"]["id"], page["by"], page["items"][0]["title"]), ("notes", "tab-1", "A note item"))
-        self.put_card("build", "Another")  # a desk that is not shown: its row changes, the page stays
-        page = self.shown()
-        self.assertEqual((page["desk"]["id"], page["desks"]["rows"][0]["need"]), ("notes", 2))
+        page = self.page("notes")
+        self.assertEqual((page["desk"]["id"], page["acks"], page["items"][0]["title"]), ("notes", {"tab.1": "notes"}, "A note item"))
         self.calls.clear()
-        self.host.workers["build"].push()  # nothing the page shows changed
+        self.host.workers["build"].push()  # nothing changed on a desk no page shows
         self.assertFalse([1 for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"])
-        self.host.handle("desk.open", {"desk": "nope", "by": "tab-2"})
-        self.assertEqual((self.shown()["desk"]["id"], self.shown()["by"]), ("notes", "tab-2"))
+        self.put_card("build", "Another")  # its tab changed
+        self.assertEqual(self.shown()["desks"]["rows"][0]["need"], 2)
+
+    def test_two_pages_on_two_desks_both_get_every_change(self):
+        self.host.start()
+        self.look("phone", "notes")
+        self.assertEqual(self.look("laptop", "build")["viewed"], ["build", "notes"])
+        for did, title in (("notes", "A note item"), ("build", "A build item"), ("notes", "Another note")):
+            self.put_card(did, title)
+            self.assertIn(title, [it["title"] for it in page_of(self.entry(), did)["items"]])
+        self.look("laptop", "desks")  # one goes on to another desk: the other page's stays
+        self.assertEqual(self.entry()["viewed"], ["desks", "notes"])
+        for i in range(20):  # pages closed long ago are forgotten, the token of a click is found for a while
+            self.look(f"old{i}", "build")
+        self.assertEqual((len(self.host.pages), len(self.entry()["acks"])), (8, 8))
+        later = time.time() + 700
+        with mock.patch("desk_core.host.time.time", lambda: later):
+            self.assertEqual(self.host.viewed(), ["build"])  # nobody said lately that a desk is open
+
+    def test_the_other_desks_come_along_so_that_a_page_has_them_at_once(self):
+        self.host.start()
+        self.put_card("notes", "A note item")
+        self.assertEqual(page_of(self.look("tab", "build"), "notes")["items"][0]["title"], "A note item")
+
+    def heavy(self, did, word, n=90):
+        items = self.host.workers[did].store.items
+        for i in range(n):
+            items[f"w{i}"] = {"key": f"w{i}", "title": f"{word} {i} " + "long title " * 15, "note": "a note on it " * 20, "state": "open"}
+
+    def test_desks_that_do_not_fit_as_they_are_go_packed_and_nothing_is_cut(self):
+        self.host.start()
+        self.heavy("build", "Build")
+        self.heavy("notes", "Note")
+        self.look("phone", "notes")
+        entry = self.look("laptop", "build")
+        self.assertLess(len(json.dumps(entry)), 64 * 1024)
+        self.assertGreater(sum(len(json.dumps(page_of(entry, d))) for d in ("build", "notes")), 64 * 1024)
+        for did in ("build", "notes"):
+            self.assertIn("z", entry["bodies"][did])
+            page = page_of(entry, did)
+            self.assertEqual((len(page["items"]), page["omitted"]), (90, 0))
+            self.assertTrue(page["items"][89]["note"].endswith("a note on it "))
+
+    def test_desks_too_large_even_packed_take_turns(self):
+        self.host.start()
+        noise = lambda did: {"v": 1, "desk": {"id": did}, "noise": "".join(random.Random(did).choices("abcdefghijklmnopqrstuvwxyz0123456789", k=50_000))}
+        for did, w in self.host.workers.items():
+            p = mock.patch.object(w, "payload", lambda room, did=did: noise(did))
+            p.start()
+            self.addCleanup(p.stop)
+        self.look("phone", "notes")
+        self.assertEqual(list(self.look("laptop", "build")["bodies"]), ["build"])
+        entry = self.look("phone", "notes")  # its desk is not there: the page asks again
+        self.assertEqual((list(entry["bodies"]), entry["viewed"]), (["notes"], ["notes", "build"]))
+
+    def test_a_page_starts_on_the_desk_last_opened_on_such_a_screen(self):
+        self.host.start()
+        self.assertEqual(self.entry()["first"], {"phone": "build", "wide": "build"})
+        self.look("a", "notes", screen="phone")
+        self.assertEqual(self.look("b", "desks", screen="wide")["first"], {"phone": "notes", "wide": "build"})
+        self.look("c", "build", screen="nope")
+        self.restart()
+        self.assertEqual(self.entry()["first"], {"phone": "notes", "wide": "build"})  # kept over a restart
+        roster.path(self.root).write_text('{"v": 1, "ids": ["build", "notes"], "last": ["notes"]}')
+        self.restart()
+        self.assertEqual((self.on(), self.entry()["first"]["phone"]), (["build", "notes"], "build"))
+
+    def test_a_page_on_a_desk_there_is_none_of_is_led_to_one(self):
+        self.host.start()
+        self.assertEqual(self.look("a", "nope")["acks"], {"a.1": "build"})
+        for by in (None, 7, "", "x" * 41):
+            self.host.handle("desk.open", {"desk": "notes", "by": by})
+        self.assertEqual(self.entry()["viewed"], ["build"])
 
     def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
         self.host.start()

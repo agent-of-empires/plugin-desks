@@ -1,4 +1,7 @@
 """Shared test fixtures: a fake GitHub (no network, no gh) and object builders."""
+import base64
+import json
+import zlib
 from datetime import datetime, timedelta, timezone
 
 from desk_core.config import Config
@@ -38,3 +41,10 @@ def cfg(**kw):
 def empty_data():
     from desk_core.store import empty
     return empty()
+
+
+def page_of(payload, did=None):
+    """What a page shows of the desk it has open (the one last opened): that desk's body and the frame's fields."""
+    frame = {k: v for k, v in payload.items() if k != "bodies"}
+    body = payload["bodies"][did or frame["viewed"][0]]
+    return {**(json.loads(zlib.decompress(base64.b64decode(body["z"]))) if "z" in body else body), **frame}

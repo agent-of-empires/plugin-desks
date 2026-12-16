@@ -67,11 +67,11 @@ for (const width of [500, 600, 700])
     expect(n.height).toBeLessThanOrEqual(844 / 3);
     expect(c.height).toBeGreaterThan(844 / 2);
     await expect(row(frame, "w1")).toBeInViewport();
-    await expect(frame.getByRole("button", { name: "5 need you: open the first" })).toBeVisible();
+    await expect(frame.getByRole("tab", { name: "Build desk, 5 need you" })).toBeVisible();
     await expect(frame.getByRole("separator", { name: "Resize the card list" })).toBeHidden();
     await expect(main.locator("[data-card-bar]")).toBeHidden();
     // a desktop's button sizes
-    for (const b of [main.getByRole("button", { name: "Submit" }), frame.getByRole("button", { name: "Pause" })])
+    for (const b of [main.getByRole("button", { name: "Submit" }), frame.getByRole("button", { name: /^Desk status/ })])
       expect((await b.boundingBox())!.height).toBeLessThanOrEqual(32);
     const w = await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth);
     expect(w).toBeLessThanOrEqual(width);

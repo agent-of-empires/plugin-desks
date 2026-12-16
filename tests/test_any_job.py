@@ -3,6 +3,7 @@ orchestrator takes on (any profile, any tool, no brief) as its first, a card's a
 the session it names, the cap counting taken-on sessions, and the sessions by tool."""
 from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
+from tests.helpers import page_of
 
 QS = [ask("Release", "Cut 1.29 now?", {"label": "Go ahead", "description": "Cut the release now."}, "Wait", rec="Go ahead")]
 
@@ -17,7 +18,7 @@ class Items(Case):
         self.assertTrue(out["ok"], out)
         self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on CI", "https://example.com/run/9"))
         self.w.focus({"key": "w1"})
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1]
+        page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
         (row,) = page["items"]
         self.assertEqual(row["stage"], "waiting on CI")  # shown as set; no stage list checks it
         self.assertIn("title", self.run_("item.put")["error"])

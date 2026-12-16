@@ -16,6 +16,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tests.helpers import page_of
+
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "acme/widgets"
 BRANCH = "build/w1-add-a-thing"
@@ -191,7 +193,7 @@ class WorkerContract(unittest.TestCase):
         return host.wait_for("sessions.message.send", lambda p: p["session_id"] == "orch-1" and pred(p["message"]))
 
     def page(self, host, pred):
-        return host.wait_for("ui.state.set", lambda p: p["id"] == "desks" and pred(p["payload"]))["params"]["payload"]
+        return page_of(host.wait_for("ui.state.set", lambda p: p["id"] == "desks" and pred(page_of(p["payload"])))["params"]["payload"])
 
     def told(self, host, pred, since):
         """The orchestrator was sent a message matching pred after line `since`, in any order with the pushes."""
@@ -254,7 +256,7 @@ class WorkerContract(unittest.TestCase):
         self.act(host, "answer", key="w1", card=1, button="Start", text="Keep it small.")
         self.told(host, lambda m: "Desk: 1 answer" in m, mark)
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "page"
-                  and m["params"]["payload"]["items"][0]["state"] == "answered", since=mark)
+                  and page_of(m["params"]["payload"])["items"][0]["state"] == "answered", since=mark)
         (a,) = host.command("build.events", {}, "h-ev2")["answers"]
         self.assertEqual((a["key"], a["card"], a["button"], a["text"]), ("w1", 1, "Start", "Keep it small."))
         plan = host.command("build.session.plan", {"key": "w1", "slug": "add-a-thing", "base": "main",

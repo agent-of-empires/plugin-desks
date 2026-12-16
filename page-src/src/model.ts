@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { AllDesksBody, CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
+import type { AllDesksBody, CardReply, DeskList, DeskOffBody, DeskRow, FeedEntry, FormAnswer, Frame, Item, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -393,15 +393,12 @@ export interface Pane {
 export interface DeskState {
   /** the desk this page shows; "" until a link or the worker names one */
   desk: string;
-  /** the desks the switcher lists */
+  /** every desk, for the tabs */
   desks: DeskList | null;
-  /** the worker shows another desk than this page's: it publishes one at a time */
-  away: boolean;
-  /** this page had its desk before, so another page took the worker from it */
-  had: boolean;
-  /** the page that opened the desk the worker shows: the token of its desk.open */
-  by: string;
-  /** the token of this page's last desk.open */
+  /** the desks as the worker last sent them, and the ones it keeps up to date for an open page */
+  bodies: NonNullable<Frame["bodies"]>;
+  viewed: string[];
+  /** the token of this page's last desk.open or click on the set of desks; "" once it was answered */
   asked: string;
   /** the other desks as this page left them: what was typed, opened and selected */
   kept: Record<string, Partial<DeskState>>;
@@ -449,9 +446,8 @@ export interface DeskState {
 export const initialState: DeskState = {
   desk: "",
   desks: null,
-  away: false,
-  had: false,
-  by: "",
+  bodies: {},
+  viewed: [],
   asked: "",
   kept: {},
   off: null,
@@ -506,7 +502,7 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
-  | { type: "entry"; body: unknown; err: string; now: number }
+  | { type: "entry"; body: unknown; err: string; now: number; phone?: boolean }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
   | { type: "desk"; id: string }
@@ -516,6 +512,7 @@ export type Action =
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
   | { type: "go"; to: "prev" | "next" }
+  | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
   | { type: "layout"; width?: number | null; collapsed?: boolean }
@@ -525,8 +522,9 @@ export type Action =
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
-  | { type: "msg"; key: string; text: string | null }
-  | { type: "busy"; key: string; busy: Busy | null };
+  // `desk`: the one the click was for, which may not be the one shown by now
+  | { type: "msg"; key: string; text: string | null; desk?: string }
+  | { type: "busy"; key: string; busy: Busy | null; desk?: string };
 
 const without = <T>(o: Record<string, T>, ...keys: string[]) => {
   const x = { ...o };
@@ -552,31 +550,27 @@ function pick(s: DeskState, key: string): DeskState {
 
 /** What belongs to one desk: kept while another is shown, since every desk may have a w1. */
 const PER_DESK = [
-  "off", "all", "payload", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout", "view", "page", "cache",
+  "off", "all", "payload", "lastRev", "busy", "msgs", "drafts", "forms", "edits", "open", "cur", "idx", "fromNeed", "folded", "layout",
+  "view", "page", "cache",
 ] as const satisfies readonly (keyof DeskState)[];
 const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k]])) as Partial<DeskState>;
 
-/** The page moves to another desk, as it was left there. */
-function toDesk(s: DeskState, id: string): DeskState {
+/** The page moves to another desk, as it was left there and with what the worker sent of it since. */
+function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
   if (id === s.desk) return s;
   const kept = s.desk ? { ...s.kept, [s.desk]: perDesk(s) } : s.kept;
-  return {
-    ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, away: !!s.desks, had: false,
-    lastRev: initialState.lastRev, busy: {}, msgs: {}, aside: "", armed: undefined, err: "",
-  };
+  const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, aside: "", armed: undefined, err: "" };
+  return x.bodies[id] ? { ...show(x, x.bodies[id], now), armed: undefined } : x;
 }
 
-/** Another page took the worker from this one, so this one shows its desk as it was. */
-export const elsewhere = (s: DeskState) => s.away && s.had && !!s.by;
-
-/** The desk's row in the switcher. */
+/** The desk's row in the list of them. */
 export const deskRow = (s: DeskState): DeskRow | undefined => arr(s.desks?.rows).find((r) => r.id === s.desk);
 
 /** A deep link names a desk, and an item of it or its Instructions. */
 function jump(s: DeskState, link: string | null | undefined): DeskState {
   if (!link) return s;
   const [id, item] = splitLink(String(link));
-  // the item is looked for in what the worker sends, not in what this page last saw of the desk
+  // the item is looked for in what the worker sends next, not in what this page last saw of the desk
   if (id !== s.desk) s = { ...toDesk(s, id), ...(item ? { payload: null } : {}) };
   if (!item) return s;
   if (item === INSTRUCTIONS) return { ...s, page: "instructions" };
@@ -586,8 +580,33 @@ function jump(s: DeskState, link: string | null | undefined): DeskState {
 export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
 
 export function reducer(s: DeskState, a: Action): DeskState {
+  if ((a.type === "msg" || a.type === "busy") && a.desk && a.desk !== s.desk) {
+    const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
+    return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
+  }
   const next = step(s, a);
   return next.aside && next.aside !== selOf(next).key ? { ...next, aside: "" } : next;
+}
+
+/** The desk's body, as the worker sent it. */
+function show(s: DeskState, body: unknown, now: number): DeskState {
+  const off = offOf(body);
+  const all = allOf(body);
+  if (all) {
+    // a click here is answered when its token comes back, or by a refusal
+    const b = s.busy.all;
+    const done = b && (all.msgAt !== s.all?.msgAt || now - b.at > 15000);
+    return { ...s, all, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "all") : s.busy };
+  }
+  if (off) {
+    // a Turn on or Turn off is answered by the desk's new state or a refusal
+    const b = s.busy.power;
+    const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || now - b.at > 15000);
+    // a worker that starts later counts its revisions afresh
+    return { ...s, off, all: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
+  }
+  const x = s.off || s.all ? { ...s, off: null, all: null } : s;
+  return step(x, { type: "payload", payload: body as Payload, err: "", now });
 }
 
 function step(s: DeskState, a: Action): DeskState {
@@ -609,37 +628,16 @@ function step(s: DeskState, a: Action): DeskState {
     case "aside":
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "entry": {
-      const off = offOf(a.body);
-      const all = allOf(a.body);
-      if (a.body) {
-        const b = a.body as Payload;
-        const shown = (all ? ALL : off ? off.id : b.desk?.id) || s.desk;
-        s = { ...s, desks: b.desks || s.desks, by: b.by || "", err: "" };
-        if (shown !== s.desk) {
-          // with no desk of its own yet, no way to ask for it, or the answer that there is none by that id,
-          // the page shows what the worker does
-          const ro = s.ctx.readOnly || s.ctx.cityhall;
-          if (s.desk && !ro && !(s.asked && s.asked === s.by)) return { ...s, away: true };
-          s = toDesk(s, shown);
-        }
-        s = { ...s, away: false, had: true };
-      }
-      if (all) {
-        // a click here is answered when its token comes back, or by a refusal
-        const b = s.busy.all;
-        const done = b && (s.asked === s.by || all.msgAt !== s.all?.msgAt || a.now - b.at > 15000);
-        return { ...s, all, off: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "all") : s.busy };
-      }
-      if (off) {
-        // a Turn on or Turn off is answered by the desk's new state or a refusal
-        const b = s.busy.power;
-        const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || a.now - b.at > 15000);
-        // a worker that starts later counts its revisions afresh
-        return { ...s, off, all: null, payload: null, err: "", lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
-      }
       if (!a.body) return { ...s, err: a.err };
-      const x = s.off || s.all ? { ...s, off: null, all: null } : s;
-      return step(x, { type: "payload", payload: a.body as Payload, err: "", now: a.now });
+      const f = a.body as Frame;
+      s = { ...s, desks: f.desks || s.desks, bodies: f.bodies || {}, viewed: arr(f.viewed), err: "" };
+      // the desk this page's last click led to: another one than it asked for, once that one is gone
+      const led = s.asked ? f.acks?.[s.asked] : undefined;
+      if (led) s = { ...s, asked: "", busy: without(s.busy, "all") };
+      const to = led || s.desk || (a.phone ? f.first?.phone : f.first?.wide) || "";
+      if (to !== s.desk) return toDesk(s, to, a.now);
+      const body = s.bodies[s.desk];
+      return body ? show(s, body, a.now) : s;
     }
     case "error":
       return { ...s, err: a.err };
@@ -690,6 +688,12 @@ function step(s: DeskState, a: Action): DeskState {
       const at = list.findIndex((e) => e.key === selOf(s).key);
       const i = Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
       return list[i].key === s.cur ? s : pick(s, list[i].key);
+    }
+    // the open desk's tab: back from its Instructions, else the cards from the top, with the first that needs you
+    case "home": {
+      if (s.page === "instructions") return { ...s, page: "desk" };
+      const first = groups(s.payload).need[0];
+      return { ...(first ? pick(s, first.key) : s), view: "list" };
     }
     case "select":
       return { ...pick(s, a.key), view: a.view ? "card" : s.view };
@@ -835,4 +839,25 @@ export function mediaName(m: MediaItem) {
   }
   if (/\.[a-z0-9]{2,5}$/i.test(last)) return last;
   return m.kind === "video" ? "Video" : m.kind === "image" ? "Image" : "File";
+}
+
+// ---- the tabs ----------------------------------------------------------------------------
+
+/** Which desks' tabs a bar this wide takes: all with their names; else the others as icons; else as many of
+ *  them as fit beside "+N" (`more` wide), the open one always. `at` is the open desk's place, -1 for none. */
+export function fitTabs(full: number[], small: number[], at: number, room: number, more: number, gap: number) {
+  const wide = (w: number[]) => w.reduce((n, x) => n + x, 0) + gap * Math.max(0, w.length - 1);
+  const every = full.map((_, i) => i);
+  if (!room || wide(full) <= room) return { names: true, shown: every };
+  const mixed = full.map((w, i) => (i === at ? w : small[i]));
+  if (wide(mixed) <= room) return { names: false, shown: every };
+  const shown = at < 0 ? [] : [at];
+  let left = room - more - (at < 0 ? 0 : full[at] + gap);
+  for (const i of every) {
+    if (i === at) continue;
+    if (small[i] + gap > left) break;
+    left -= small[i] + gap;
+    shown.push(i);
+  }
+  return { names: false, shown: shown.sort((x, y) => x - y) };
 }

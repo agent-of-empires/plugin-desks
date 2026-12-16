@@ -208,9 +208,8 @@ timeout_ms = 10000
 
 # One page for every desk, a row in the desktop sidebar under New session and Search (placement =
 # "sidebar", api_version >= 41; in the top bar while the sidebar is hidden). aoe takes its pages from
-# this file alone, so a desk made later can't have a row of its own: the page shows one desk and its
-# switcher opens the others. The page's state is capped at 64 KiB, which the open desk gets whole but
-# for the switcher's list. split_view (api_version >= 43) gives the page aoe's Split view toggle: the
+# this file alone, so a desk made later can't have a row of its own: the desks are tabs on the page. The
+# page's state is capped at 64 KiB, which the desks that open pages show get first. split_view (api_version >= 43) gives the page aoe's Split view toggle: the
 # orchestrator's session opens in a pane beside or below the desk.
 [[ui]]
 slot = "page"

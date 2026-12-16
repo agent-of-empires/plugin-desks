@@ -28,10 +28,12 @@ or post anything only after your answer. You change those lines like any other.
 the Build desk, the Review desk or both. An install from before this choice keeps both desks, on or off as they were, and is not asked.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
-Search, and in the command palette). The switcher at its top left names the open desk, says how many cards
-need you elsewhere, and opens another desk; **Manage desks** at its end is where desks are added, removed and
-brought back. Every window shows one desk at a time, the last one opened: a window left on another desk
-says so and takes it back with a click, or when you return to it.
+Search, and in the command palette). The desks are tabs in its top bar, each with how many of its cards need you and an icon when it is
+off, paused, stopped or not set up. When the names don't fit, the other desks are icons, and the ones left over are
+behind **+N**. The icon after the tabs is **Manage desks**, where desks are added, removed and brought back. On a
+phone it is behind the status button, with Pause, Instructions and Open orchestrator. Two windows can show two
+desks at once. Each desk keeps its open card, its scroll position and the text you did not send while you are on
+another. A new window starts on the desk last opened on such a screen (a phone, or a wider one).
 The dashboard overview's *Desks* section counts what needs you across the desks that are on,
 with a row per desk opening it, lists the top three with their desk, and pauses or
 resumes every orchestrator at once.
@@ -315,8 +317,8 @@ requires the file.
 - **Video**: the page frame's CSP allows only `data:` and `blob:` images and has no `media-src`
   (aoe issue #6911), so no video plays on the page: a card shows a poster frame and the link.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
-- **Page state** is capped at 64 KiB per desk: summaries, the open card in full, and its
-  neighbours when they fit.
+- **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
+  neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
 - **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.desks/`, a folder per desk;
   `DESK_DATA_DIR` overrides it.
 

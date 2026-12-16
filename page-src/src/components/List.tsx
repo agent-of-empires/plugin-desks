@@ -7,6 +7,7 @@ import { toggleList } from "../listLayout";
 import { GROUPS, HOME, homeOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
+import { useScroll } from "../useScroll";
 import { SetUp } from "./SetUp";
 import { Note } from "./ui";
 
@@ -191,8 +192,9 @@ function Items({ d }: { d: Desk }) {
 }
 
 export function ListPane({ d, className, style }: { d: Desk; className?: string; style?: CSSProperties }) {
+  const ref = useScroll<HTMLElement>(`${d.s.desk}:list`);
   return (
-    <nav aria-label="Cards" style={style} className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
+    <nav ref={ref} aria-label="Cards" style={style} className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
       <Items d={d} />
     </nav>
   );

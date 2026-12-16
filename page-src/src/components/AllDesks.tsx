@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ALL, arr } from "../model";
 import type { AllDesksBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
-import { DeskIcon, Pager, RowState } from "./Switcher";
+import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

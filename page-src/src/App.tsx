@@ -13,9 +13,8 @@ import { InstructionsView } from "./components/Instructions";
 import { ListColumn } from "./components/Split";
 import { OpenSession } from "./components/OpenSession";
 import { TopBar } from "./components/Orch";
-import { Elsewhere } from "./components/Switcher";
 import { Button, Msg, Note } from "./components/ui";
-import { ALL, elsewhere, HOME } from "./model";
+import { ALL, HOME } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -89,7 +88,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   const back = <Back d={d} session={e?.item.sessionGone ? undefined : e?.item.session} />;
   let body;
   if (!d.s.payload) body = <Note className="p-5">Loading…</Note>;
-  else if (e) body = <CardView key={e.key} d={d} s={e.item} top={back} />;
+  else if (e) body = <CardView key={`${d.s.desk}:${e.key}`} d={d} s={e.item} top={back} />;
   else
     body = (
       <>
@@ -143,7 +142,7 @@ export default function App({ store }: { store: DeskStore }) {
       }
       if (
         store.get().page === "instructions" ||
-        t?.matches?.("textarea,input,select,[role=separator]") ||
+        t?.matches?.("textarea,input,select,[role=separator],[role=tab]") ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey
@@ -188,23 +187,22 @@ export default function App({ store }: { store: DeskStore }) {
   const ins = s.page === "instructions";
   return (
     <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
-      <TopBar key={off ? "off" : all ? ALL : "on"} d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      {elsewhere(s) && <Elsewhere d={d} />}
+      <TopBar d={d} notices={warnings.filter((w) => w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       <WarningBanner warnings={warnings.filter((w) => !w.badge)} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
       {all ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+        <div id="desk" className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
           <AllDesks d={d} className={PHONE_SHEET} />
         </div>
       ) : off ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+        <div id="desk" className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
           <DeskOff d={d} className={PHONE_SHEET} />
         </div>
       ) : ins ? (
-        <div className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
+        <div id="desk" className="flex min-h-0 flex-1 px-2 pb-2 phone:px-0 phone:pb-0">
           <InstructionsView d={d} className={PHONE_SHEET} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
+        <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
           <ListColumn d={d} cardOpen={card} />
           <Detail
             d={d}
