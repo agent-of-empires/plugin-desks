@@ -205,10 +205,15 @@ class Host:
             sids = []
         profile = aoe_profile()
         cli = [aoe_bin(), *(["-p", profile] if profile else [])]
+        self.said, left = {}, []
+
+        def archived(sid, code, why):
+            if code:
+                left.append(f"{sid} ({state.clip(' '.join(why.split()), 120)})")
+                self.say(f"Removing the {desk.title} did not archive its orchestrator session, which may still run: {', '.join(left)}. "
+                         "Archive it in aoe: the desk starts a new one when it is brought back.")
         for sid in sids:
-            self.spawn([*cli, "session", "archive", sid], lambda code, out, err, sid=sid: code and log(
-                f"{did}: archive {sid} failed ({(err or out).strip()[:200]}); archive it in aoe"))
-        self.said = {}
+            self.spawn([*cli, "session", "archive", sid], lambda code, out, err, sid=sid: archived(sid, code, err or out))
         self.show(MANAGE, params)
         self.apply()
 

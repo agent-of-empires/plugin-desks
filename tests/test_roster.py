@@ -248,6 +248,12 @@ class Remove(Roster):
                 self.do("desk.restore", folder=self.removed()[0])
                 self.assertIn("build", self.on())
 
+    def test_an_orchestrator_aoe_did_not_archive_is_named_on_the_page(self):
+        self.host.spawn = lambda argv, done, worker=None: done(*((1, "", "Error: the session\nis locked\n") if argv[-1] == "O1" else (0, "", "")))
+        msg = self.do("desk.remove", desk="build")["msg"]
+        self.assertIn("did not archive its orchestrator session, which may still run: O1 (Error: the session is locked).", msg)
+        self.assertNotIn("O0", msg)
+
     def test_a_new_desk_by_that_name_starts_empty_and_keeps_its_place(self):
         self.do("desk.remove", desk="build")
         self.do("desk.add", starters=["build"])
