@@ -72,7 +72,7 @@ and starts a new orchestrator session with the desk's memory.
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry, its `<desk>.*` commands and
-its page state. **What the desks share**: the disk floor and the GitHub
+its page state. **What the desks share**: the disk floors and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
 ## The page
@@ -208,7 +208,7 @@ Each desk has the same 14:
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
-| `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under the disk floor or while the GitHub quota is low. |
+| `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under a disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
 
@@ -333,6 +333,12 @@ requires the file.
   the instructions no longer changes it.
 - **Disk and quota**: no desk starts a session below 40 GB free on aoe's volume or while fewer than
   1,500 GitHub requests are left; the desk reads the quota every refresh.
+- **The sandboxes' own disk**: on a Mac, Docker and Podman keep containers in a virtual machine whose disk fills
+  up while the Mac still has room. No desk starts a sandboxed session below 15 GB free there. The desk
+  reads it with `df` in a container of its own, from the sandbox image aoe is set to use and without pulling
+  one; no room left even for that container counts as 0 GB. When it can't tell, sessions start as usual and
+  `build.state` says why under `sandboxDisk`, but a low reading still counts for 15 minutes unless the
+  image is gone.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px

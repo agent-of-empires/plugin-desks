@@ -305,8 +305,9 @@ class Worker:
                 raise CommandError(f"the session can't take it ({e.kind})") from None
             raise CommandError(f"the session did not take the message ({e.kind or e.message})") from None
 
-    def session_guard(self):
-        """Refused when no session may start: paused, the cap, the disk floor, the quota floor."""
+    def session_guard(self, sandbox=False):
+        """Refused when no session may start: paused, the cap, the disk floors (one of them for a sandboxed
+        session only), the quota floor."""
         if self.paused():
             raise CommandError("Not started: the desk is paused; the maintainer resumes it.")
         disk = self.disk()
@@ -314,6 +315,13 @@ class Worker:
             raise CommandError(f"Not started: disk low, {disk['freeGB']} GB free (the floor is {disk['floorGB']} GB); "
                           f"{self.host.disk_sessions()} sessions across the desks hold disk until purged: "
                           "purge finished ones first.")
+        disk = self.host.sandbox_disk.state() if sandbox else None
+        if disk and disk["low"]:
+            raise CommandError(f"Not started: the disk sandboxes write to is low, {disk['freeGB']} GB free (the floor is "
+                          f"{disk['floorGB']} GB). It belongs to {disk['runtime']}'s virtual machine; the Mac itself may still "
+                          f"have room. {self.host.disk_sessions()} sessions across the desks hold disk until purged: purge "
+                          f"finished ones first, and if that is not enough, ask the maintainer to make room in {disk['runtime']}. "
+                          'A session that the desk instructions start without a sandbox can start: plan it with "sandbox": false.')
         full = self.cap_reached()
         if full:
             raise CommandError(f"Not started: {full}.")
@@ -337,10 +345,14 @@ class Worker:
                 "attach": {"key": item["key"], "session": "<id>", "role": role, "brief": slug},
                 "suggestion": self.suggest_add(project, title, branch=branch, base=base, opts=opts)}
 
+    def sandboxed(self, opts):
+        """Whether a start with these options is in a sandbox: as it says, else as the desk suggests."""
+        return self.cfg["sandbox"] if opts.get("sandbox") is None else opts["sandbox"]
+
     def suggest_add(self, project, title, branch=None, base=None, opts=None):
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
         opts = opts or {}
-        sandbox = opts["sandbox"] if "sandbox" in opts else self.cfg["sandbox"]
+        sandbox = self.sandboxed(opts)
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
                "-t", title, "-g", self.desk.group, "--terminal-view", *(["--tool", opts.get("tool") or opts["agent"]] if opts.get("tool") or opts.get("agent") else []),
                *(["-s"] if sandbox else []), "-y",
@@ -851,6 +863,9 @@ class Worker:
                     extra["instructions"].update({"text": old, "shows": "before"})
         status = dict(data.get("status") or {})
         status["disk"] = self.disk()
+        disk = self.host.sandbox_disk.state()
+        if disk and disk["low"]:
+            status["sandboxDisk"] = disk
         focus = data.get("focus")
         m = self.media.get(focus)
         return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,

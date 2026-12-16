@@ -25,6 +25,9 @@ ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
 DISK_FLOOR_GB = float(os.environ.get("DESK_DISK_FLOOR_GB", "40"))
+# and no new sandboxed one below this many on the disk its container writes to, where that is another one
+# (sandbox_disk.py); 0 measures nothing
+SANDBOX_DISK_FLOOR_GB = float(os.environ.get("DESK_SANDBOX_DISK_FLOOR_GB", "15"))
 # the periodic read stops below this many core requests left, and no session starts (the
 # account's other tools share them)
 QUOTA_FLOOR = 1500

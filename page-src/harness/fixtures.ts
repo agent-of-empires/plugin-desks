@@ -454,7 +454,7 @@ export function payloadFor(name: PayloadName): Payload {
   }
   // every warning at once
   const p = deskPayload(null, 1, "blocked");
-  p.status = { ...STATUS, github: { state: "low", resetAt: "2026-12-10T15:00:00Z" }, disk: { freeGB: 12, floorGB: 40, low: true } };
+  p.status = { ...STATUS, github: { state: "low", resetAt: "2026-12-10T15:00:00Z" }, disk: { freeGB: 12, floorGB: 40, low: true }, sandboxDisk: { freeGB: 9, floorGB: 15, low: true, runtime: "Docker" } };
   return p;
 }
 
