@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, payloadFor, PLUGIN } from "../harness/fixtures";
+import { served } from "./harness";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const THEMES = JSON.parse(readFileSync(here("../harness/aoe-themes.json"), "utf8"));
@@ -43,7 +44,9 @@ for (const os of ["dark", "light"] as const)
     test(`first paint, ${theme} dashboard on a ${os} device ${width}: the theme's surface before the bundle`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: os });
       await page.setViewportSize({ width, height: 844 });
-      const html = readFileSync(PAGE, "utf8");
+      const phone = width < 480;
+      if (phone) await (await page.context().newCDPSession(page)).send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      const html = served(readFileSync(PAGE, "utf8"));
       // the document as far as a slow link has delivered it: up to the bundle
       const head = html.slice(0, html.indexOf('<script type="module"'));
       await page.route("http://desk.test/host.html", (r) => r.fulfill({ contentType: "text/html", body: HOST }));
@@ -56,7 +59,16 @@ for (const os of ["dark", "light"] as const)
       await expect.poll(() => page.frames().some((f) => f.url().includes("desk.html"))).toBe(true);
       await page.waitForTimeout(300);
       const png = await page.screenshot({ path: SHOTS ? `${SHOTS}/first-paint-${theme}-${os}-os-${width}.png` : undefined });
-      const want = hex(THEMES[theme].cssVars["--color-surface-950"]);
+      const want = hex(THEMES[theme].cssVars[phone ? "--color-surface-900" : "--color-surface-950"]);
       const got = await pixel(page, png, Math.floor(width / 2), 400);
       for (let i = 0; i < 3; i++) expect(Math.abs(got[i] - want[i]), `rgb ${got} vs ${want}`).toBeLessThanOrEqual(2);
     });
+
+test("on a phone the page has aoe's colour there before any theme arrives", async ({ page }) => {
+  await (await page.context().newCDPSession(page)).send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const html = readFileSync(PAGE, "utf8");
+  await page.route("http://desk.test/desk.html", (r) => r.fulfill({ contentType: "text/html", body: html.slice(0, html.indexOf('<script type="module"')) }));
+  await page.goto("/desk.html");
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe("rgb(31, 31, 31)");
+});

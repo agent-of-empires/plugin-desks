@@ -100,7 +100,7 @@ function Items({ d }: { d: Desk }) {
   const subs = subgroups(p);
   return (
     <>
-      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-surface-950">
+      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
         <DeskHead d={d} />
         {!phone && (
           <button

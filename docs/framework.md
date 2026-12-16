@@ -327,6 +327,10 @@ they asked for. Only with under 2 KB left do the rows' texts and the open item's
 never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
 memory. A page keeps up to 48 MB of pictures for its visit.
 
+**Swipes and shortcuts.** aoe puts its page script (`plugin-page-bridge.js`) in place of the tag in the page's head. It
+forwards touches, aoe's own shortcuts and focus, so that a swipe to the right opens aoe's session drawer on a phone.
+What drags or swipes by itself has `data-aoe-gesture="off"`: the picture viewer and the handle between list and card.
+
 **Links.** The page's frame can open no window, and a link that navigates it makes the dashboard remove it.
 So a click on a web link in a body, a context line, a feed line or the instructions, and on an item's link (Enter, a middle click and
 a Cmd or Ctrl click too), asks the dashboard to open it in a new tab: the bridge's `openUrl {url}`, with the

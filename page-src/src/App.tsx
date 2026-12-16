@@ -222,7 +222,7 @@ export default function App({ store }: { store: DeskStore }) {
   const banner = <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />;
   return (
     <LinksCtx value={s.links ? store.openUrl : null}>
-      <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
+      <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         {!all && banner}

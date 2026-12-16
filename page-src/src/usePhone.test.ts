@@ -14,4 +14,9 @@ describe("the layouts", () => {
     expect(queries("phone")).toEqual(PHONE.split(", "));
     expect(queries("stack")).toEqual([STACK]);
   });
+
+  it("the page's colour on a phone is there from the first paint", () => {
+    const query = css.match(/@media ([^{]+) \{\s*:root \{\s*--color-page:/)![1];
+    expect(readFileSync("desk.html", "utf8")).toContain(`@media ${query} { html { background: var(--color-surface-900,`);
+  });
 });
