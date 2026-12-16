@@ -111,12 +111,17 @@ test("the status details, and the orchestrator's session", async ({ page }) => {
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
-test("warnings: worst first, Retry on a stopped orchestrator", async ({ page }) => {
+test("warnings: Retry on a stopped orchestrator in the banner, the rest behind a badge", async ({ page }) => {
   const { frame } = await open(page, { payload: "warnings" });
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w.getByRole("listitem").first()).toContainText("Orchestrator stopped: create_failed");
-  await expect(w).toContainText("Disk low: 12 GB free, no new sessions");
-  await expect(w).toContainText("GitHub quota low");
+  await expect(w.getByRole("listitem")).toHaveCount(1);
+  await frame.getByRole("button", { name: /12 GB free.*Details/ }).click();
+  const details = frame.getByRole("dialog", { name: "Warning details" });
+  await expect(details).toContainText("Disk low: 12 GB free, no new sessions");
+  await expect(details).toContainText("GitHub quota low");
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await w.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => actions(page, "orch.retry")).toEqual([{}]);
   await expect(w.getByText(/Orchestrator stopped/)).toHaveCount(0);

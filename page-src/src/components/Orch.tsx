@@ -4,8 +4,10 @@ import { FileText, Info, LoaderCircle, Pause, Play, RotateCcw } from "lucide-rea
 import { useRef, useState, type ReactNode } from "react";
 import { age, deskStatus, deskTitle, when } from "../model";
 import type { Desk } from "../useDesk";
+import type { Warning } from "../warnings";
 import { OpenSession } from "./OpenSession";
 import { Button, Msg, Popover } from "./ui";
+import { WarningBadge } from "./Warnings";
 
 const DOT: Record<string, string> = {
   ok: "bg-status-running",
@@ -25,10 +27,11 @@ const SHORT: Record<string, string> = {
 
 /** The top bar, with no visible title (aoe titles the page above it; the heading is for
  *  screen readers). At the left, what the desk is doing now (its details, Retry when it
- *  stopped, behind a click) and how many cards need you; at the right one toolbar: Pause,
- *  Instructions and Open orchestrator. The warnings that need you are the banner under it.
+ *  stopped, behind a click), how many cards need you, and a badge for the warnings that pass by
+ *  themselves; at the right one toolbar: Pause, Instructions and Open orchestrator. The warnings
+ *  that need you are the banner under it.
  *  The details hold Fresh orchestrator, with a confirm step. */
-export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
+export function TopBar({ d, notices, footer }: { d: Desk; notices: Warning[]; footer?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const statusRef = useRef<HTMLButtonElement>(null);
@@ -107,6 +110,7 @@ export function TopBar({ d, footer }: { d: Desk; footer?: ReactNode }) {
           )}
         </button>
       )}
+      {p && <WarningBadge warnings={notices} />}
       {p && (
         <div role="toolbar" aria-label="Desk controls" className="ml-auto flex flex-none items-center gap-1.5">
           <Button
