@@ -3,7 +3,7 @@
 // The worker publishes the text only while this view is shown (focus "instructions"), so the
 // rest of the time the page stays well under the 64 KiB payload cap.
 import clsx from "clsx";
-import { History } from "lucide-react";
+import { ChevronLeft, History } from "lucide-react";
 import { INSTRUCTIONS, lastChange, when } from "../model";
 import type { Desk } from "../useDesk";
 import { Markdown } from "./Markdown";
@@ -35,6 +35,10 @@ export function InstructionsView({
       )}
     >
       <div className="flex flex-none items-center gap-2 border-b border-surface-700 px-4 py-2 max-sm:px-3">
+        <Button small aria-label="Back to the cards" onClick={() => d.dispatch({ type: "page", page: "desk" })}>
+          <ChevronLeft size={15} aria-hidden />
+          Cards
+        </Button>
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-[13px] font-semibold text-text-primary">
             Desk instructions

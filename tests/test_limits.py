@@ -10,7 +10,7 @@ import desk_core.worker as W
 from desk_core import media, state as S
 from desk_core.times import iso
 from tests.base import CONTEXT, REPO, Case
-from tests.helpers import png
+from tests.helpers import page_of, png
 
 
 class Floors(Case):
@@ -21,7 +21,7 @@ class Floors(Case):
         self.w.disk_free_gb = lambda: 12.0
         self.assertIn("disk low, 12 GB free (the floor is 40 GB)", self.run_("session.plan", key=key)["error"])
         self.w.push()
-        page = [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
         self.assertEqual(page["status"]["disk"], {"freeGB": 12, "floorGB": 40, "low": True})
         self.w.disk_free_gb = lambda: 40.0
         self.assertTrue(self.run_("session.plan", key=key)["ok"])

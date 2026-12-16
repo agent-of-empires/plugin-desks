@@ -3,22 +3,22 @@ action queues, the state lock, the page sender and the GitHub client, shared by 
 desk that is on. The host limits are shared too: one GitHub quota and one disk floor, whichever
 desk asks.
 
-Which desks are on: each desk's definition.json says (definition.py), and the desk's page turns it
-on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
+Which desks there are: registry.json says (roster.py), and the maintainer chooses them on the page. Which
+are on: each desk's definition.json says (definition.py), and the page turns it on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
 and its page turns it on. One whose definition can't be read is held the same way, and its page
 says why."""
 import contextlib
-import json
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-from . import definition, slots
+from . import definition, roster, slots, state
 from .commands import CORE
-from .config import PLUGIN_ID, aoe_app_dir
+from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .fields import shown
 from .gh import Gh
 from .pieces import Pieces
@@ -28,6 +28,15 @@ from .worker import PAGE_ACTIONS, StateLock, Worker, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
+# in place of a desk's id, which no desk may have:
+ALL = "all"  # the overview: what waits on every desk, and the desks
+MANAGE = "manage"  # where desks are chosen, added and removed
+REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
+LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
+STUCK = ("stopped", "waits", "setup", "held")  # what a desk itself needs the maintainer for
+PAGES = 8  # open pages the worker keeps in mind
+VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
 
 
 def setting_key(desk):
@@ -35,9 +44,12 @@ def setting_key(desk):
     return f"desk_{desk.id}"
 
 
+NO_DESKS = "There is no desk yet: nothing done. The maintainer chooses them on the Desks page."
+
+
 def off_body(desk, held=None, msg=None):
-    """A desk's page entry while it has no Worker: off, or held back ("why"), with the last refusal of a click."""
-    return {"v": 1, "off": True, "title": desk.title, "turnOn": not held or held[1],
+    """The page on a desk with no Worker: off, or held back ("why"), with the last refusal of a click."""
+    return {"v": 1, "off": True, "id": desk.id, "title": desk.title, "turnOn": not held or held[1],
             **({"why": held[0]} if held else {}), **(msg or {})}
 
 
@@ -62,8 +74,10 @@ class Host:
     def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
         self.templates = dict(registry)  # desk id -> the Desk its module declares, in the page's order
-        self.registry = dict(registry)  # desk id -> the Desk its definition gives
-        self.by_prefix = {d.prefix: did for did, d in self.registry.items()}
+        self.registry = dict(registry)  # desk id -> the Desk its definition gives, for the desks there are
+        self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
+        self.settled = True  # False: aoe has not said yet whether this is a new install, so nothing starts
+        self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
         self.lock = StateLock()
@@ -81,10 +95,149 @@ class Host:
         self.enabled = {}  # desk id -> on or off, as its definition says
         self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
+        self.pages = {}  # an open page's token -> (the desk it shows, when it last said so), the latest last
+        self.acks = {}  # the token of a page's click -> the desk it led to, the last few
+        self.built = {}  # desk id -> (its Worker, its part of the page as last built, that packed once it was)
+        self.list_from = 0  # the first desk in the page's part of the list
+        self.front_sent = None
+        self.page_last = None  # the last payload given to the sender, and how many there were
+        self.page_rev = 0
         self.slot_sent = {}
-        self.pieces = Pieces(self.picture, lambda did: did, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
+        self.pieces = Pieces(self.picture, lambda did: slots.PAGE_ID, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
-        self.off_counts = {}  # desk id -> (mtime, sessions holding disk) for desks that are off
+        self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
+
+    # which desks there are -------------------------------------------------------------------
+    def read_roster(self):
+        """The desks of this install. One from before registry.json has both starters; a new one has none until
+        the maintainer chooses."""
+        ids = roster.read(self.root)
+        if ids is None:
+            try:
+                new = self.new_install()
+            except HostError as e:
+                if self.settled:
+                    log(f"aoe did not say yet whether a desk was set up here before: {e}")
+                self.settled, self.registry = False, {}
+                return
+            ids = [] if new else list(dict.fromkeys([*self.templates, *roster.found(self.root)]))
+            self.settled, self.registry = True, {did: None for did in ids}
+            if not new:
+                self.save_roster()
+        self.registry = {did: self.templates.get(did) or definition.blank(did) for did in ids}
+        self.read_definitions(ids)
+
+    def new_install(self):
+        """No starter has data here, and neither setting from before definitions was ever saved."""
+        if any(roster.has_data(self.root, did) for did in self.templates):
+            return False
+        return all(self.old_setting(did) is None for did in self.templates)
+
+    def save_roster(self):
+        try:
+            roster.save(self.root, self.registry)
+        except OSError as e:  # the folders say which desks there are
+            log(f"registry.json not written: {e}")
+
+    def say(self, why):
+        self.said = {"msg": why, "msgAt": time.time()}
+        log(why)
+        self.push_page()
+
+    def add_desks(self, params):
+        """The page's Start on the desks the maintainer chose: each starter begins with no data, turned on."""
+        want = params.get("starters")
+        ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
+        if params.get("origin") != "dashboard":
+            return self.say(not_signed_in(params, "Choose desks"))
+        if not self.settled or not ids:
+            return self.say("Nothing added: choose a desk that is not there yet.")
+        for did in ids:
+            try:
+                definition.save(self.root, did, definition.starter(did, True))
+            except OSError as e:
+                return self.say(f"The {self.templates[did].title} was not added: {e}.")
+            self.registry[did], self.enabled[did] = self.templates[did], True
+            log(f"{did}: added")
+            self.save_roster()
+        self.said = {}
+        self.show(ids[0] if len(ids) == 1 else ALL, params)
+        self.apply()
+
+    def show(self, did, params):
+        """The page that asked goes on to this desk."""
+        by = params.get("by")
+        if not isinstance(by, str) or not 0 < len(by) <= 40:
+            return
+        page = by.split(".")[0]
+        for d, k, v in ((self.pages, page, (did, time.time())), (self.acks, by, did)):
+            d.pop(k, None)
+            d[k] = v
+            for old in list(d)[:-PAGES]:
+                del d[old]
+
+    def remove_desk(self, params):
+        """The desk goes: its orchestrator session is archived, its folder is kept under removed/. Sessions its
+        orchestrator started go on as they are."""
+        did = params.get("desk")
+        if params.get("origin") != "dashboard":
+            return self.say(not_signed_in(params, "Remove a desk"))
+        if did not in self.registry:
+            return self.say("Nothing removed: that desk is gone already.")
+        desk, w = self.registry[did], self.workers.get(did)
+        try:
+            if w:
+                w.save()
+                w.store.closed = True
+            away = roster.put_away(self.root, did)
+        except OSError as e:
+            if w:
+                w.store.closed = False
+            return self.say(f"The {desk.title} was not removed: {e}.")
+        for x in (self.registry, self.enabled, self.held, self.refused, self.off_counts):
+            x.pop(did, None)
+        self.save_roster()
+        log(f"{did}: removed")
+        try:
+            sids = roster.retire(self.root / roster.REMOVED, away)
+        except OSError as e:  # brought back, the desk finds its session archived and makes another
+            log(f"{did}: {e}")
+            sids = []
+        profile = aoe_profile()
+        cli = [aoe_bin(), *(["-p", profile] if profile else [])]
+        self.said, left = {}, []
+
+        def archived(sid, code, why):
+            if code:
+                left.append(f"{sid} ({state.clip(' '.join(why.split()), 120)})")
+                self.say(f"Removing the {desk.title} did not archive its orchestrator session, which may still run: {', '.join(left)}. "
+                         "Archive it in aoe: the desk starts a new one when it is brought back.")
+        for sid in sids:
+            self.spawn([*cli, "session", "archive", sid], lambda code, out, err, sid=sid: archived(sid, code, err or out))
+        self.show(MANAGE, params)
+        self.apply()
+
+    def restore_desk(self, params):
+        """A removed desk is back as it was, on or off, with a new orchestrator session."""
+        name = params.get("folder")
+        did = roster.desk_id(name)
+        if params.get("origin") != "dashboard":
+            return self.say(not_signed_in(params, "Bring a desk back"))
+        if did in self.registry:
+            return self.say(f"Not brought back: the {self.registry[did].title} has its place. Remove that one first.")
+        try:
+            if did is None:
+                raise OSError("no removed desk by that name")
+            roster.bring_back(self.root, name)
+        except OSError as e:
+            return self.say(f"Not brought back: {e}.")
+        self.registry[did] = self.templates.get(did) or definition.blank(did)
+        self.read_definitions([did])
+        self.save_roster()
+        log(f"{did}: brought back")
+        self.said = {}
+        self.show(did, params)
+        self.apply()
 
     # which desks are on --------------------------------------------------------------------
     def read_definitions(self, dids):
@@ -94,9 +247,9 @@ class Host:
             try:
                 desk, saved = definition.load(self.root, did, self.templates) or self.adopt(did)
             except definition.Bad as e:
+                or_new = ", or delete it and the plugin writes a new one" if did in self.templates else ""
                 self.hold(did, f"{definition.path(self.root, did)} can't be used: {e}. The file is left as it is, and the "
-                               "desk's data is kept. Correct the file, or delete it and the plugin writes a new one; the desk "
-                               "then starts within a minute.", False)
+                               f"desk's data is kept. Correct the file{or_new}; the desk then starts within a minute.", False)
             except HostError as e:
                 self.hold(did, f"aoe did not say whether it was on in the plugin's settings ({e}). The desk asks again "
                                "every minute.", True)
@@ -110,13 +263,19 @@ class Host:
         self.held[did] = (why, can_turn_on)
         self.enabled.pop(did, None)
 
-    def adopt(self, did):
-        """The first definition of a starter: on unless the setting from before definitions says off. Nothing is
-        written until aoe has answered (a null value is a setting never saved)."""
+    def old_setting(self, did):
+        """What the setting that turned a starter on or off before definitions still holds; None: never saved."""
         answer = self.call("config.get", {"key": setting_key(self.templates[did])})
         if not isinstance(answer, dict) or "value" not in answer:
             raise HostError({"message": "no value in the answer", "code": "config.get"})
-        v = answer["value"]
+        return answer["value"]
+
+    def adopt(self, did):
+        """The first definition of a starter: on unless the setting from before definitions says off. Nothing is
+        written until aoe has answered (a null value is a setting never saved)."""
+        if did not in self.templates:
+            raise definition.Bad("it is not there")
+        v = self.old_setting(did)
         saved = definition.starter(did, not (v is False or str(v).strip().lower() in OFF_WORDS))
         try:
             definition.save(self.root, did, saved)
@@ -168,10 +327,6 @@ class Host:
             if did not in want:
                 log(f"{did}: turned off")
                 del self.workers[did]
-        for did, desk in self.registry.items():
-            body = off_body(desk, self.held.get(did), self.refused.get(did))
-            if did not in want and self.slot_sent.get(("page", did)) != body:
-                self.send_state("page", did, body)
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
@@ -183,6 +338,7 @@ class Host:
                     self.jobs.put(("__refresh__", {"desk": did}))
                 else:
                     w.refresh(force=True)
+        self.push_page()
         self.push_home()
 
     # host limits shared by every desk ----------------------------------------------------
@@ -191,21 +347,21 @@ class Host:
         and for a desk that is off, the sessions its store last knew."""
         n = sum(len(w.store.data["sessions"]) + len(w.store.data["trashed"]) for w in self.workers.values())
         for did in self.registry:
-            if did in self.workers:
-                continue
-            p = self.root / did / "desk.json"
-            try:
-                at = p.stat().st_mtime
-            except OSError:
-                continue
-            if self.off_counts.get(did, (None,))[0] != at:
-                try:
-                    d = json.loads(p.read_text())
-                    self.off_counts[did] = (at, len(d.get("sessions") or {}) + len(d.get("trashed") or {}))
-                except (OSError, ValueError):
-                    self.off_counts[did] = (at, 0)
-            n += self.off_counts[did][1]
+            if did not in self.workers:
+                n += self.counts(did)["disk"]
         return n
+
+    def counts(self, did):
+        """roster.counts of a desk, for one that is off from its file, read again when it changed."""
+        if did in self.workers:
+            return roster.counts(self.workers[did].store.data)
+        try:
+            at = (self.root / did / "desk.json").stat().st_mtime
+        except OSError:
+            return roster.counts({})
+        if self.off_counts.get(did, (None,))[0] != at:
+            self.off_counts[did] = (at, roster.counts(roster.store(self.root, did) or {}))
+        return self.off_counts[did][1]
 
     def disk_free_gb(self):
         """GB free on the volume of aoe's data folder, where every desk's sessions build."""
@@ -227,6 +383,36 @@ class Host:
         with self.lock.released():
             return self.t.call(method, params, **kw)
 
+    def spawn(self, argv, done, worker=None):
+        """Run the aoe CLI beside the jobs; done(code, out, err) is a job of its own, for the desk's worker when
+        one asked."""
+        def go():
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+                res = (r.returncode, r.stdout, r.stderr)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                res = (-1, "", str(e))
+            if self.threaded:
+                self.jobs.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
+            else:
+                done(*res)
+        if self.threaded:
+            threading.Thread(target=go, daemon=True).start()
+        else:
+            go()
+
+    def spawned(self, done, res, worker):
+        """What the aoe CLI answered. The desk may have been turned off since, and on again with another worker:
+        its store is not this one's to change, and an orchestrator session made for it would belong to nobody."""
+        if worker is None:
+            done(*res)
+        elif self.workers.get(worker.desk.id) is worker:
+            with as_desk(worker.desk.id):
+                worker.handle("__spawned__", {"done": done, "res": res})
+        elif done == worker.orch.created:
+            with as_desk(worker.desk.id):
+                worker.orch.unwanted(*res, self.spawn)
+
     def route(self, method, params):
         if method in ("media.want", "media.stop"):  # at once, not behind a job: they change no state
             if isinstance(params, dict) and isinstance(params.get("desk"), str):
@@ -246,11 +432,16 @@ class Host:
         if prefix == definition.SHARED:
             did = params.get("desk") if isinstance(params, dict) else None
             if not isinstance(did, str) or did not in self.registry:
-                return {"ok": False, "error": f'{name}: "desk" is the desk it is for, one of {", ".join(self.registry)}, '
-                                              f"not {shown(did)}; nothing changed"}
+                ids = list(self.registry)
+                some = ", ".join(ids[:20]) + (f" and {len(ids) - 20} more" if len(ids) > 20 else "")
+                return {"ok": False, "error": f'{name}: "desk" is the desk it is for, one of {some}, '
+                                              f"not {shown(did)}; nothing changed" if ids else NO_DESKS}
             method = f"provider.{self.registry[did].prefix}.{cmd}"
             params = {k: v for k, v in params.items() if k != "desk"}
-        desk = self.registry[did]
+        desk = self.registry.get(did)
+        if not desk:
+            return {"ok": False, "error": f"There is no {self.templates[did].title}: nothing done. The maintainer adds it on "
+                                          "the Desks page."}
         w = self.workers.get(desk.id)
         if not w:
             return {"ok": False, "error": off_reason(desk, self.held.get(desk.id))}
@@ -341,14 +532,12 @@ class Host:
 
     def set_state(self, slot, sid, payload):
         try:
-            out = self.pieces.add(sid, payload) if slot == "page" else payload
-            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": out})
-            if slot != "page" or payload.get("off"):
-                self.slot_sent[(slot, sid)] = payload
-            else:
-                self.slot_sent.pop((slot, sid), None)
+            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": self.pieces.add(sid, payload) if slot == "page" else payload})
+            self.slot_sent[(slot, sid)] = payload
         except HostError as e:
             log(f"ui.state.set {slot} {sid}: {e}")
+            if slot == "page":
+                self.page_last = None  # the next push sends it again, changed or not
 
     def ticker(self):
         while not self.t.closed.wait(TICK):
@@ -366,18 +555,35 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
-            if self.held:
+            if not self.settled:
+                self.read_roster()
+                self.apply()
+            elif self.held:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
             self.push_home()
-        elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__", "__media__", "__again__"):
+        elif method == "__spawned__":
+            self.spawned(**params)
+        elif method in ("__nudge__", "__refresh__", "__relay__", "__media__", "__again__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):
                     w.handle(method, params)
         elif method == "desk.set":
             self.set_enabled(params)
+        elif method == "desk.add":
+            self.add_desks(params)
+        elif method == "desk.remove":
+            self.remove_desk(params)
+        elif method == "desk.restore":
+            self.restore_desk(params)
+        elif method == "desk.open":
+            self.open_desk(params)
+        elif method == "desk.list":
+            at = params.get("from")
+            self.list_from = at if isinstance(at, int) and not isinstance(at, bool) else 0
+            self.push_page()
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "orch.fresh"):
@@ -403,8 +609,153 @@ class Host:
             self.each(lambda w: w.start(), "start")
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        self.read_definitions(self.registry)
+        self.read_roster()
         self.apply()
+
+    # the page: what waits on every desk, the list of them, and each desk as far as it fits ------
+    def open_desk(self, params):
+        """A page shows this desk: its body comes first. The page finds its token in "acks", with where it led
+        (the overview, when there is no desk by that id any more)."""
+        did = params.get("desk")
+        self.built.pop(did, None)
+        self.show(did if did in self.registry or did == MANAGE else ALL, params)
+        self.push_page()
+
+    def viewed(self):
+        """The desks on the open pages, the one last opened first. A page says again that it is there when its
+        desk is no longer among them (store.ts)."""
+        since = time.time() - VIEWED_FOR
+        dids = [did for did, at in reversed(self.pages.values()) if at > since and (did in self.registry or did == MANAGE)]
+        return list(dict.fromkeys(dids)) or ([] if self.registry else [MANAGE])
+
+    def desk_row(self, did):
+        """A desk on its tab and on the overview: how many cards need the maintainer, what is under way, and in a
+        word what else is to say ("why" a desk does not work)."""
+        desk, w = self.registry[did], self.workers.get(did)
+        row = {"id": did, "title": desk.title, "icon": desk.icon}
+        if not w:
+            return {**row, **({"state": "held", "why": state.clip(self.held[did][0], 200)} if did in self.held else {"state": "off"})}
+        need, way, st = [] if w.setting_up() else w.needs_you(), w.under_way(), w.orch.st
+        word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
+                else "paused" if w.paused() else "busy" if st["status"] in ("thinking", "starting") else None)
+        why = word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
+        return {**row, **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
+                **({"why": state.clip(why, 200)} if why else {}),
+                **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {})}
+
+    def waiting(self):
+        """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
+        without the question when they are many, so that none is missing while other desks' bodies do not fit."""
+        rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
+        rows.sort(key=lambda r: r.get("at") or "~")
+        if state.size(rows) <= WAITING_BYTES:
+            return rows
+        out, room = [], WAITING_BYTES
+        for r in rows:
+            r = {**{k: v for k, v in r.items() if k != "ask"}, "title": state.clip(r["title"], 60)}
+            room -= state.size(r) + 2
+            if room < 0:
+                break
+            out.append(r)
+        return out
+
+    def front(self):
+        """What every page gets, whichever desk it shows: the list of desks, or as many from `list_from` on as fit in
+        LIST_BYTES, with how many cards (`cards`) and what in all (`need`) waits for the maintainer; the cards
+        that wait; and the count for aoe's sidebar."""
+        rows = [self.desk_row(did) for did in self.registry]
+        at = min(max(self.list_from, 0), max(len(rows) - 1, 0))
+        if state.size(rows) <= LIST_BYTES:
+            at, shown = 0, rows
+        else:
+            shown, room = [], LIST_BYTES
+            for r in rows[at:]:
+                room -= state.size(r) + 2
+                if room < 0:
+                    break
+                shown.append(r)
+        cards = sum(r.get("need", 0) for r in rows)
+        need = cards + sum(r.get("state") in STUCK for r in rows)
+        return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need},
+                "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
+
+    def manage_body(self):
+        """Manage desks: the ones to add, what removing each listed one would leave (its open cards
+        and its sessions), and the ones removed before, the last ones as far as they fit."""
+        away = roster.removed(self.root, self.templates)
+        fit, room = [], REMOVED_BYTES
+        for r in away:
+            room -= state.size(r) + 2
+            if room < 0:
+                break
+            fit.append(r)
+        counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
+        return {"v": 1, "manage": True,
+                "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
+                             for did, d in self.templates.items() if did not in self.registry],
+                "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
+                "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
+                **({} if self.settled else {"wait": "aoe has not said yet whether desks were set up here before. It is asked "
+                                                    "again every minute."}),
+                **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
+
+    def pushed(self, w):
+        """A desk changed: the page, when one shows that desk, or its tab changed."""
+        did = w.desk.id
+        if self.workers.get(did) is not w:  # a command that outlived Turn off leaves the page alone
+            return
+        self.built.pop(did, None)
+        viewed = self.viewed()  # none: the pages are on the overview, from where any desk opens at once
+        if not viewed or did in viewed or self.front() != self.front_sent:
+            self.push_page()
+        self.push_home()
+
+    def body(self, did, room):
+        """A desk's part of the page, built again once the desk changed."""
+        if did == MANAGE:
+            return self.manage_body()
+        w = self.workers.get(did)
+        if not w:
+            return off_body(self.registry[did], self.held.get(did), self.refused.get(did))
+        had = self.built.get(did)
+        if not had or had[0] is not w or state.size(had[1]) > room:
+            with as_desk(did):
+                self.built[did] = had = [w, w.payload(room), None]
+        return had[1]
+
+    def packed(self, did, body):
+        had = self.built.get(did)
+        if not had or had[1] is not body:
+            return state.pack(body)
+        had[2] = had[2] or state.pack(body)
+        return had[2]
+
+    def bodies(self, viewed, room):
+        """The desks the open pages show, and the others while they fit, so that a page has them at once. All as
+        they are when that fits, with the room a piece of a picture asked for, else packed. One that does not fit
+        packed is left out: its page asks for it, and so the two take turns."""
+        spare = max((self.pieces.reserve(did) for did in viewed), default=0)
+        plain = {did: self.body(did, room - 100) for did in dict.fromkeys([*viewed, *self.registry])}
+        if state.size(plain) <= room - spare:
+            return plain
+        out = {}
+        for did, body in plain.items():
+            best = min(body, self.packed(did, body), key=state.size)
+            size = state.size({did: best})
+            if size <= room:
+                out[did] = best
+                room -= size
+        return out
+
+    def push_page(self):
+        self.front_sent = self.front()
+        viewed = self.viewed()
+        frame = {"v": 1, **self.front_sent, "viewed": viewed, "acks": dict(self.acks)}
+        payload = {**frame, "bodies": self.bodies(viewed, state.LIMIT - state.MARGIN - state.size(frame))}
+        if payload != self.page_last:
+            self.page_last = payload
+            self.page_rev += 1
+            self.send_state("page", slots.PAGE_ID, {**payload, "rev": self.page_rev})
 
     # the home pane -------------------------------------------------------------------------
     def push_home(self):
@@ -412,7 +763,7 @@ class Host:
         sections = [{"desk": w.desk, "need": w.needs_you(),
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects,
                      "setup": w.setting_up()} for w in self.workers.values()]
-        for slot, sid, payload in slots.build_slots(sections):
+        for slot, sid, payload in slots.build_slots(sections, bool(self.registry) or not self.settled, self.front()["desks"]["need"]):
             if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
                 continue
             self.send_state(slot, sid, payload)

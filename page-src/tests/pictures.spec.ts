@@ -4,7 +4,7 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { deskPayload, FULL, payloadFor } from "../harness/fixtures";
 import { FILES, PICTURES } from "../harness/pictures";
 import type { Item, Media, Payload } from "../src/types";
-import { actions, card, loaded, open, pageFrame, SHOTS, type Opts } from "./harness";
+import { actions, card, loaded, open, pageFrame, sentActions, SHOTS, type Opts } from "./harness";
 
 const DESKTOP = { width: 1440, height: 844 };
 const PHONE = { width: 390, height: 844 };
@@ -42,7 +42,7 @@ for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     const before = await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)));
     await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/pictures-${name}-previews.png` });
-    await expect(sharp(frame)).toHaveCount(4);
+    await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 }); // 60 ms a piece, and more on a busy machine
     expect(await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)))).toEqual(before);
     expect(await imgs.first().evaluate((e: HTMLImageElement) => [e.naturalWidth, e.src.slice(0, 5)])).toEqual([1440, "blob:"]);
     await page.screenshot({ path: `${SHOTS}/pictures-${name}.png` });
@@ -177,6 +177,20 @@ test("the pictures go with their card, and an open viewer does not come back wit
   await expect(main.locator("[data-media-item]")).toHaveCount(0);
 });
 
+test("while a picture comes the other desks open at once, and their cards show none of its pictures", async ({ page }) => {
+  const { frame, main, errors } = await openCard(page, DESKTOP, { pieceDelay: 250, pieceBytes: 3000 });
+  await expect(main.locator("[data-media-item]")).toHaveCount(4);
+  await expect.poll(async () => (await actions(page, "media.want")).length).toBeGreaterThan(2);
+  await frame.getByRole("tab", { name: /Review desk/ }).click();
+  await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
+  await expect(frame.locator("[data-media-item]")).toHaveCount(0);
+  await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "media.stop").length).toBeGreaterThan(0);
+  expect(await actions(page, "media.want", "review")).toEqual([]);
+  await frame.getByRole("tab", { name: /Build desk/ }).click();
+  await expect(card(frame).locator("[data-media-item]")).toHaveCount(4);
+  expect(errors).toEqual([]);
+});
+
 test("one kept on its side shows with its own proportions", async ({ page }) => {
   // what a worker says of a phone's photo it could not tell was turned
   const media = { ...PICTURES, items: PICTURES.items.map((m, i) => (i === 2 ? { ...m, w: m.h, h: m.w } : m)) };
@@ -190,10 +204,10 @@ test("one kept on its side shows with its own proportions", async ({ page }) => 
 test("a zoomed picture stays as it is when the line under it goes", async ({ page }) => {
   const long = "A caption that goes on. ".repeat(4); // a line more beside the status than alone
   const media = { ...PICTURES, items: [{ ...PICTURES.items[0], caption: long }, ...PICTURES.items.slice(1)] };
-  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 60 });
+  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 150 });
   await main.getByRole("button", { name: /^A caption that goes on/ }).click();
   const status = viewer(frame).locator("[data-media-status]");
-  await expect(status).toContainText("Loading");
+  await expect(status).toHaveText(/^Loading \d\d%$/); // beside "0%" the caption can still fit one line less
   const stage = viewer(frame).locator("[data-media-stage]");
   const before = (await stage.boundingBox())!.height;
   await viewer(frame).getByRole("button", { name: "Zoom in" }).click();

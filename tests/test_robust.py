@@ -12,7 +12,7 @@ from desk_core.config import Config
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
-from tests.helpers import REPO, FakeGh
+from tests.helpers import REPO, FakeGh, page_of
 
 
 class UnreadableStore(unittest.TestCase):
@@ -99,8 +99,8 @@ class NothingToWatch(unittest.TestCase):
         o = self.w.orch.public()
         self.assertEqual((o["status"], o["reason"]), ("no_projects", "No registered projects in this aoe profile"))
         self.w.push()
-        (page,) = [p for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "build")]
-        self.assertEqual(page["payload"]["ctx"]["noProjects"], "No registered projects in this aoe profile")
+        (page,) = [page_of(p["payload"]) for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")]
+        self.assertEqual(page["ctx"]["noProjects"], "No registered projects in this aoe profile")
 
     def test_a_registered_project_starts_the_orchestrator(self):
         self.projects = [{"name": "widgets", "path": "/p"}]

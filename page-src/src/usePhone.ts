@@ -28,6 +28,8 @@ function useMedia(q: string) {
 export const isPhone = () => !!media(PHONE)?.matches;
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** A frame with no room for Manage desks beside the tabs. */
+export const useNarrow = () => useMedia("(width < 640px)");
 /** The system asks for less motion: a video shows its still frame until it is played. */
 export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)");
 

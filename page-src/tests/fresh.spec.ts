@@ -1,4 +1,4 @@
-// Fresh orchestrator, in the desk status details: a confirm step, then the page shows the
+// Fresh orchestrator, in the desk's menu: a confirm step, then the page shows the
 // handover and the start; a refusal says why. At desktop and phone widths.
 import { expect, test } from "@playwright/test";
 import { deskPayload, FULL } from "../harness/fixtures";

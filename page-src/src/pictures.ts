@@ -27,6 +27,8 @@ export interface Pic {
 
 interface File_ {
   ref: PicRef;
+  /** the desk whose card shows it */
+  desk: string;
   bytes: Uint8Array<ArrayBuffer> | null;
   /** the ranges that came, in order and apart */
   have: [number, number][];
@@ -51,7 +53,7 @@ export interface Pictures {
   show(refs: PicRef[] | null, waiting?: boolean): void;
   /** ask again for one that failed */
   retry(ref: PicRef): void;
-  /** the piece in an entry the store read */
+  /** the piece in an entry the store read, and the shown desk's media */
   take(piece: Piece | undefined, media?: Media): void;
 }
 
@@ -87,7 +89,9 @@ export function joined(have: [number, number][], at: number, end: number): [numb
 }
 
 export function createPictures(o: {
-  act: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  act: (method: string, params: Record<string, unknown>, desk?: string) => Promise<unknown>;
+  /** the desk the page shows: two desks can have a card by the same key */
+  desk: () => string;
   /** read the page entry now; its piece comes back through take() */
   read: () => Promise<void>;
   /** the page may ask: it is connected and not read-only */
@@ -95,7 +99,8 @@ export function createPictures(o: {
 }): Pictures {
   const page = Math.random().toString(36).slice(2, 12) || "p";
   const files = new Map<string, File_>();
-  const cards = new Map<string, Media>();
+  const cards = new Map<string, Media>(); // by at()
+  const at = (key: string, desk = o.desk()) => `${desk}:${key}`;
   const subs = new Set<() => void>();
   const asked = new Map<string, number>();
   let want: PicRef[] = [];
@@ -114,7 +119,7 @@ export function createPictures(o: {
 
   const fileOf = (ref: PicRef) => {
     let f = files.get(ref.id);
-    if (!f) files.set(ref.id, (f = { ref, bytes: null, have: [], tries: 0, used: 0 }));
+    if (!f) files.set(ref.id, (f = { ref, desk: o.desk(), bytes: null, have: [], tries: 0, used: 0 }));
     return f;
   };
   const next = () => want.map(fileOf).find((f) => !f.url && !f.failed);
@@ -143,7 +148,7 @@ export function createPictures(o: {
       const was = gotOf(f);
       const moved = () => gotOf(f!) !== was || !!f!.gone || next() !== f;
       let refused = false;
-      o.act("media.want", { page, id: f.ref.id, at: missing(f) }).catch(() => (refused = true));
+      o.act("media.want", { page, id: f.ref.id, at: missing(f) }, f.desk).catch(() => (refused = true));
       const t0 = Date.now();
       for (let wait = lead, first = true; !moved() && !refused && Date.now() - t0 < ANSWER_MS; first = false) {
         await sleep(wait);
@@ -174,19 +179,21 @@ export function createPictures(o: {
       return { url: f?.url, got: f ? (f.url ? 1 : gotOf(f) / ref.size) : 0, failed: f?.failed };
     },
     media(key, n, now) {
-      const had = cards.get(key);
+      const had = cards.get(at(key));
       const m = now?.key === key ? filled(now, had) : had;
       return m && n !== undefined && (m.n == null || m.n === n) ? m.items : [];
     },
     ask(key) {
-      if (!key || !o.can() || Date.now() - (asked.get(key) || 0) < ANSWER_MS) return;
+      if (!key || !o.can()) return;
+      const id = at(key);
       const t0 = Date.now();
-      asked.set(key, t0);
-      const before = cards.get(key);
+      if (t0 - (asked.get(id) || 0) < ANSWER_MS) return;
+      asked.set(id, t0);
+      const before = cards.get(id);
       o.act("media.refs", { page, key }).catch(() => {});
       // it comes in one of the next entries, with the card's focus or as the answer
       void (async () => {
-        for (let wait = lead; cards.get(key) === before && Date.now() - t0 < ANSWER_MS && o.can(); wait = Math.min(400, wait * 1.6)) {
+        for (let wait = lead; cards.get(id) === before && Date.now() - t0 < ANSWER_MS && o.can(); wait = Math.min(400, wait * 1.6)) {
           await sleep(wait);
           await o.read();
         }
@@ -199,6 +206,7 @@ export function createPictures(o: {
       for (const r of want) {
         const f = fileOf(r);
         f.used = ++clock;
+        f.desk = o.desk();
       }
       void run();
     },
@@ -211,17 +219,19 @@ export function createPictures(o: {
     },
     take(p, media) {
       if (media?.key) {
-        const m = filled(media, cards.get(media.key));
-        cards.delete(media.key);
-        cards.set(media.key, m);
+        const id = at(media.key);
+        const m = filled(media, cards.get(id));
+        cards.delete(id);
+        cards.set(id, m);
         if (cards.size > CARDS) cards.delete(cards.keys().next().value!);
       }
       void run();
       if (!p) return;
       if (p.items && p.key) {
-        const m = filled({ key: p.key, n: p.n, items: p.items }, cards.get(p.key));
-        if (p.page !== page || JSON.stringify(cards.get(p.key)) === JSON.stringify(m)) return;
-        cards.set(p.key, m);
+        const id = at(p.key, p.desk);
+        const m = filled({ key: p.key, n: p.n, items: p.items }, cards.get(id));
+        if (p.page !== page || JSON.stringify(cards.get(id)) === JSON.stringify(m)) return;
+        cards.set(id, m);
         return changed();
       }
       const f = p.id ? files.get(p.id) : undefined;

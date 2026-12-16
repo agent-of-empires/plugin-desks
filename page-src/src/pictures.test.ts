@@ -13,6 +13,7 @@ function worker(sizes: Record<string, number>, piece = 3000) {
     media: undefined as Media | undefined,
     asked: [] as string[],
     online: true,
+    desk: "build",
     deaf: false,
     pics: null as unknown as ReturnType<typeof createPictures>,
   };
@@ -25,6 +26,7 @@ function worker(sizes: Record<string, number>, piece = 3000) {
       const id = p.id as string, at = p.at as number, size = sizes[id];
       w.up = size ? { id, at, size, b: btoa("x".repeat(Math.min(piece, size - at))) } : { id, gone: true };
     },
+    desk: () => w.desk,
     read: async () => w.pics.take(w.up, w.media),
     can: () => w.online,
   });
@@ -127,6 +129,20 @@ describe("the large pictures", () => {
     expect(w.asked).toEqual(["media.refs"]);
     w.pics.take({ page: "another", key: "w5", n: 1, items });
     expect(w.pics.media("w5", 1, other)).toEqual([]);
+  });
+
+  it("belong to their desk: another one's card by the same key has its own, and each is asked of its own desk", async () => {
+    const of: (string | undefined)[] = [];
+    let desk = "build";
+    const pics = createPictures({ act: async (_m, _p, d) => void of.push(d), desk: () => desk, read: async () => {}, can: () => true });
+    const items: MediaItem[] = [{ kind: "image", name: "a.png" }];
+    pics.take(undefined, { key: "w1", n: 1, items });
+    pics.show([ref("a")]);
+    desk = "docs"; // the page goes on to another desk before the card closes
+    expect(pics.media("w1", 1, undefined)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(3500);
+    expect([...new Set(of)]).toEqual(["build"]);
+    pics.show(null);
   });
 });
 

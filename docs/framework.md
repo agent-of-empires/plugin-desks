@@ -14,18 +14,28 @@ between them.
 **Host.** One per process (`desk_core.host`): JSON-RPC over stdio with aoe, one job thread that
 runs every desk's jobs in order under one lock, page actions on their own thread, a sender
 thread for `ui.state.set`, one GitHub client (so the quota floor is shared) and the disk
-reading. It reads at start which desks are on from their definitions (below), and the page action
-`desk.set {enabled}` changes it. It starts a Worker for each desk that is on and stops the Worker
+reading. It reads at start which desks there are (below) and which are on from their definitions, and the page action
+`desk.set {enabled}` turns one on or off. It starts a Worker for each desk that is on and stops the Worker
 of a desk turned off, whose orchestrator session and data it leaves alone; a command of a desk that
 is off answers `ok: false` with the reason, and its page entry says it is off. It sends the home
 pane its count across desks.
+
+**The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
+which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
+the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
+starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
+nothing starts until the page action `desk.add {starters}`. Otherwise it has both starters, as it had. Until aoe answers,
+nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
+`removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
+running. Manage desks names a session aoe did not archive. `desk.restore {folder}` moves the folder back, unless its id is in use;
+files written in its place meanwhile are set aside as `removed/<id>-<date>-<time>.late/`.
 
 **The definition.** (`desk_core.definition`) `definition.json`, next to the desk's `desk.json` and
 written as atomically, in one of two forms. A starter's holds only what the maintainer chose,
 `{"version": 1, "starter": "build", "enabled": true}`: what the desk is always comes from
 `desks/build`, so plugin updates reach it. A full one carries every field of "What a desk declares"
 itself, checked whole (an unknown or missing field, a wrong type or a text past its limit is
-refused by name). The plugin writes no full one yet. Its fields are `version`, `enabled`, `id` (its
+refused by name); the plugin writes no full one yet. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
 `issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
 stores), `stages` (1 to 12 `{id, label}`), `roles` (`work`, `review` or both: `{name, brief, branch,
@@ -261,8 +271,8 @@ one kind with its body, its choices as options or buttons, and the item's contex
 yet carried out becomes the item's answer with its event; history entries become records; the
 old sections and event types go. Nothing else in the code reads the old shapes.
 
-**Page.** One built page (`page/desk.html`) for every desk, opened as each desk's own page entry:
-the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
+**Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
+the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
 Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
@@ -294,7 +304,7 @@ and a video is a sentence.
 The payload's `media` is `{key, n, items}` of the card in focus; an item is `{kind, name, caption?, link?, src? or
 poster? (the preview), w?, h?, full? or play? and still?, note?, why?, wait?}`. `full`, `still` and `play` are
 `{id, type, size}`. The large forms never go into a desk's payload: the page asks for a range
-of one by its id and the host's sender puts one piece of it into the page entry, beside the state
+of one by its id and the host's sender puts one piece of it into the page entry, beside the desks' `bodies`
 (`desk_core.pieces`, `page-src/src/pictures.ts`):
 
 - `media.want {desk, page, id, at}`: the file's bytes from `at` on, for the page that calls itself `page` (a random
@@ -302,10 +312,11 @@ of one by its id and the host's sender puts one piece of it into the page entry,
   64 KiB, or `{id, gone: true}`. The next `media.want` also says that the last piece came.
 - `media.stop {desk, page}`: the card closed, or everything came.
 - `media.refs {desk, page, key}`: the media of a card that is not the one in focus, for a second page; the answer is
-  `piece: {page, key, n, items}`.
+  `piece: {page, desk, key, n, items}`.
 
 An id names only a form of a card the desk shows now; nothing the page sends is a path. A changed state is
-sent at once, with the piece that is up; a piece waits for its turn. Pages take turns, and a piece stays up until each
+sent at once, with the piece that is up; a piece waits for its turn. Meanwhile the desks no page shows are left out of
+`bodies`, and the page keeps them as they were. Pages take turns, and a piece stays up until each
 page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as
 small as the room, and the state is built again without the previews, which the page keeps, until the pages have what
 they asked for. Only with under 2 KB left do the rows' texts and the open item's older lines get shorter too. Pictures
@@ -324,7 +335,7 @@ address goes without (`page-src/src/links.ts`). A link's text is one line with n
 push or turn the address beside it. An item's own links follow the same rule: in its repository "widgets#74" and
 "PR #80", anywhere else the host or the full repository and number.
 
-**Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
+**Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
 A work session opens with `newTab: true` from a card, and in place on a phone. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
@@ -340,7 +351,7 @@ with a mouse, as next to a pane. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
 from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
-double-click goes back to the default width. "Hide the card list" beside Home folds it to a strip
+double-click goes back to the default width. "Hide the card list" beside the status folds it to a strip
 with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
 64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
 field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
@@ -351,12 +362,12 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 ## What a desk declares
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
-`desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
+`desks.NAMES`. A new desk also adds
 its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command>` covers it already).
 
 | Field | What |
 |---|---|
-| `id`, `title`, `prefix`, `icon` | Desk id (its data folder and page id), title, command prefix (`build`), icon. |
+| `id`, `title`, `prefix`, `icon` | Desk id (its data folder), title, command prefix (`build`), icon. |
 | `about` | One line on what the desk does. |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label)]`: suggested stage labels, in the In progress order. |
@@ -367,15 +378,33 @@ its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command
 
 ### The page schema
 
-Every desk's payload goes to the page entry named by its id (`ui.state.set` slot `page`), so the
-64 KiB cap is per desk; a desk that is off gets `{v, off: true, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
+The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, bodies, piece?}`
+(`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
+
+- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?}], from, total, cards, need}` is the list for the
+  tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
+  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one.
+  `cards` counts the cards that need an answer, `need` those and the desks that are stopped, held, waiting or not set up.
+- `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
+- `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
+- `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
+  fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
+  JSON (`unpack.ts`). A desk with no room even so is left out, and two pages on such desks take turns.
+- A page says what it shows with `desk.open {desk, by: "<page>.<click>"}`, at a switch and again
+  when its desk is missing from `viewed` (the desks the worker knows to be shown) or from `bodies`, at most every 10
+  seconds. `acks` has the desk each of the last clicks led to, by its `by`.
+
+Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
+`desks` and `waiting`, so it has no body and the page asks for none. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, wait?, msg?}`,
+what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the
 maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`, and beside it, while a page fetches a picture, `piece`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
+instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
@@ -384,8 +413,12 @@ payload would pass its cap; a drafted review is not cut: the item's feed, record
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in
-`ctx.msgs[key]`. A deep link names an item by its key with `/`
-and `#` written as `~`.
+`ctx.msgs[key]`. A deep link is `<desk>` or `<desk>.<item>`, the item's key with `/`
+and `#` written as `~`; `manage` is Manage desks.
+
+**The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
+`header.tabs {tabs: [{id, title, icon?, count?, mark?, label?, iconOnly?}], selected}`, again after each `context` and when
+they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
 
 ## The Build desk
 

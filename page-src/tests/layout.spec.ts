@@ -119,7 +119,7 @@ test("each desk keeps its own layout", async ({ page }) => {
   await loaded(frame);
   await nav(frame).getByRole("button", { name: "Hide the card list" }).click();
   await expect(nav(frame)).toBeHidden();
-  const r = await open(page, { pageId: "review" });
+  const r = await open(page, { desk: "review" });
   await expect(nav(r.frame)).toBeVisible();
   await shot(page, "w20-review-1440");
   await drag(page, r.frame, 100);
@@ -129,7 +129,7 @@ test("each desk keeps its own layout", async ({ page }) => {
 
 test("phone: no edge and no Hide; a hidden desktop list still shows full width", async ({ page }) => {
   for (const id of ["build", "review"]) {
-    const { frame, errors } = await open(page, { ...PHONE, pageId: id });
+    const { frame, errors } = await open(page, { ...PHONE, desk: id });
     await expect(nav(frame)).toBeVisible();
     await expect(edge(frame)).toBeHidden();
     await expect(frame.getByRole("button", { name: "Hide the card list" })).toBeHidden();

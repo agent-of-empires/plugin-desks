@@ -510,18 +510,32 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
   return p;
 }
 
-/** A plugins.uiState body: each desk's page entry (a desk that is off says so), beside another
- *  plugin's entry of the same id. */
-export function uiBody(bodies: Record<string, Payload>, on: string[] = Object.keys(bodies)) {
+/** A plugins.uiState body: the one page entry, with every desk's body (one that is off says so), beside another
+ *  plugin's entry of the same id. `open` is the desk the worker knows a page to show; `acks` answers the pages'
+ *  clicks. */
+export function uiBody(
+  bodies: Record<string, Payload>,
+  on: string[] = Object.keys(bodies),
+  open = Object.keys(bodies)[0],
+  acks: Record<string, string> = {},
+) {
+  const rows = Object.entries(bodies).map(([id, b]) => {
+    const need = (b.items || []).filter((x) => x.state === "open").length;
+    return { id, title: b.desk!.title!, ...(!on.includes(id) ? { state: "off" as const } : need ? { need } : {}) };
+  });
+  const waiting = Object.entries(bodies)
+    .filter(([id]) => on.includes(id))
+    .flatMap(([id, b]) => (b.items || []).filter((x) => x.state === "open").map((x) => ({ desk: id, key: x.key, title: x.title, num: x.num, repo: x.repo, ask: x.note })));
+  const desks = { rows, from: 0, total: rows.length, cards: waiting.length, need: waiting.length };
+  const of = (id: string) => (on.includes(id) ? bodies[id] : { v: 1, off: true, id, title: bodies[id].desk?.title, turnOn: true });
+  const payload = {
+    v: 1, desks, waiting, acks, viewed: [open],
+    bodies: Object.fromEntries(Object.keys(bodies).map((id) => [id, of(id)])),
+  };
   return {
     entries: [
-      { plugin_id: "other.plugin", slot: "page", id: "build", payload: { bogus: true } },
-      ...Object.entries(bodies).map(([id, payload]) => ({
-        plugin_id: PLUGIN,
-        slot: "page",
-        id,
-        payload: on.includes(id) ? payload : { v: 1, off: true, title: payload.desk?.title, turnOn: true },
-      })),
+      { plugin_id: "other.plugin", slot: "page", id: "desks", payload: { bogus: true } },
+      { plugin_id: PLUGIN, slot: "page", id: "desks", payload },
     ],
   };
 }

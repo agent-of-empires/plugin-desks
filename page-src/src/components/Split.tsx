@@ -10,6 +10,7 @@ import { clampWidth, LIST_MIN, LIST_SNAP, listMax } from "../model";
 import type { Desk } from "../useDesk";
 import { useStacked } from "../usePhone";
 import { ListPane } from "./List";
+import { DeskHead } from "./Status";
 
 const STEP = 16;
 const BIG_STEP = 64;
@@ -32,6 +33,7 @@ function Rail({ d }: { d: Desk }) {
         <PanelLeftOpen size={16} aria-hidden className="stack:hidden" />
         <PanelTopOpen size={16} aria-hidden className="hidden stack:block" />
       </button>
+      <DeskHead d={d} bare />
       {need > 0 && (
         <span
           data-rail-need

@@ -14,9 +14,14 @@ from unittest import mock
 from desk_core import media, pieces, state as S
 from desk_core.pieces import Pieces
 from tests.base import Case
-from tests.helpers import FakeGh, png
+from tests.helpers import FakeGh, page_of, png
 
 BIG = bytes(range(256)) * 500  # 128,000 bytes
+
+
+def frame(body, **more):
+    """The page's entry, with a page open on the Build desk; more: other desks, sent along."""
+    return {"v": 1, "viewed": ["build"], "bodies": {"build": body, **more}}
 
 
 class Sender:
@@ -27,7 +32,7 @@ class Sender:
         self.again = []
         self.p = Pieces(lambda desk, fid: files.get(fid) if desk == "build" else None, lambda desk: desk, self.again.append,
                         lambda: None, clock=lambda: self.now)
-        self.state = payload or {"v": 1, "items": ["x" * 20_000]}
+        self.state = frame(payload or {"v": 1, "items": ["x" * 20_000]})
         self.entry = self.p.add("build", self.state)
 
     def turn(self):
@@ -60,7 +65,7 @@ class PiecesTest(unittest.TestCase):
             s.ask("a", "f1", len(page.got))
             s.turn()
             self.assertLessEqual(len(json.dumps(s.entry, separators=(",", ":"))), S.LIMIT)
-            self.assertEqual(s.entry["items"], s.state["items"])
+            self.assertEqual(s.entry["bodies"], s.state["bodies"])
             page.read(s.entry)
             n += 1
         self.assertEqual((page.got, n), (BIG, 4))
@@ -105,11 +110,10 @@ class PiecesTest(unittest.TestCase):
         s = Sender({"f1": BIG})
         s.ask("a", "f1", 0)
         up = s.turn()
-        s.entry = s.p.add("build", {"v": 2, "details": {"w2": "y" * 5000}, "items": []})
-        self.assertEqual((s.entry["v"], s.entry["piece"]["at"], s.entry["piece"]["id"]), (2, 0, up["id"]))
-        self.assertNotIn("details", s.entry)  # sent along only to spare a wait: the piece has their room
-        self.assertNotIn("piece", s.p.add("build", {"v": 1, "off": True}))
-        self.assertNotIn("piece", s.p.add("review", {"v": 1}))
+        s.entry = s.p.add("build", frame({"v": 2, "details": {"w2": "y" * 5000}, "items": []}, review={"v": 1, "items": ["z" * 30_000]}))
+        self.assertEqual((s.entry["piece"]["at"], s.entry["piece"]["id"]), (0, up["id"]))
+        # what is sent along only to spare a wait, other desks too, makes way for the piece
+        self.assertEqual(s.entry["bodies"], {"build": {"v": 2, "items": []}})
 
     def test_a_full_state_is_asked_for_room_and_gets_it_back(self):
         s = Sender({"f1": BIG}, {"v": 1, "items": ["x" * 62_000]})
@@ -117,9 +121,9 @@ class PiecesTest(unittest.TestCase):
         little = len(s.turn()["b"])  # not held up by it: a small piece goes at once
         self.assertTrue(pieces.LEAST < little < pieces.SMALL, little)
         self.assertEqual((s.again, s.p.reserve("build"), s.p.reserve("review")), (["build"], pieces.RESERVE, 0))
-        s.entry = s.p.add("build", {"v": 1, "items": ["x" * 62_500]})  # a state that can make none: not asked again
+        s.entry = s.p.add("build", frame({"v": 1, "items": ["x" * 62_500]}))  # a state that can make none: not asked again
         self.assertEqual(s.again, ["build"])
-        s.entry = s.p.add("build", {"v": 1, "items": ["x" * 50_000]})
+        s.entry = s.p.add("build", frame({"v": 1, "items": ["x" * 50_000]}))
         self.assertGreater(len(s.entry["piece"]["b"]), pieces.SMALL)
         s.p.stop({"page": "a"})
         s.turn()
@@ -159,6 +163,7 @@ class CardCase(Case):
         super().setUp()
         self.started()
         self.d = self.w.aoe_dir / "artifacts" / "S1"
+        self.w.host.open_desk({"desk": "build", "by": "p1.1"})
 
     def put(self, *files, **card):
         out = self.run_("card.put", **{"key": "w1", "body": "b", "media": [{"file": f} for f in files], **card})
@@ -166,7 +171,7 @@ class CardCase(Case):
         return out
 
     def page(self):
-        return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1]
+        return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1], "build")
 
     def focus(self, key="w1"):
         self.w.focus({"key": key})
@@ -477,7 +482,7 @@ class Threaded(unittest.TestCase):
             h.picture = lambda did, fid: BIG
             h.pieces.find = h.picture
             threading.Thread(target=h.sender, daemon=True).start()
-            h.send_state("page", "build", {"v": 0})
+            h.send_state("page", "desks", {**frame({}), "v": 0})
             stop = threading.Event()
 
             def page(name):
@@ -493,7 +498,7 @@ class Threaded(unittest.TestCase):
             waits = []
             for v in range(1, 21):
                 t0 = time.monotonic()
-                h.send_state("page", "build", {"v": v})
+                h.send_state("page", "desks", {**frame({}), "v": v})
                 while not any(p["v"] == v for _, p in sent):
                     time.sleep(0.001)
                 waits.append(time.monotonic() - t0)

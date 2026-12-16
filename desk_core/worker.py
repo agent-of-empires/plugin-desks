@@ -30,7 +30,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
-from .state import LIMIT, MARGIN, build
+from .state import build, ordered
 from .store import HISTORY_MAX, Store
 from .times import iso, ts
 
@@ -45,7 +45,7 @@ REFRESH_MINUTES = 15
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
-PAGE_ACTIONS = {"focus", "answer", "undo", "media.refs", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", "focus", "answer", "undo", "media.refs", "desk.pause", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -67,13 +67,19 @@ def stamp():
     return _last_stamp
 
 
+LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
+             "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
+
+
 def p_video(p):
     return (p.get("kind") or "") == "video" or p["file"].lower().endswith(media.VIDEOS)
 
 
 def not_signed_in(params, what):
-    """The refusal for a click whose host-set origin is not a signed-in dashboard login."""
-    why = {"cityhall": "a City Hall page can't act on the desk", "readonly": "the dashboard is read-only"}.get(
+    """The refusal for a click whose host-set origin is not a signed-in dashboard login. "token" is anyone who
+    holds the access link, and a session running as the maintainer can read it: they can't be told apart."""
+    why = {"cityhall": "a City Hall page can't act on the desk", "readonly": "the dashboard is read-only",
+           "token": LINK_ONLY, "socket": "it came from a program on this machine, not from the dashboard"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
 
@@ -362,20 +368,7 @@ class Worker:
 
     def spawn(self, argv, done):
         """Run the aoe CLI with the lock given up; done(code, out, err) runs on the main loop."""
-        def go():
-            try:
-                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
-                res = (r.returncode, r.stdout, r.stderr)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                res = (-1, "", str(e))
-            if self.threaded:
-                self.jobs.put(("__spawned__", {"done": done, "res": res, "desk": self.desk.id}))
-            else:
-                done(*res)
-        if self.threaded:
-            threading.Thread(target=go, daemon=True).start()
-        else:
-            go()
+        self.host.spawn(argv, done, self)
 
     def paused(self):
         return self.store.data.get("paused")
@@ -385,10 +378,6 @@ class Worker:
 
     def save(self):
         self.store.save()
-
-    def send_state(self, slot, sid, payload):
-        if self.host.workers.get(self.desk.id) is self:  # a command that outlived Turn off leaves the page alone
-            self.host.send_state(slot, sid, payload)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
@@ -816,6 +805,10 @@ class Worker:
 
     # the page --------------------------------------------------------------------------------------
     def push(self):
+        self.host.pushed(self)
+
+    def payload(self, limit):
+        """The desk's part of the page, within `limit` bytes."""
         self.rev += 1
         cutoff = time.time() - 120
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
@@ -842,10 +835,8 @@ class Worker:
         status["disk"] = self.disk()
         focus = data.get("focus")
         m = self.media.get(focus)
-        payload = build(data, focus, ctx=ctx, limit=LIMIT - MARGIN, spare=self.host.pieces.reserve(self.desk.id), extra=extra,
-                        status=status, recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]})
-        self.send_state("page", self.desk.id, payload)
-        self.host.push_home()
+        return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
+                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]})
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
@@ -855,6 +846,11 @@ class Worker:
         and lists them across desks)."""
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
+
+    def under_way(self):
+        """The items in progress, as the page groups them: sent answers too, parked ones not."""
+        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"])
+                if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked"))]
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):

@@ -1,6 +1,6 @@
 """The large pictures, sent to the page in pieces (docs/framework.md "Pictures").
 
-A page has one entry of at most 64 KiB for all it shows and gets no data back from an action. So a page asks
+The page has one entry of at most 64 KiB for every desk and gets no data back from an action. So a page asks
 for a range of a file by its id (media.want), and the host's sender adds one piece of it to the page entry it
 sends, beside the desk's state and never in it: {"piece": {id, at, size, b}}. The page reads the entry, and its
 next media.want is also the word that it has this one. So nothing is sent that nobody asked for, and a page
@@ -32,6 +32,13 @@ def number(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+def lean(payload):
+    """The entry with what its open pages show alone: the desks sent along, and the items sent along with each desk,
+    so that a page opens them with no wait, make way for a piece. The page keeps those it has."""
+    return {**payload, "bodies": {did: {k: v for k, v in body.items() if k != "details"}
+                                  for did, body in payload["bodies"].items() if did in payload["viewed"]}}
+
+
 class Pieces:
     """find(desk, id): the file's bytes, or None for one no open card of the desk shows. entry(desk): the page
     entry the desk is on. again(desk): have the desk's state built and sent again, with reserve() left free.
@@ -56,7 +63,7 @@ class Pieces:
     def say(self, page, desk, what):
         """An answer for one page that is no part of a file: the media of a card it asked about."""
         if ID.fullmatch(page):
-            self.ask(page, {"desk": desk, "say": {"page": page, **what}})
+            self.ask(page, {"desk": desk, "say": {"page": page, "desk": desk, **what}})
 
     def ask(self, page, want):
         with self.lock:
@@ -123,20 +130,19 @@ class Pieces:
         self.sent[entry] = payload
         with self.lock:
             u = self.up
-        if not u or u["entry"] != entry or payload.get("off"):
+        if not u or u["entry"] != entry:
             return payload
-        # the items sent along so that the page opens them with no wait make way; the page keeps those it has
-        lean = {k: v for k, v in payload.items() if k != "details"}
-        left = LIMIT - MARGIN - size(lean)
+        shown = lean(payload)
+        left = LIMIT - MARGIN - size(shown)
         if "say" in u:
             for what in (u["say"], bare(u["say"])):
                 if size(what) + 10 <= left:
-                    return {**lean, "piece": what}
+                    return {**shown, "piece": what}
             self.crowded(u["desk"])
             return payload
         data = self.bytes_of(u["desk"], u["id"])
         if data is None or u["at"] >= len(data):
-            return {**lean, "piece": {"id": u["id"], "gone": True}}
+            return {**shown, "piece": {"id": u["id"], "gone": True}}
         n = min((left - 150) // 4 * 3, len(data) - u["at"])
         if n < min(SMALL, len(data) - u["at"]):
             self.crowded(u["desk"])
@@ -144,7 +150,7 @@ class Pieces:
             return payload
         with self.lock:
             u["end"] = u["at"] + n
-        return {**lean, "piece": {"id": u["id"], "at": u["at"], "size": len(data),
+        return {**shown, "piece": {"id": u["id"], "at": u["at"], "size": len(data),
                                   "b": base64.b64encode(data[u["at"]:u["end"]]).decode()}}
 
     def crowded(self, desk):

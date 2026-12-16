@@ -1,6 +1,6 @@
 """The plugin's section on the dashboard overview (home-pane), pushed with ui.state.set next to the
 page states. It counts and lists what needs the maintainer across the desks that are on, the way
-each desk's Needs you group does. Every link opens a desk's own page; aoe draws the pane title as
+each desk's Needs you group does. Every link opens the page on a desk; aoe draws the pane title as
 plain text."""
 import re
 
@@ -8,16 +8,22 @@ from .config import PLUGIN_ID
 from .state import ordered
 
 HOME_ID = "desk"
+PAGE_ID = "desks"  # the plugin's one page
 TITLE, ICON = "Desks", "layout-grid"
 LOUD, QUIET = "warn", "neutral"  # amber for "needs you": danger red reads as an error
 TOP = 3
+DESKS_SHOWN = 12  # desk rows; the page's tabs have them all
 TITLE_MAX = 60
 CC_PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s+", re.I)  # "fix(web): "
 LINK_OK = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 
 
+PAGE = f"/plugins/{PLUGIN_ID}/{PAGE_ID}"
+
+
 def page_href(desk):
-    return f"/plugins/{PLUGIN_ID}/{desk.id}"
+    """The page opened on a desk."""
+    return f"{PAGE}?link={desk.id}"
 
 
 def needs_you(items, order):
@@ -31,9 +37,10 @@ def link_value(key):
 
 
 def link(desk, key):
-    """The page opened on one item, or the plain page for a key the host would refuse."""
-    v = link_value(key)
-    return f"{page_href(desk)}?link={v}" if LINK_OK.match(v) else page_href(desk)
+    """The page opened on one item of a desk (an id has no dot, so the first one ends it), or on the desk for a
+    key the host would refuse."""
+    v = f"{desk.id}.{link_value(key)}"
+    return f"{PAGE}?link={v}" if LINK_OK.match(v) else page_href(desk)
 
 
 def one_line(s, n):
@@ -107,29 +114,39 @@ def status_note(s, who, name=""):
     return None
 
 
-def home(sections):
+def home(sections, waits=None):
     """One desk on: its count row (the way in), a line on its orchestrator, the top items, a
     "+N more" row and Pause or Resume. Several: the count across desks, a row per desk with its
     own count opening its page, the top items across desks and Pause all. sections: one per desk
-    that is on, in order: {desk, need, orch, paused, no_projects, setup}."""
+    that is on, in order: {desk, need, orch, paused, no_projects, setup}. waits: what waits in all, with
+    the desks that stopped or are not set up."""
     if not sections:
         return {"title": TITLE, "icon": ICON, "blocks": [
-            {"kind": "note", "text": "No desk is on: open a desk's page to turn it on", "tone": QUIET}]}
+            {"kind": "row", "icon": ICON, "label": "No desk is on", "value": "Open desks", "tone": QUIET, "href": PAGE,
+             "tooltip": "Open the Desks page to turn one on"}]}
     if len(sections) == 1:
         return home_one(sections[0])
     need = [(s["desk"], it) for s in sections if not s["setup"] for it in s["need"]]
     n = len(need)
+    all_n = n if waits is None else waits
     paused = all(s["paused"] for s in sections)
-    blocks = [{"kind": "note", "text": (f"{need_text(n)}, paused" if n else "Paused") if paused else need_text(n),
-               "tone": LOUD if n and not paused else QUIET}]
-    for s in sections:
+    blocks = [{"kind": "note", "text": (f"{need_text(all_n)}, paused" if all_n else "Paused") if paused else need_text(all_n),
+               "tone": LOUD if all_n and not paused else QUIET}]
+    rows = sections
+    if len(rows) > DESKS_SHOWN:  # the ones that need the maintainer first, in their order
+        rows = sorted(rows, key=lambda s: not (s["need"] or s["setup"] or (status_note(s, "") or {}).get("tone") == LOUD))
+        rows = rows[:DESKS_SHOWN]
+    for s in rows:
         desk = s["desk"]
         k = 0 if s["setup"] else len(s["need"])
         value = "Not set up" if s["setup"] else (f"{need_text(k)}, paused" if k else "Paused") if s["paused"] else need_text(k)
         blocks.append({"kind": "row", "icon": desk.icon, "label": desk.title, "value": value,
                        "tone": LOUD if (k and not s["paused"]) or s["setup"] else QUIET, "href": page_href(desk),
                        "tooltip": f"Open the {desk.title.lower()}"})
-    for s in sections:
+    if len(sections) > len(rows):
+        blocks.append({"kind": "row", "label": f"+{len(sections) - len(rows)} more desks", "href": PAGE, "tone": QUIET,
+                       "tooltip": "Open the Desks page"})
+    for s in rows:
         if not s["setup"]:
             note = status_note(s, s["desk"].orch_title, f"{s['desk'].title}: ")
             if note:
@@ -169,5 +186,10 @@ def home_one(s):
     return {"title": TITLE, "icon": desk.icon, "blocks": blocks}
 
 
-def build_slots(sections):
-    return [("home-pane", HOME_ID, home(sections))]
+def build_slots(sections, desks=True, waits=None):
+    """`desks`: whether there are any, on or off; with none, the pane's one row is the way to choose them."""
+    if not desks:
+        return [("home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "blocks": [
+            {"kind": "row", "icon": ICON, "label": "Choose your desks", "value": "Open desks", "tone": LOUD, "href": PAGE,
+             "tooltip": "Open the Desks page to choose them"}]})]
+    return [("home-pane", HOME_ID, home(sections, waits))]

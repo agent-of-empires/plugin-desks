@@ -209,33 +209,23 @@ timeout_ms = 10000
 name = "review.orch.handover"
 timeout_ms = 10000
 
-# A page per desk, a row in the desktop sidebar under New session and Search
-# (placement = "sidebar", api_version >= 41; in the top bar while the sidebar is hidden).
-# The same entry opens on that desk; a page's state is capped at 64 KiB per page id, so each
-# desk's cards get the whole cap. split_view (api_version >= 43) gives the page aoe's Split view
-# toggle: the orchestrator's session opens in a pane beside or below the desk.
+# One page for every desk, a row in the desktop sidebar under New session and Search (placement =
+# "sidebar", api_version >= 41; in the top bar while the sidebar is hidden). aoe takes its pages from
+# this file alone, so a desk made later can't have a row of its own: the desks are tabs on the page. The
+# page's state is capped at 64 KiB, which the desks that open pages show get first. split_view (api_version >= 43) gives the page aoe's Split view toggle: the
+# orchestrator's session opens in a pane beside or below the desk.
 [[ui]]
 slot = "page"
-id = "build"
-title = "Build desk"
-icon = "hammer"
+id = "desks"
+title = "Desks"
+icon = "layout-grid"
 entry = "page/desk.html"
 deep_link = true
 placement = "sidebar"
 split_view = true
 
-[[ui]]
-slot = "page"
-id = "review"
-title = "Review desk"
-icon = "git-pull-request"
-entry = "page/desk.html"
-deep_link = true
-placement = "sidebar"
-split_view = true
-
-# The other way in besides those sidebar rows: a section on the dashboard overview with the
-# Needs you count across desks and the top items, each opening its desk's page
+# The other way in besides the sidebar row: a section on the dashboard overview with the
+# Needs you count across desks and the top items, each opening the page on its desk
 # (api_version >= 13). The home pane is not a page, so it has no placement.
 
 [[ui]]

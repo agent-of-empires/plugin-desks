@@ -72,6 +72,7 @@ class Store:
         self.path = Path(path)
         self.data = self.load()
         self.converted = False
+        self.closed = False  # its desk was removed: a late save must not make the folder again
         if convert:
             self.convert(convert)
 
@@ -119,6 +120,8 @@ class Store:
         return {}
 
     def save(self):
+        if self.closed:
+            return
         from .rules import HISTORY_MAX as RULES_MAX
         del self.data["rulesHistory"][:-RULES_MAX]  # the last versions only: each holds the full text
         for it in self.data["items"].values():

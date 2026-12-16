@@ -1,8 +1,10 @@
 """The page state pushed with ui.state.set: every item's summary in the orchestrator's order,
 the focused item in full (its context, its card, its feed and its cards' records),
 kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
+import base64
 import json
 import re
+import zlib
 
 from .card import summary as answer_line
 from .watch import line as watch_line
@@ -22,6 +24,11 @@ def size(obj):
     """Bytes of the payload as JSON with non-ASCII escaped: an upper bound on any compact
     serialization the host does."""
     return len(json.dumps(obj).encode())
+
+
+def pack(obj):
+    """The object in a third or less of its bytes, for a page that holds more than fits (the page's unpack.ts)."""
+    return {"z": base64.b64encode(zlib.compress(json.dumps(obj, separators=(",", ":")).encode())).decode()}
 
 
 def compact(obj):
@@ -62,6 +69,19 @@ def summary(it, short=SHORT):
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
     return out
+
+
+TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
+
+
+def waiting(did, it):
+    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks."""
+    c = it.get("card") or {}
+    q = next((q.get("text") for q in c.get("questions") or []), None)
+    ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
+    out = {"desk": did, "key": it["key"], "title": clip(it.get("title"), 120), "num": it.get("num"), "repo": it.get("repo"),
+           "at": c.get("at") or it.get("updatedAt"), "ask": clip(" ".join(str(ask).split()), 140)}
+    return {k: v for k, v in out.items() if v not in (None, "")}
 
 
 def context(it, sessions=None):

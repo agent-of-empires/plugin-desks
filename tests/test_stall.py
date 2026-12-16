@@ -2,6 +2,7 @@
 its pane when it turns Idle, Waiting or Error and at each refresh; the orchestrator's own on the page."""
 from desk_core.stall import scan
 from tests.base import Case
+from tests.helpers import page_of
 
 QUOTA_PANE = """● Pushed build/w1-add-a-thing.
 
@@ -114,7 +115,7 @@ class Stall(Case):
 
     def test_the_page_payload_carries_the_orchestrators_stall(self):
         sent = []
-        self.w.send_state = lambda slot, sid, payload: sent.append(payload)
+        self.w.host.send_state = lambda slot, sid, payload: slot == "page" and sent.append(page_of(payload))
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "status": "idle"})
         self.panes["O1"] = SUBSCRIPTION

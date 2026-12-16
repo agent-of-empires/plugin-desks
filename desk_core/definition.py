@@ -17,7 +17,7 @@ from .store import write_json
 
 VERSION = 1
 ID = re.compile(r"[a-z][a-z0-9-]{0,31}")
-RESERVED = ("desks", "job", "removed")
+RESERVED = ("desks", "job", "removed", "all", "manage")
 SHARED = "desk"  # the command prefix of every desk that is no starter: desk.state {"desk": "<id>"}
 ICON = re.compile(r"(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*")
 FILE = re.compile(r"[a-z][a-z0-9-]{0,20}")
@@ -57,6 +57,12 @@ def load(root, did, templates):
 
 def save(root, did, data):
     write_json(path(root, did), data)
+
+
+def blank(did):
+    """A desk whose definition can't be read, as far as its page and the list show it."""
+    return Desk(id=did, title=did, prefix=SHARED, icon="layout-grid", orch_title=did, group=did, issues_url="", stages=[],
+                roles=[], rules="", setup="")
 
 
 def starter(did, enabled):

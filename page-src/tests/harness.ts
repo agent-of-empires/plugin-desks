@@ -26,6 +26,7 @@ export const INSTRUCTIONS_TEXT = [
 
 export type Opts = {
   payload?: PayloadName;
+  /** "review" or "review.<item>"; one without a dot is an item of the Build desk */
   link?: string | null;
   theme?: "dark" | "light";
   width?: number;
@@ -36,8 +37,14 @@ export type Opts = {
   data?: { payload: Payload; full: Record<string, Item> };
   /** more harness fields: focusDelay, answerDelay, details, rules, goneSessions, split */
   extra?: Record<string, unknown>;
-  /** the page entry the dashboard opened, a desk id; default "build" */
-  pageId?: string;
+  /** the desk the page is opened on, as a link to it does; null: none, so the overview; default "build" */
+  desk?: string | null;
+  /** aoe draws the page's tabs in its own header */
+  headerTabs?: boolean;
+  /** every desk there is; default DESK_META */
+  meta?: { id: string; title: string; icon: string }[];
+  /** more of the harness's desks: state, fit */
+  desks?: Record<string, unknown>;
   /** which desks are on; default both */
   on?: string[];
   /** desks that are not on because they can't start, and why */
@@ -46,7 +53,13 @@ export type Opts = {
 
 export const DESK_META = [
   { id: "build", title: "Build desk", icon: "hammer" },
-  { id: "review", title: "Review desk", icon: "inbox" },
+  { id: "review", title: "Review desk", icon: "git-pull-request" },
+];
+
+/** The starters, as a new install offers them. */
+export const STARTERS = [
+  { ...DESK_META[0], about: "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on." },
+  { ...DESK_META[1], about: "The PRs and issues that need you, each with a review session's draft." },
 ];
 
 export async function open(page: Page, o: Opts = {}) {
@@ -71,14 +84,17 @@ export async function open(page: Page, o: Opts = {}) {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   }
   const data = o.data ?? { payload: payloadFor(o.payload || "desk"), full: structuredClone(FULL) };
+  const meta = o.meta ?? DESK_META;
+  const desk = o.desk === undefined ? (meta.length ? "build" : null) : o.desk;
+  const link = !o.link ? desk : o.link.includes(".") || meta.some((x) => x.id === o.link) ? o.link : `build.${o.link}`;
   const harness = {
     media: MEDIA,
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link: o.link ?? null, readOnly: !!o.readOnly, pageId: o.pageId ?? "build" },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
-    desks: { meta: DESK_META, on: o.on ?? ["build", "review"], held: o.held },
+    desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),
   };
   await page.addInitScript((h) => {
@@ -86,7 +102,7 @@ export async function open(page: Page, o: Opts = {}) {
   }, harness);
   await page.goto("/host.html");
   const frame = page.frameLocator("#page");
-  const h1 = DESK_META.find((x) => x.id === harness.ctx.pageId)!.title;
+  const h1 = link && link !== "manage" ? meta.find((x) => x.id === link.split(".")[0])!.title : link ? "Manage desks" : meta.length > 1 ? "All desks" : (meta[0]?.title ?? "Manage desks");
   await expect(frame.getByRole("heading", { name: h1, level: 1 })).toBeAttached();
   return { frame, errors };
 }
@@ -116,6 +132,12 @@ export const opened = (page: Page, tab = false) =>
         .map((a) => a.openSession),
     tab,
   );
+
+/** The open desk's menu, under its status at the top of the cards. */
+export async function menu(frame: FrameLocator) {
+  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  return frame.getByRole("dialog", { name: "Desk status" });
+}
 
 export const card = (frame: FrameLocator) => frame.getByRole("main", { name: "Card" });
 

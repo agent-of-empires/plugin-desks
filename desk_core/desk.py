@@ -65,5 +65,5 @@ class Desk:
 
     def schema(self):
         """The page's view of the desk (docs/framework.md "The page schema")."""
-        return {"id": self.id, "title": self.title, "prefix": self.prefix,
+        return {"id": self.id, "title": self.title, "icon": self.icon, "prefix": self.prefix,
                 "stages": [{"id": s, "label": label} for s, label in self.stages]}

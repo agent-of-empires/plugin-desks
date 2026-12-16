@@ -7,7 +7,11 @@ import {
   draftKey,
   fullOf,
   initialState,
+  ALL,
+  headerTabs,
   INSTRUCTIONS,
+  MANAGE,
+  PAGE_ID,
   pageEntries,
   reducer,
   selOf,
@@ -16,10 +20,13 @@ import {
   type GroupName,
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
-import type { Context, Item, Payload, Piece } from "./types";
+import type { Context, Frame, Item, Payload } from "./types";
+import { unpacked } from "./unpack";
 import { isPhone } from "./usePhone";
 
 export const POLL_MS = 3000;
+/** How long a page waits before it asks again for a desk the worker does not send it. */
+export const ASK_MS = 10_000;
 export const NOT_PUBLISHED =
   "The desks worker has not published yet. Check that the plugin is enabled and its worker is running.";
 
@@ -30,12 +37,20 @@ export interface DeskStore {
   /** Subscribe to the bridge and poll once it is open; returns the stop function. */
   start(): () => void;
   poll(): Promise<void>;
+  /** show another desk, the overview (ALL) or Manage desks (MANAGE); the open one starts over at its first card */
+  openDesk(id: string): void;
+  /** the list of desks from this one on, when not all of them fit */
+  listDesks(from: number): void;
+  /** a click on Manage desks: the worker shows what it led to, or says why not */
+  changeDesks(method: string, params: Record<string, unknown>, desk?: string): Promise<void>;
   /** the cards' large pictures */
   pictures: Pictures;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
+  /** the same from the toast, for the answer sent last: its card opens again */
+  undoSent(): Promise<void>;
   /** open a session: in the split pane when Split view is on, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -66,13 +81,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let state = initialState;
   // the last focus sent: a key (with " aside"), "" for none (Home), null before the first
   let focusSent: string | null = null;
-  // the orchestrator session the split pane shows or was last given
-  let inPane = "";
+  // each desk's orchestrator session the split pane shows or was last given
+  const given = new Map<string, string>();
   // the instructions version History shows, sent with the instructions focus
   let version: number | null = null;
   // and whether the text it replaced is shown in place of the one in use
   let before = false;
   let layoutTimer: ReturnType<typeof setTimeout> | undefined;
+  // this page among the ones open on the worker, and its desk.open calls so far
+  const me = Math.random().toString(36).slice(2, 10);
+  let asks = 0;
+  // the desk the worker was last told this page shows, and when
+  let told = { desk: "", at: 0 };
+  // the desk the focus sent was about
+  let focusDesk = "";
   const subs = new Set<() => void>();
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
@@ -80,6 +102,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // focuses nothing, so the orchestrator never reads a card that is no longer open
   const syncFocus = () => {
     if (!state.payload || !state.desk || isReadOnly(state)) return;
+    if (focusDesk !== state.desk) {
+      focusDesk = state.desk;
+      focusSent = null;
+      version = null;
+    }
     const sel = selOf(state);
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
@@ -131,55 +158,107 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     );
   };
 
+  // The worker sends every desk an open page shows, so it is told which one this page does: at every switch,
+  // and again when it no longer counts this page's desk (it restarted, or heard nothing of this page for a while)
+  // or had no room for it. Two desks too large for one entry take turns that way. A hidden page does not ask.
+  const syncDesk = () => {
+    const { desk, viewed, bodies, busy } = state;
+    if (!desk || desk === ALL || !state.connected || isReadOnly(state)) return; // every page gets the overview
+    const sent = viewed.includes(desk) && !!bodies[desk];
+    if (told.desk === desk && (sent || !state.desks || busy[MANAGE] || document.hidden || Date.now() - told.at < ASK_MS)) return;
+    tell();
+  };
+  const token = () => {
+    const by = `${me}.${++asks}`;
+    dispatch({ type: "asked", by });
+    return by;
+  };
+  const tell = () => {
+    const { desk } = state;
+    told = { desk, at: Date.now() };
+    const by = token();
+    act("desk.open", { by }).then(
+      async () => {
+        for (const wait of CATCH_UP) {
+          if (wait) await new Promise((r) => setTimeout(r, wait));
+          if (state.asked !== by) return;
+          await poll();
+        }
+      },
+      (e) => {
+        dispatch({ type: "error", err: `Couldn't open the desk: ${errText(e)}` });
+      },
+    );
+  };
+
   // The split pane holds the orchestrator. A new one (Fresh orchestrator, or one that replaced a
-  // failed session) takes the pane over from the last, and with Split view on an empty pane is
-  // filled once per session, so one the maintainer closes stays closed. An aoe that does not say
-  // whether Split view is on gets no call for an empty pane: with it off, that leaves the desk.
+  // failed session) takes the pane over from the desk's last; going to another desk leaves the pane as
+  // it is. With Split view on an empty pane is filled once per session, so one the maintainer closes
+  // stays closed. An aoe that does not say whether Split view is on gets no call for an empty pane: with
+  // it off, that leaves the desk.
   const syncPane = () => {
     const orch = state.payload?.orch?.session;
+    const { desk } = state;
     const { session, on } = state.pane;
-    if (on === false) inPane = "";
+    if (on === false) given.clear();
     if (!orch || on === false) return;
-    if (session === orch) inPane = orch;
-    else if (session ? session === inPane : on && inPane !== orch) {
-      inPane = orch;
+    const last = given.get(desk);
+    if (session === orch) given.set(desk, orch);
+    else if (session ? session === last : on && last !== orch) {
+      given.set(desk, orch);
       openSession(orch);
     }
   };
 
+  // aoe's header draws the tabs where it can; one that refuses them leaves them to the page
+  let tabsSent = "";
+  const syncTabs = () => {
+    if (!state.ctx.headerTabs || !state.desks) return;
+    const tabs = headerTabs(state);
+    const now = JSON.stringify(tabs);
+    if (now === tabsSent) return;
+    tabsSent = now;
+    bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
+  };
+
   // a page action of this desk: the worker routes it by `desk`
-  const act = (method: string, params: Record<string, unknown>) =>
-    bridge.call("action", { method, params: { ...params, desk: state.desk } });
+  const act = (method: string, params: Record<string, unknown>, desk = state.desk) =>
+    bridge.call("action", { method, params: { ...params, desk } });
 
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
     state = next;
     for (const fn of subs) fn();
+    syncDesk();
     syncFocus();
     syncPane();
+    syncTabs();
   };
 
   // `quiet`: read for a picture's next piece, many a second: the desk itself only when it changed, and never
   // an older one than a poll beside it brought
+  let seen = 0;
   const poll = async (quiet = false) => {
     try {
       const body = await bridge.call("plugins.uiState");
-      const all = pageEntries(body, state.ctx.pluginId);
-      // an older aoe names no page entry: the first desk's
-      if (!state.desk && Object.keys(all).length) dispatch({ type: "context", ctx: { pageId: Object.keys(all)[0] } });
-      const entry = state.desk ? all[state.desk] : undefined;
-      const now = entry as (Payload & { piece?: Piece }) | undefined;
-      pictures.take(now?.piece, now?.media);
-      if (now) delete now.piece;
-      if (quiet && (!now?.ctx || (now.ctx.rev || 0) <= (state.payload?.ctx?.rev || 0))) return;
-      dispatch({ type: "entry", body: entry, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
+      const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
+      const frame = (await unpacked(entry)) as Frame | undefined;
+      pictures.take(frame?.piece, (frame?.bodies?.[state.desk] as Payload | undefined)?.media);
+      if (quiet && (frame?.rev || 0) <= seen) return;
+      seen = frame?.rev || 0;
+      dispatch({ type: "entry", body: frame, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
   };
 
-  const pictures = createPictures({ act, read: () => poll(true), can: () => state.connected && !!state.payload && !isReadOnly(state) });
+  const pictures = createPictures({
+    act,
+    desk: () => state.desk,
+    read: () => poll(true),
+    can: () => state.connected && !!state.desks && !isReadOnly(state),
+  });
 
   // a click's effect arrives in a push the page has to read: after one, read quickly until it
   // settles, then back to the slow poll
@@ -201,19 +280,23 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
   const summary = (key: string) => arr(state.payload?.items).find((c) => c.key === key) || null;
 
-  // an answer or Undo: busy until a push shows the item moved on (or the worker refused)
+  // an answer or Undo: busy until a push shows the item moved on (or the worker refused), also when another
+  // desk is shown by then
   const send = async (key: string, method: string, params: Record<string, unknown>, pressed: string) => {
+    const { desk } = state;
     const c = summary(key);
     dispatch({ type: "busy", key, busy: { state: c?.state, updatedAt: c?.updatedAt, at: Date.now(), action: pressed } });
     try {
       await act(method, params);
     } catch (e) {
-      dispatch({ type: "busy", key, busy: null });
-      dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+      dispatch({ type: "busy", key, busy: null, desk });
+      dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
       return;
     }
-    follow(key, () => !state.busy[key]);
+    follow(key, () => state.desk !== desk || !state.busy[key]);
   };
+
+  const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
   const openSession = (id: string, newTab?: boolean) => {
     // the failure shows beside the button that was clicked (OpenSession), for a while
@@ -241,13 +324,25 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       let stopped = false;
       let timer: ReturnType<typeof setInterval> | undefined;
       const off = bridge.subscribe((event, data) => {
-        if (event === "context") dispatch({ type: "context", ctx: (data || {}) as Partial<Context> });
-        else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
+        if (event === "context") {
+          tabsSent = "";
+          dispatch({ type: "context", ctx: (data || {}) as Partial<Context> });
+        } else if (event === "tab") {
+          // the header marked the pick already: what the page shows then has the last word
+          tabsSent = "";
+          const { id } = (data || {}) as { id?: string };
+          if (id) openDesk(id);
+          syncTabs();
+        } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
           const x = (data || {}) as { sessionId?: string | null; splitView?: boolean };
           dispatch({ type: "selection", pane: { session: x.sessionId ?? null, on: x.splitView } });
         }
       });
+      const seen = () => {
+        if (!document.hidden) void poll();
+      };
+      document.addEventListener("visibilitychange", seen);
       bridge.ready.then(
         () => {
           if (stopped) return;
@@ -264,8 +359,27 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       return () => {
         stopped = true;
         off();
+        document.removeEventListener("visibilitychange", seen);
         clearInterval(timer);
       };
+    },
+    openDesk,
+    listDesks(from) {
+      act("desk.list", { from }).then(() => poll(), () => {});
+    },
+    async changeDesks(method, params, desk) {
+      const key = MANAGE;
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: method } });
+      try {
+        await act(method, { ...params, by: token() }, desk);
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      follow(key, () => !state.busy[key], 15_000);
     },
     async answer(key, button) {
       const it = fullOf(state, key);
@@ -282,6 +396,13 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       await send(key, "undo", { key }, "undo");
+    },
+    async undoSent() {
+      const { sent } = state;
+      if (!sent || isReadOnly(state)) return;
+      dispatch({ type: "sent", sent: null });
+      dispatch({ type: "card", desk: sent.desk, key: sent.key, fromAll: state.fromAll });
+      await send(sent.key, "undo", { key: sent.key }, "undo");
     },
     async retryOrch() {
       const key = "retry";
@@ -367,9 +488,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     setLayout(l, later = 0) {
       dispatch({ type: "layout", ...l });
       if (isReadOnly(state)) return;
+      const { desk } = state;
+      const { width, collapsed } = state.layout;
       const save = () => {
-        const { width, collapsed } = state.layout;
-        act("layout.set", { listWidth: width, listCollapsed: collapsed }).catch(() => {});
+        act("layout.set", { listWidth: width, listCollapsed: collapsed }, desk).catch(() => {});
       };
       clearTimeout(layoutTimer);
       if (later) layoutTimer = setTimeout(save, later);

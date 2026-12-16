@@ -2,7 +2,7 @@
 // reply box, Not now with a reply (the orchestrator parks it and starts nothing), and "this one"
 // typed in its session, answered on the open item's feed.
 import { expect, test } from "@playwright/test";
-import { hostSessions, openDesk, shot, tellOrchestrator, until, viewing } from "./rig";
+import { hostSessions, openDesk, shot, tellOrchestrator, toCards, until, viewing } from "./rig";
 
 const KEY = "w2";
 const NOTE = "After the resize fix lands.";
@@ -35,7 +35,7 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   expect(hostSessions().length).toBe(sessions);
 
   // "this one", typed in the orchestrator's session, is the item open on the page
-  await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${KEY}"]`).click();
+  await (await toCards(frame)).locator(`[data-key="${KEY}"]`).click();
   await viewing(KEY);
   tellOrchestrator("This one: Pick it up after 1.29.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text === "Noted: Pick it up after 1.29."), "the reply");

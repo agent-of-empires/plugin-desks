@@ -46,11 +46,14 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
   test(`${name}: an answered card of a parked item stays in view, with Undo`, async ({ page }) => {
     const { frame } = await open(page, { link: "w31", ...size, data: data("w31") });
     await card(frame).getByRole("button", { name: "Leave it parked" }).click();
+    // the next card opened meanwhile
+    await expect(card(frame)).not.toContainText(FULL.w31.title!);
     if (name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
+    await frame.getByRole("tab", { name: /^Build desk/ }).click();
     const row = frame.getByRole("region", { name: "In progress" }).locator('[data-key="w31"]');
     await expect(row.locator("[data-chip]")).toHaveText("Sent");
     await row.click();
-    await card(frame).getByRole("button", { name: "Undo" }).click();
+    await card(frame).getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Undo" }).click();
     await expect(card(frame).getByRole("button", { name: "Leave it parked" })).toBeVisible();
   });
 
