@@ -288,11 +288,11 @@ class Watch(Watched):
 
     def test_a_changes_request_records_the_commit_and_says_nothing_was_pushed(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
         self.assertEqual(self.poll(), [])
         line = watch.line(self.item())
-        self.assertEqual(line["next"], "changes requested by jerome, nothing pushed since")
-        self.assertEqual(line["moves"], [{"by": "jerome", "state": "CHANGES_REQUESTED", "at": "2026-12-14T09:00:00Z",
+        self.assertEqual(line["next"], "changes requested by robin, nothing pushed since")
+        self.assertEqual(line["moves"], [{"by": "robin", "state": "CHANGES_REQUESTED", "at": "2026-12-14T09:00:00Z",
                                           "commit": "h1", "headMoved": False, "youPosted": False}])
         self.gh.reads.clear()
         self.assertEqual(self.poll(), [])
@@ -310,59 +310,59 @@ class Watch(Watched):
 
     def test_a_new_head_says_pushed_since_the_review(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z")]
         self.poll()
         self.at_head("h2")
         self.poll()
-        self.assertEqual(watch.line(self.item())["next"], "pushed since jerome's review")
+        self.assertEqual(watch.line(self.item())["next"], "pushed since robin's review")
 
     def test_one_reviewer_behind_and_one_caught_up(self):
         self.at_head("h2")
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
             review(3, "sam", "CHANGES_REQUESTED", commit="h2", at="2026-12-14T10:00:00Z")]
         self.assertEqual(self.poll(), [])
         self.assertEqual(watch.line(self.item())["next"],
-                         "changes requested by sam, nothing pushed since · pushed since jerome's review")
+                         "changes requested by sam, nothing pushed since · pushed since robin's review")
 
     def test_a_post_by_you_counts_and_a_bots_comment_does_not(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
             review(3, "coderabbit[bot]", "COMMENTED", at="2026-12-14T11:00:00Z", body="nit")]
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
             comment(9, "coderabbit[bot]", "nit", created_at="2026-12-14T11:00:00Z")]
         self.assertEqual(self.poll(), [])
-        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome, nothing pushed since")
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by robin, nothing pushed since")
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
             comment(9, "coderabbit[bot]", "nit", created_at="2026-12-14T11:00:00Z"),
             comment(10, "alice", "Pushed the rename.", created_at="2026-12-14T12:00:00Z")]
         self.assertEqual(self.poll(), [])
         self.assertEqual(watch.line(self.item())["next"],
-                         "changes requested by jerome, nothing pushed since; you posted since")
+                         "changes requested by robin, nothing pushed since; you posted since")
 
     def test_a_post_between_two_reviews_is_one_clause_each(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
             review(3, "sam", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T11:00:00Z")]
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [
-            comment(9, "alice", "On jerome's.", created_at="2026-12-14T10:00:00Z")]
+            comment(9, "alice", "On robin's.", created_at="2026-12-14T10:00:00Z")]
         self.assertEqual(self.poll(), [])
         self.assertEqual(watch.line(self.item())["next"],
-                         "changes requested by jerome, nothing pushed since; you posted since · "
+                         "changes requested by robin, nothing pushed since; you posted since · "
                          "changes requested by sam, nothing pushed since")
 
     def test_your_review_after_the_request_counts_and_a_pending_one_does_not(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
             review(3, "alice", "PENDING", at="2026-12-14T10:00:00Z")]
         self.poll()
         self.assertNotIn("you posted since", watch.line(self.item())["next"])
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
             review(4, "alice", "COMMENTED", at="2026-12-14T10:00:00Z", body="Seen.")]
         self.poll()
         self.assertEqual(watch.line(self.item())["next"],
-                         "changes requested by jerome, nothing pushed since; you posted since")
+                         "changes requested by robin, nothing pushed since; you posted since")
 
     def test_a_bots_deciding_review_is_named(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
@@ -372,22 +372,22 @@ class Watch(Watched):
 
     def test_a_dismissal_replaces_a_changes_request_and_a_comment_does_not(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
-            review(3, "jerome", "COMMENTED", at="2026-12-14T10:00:00Z", body="and also")]
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(3, "robin", "COMMENTED", at="2026-12-14T10:00:00Z", body="and also")]
         self.poll()
-        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome, nothing pushed since")
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by robin, nothing pushed since")
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
-            review(4, "jerome", "DISMISSED", commit="h1", at="2026-12-14T11:00:00Z")]
+            review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-14T09:00:00Z"),
+            review(4, "robin", "DISMISSED", commit="h1", at="2026-12-14T11:00:00Z")]
         self.poll()
         self.assertNotIn("next", watch.line(self.item()))
 
     def test_a_review_with_no_commit_makes_no_push_claim(self):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [
-            review(2, "jerome", "CHANGES_REQUESTED", at="2026-12-14T09:00:00Z")]
+            review(2, "robin", "CHANGES_REQUESTED", at="2026-12-14T09:00:00Z")]
         self.poll()
         line = watch.line(self.item())
-        self.assertEqual(line["next"], "changes requested by jerome")
+        self.assertEqual(line["next"], "changes requested by robin")
         self.assertNotIn("nothing pushed", line["next"])
         self.assertNotIn("headMoved", line["moves"][0])
 
@@ -415,12 +415,12 @@ class Watch(Watched):
 
     def test_a_dismissal_on_a_full_page_reaches_the_moves(self):
         path = f"{P}/pulls/12/reviews?per_page=100"
-        rows = [review(2, "jerome", "CHANGES_REQUESTED", commit="h1", at="2026-12-01T00:00:00Z"),
+        rows = [review(2, "robin", "CHANGES_REQUESTED", commit="h1", at="2026-12-01T00:00:00Z"),
                 *(review(3 + i, "dan", "COMMENTED", at="2026-12-02T00:00:00Z") for i in range(99))]
         self.gh.routes[path] = rows
         self.gh.routes[path + "&page=2"] = [review(200, "sam", "CHANGES_REQUESTED", commit="h1", at="2026-12-03T00:00:00Z")]
         self.poll()
-        self.assertEqual(watch.line(self.item())["next"], "changes requested by jerome and sam, nothing pushed since")
+        self.assertEqual(watch.line(self.item())["next"], "changes requested by robin and sam, nothing pushed since")
         self.gh.routes[path] = [{**rows[0], "state": "DISMISSED"}, *rows[1:]]
         self.poll()
         self.assertEqual(watch.line(self.item())["next"], "changes requested by sam, nothing pushed since")
@@ -443,17 +443,17 @@ class Watch(Watched):
         def row(by, moved, posted=False):
             return {"by": by, "state": "CHANGES_REQUESTED", "commit": "c", "headMoved": moved, "youPosted": posted}
 
-        self.assertEqual(watch.phrase([row("jerome", False, True), row("sam", False, True)]),
-                         "changes requested by jerome and sam, nothing pushed since; you posted since")
+        self.assertEqual(watch.phrase([row("robin", False, True), row("sam", False, True)]),
+                         "changes requested by robin and sam, nothing pushed since; you posted since")
         self.assertEqual(watch.phrase([row(n, False) for n in ("a", "b", "c", "d")]),
                          "changes requested by a, b, c and 1 more, nothing pushed since")
-        self.assertEqual(watch.phrase([row("jerome", True), row("sam", True)]),
-                         "pushed since jerome and sam's reviews")
-        self.assertEqual(watch.phrase([row("jerome", True, True), row("sam", True, False)]),
-                         "pushed since jerome's review; you posted since · pushed since sam's review")
-        self.assertEqual(watch.phrase([{"by": "jerome", "state": "CHANGES_REQUESTED", "youPosted": True}]),
-                         "changes requested by jerome; you posted since")
-        self.assertEqual(watch.phrase([{"by": "jerome", "state": "APPROVED"}]), "")
+        self.assertEqual(watch.phrase([row("robin", True), row("sam", True)]),
+                         "pushed since robin and sam's reviews")
+        self.assertEqual(watch.phrase([row("robin", True, True), row("sam", True, False)]),
+                         "pushed since robin's review; you posted since · pushed since sam's review")
+        self.assertEqual(watch.phrase([{"by": "robin", "state": "CHANGES_REQUESTED", "youPosted": True}]),
+                         "changes requested by robin; you posted since")
+        self.assertEqual(watch.phrase([{"by": "robin", "state": "APPROVED"}]), "")
 
 
 class Upgrade(Case):

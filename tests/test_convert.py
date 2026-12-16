@@ -101,34 +101,34 @@ class ReviewStore(Converted):
         w = self.load(REVIEW, "review-store-v1.json")
         self.common(w, 8)
         its = w.store.items
-        pr = its["acme/widgets#6813"]
+        pr = its["acme/widgets#102"]
         self.assertEqual((pr["state"], [b["label"] for b in pr["card"]["buttons"]]), ("open", ["Request changes", "Send back"]))
-        self.assertEqual((pr["origin"], pr["originUrl"]), ("Opened by @contributor1", "https://github.com/acme/widgets/pull/6813"))
+        self.assertEqual((pr["origin"], pr["originUrl"]), ("Opened by @contributor1", "https://github.com/acme/widgets/pull/102"))
         body = pr["card"]["body"]
         self.assertIn("<details><summary>The drafted text, as it would post</summary>", body)
         self.assertIn("<details><summary>Inline comments (", body)
         self.assertTrue(pr["about"])
-        issue = its["acme/widgets#i6942"]["card"]
+        issue = its["acme/widgets#i105"]["card"]
         self.assertEqual([b["label"] for b in issue["buttons"]], ["Post reply", "Close as not planned"])
-        aside = its["acme/widgets#6921"]
+        aside = its["acme/widgets#103"]
         self.assertEqual((aside["state"], aside["card"], aside["history"][-1]["closed"]), ("active", None, "set aside"))
-        done = its["acme/widgets#5058"]["history"][-1]
+        done = its["acme/widgets#101"]["history"][-1]
         self.assertEqual((done["answer"]["button"], done["closed"]), ("Approve", "answered"))
         self.assertIn("Posted an approval", done["reports"][0]["text"])
-        for k in ("5058", "ci", "i6741", "m5942", "s6371"):
+        for k in ("101", "ci", "i104", "m106", "s107"):
             it = its[f"acme/widgets#{k}"]
             self.assertEqual((it["state"], it["history"][-1]["closed"]), ("done", "answered"), k)
 
     def test_a_decided_review_is_delivered_as_an_answer(self):
         def decided(data):
-            it = copy.deepcopy(data["items"]["acme/widgets#6813"])
-            it.update(key="acme/widgets#7000", num="7000", state="decided",
-                      decision={"action": "approve", "at": "2026-12-13T17:00:00Z", "note": "Ship it."})
+            it = copy.deepcopy(data["items"]["acme/widgets#102"])
+            it.update(key="acme/widgets#120", num="120", state="decided",
+                      decision={"action": "approve", "at": "2026-01-05T18:00:00Z", "note": "Ship it."})
             data["items"][it["key"]] = it
         w = self.load(REVIEW, "review-store-v1.json", decided)
         self.common(w, 9)
         (a,) = commands.run(w, "review.events", {})["answers"]
-        self.assertEqual((a["key"], a["button"], a["text"]), ("acme/widgets#7000", "Approve", "Ship it."))
+        self.assertEqual((a["key"], a["button"], a["text"]), ("acme/widgets#120", "Approve", "Ship it."))
 
 
 class Untouched(unittest.TestCase):
