@@ -180,6 +180,8 @@ describe("the desk", () => {
     await t.user.click(screen.getByRole("button", { name: /12 GB free.*Details/ }));
     const details = within(screen.getByRole("dialog", { name: "Warning details" }));
     expect(details.getByText("Disk low: 12 GB free, no new sessions")).toBeTruthy();
+    expect(details.getByText("Sandbox disk low: 9 GB free, no new sandboxed sessions")).toBeTruthy();
+    expect(details.getByText(/the disk of Docker's virtual machine.*under 15 GB free there\. The Mac itself may still have room/)).toBeTruthy();
     expect(details.getByText(/GitHub quota low/)).toBeTruthy();
     await t.user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Warning details" })).toBeNull();

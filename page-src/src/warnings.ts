@@ -96,6 +96,15 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 3,
       badge: `${disk.freeGB} GB free`,
     });
+  const inner = p?.status?.sandboxDisk;
+  if (inner?.low)
+    out.push({
+      key: `sandbox-disk:${inner.floorGB}`,
+      text: `Sandbox disk low: ${inner.freeGB} GB free, no new sandboxed sessions`,
+      detail: `Sandboxes write to the disk of ${inner.runtime}'s virtual machine, and none starts with under ${inner.floorGB} GB free there. The Mac itself may still have room. The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.`,
+      severity: 3,
+      badge: `Sandboxes: ${inner.freeGB} GB free`,
+    });
   if (p?.ctx?.noProjects)
     out.push({
       key: `noprojects:${p.ctx.noProjects}`,

@@ -121,7 +121,8 @@ orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. W
 session writes one, the desk puts each new link from it on the item's feed, as a
 report on the latest answered card relayed to that session. Limits on every plan: the session cap (the
 setting `cap_<id>`; while it is 0, the number read once from the instructions of a desk from before the
-setting, kept in the store as `cap`, else 3), the 40 GB disk floor, the GitHub quota floor (1,500
+setting, kept in the store as `cap`, else 3), the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
+of the container VM's disk (`sandbox_disk.py`), the GitHub quota floor (1,500
 requests), and Pause; the attach checks the cap again. A
 session counts toward the cap until purged (trashed and taken-on ones too), whatever its
 profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
@@ -407,7 +408,7 @@ what there is when there is no desk. A desk that is off gets `{v, off: true, id,
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the
 maintainer across the desks that are on.
 
-The payload: `{v, status: {disk?, github?}, items, focus, details?, omitted, ctx: {paused,
+The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`

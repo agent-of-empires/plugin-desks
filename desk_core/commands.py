@@ -10,7 +10,7 @@ import secrets
 import shlex
 
 from . import card as cards
-from . import changes, fields, media
+from . import changes, fields, media, sandbox_disk
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -107,6 +107,7 @@ def state(w, p):
     if p.get("key"):
         return {"ok": True, "item": item_line(w, w.item(p), full=True)}
     data, o = w.store.data, w.store.data["orch"]
+    inner = w.host.sandbox_disk.state()
     focus = data.get("focus")
     want = p.get("states")
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
@@ -126,7 +127,7 @@ def state(w, p):
         "items": items, **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
-        "purge": w.to_purge(), "disk": w.disk(), "github": {"quota": w.gh.rate or None},
+        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
 
@@ -442,14 +443,18 @@ def drop_card(w, p):
 def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
     brief written from the role's and the attach. The guards: paused, the session cap, the disk
-    floor, the GitHub quota floor."""
+    floors, the GitHub quota floor."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
+    sandbox = w.sandboxed(p)
+    if sandbox:
+        with w.lock.released():
+            w.host.sandbox_disk.refresh(wait=sandbox_disk.WAIT)
     item = live_item(w, p)
     role = w.desk.role(str(p.get("role") or w.desk.roles[0].name))
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
-    w.session_guard()
+    w.session_guard(sandbox)
     fields = item_fields({k: p[k] for k in ("repo", "branch", "base") if k in p}, item)
     repo = fields.get("repo") or item.get("repo")
     project = str(p.get("project") or "") or w.project_for(repo)

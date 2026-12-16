@@ -25,6 +25,7 @@ from .gh import Gh
 from .orchestrator import archive_argv
 from .pieces import Pieces
 from .rpc import NAME, HostError, Transport, log
+from .sandbox_disk import SandboxDisk
 from .store import data_dir
 from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, StateLock, Worker, not_signed_in
 
@@ -110,6 +111,7 @@ class Host:
         self.pieces = Pieces(self.picture, lambda did: slots.PAGE_ID, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
+        self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
 
     # which desks there are -------------------------------------------------------------------
     def read_roster(self):
@@ -624,7 +626,10 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
             self.push_home()
+        elif method == "__disk__":
+            self.each(lambda w: w.push(), "push")
         elif method == "__spawned__":
             self.spawned(**params)
         elif method in ("__nudge__", "__refresh__", "__relay__", "__media__", "__again__"):

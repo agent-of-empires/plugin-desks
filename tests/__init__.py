@@ -7,12 +7,14 @@ os.environ["AOE_BIN"] = "/usr/bin/false"
 os.environ["DESK_AOE_DIR"] = tempfile.mkdtemp(prefix="desk-aoe-")
 # test machines have small disks: no disk floor, except in the tests of the floor itself
 os.environ["DESK_DISK_FLOOR_GB"] = "0"
+os.environ["DESK_SANDBOX_DISK_FLOOR_GB"] = "0"  # and no test asks a container runtime
 # a whole-repo discovery imports desk_core (a package) before this file: the floor it read then
 # goes too
 from desk_core import config as _config, orchestrator as _orchestrator, worker as _worker  # noqa: E402
 
 for _m in (_config, _orchestrator, _worker):
     _m.DISK_FLOOR_GB = 0.0
+_config.SANDBOX_DISK_FLOOR_GB = _orchestrator.SANDBOX_DISK_FLOOR_GB = 0.0
 
 
 # a fresh desk in a test is set up unless the test clears its instructions

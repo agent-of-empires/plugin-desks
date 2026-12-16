@@ -257,6 +257,8 @@ export interface Status {
   lastPass?: string;
   github?: GithubQuota | null;
   disk?: { freeGB: number; floorGB: number; low: boolean } | null;
+  /** The disk sandboxes write to, where that is not the host's own; there only while it is low. */
+  sandboxDisk?: { freeGB: number; floorGB: number; low: boolean; runtime: string };
 }
 
 export type OrchStatus = "starting" | "thinking" | "idle" | "waiting" | "unsent" | "unavailable" | "blocked" | "no_projects";
