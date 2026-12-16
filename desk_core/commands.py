@@ -402,6 +402,8 @@ def put_card(w, p):
         with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
             looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
         warnings += more
+        if w.store.closed:
+            raise CommandError("the desk was removed while the card's media was read; nothing changed")
         if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
             raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
     if item:

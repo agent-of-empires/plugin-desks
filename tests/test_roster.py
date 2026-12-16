@@ -4,8 +4,9 @@ import json
 import shutil
 from unittest import mock
 
-from desk_core import roster
+from desk_core import media, roster
 from desk_core.rpc import HostError
+from tests.helpers import png
 from tests.test_desks import FIX, Desks
 
 
@@ -204,6 +205,48 @@ class Remove(Roster):
         self.do("desk.remove", desk="build")
         self.w.save()
         self.assertFalse((self.root / "build").exists())
+
+    def test_what_was_written_there_since_it_went_is_set_aside_when_it_comes_back(self):
+        for again in (False, True):
+            with self.subTest(again=again):
+                self.do("desk.remove", desk="build")
+                late = self.root / "build" / "orchestrator" / "notes.md"
+                late.parent.mkdir(parents=True)
+                late.write_text("late")
+                (folder,) = self.removed()
+                self.assertEqual(self.do("desk.restore", folder=folder)["desk"]["id"], "build")
+                self.assertEqual(self.host.workers["build"].store.items[self.key]["title"], "Ship it")
+                self.assertEqual(self.removed(), [])
+        kept = sorted((self.root / "removed").iterdir())
+        self.assertEqual([(p / "orchestrator" / "notes.md").read_text() for p in kept], ["late"] * 2)
+
+    def test_a_folder_with_a_desk_s_data_in_its_place_is_left_there(self):
+        self.do("desk.remove", desk="build")
+        (folder,) = self.removed()
+        (self.root / "build").mkdir()
+        (self.root / "build" / "desk.json").write_text("{}")
+        self.assertIn("holds a desk's data", self.do("desk.restore", folder=folder) and self.page("manage")["msg"])
+        self.assertEqual(((self.root / "build" / "desk.json").read_text(), self.removed()), ("{}", [folder]))
+
+    def test_a_card_whose_files_are_read_while_the_desk_goes_is_refused(self):
+        self.w.store.items[self.key]["session"] = "S1"
+        folder = self.w.session_dir("S1")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "a.png").write_bytes(png())
+        real = media.prepare
+        for p in ({"key": self.key}, {"title": "New"}):
+            def prepare(*a):
+                self.do("desk.remove", desk="build")
+                return real(*a)
+            with self.subTest(p), mock.patch.object(media, "prepare", prepare):
+                self.w = self.host.workers["build"]
+                if "title" in p:
+                    self.w.session_dir = lambda sid: folder
+                out = self.host.provider_call("provider.build.card.put", {**p, "body": "b", "media": [{"file": "a.png"}]})
+                self.assertIn("the desk was removed while the card's media was read", out.get("error", ""))
+                self.assertFalse((self.root / "build").exists())
+                self.do("desk.restore", folder=self.removed()[0])
+                self.assertIn("build", self.on())
 
     def test_a_new_desk_by_that_name_starts_empty_and_keeps_its_place(self):
         self.do("desk.remove", desk="build")

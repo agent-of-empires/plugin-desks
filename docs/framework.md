@@ -27,7 +27,8 @@ starter has data and aoe holds no saved value of the settings from before defini
 nothing starts until the page action `desk.add {starters}`. Otherwise it has both starters, as it had. Until aoe answers,
 nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
-running. `desk.restore {folder}` moves it back, unless its id is in use.
+running. `desk.restore {folder}` moves the folder back, unless its id is in use;
+files written in its place meanwhile are set aside as `removed/<id>-<date>-<time>.late/`.
 
 **The definition.** (`desk_core.definition`) `definition.json`, next to the desk's `desk.json` and
 written as atomically, in one of two forms. A starter's holds only what the maintainer chose,
