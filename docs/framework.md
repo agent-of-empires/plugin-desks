@@ -20,8 +20,8 @@ of a desk turned off, whose orchestrator session and data it leaves alone; a com
 is off answers `ok: false` with the reason, and its page entry says it is off. It sends the home
 pane its count across desks.
 
-**The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...], "last": {...}}`, holds
-which desks there are, in the page's order, and the one last opened on each kind of screen. Each is a folder with its `definition.json`, so a registry that can't be read costs
+**The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
+which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
 starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
 nothing starts until the page action `desk.add {starters}`. Otherwise it has both starters, as it had. Until aoe answers,
@@ -275,7 +275,7 @@ yet carried out becomes the item's answer with its event; history entries become
 old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
-the list beside the open card, a home pane, the warning banner, the phone layout, Instructions and History. The list groups items as
+the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage),
 Parked (`parked: true`, and not open, answered or ended; folded, and not in the in-progress count) and
 Done. The card view shows the item's link, title, stage and state, its context, the body, the
@@ -299,7 +299,7 @@ with a mouse, as next to a pane. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
 from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
-double-click goes back to the default width. "Hide the card list" beside Home folds it to a strip
+double-click goes back to the default width. "Hide the card list" beside the status folds it to a strip
 with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
 64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
 field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
@@ -327,20 +327,23 @@ its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), so the desks share its 64 KiB: `{v, desks, viewed, acks, first, bodies}`.
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, bodies}`.
 
-- `desks: {rows: [{id, title, icon, need?, state?}], from, total, need}` is the list for the tabs, at most 6 KiB of it
-  (`desk.list {from}` moves on).
+- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?}], from, total, cards, need}` is the list for the
+  tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
+  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one.
+  `cards` counts the cards that need an answer, `need` those and the desks that are stopped, held, waiting or not set up.
+- `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
+- `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
   fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
   JSON (`unpack.ts`). A desk with no room even so is left out, and two pages on such desks take turns.
-- A page says what it shows with `desk.open {desk, by: "<page>.<click>", screen: "phone" | "wide"}`, at a switch and again
+- A page says what it shows with `desk.open {desk, by: "<page>.<click>"}`, at a switch and again
   when its desk is missing from `viewed` (the desks the worker knows to be shown) or from `bodies`, at most every 10
   seconds. `acks` has the desk each of the last clicks led to, by its `by`.
-- `first` is the desk a new page starts on, by kind of screen: the one last opened on it (`last` in `registry.json`). aoe
-  gives a page no storage and no name for its browser.
 
-In place of a desk's id, `desks` is the page on all of them: `{v, all: true, starters, counts, removed, wait?, msg?}`,
+Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
+`desks` and `waiting`, so it has no body and the page asks for none. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the
@@ -358,7 +361,11 @@ answer in a line as `summary`). Text the page renders as Markdown (a body, the c
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in
 `ctx.msgs[key]`. A deep link is `<desk>` or `<desk>.<item>`, the item's key with `/`
-and `#` written as `~`; `desks` is the page on all of them.
+and `#` written as `~`; `manage` is Manage desks.
+
+**The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
+`header.tabs {tabs: [{id, title, icon?, count?, mark?, label?, iconOnly?}], selected}`, again after each `context` and when
+they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
 
 ## The Build desk
 

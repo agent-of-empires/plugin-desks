@@ -17,7 +17,7 @@ from .store import write_json
 
 VERSION = 1
 ID = re.compile(r"[a-z][a-z0-9-]{0,31}")
-RESERVED = ("desks", "job", "removed")
+RESERVED = ("desks", "job", "removed", "all", "manage")
 SHARED = "desk"  # the command prefix of every desk that is no starter: desk.state {"desk": "<id>"}
 ICON = re.compile(r"(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*")
 FILE = re.compile(r"[a-z][a-z0-9-]{0,20}")

@@ -20,7 +20,7 @@ class Roster(Desks):
 
     def do(self, method, origin="dashboard", **params):
         """A click on the page on all the desks."""
-        self.page("desks")
+        self.page("manage")
         self.host.handle(method, {"by": "tab.2", **params, "origin": origin})
         return self.shown()
 
@@ -28,7 +28,7 @@ class Roster(Desks):
         return json.loads((self.root / "registry.json").read_text())["ids"]
 
     def removed(self):
-        return [r["folder"] for r in self.page("desks")["removed"]]
+        return [r["folder"] for r in self.page("manage")["removed"]]
 
 
 class FirstStart(Roster):
@@ -37,7 +37,7 @@ class FirstStart(Roster):
         self.assertEqual((self.on(), self.spawned, self.ran), ([], [], []))
         self.assertEqual(list(self.root.iterdir()), [])  # nothing is decided for them
         page = self.shown()
-        self.assertEqual((page["all"], [s["id"] for s in page["starters"]], page["desks"]["total"]), (True, ["build", "notes"], 0))
+        self.assertEqual((page["manage"], [s["id"] for s in page["starters"]], page["desks"]["total"]), (True, ["build", "notes"], 0))
         (row,) = self.home_pane()["blocks"]
         self.assertEqual((row["label"], row["href"]), ("Choose your desks", "/plugins/dev.njbrake.desks/desks"))
         for name in ("build.state", "desk.state"):
@@ -45,19 +45,19 @@ class FirstStart(Roster):
             self.assertFalse(out["ok"])
             self.assertIn("The maintainer", out["error"])
 
-    def test_the_chosen_desks_start_and_the_page_goes_on_to_the_first(self):
+    def test_the_chosen_desks_start_and_the_page_goes_on_to_the_overview(self):
         self.host.start()
         page = self.do("desk.add", starters=["notes", "build", "nope"], by="tab.1")
-        self.assertEqual((self.on(), self.ids(), page["desk"]["id"], list(page["acks"])[-1]), (["build", "notes"], ["build", "notes"], "build", "tab.1"))
+        self.assertEqual((self.on(), self.ids(), page["acks"]["tab.1"]), (["build", "notes"], ["build", "notes"], "all"))
         self.assertEqual(self.definition("notes"), {"version": 1, "starter": "notes", "enabled": True})
         self.assertTrue(self.host.provider_call("provider.build.state", {})["ok"])
-        self.assertEqual(self.page("desks")["starters"], [])
+        self.assertEqual(self.page("manage")["starters"], [])
 
     def test_one_desk_is_enough_and_the_other_can_come_later(self):
         self.host.start()
         self.assertIn("choose a desk", self.do("desk.add", starters=[])["msg"])
-        self.do("desk.add", starters=["notes"])
-        self.assertEqual((self.on(), [s["id"] for s in self.page("desks")["starters"]]), (["notes"], ["build"]))
+        self.assertEqual(self.do("desk.add", starters=["notes"])["acks"]["tab.2"], "notes")
+        self.assertEqual((self.on(), [s["id"] for s in self.page("manage")["starters"]]), (["notes"], ["build"]))
         self.assertIn("There is no Build desk", self.host.provider_call("provider.build.state", {})["error"])
         self.do("desk.add", starters=["build", "notes"])
         self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["notes", "build"]))
@@ -98,7 +98,7 @@ class FirstStart(Roster):
         self.unread, self.settings = None, {"desk_notes": False}
         self.host.handle("__tick__", {})
         self.assertEqual((self.on(), self.ids()), (["build"], ["build", "notes"]))
-        self.assertNotIn("wait", self.page("desks"))
+        self.assertNotIn("wait", self.page("manage"))
 
     def test_only_a_signed_in_click_changes_the_set(self):
         self.host.start()
@@ -107,7 +107,7 @@ class FirstStart(Roster):
         self.assertIn("opened with the access link alone, which an agent on this machine can hold too", said)
         self.assertIn("aoe serve --auth passphrase", said)
         self.do("desk.add", starters=["build"])
-        self.assertIn("Refused: Remove a desk", self.do("desk.remove", "token", desk="build") and self.page("desks")["msg"])
+        self.assertIn("Refused: Remove a desk", self.do("desk.remove", "token", desk="build") and self.page("manage")["msg"])
         self.assertEqual((self.on(), self.ids()), (["build"], ["build"]))
         self.do("desk.remove", desk="build")
         (folder,) = self.removed()
@@ -155,9 +155,9 @@ class Remove(Roster):
         self.w.save()
 
     def test_the_page_says_first_what_the_desk_holds(self):
-        self.assertEqual(self.page("desks")["counts"], {"build": [1, 1]})
+        self.assertEqual(self.page("manage")["counts"], {"build": [1, 1]})
         self.set("build", False)
-        self.assertEqual(self.page("desks")["counts"], {"build": [1, 1]})
+        self.assertEqual(self.page("manage")["counts"], {"build": [1, 1]})
 
     def test_its_orchestrator_is_archived_its_work_goes_on_and_its_folder_is_kept(self):
         for on in (True, False):
@@ -166,7 +166,7 @@ class Remove(Roster):
                 self.ran.clear()
                 self.calls.clear()
                 page = self.do("desk.remove", desk="build", by="tab.1")
-                self.assertEqual((page["all"], list(page["acks"])[-1], [r["id"] for r in page["desks"]["rows"]]), (True, "tab.1", ["notes"]))
+                self.assertEqual((page["manage"], list(page["acks"])[-1], [r["id"] for r in page["desks"]["rows"]]), (True, "tab.1", ["notes"]))
                 self.assertEqual((self.on(), self.ids(), (self.root / "build").exists()), (["notes"], ["notes"], False))
                 # each orchestrator session of its own, and nothing else: S1 is left as it is
                 self.assertEqual([a[-3:] for a in self.ran], [["session", "archive", "O1"], ["session", "archive", "O0"]])
@@ -210,7 +210,7 @@ class Remove(Roster):
         self.do("desk.add", starters=["build"])
         self.assertEqual(self.host.workers["build"].store.items, {})
         (folder,) = self.removed()
-        self.assertIn("Not brought back: the Build desk has its place", self.do("desk.restore", folder=folder) and self.page("desks")["msg"])
+        self.assertIn("Not brought back: the Build desk has its place", self.do("desk.restore", folder=folder) and self.page("manage")["msg"])
         self.do("desk.remove", desk="build")  # twice within a second: both are kept
         self.assertEqual(len(self.removed()), 2)
 
@@ -218,7 +218,7 @@ class Remove(Roster):
         for did in ("build", "notes"):
             self.do("desk.remove", desk=did)
         page = self.shown()
-        self.assertEqual((self.on(), self.ids(), page["all"], page["desks"]["total"]), ([], [], True, 0))
+        self.assertEqual((self.on(), self.ids(), page["manage"], page["desks"]["total"]), ([], [], True, 0))
         self.assertEqual(self.home_pane()["blocks"][0]["label"], "Choose your desks")
         self.host.registry = {}
         self.host.start()  # a restart asks again and adopts nothing
@@ -227,7 +227,7 @@ class Remove(Roster):
     def test_a_folder_that_cannot_move_leaves_the_desk_working(self):
         with mock.patch.object(roster, "put_away", side_effect=OSError("read-only file system")):
             self.do("desk.remove", desk="build")
-        self.assertIn("The Build desk was not removed: read-only file system", self.page("desks")["msg"])
+        self.assertIn("The Build desk was not removed: read-only file system", self.page("manage")["msg"])
         self.assertEqual((self.on(), self.ids(), self.ran), (["build", "notes"], ["build", "notes"], []))
         self.w.store.data["paused"] = "2026-12-10T10:00:00Z"
         self.w.save()
@@ -238,14 +238,14 @@ class Remove(Roster):
             with self.subTest(name):
                 self.do("desk.remove", desk="build") if name == "build-20261210-100000" else None
                 self.do("desk.restore", folder=name)
-                self.assertIn("Not brought back", self.page("desks")["msg"])
+                self.assertIn("Not brought back", self.page("manage")["msg"])
 
     def test_many_removed_desks_fit_the_page(self):
         for i in range(400):
             d = self.root / "removed" / f"old{i}-20261210-{i:06d}"
             d.mkdir(parents=True)
             (d / "definition.json").write_text(json.dumps({"title": "é" * 40, "icon": "tag"}))
-        page = self.page("desks")
+        page = self.page("manage")
         self.assertLess(len(json.dumps(page).encode()), 64 * 1024)
         self.assertEqual((len(page["removed"]) + page["older"], page["where"]), (400, str(self.root / "removed")))
         self.assertEqual(page["removed"][0]["id"], "old399")

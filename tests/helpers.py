@@ -44,7 +44,7 @@ def empty_data():
 
 
 def page_of(payload, did=None):
-    """What a page shows of the desk it has open (the one last opened): that desk's body and the frame's fields."""
+    """What a page shows of the desk it has open (the one last opened, else the first): that desk's body and the frame's fields."""
     frame = {k: v for k, v in payload.items() if k != "bodies"}
-    body = payload["bodies"][did or frame["viewed"][0]]
+    body = payload["bodies"][did or (frame["viewed"] or list(payload["bodies"]))[0]]
     return {**(json.loads(zlib.decompress(base64.b64decode(body["z"]))) if "z" in body else body), **frame}

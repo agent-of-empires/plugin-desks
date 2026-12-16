@@ -46,17 +46,8 @@ def usable(did):
     return bool(definition.ID.fullmatch(did)) and did not in definition.RESERVED
 
 
-def last(root):
-    """Which desk was last opened on each kind of screen."""
-    try:
-        got = json.loads(path(root).read_text(encoding="utf-8"))["last"]
-        return {k: v for k, v in got.items() if isinstance(v, str)}
-    except (OSError, ValueError, RecursionError, KeyError, TypeError, AttributeError):
-        return {}
-
-
-def save(root, ids, last=None):
-    write_json(path(root), {"v": VERSION, "ids": list(ids), **({"last": last} if last else {})})
+def save(root, ids):
+    write_json(path(root), {"v": VERSION, "ids": list(ids)})
 
 
 def has_data(root, did):

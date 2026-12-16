@@ -65,6 +65,19 @@ def summary(it, short=SHORT):
     return out
 
 
+TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
+
+
+def waiting(did, it):
+    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks."""
+    c = it.get("card") or {}
+    q = next((q.get("text") for q in c.get("questions") or []), None)
+    ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
+    out = {"desk": did, "key": it["key"], "title": clip(it.get("title"), 120), "num": it.get("num"), "repo": it.get("repo"),
+           "at": c.get("at") or it.get("updatedAt"), "ask": clip(" ".join(str(ask).split()), 140)}
+    return {k: v for k, v in out.items() if v not in (None, "")}
+
+
 def context(it, sessions=None):
     """The item's context for the top of its card: about, origin (and its link), now, and the
     aoe status of each of its sessions. None for an item that has none."""

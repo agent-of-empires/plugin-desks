@@ -468,16 +468,16 @@ class OnePage(Desks):
         self.host.by_prefix = {d: d for d in self.host.templates}
         self.chosen(*self.host.templates)
 
-    def test_it_shows_the_desk_last_opened_and_the_list_says_which_needs_the_maintainer(self):
+    def test_it_has_every_desk_and_the_list_says_which_needs_the_maintainer(self):
         self.host.start()
         for w in self.host.workers.values():
             w.save_rules("Rules.", "orchestrator", "setup", "")
         self.put_card("build", "A build item")
         self.put_card("notes", "A note item")
-        self.assertEqual(self.shown()["desk"]["id"], "build")  # none opened yet: the first that is on
+        self.assertEqual((self.entry()["viewed"], list(self.entry()["bodies"])), ([], ["build", "notes"]))
         self.assertEqual(self.shown()["desks"], {"rows": [
             {"id": "build", "title": "Build desk", "icon": "hammer", "need": 1},
-            {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "need": 2})
+            {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "cards": 2, "need": 2})
         page = self.page("notes")
         self.assertEqual((page["desk"]["id"], page["acks"], page["items"][0]["title"]), ("notes", {"tab.1": "notes"}, "A note item"))
         self.calls.clear()
@@ -493,14 +493,22 @@ class OnePage(Desks):
         for did, title in (("notes", "A note item"), ("build", "A build item"), ("notes", "Another note")):
             self.put_card(did, title)
             self.assertIn(title, [it["title"] for it in page_of(self.entry(), did)["items"]])
-        self.look("laptop", "desks")  # one goes on to another desk: the other page's stays
-        self.assertEqual(self.entry()["viewed"], ["desks", "notes"])
+        self.look("laptop", "manage")  # one goes on to another desk: the other page's stays
+        self.assertEqual(self.entry()["viewed"], ["manage", "notes"])
         for i in range(20):  # pages closed long ago are forgotten, the token of a click is found for a while
             self.look(f"old{i}", "build")
         self.assertEqual((len(self.host.pages), len(self.entry()["acks"])), (8, 8))
         later = time.time() + 700
         with mock.patch("desk_core.host.time.time", lambda: later):
-            self.assertEqual(self.host.viewed(), ["build"])  # nobody said lately that a desk is open
+            self.assertEqual(self.host.viewed(), [])  # nobody said lately that a desk is open
+
+    def test_with_pages_on_the_overview_alone_every_desk_stays_up_to_date(self):
+        self.host.start()
+        self.calls.clear()
+        for w in self.host.workers.values():
+            w.store.data["listLayout"] = {"listWidth": 333}
+            w.push()
+            self.assertEqual(page_of(self.entry(), w.desk.id)["ctx"]["layout"], {"listWidth": 333})
 
     def test_the_other_desks_come_along_so_that_a_page_has_them_at_once(self):
         self.host.start()
@@ -538,24 +546,73 @@ class OnePage(Desks):
         entry = self.look("phone", "notes")  # its desk is not there: the page asks again
         self.assertEqual((list(entry["bodies"]), entry["viewed"]), (["notes"], ["notes", "build"]))
 
-    def test_a_page_starts_on_the_desk_last_opened_on_such_a_screen(self):
+    def test_a_page_on_a_desk_there_is_none_of_is_led_to_the_overview(self):
         self.host.start()
-        self.assertEqual(self.entry()["first"], {"phone": "build", "wide": "build"})
-        self.look("a", "notes", screen="phone")
-        self.assertEqual(self.look("b", "desks", screen="wide")["first"], {"phone": "notes", "wide": "build"})
-        self.look("c", "build", screen="nope")
-        self.restart()
-        self.assertEqual(self.entry()["first"], {"phone": "notes", "wide": "build"})  # kept over a restart
-        roster.path(self.root).write_text('{"v": 1, "ids": ["build", "notes"], "last": ["notes"]}')
-        self.restart()
-        self.assertEqual((self.on(), self.entry()["first"]["phone"]), (["build", "notes"], "build"))
-
-    def test_a_page_on_a_desk_there_is_none_of_is_led_to_one(self):
-        self.host.start()
-        self.assertEqual(self.look("a", "nope")["acks"], {"a.1": "build"})
+        self.assertEqual(self.look("a", "nope")["acks"], {"a.1": "all"})
         for by in (None, 7, "", "x" * 41):
             self.host.handle("desk.open", {"desk": "notes", "by": by})
-        self.assertEqual(self.entry()["viewed"], ["build"])
+        self.assertEqual(self.entry()["viewed"], [])
+
+    def set_up(self):
+        for w in self.host.workers.values():
+            w.store.data["instructions"] = "Rules."
+
+    def test_what_waits_on_every_desk_is_one_list_the_longest_waiting_first(self):
+        self.host.start()
+        self.set_up()
+        for did, title, at, more in (
+                ("build", "Second", "2026-12-10T12:00:00Z", {"card": {"questions": [{"id": "q1", "text": "Push it?"}]}}),
+                ("notes", "First", "2026-12-10T09:00:00Z", {"note": "A draft is ready"}),
+                ("build", "Third", "2026-12-10T13:00:00Z", {"num": 17, "card": {"body": "<p>**Merge** it now</p>\nor later"}})):
+            it = self.host.workers[did].store.items[self.put_card(did, title)]
+            it.update({**more, "card": {**it["card"], **more.get("card", {}), "at": at}})
+        self.host.push_page()
+        rows = self.entry()["waiting"]
+        self.assertEqual([(r["desk"], r["title"], r["ask"]) for r in rows],
+                         [("notes", "First", "A draft is ready"), ("build", "Second", "Push it?"), ("build", "Third", "Merge it now")])
+        self.assertEqual(rows[2], {"desk": "build", "key": "w2", "title": "Third", "num": 17, "repo": REPO,
+                                   "at": "2026-12-10T13:00:00Z", "ask": "Merge it now"})
+        self.choose("build")  # a desk that is off asks for nothing
+        self.assertEqual({r["desk"] for r in self.entry()["waiting"]}, {"build"})
+
+    def test_no_waiting_card_is_missing_when_the_desks_do_not_fit(self):
+        self.host.start()
+        self.set_up()
+        for did, n in (("build", 40), ("notes", 40)):
+            self.heavy(did, did, n)
+        entry = self.look("tab", "build")
+        self.assertEqual((len(entry["waiting"]), entry["desks"]["cards"]), (80, 80))
+        self.assertLess(len(json.dumps(entry)), 64 * 1024)
+        self.heavy("build", "build", 400)  # more than anyone reads: as many as fit, and the count says the rest
+        entry = self.look("tab", "build")
+        self.assertTrue(80 < len(entry["waiting"]) < entry["desks"]["cards"] == 440)
+        self.assertLess(len(json.dumps(entry)), 64 * 1024)
+
+    def test_a_desk_that_stopped_or_is_not_set_up_waits_too(self):
+        self.host.start()
+        b, w = self.host.workers["build"], self.host.workers["notes"]
+        self.put_card("build", "A build item")  # not set up: it asks for that alone
+        p = mock.patch.object(b, "setting_up", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.put_card("notes", "A note item")
+        w.store.data["orch"].update({"status": "blocked", "failure": {"code": "auth", "reason": "Its sign-in expired"}})
+        w.push()
+        entry = self.entry()
+        self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you"}))
+        self.assertEqual(self.home_pane()["blocks"][0]["text"], "3 need you")
+        self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", None), ("stopped", "Its sign-in expired")])
+        self.choose()
+        self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you"})
+
+    def test_the_list_says_what_is_under_way(self):
+        self.host.start()
+        w = self.host.workers["notes"]
+        for i, (st, more) in enumerate([("active", {}), ("answered", {}), ("active", {"parked": True}), ("done", {}), ("open", {})]):
+            w.store.items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": st, **more}
+        w.push()
+        row = self.entry()["desks"]["rows"][1]
+        self.assertEqual((row["way"], row["first"]), (2, "Item 0"))
 
     def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
         self.host.start()
@@ -563,7 +620,7 @@ class OnePage(Desks):
         state = lambda: self.page("build")["desks"]["rows"][1].get("state")
         with mock.patch.object(w, "setting_up", lambda: True):
             self.assertEqual(state(), "setup")
-        for status, paused, word in (("blocked", None, "stopped"), ("waiting", None, "waits"), ("idle", "2026-12-10T10:00:00Z", "paused"),
+        for status, paused, word in (("blocked", None, "stopped"), ("waiting", None, "waits"), ("thinking", None, "busy"), ("idle", "2026-12-10T10:00:00Z", "paused"),
                                      ("idle", None, None)):
             w.store.data["orch"]["status"], w.store.data["paused"] = status, paused
             self.assertEqual(state(), word)
@@ -585,7 +642,7 @@ class OnePage(Desks):
         for slot, payload in sent.items():
             self.assertLess(len(json.dumps(payload, ensure_ascii=False).encode()), 64 * 1024, slot)
         desks = sent["page"]["desks"]
-        self.assertEqual((desks["from"], desks["total"], desks["need"]), (0, 300, 200))
+        self.assertEqual((desks["from"], desks["total"], desks["need"]), (0, 300, 201))
         self.assertTrue(20 < len(desks["rows"]) < 300)
         labels = [b.get("label") for b in sent["home-pane"]["blocks"]]
         self.assertIn(last.desk.title, labels)  # stopped: shown before the ones that are fine

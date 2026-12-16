@@ -30,7 +30,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
-from .state import build
+from .state import build, ordered
 from .store import HISTORY_MAX, Store
 from .times import iso, ts
 
@@ -775,6 +775,11 @@ class Worker:
         and lists them across desks)."""
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
+
+    def under_way(self):
+        """The items in progress, as the page groups them: sent answers too, parked ones not."""
+        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"])
+                if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked"))]
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):
