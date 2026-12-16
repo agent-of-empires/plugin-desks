@@ -5,8 +5,8 @@ where it asks the maintainer in plain words and the maintainer answers or tells 
 The orchestrator does the work itself, with its own `gh`, `git` and `aoe`, following the
 maintainer's `CLAUDE.md`, skills and desk instructions; the desk writes nothing to GitHub. The
 Desks plugin (`dev.njbrake.desks`) runs every desk that is on in one worker process.
-`desk_core` (Python) and the shared page (`page-src`) are the parts every desk has; a desk
-module (`desks/build/`, `desks/review/`) declares what is its own. This document is the seam
+`desk_core` (Python) and the shared page (`page-src`) are the parts every desk has; a starter's
+module (`desks/build/`, `desks/review/`), or the definition of a desk of the maintainer's own, declares what is its own. This document is the seam
 between them.
 
 ## What the core owns
@@ -24,17 +24,25 @@ pane its count across desks.
 which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
 starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
-nothing starts until the page action `desk.add {starters}`. Otherwise it has both starters, as it had. Until aoe answers,
+nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters, as it had. Until aoe answers,
 nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
 running. `desk.restore {folder}` moves it back, unless its id is in use.
+
+**Designing a desk.** (`desk_core.designer`) A form (`desk.add`) or a change to a desk of the maintainer's own
+(`design.start {desk, note}`) starts a session of its own, which reads a brief with both starters as examples and writes `draft.json` in its artifact
+folder. The Host reads it at every tick and when the session goes Idle, makes the definition (the id from the title, prefix `desk`)
+and checks it as it would read it from disk; a draft that can't be one goes back to the session with the reason. `design.approve {n, rev}`
+writes the definition of the draft the page showed: `rev` is its digest, so a file that changed since is refused. `design.change`,
+`design.redo`, `design.drop` and `design.show` are the other clicks. An edit keeps the id, the item keys and the store; the running Worker goes
+on by the new definition and its orchestrator gets an urgent `desk_changed` event to read its brief again. `designs.json` keeps the designs across a restart.
 
 **The definition.** (`desk_core.definition`) `definition.json`, next to the desk's `desk.json` and
 written as atomically, in one of two forms. A starter's holds only what the maintainer chose,
 `{"version": 1, "starter": "build", "enabled": true}`: what the desk is always comes from
 `desks/build`, so plugin updates reach it. A full one carries every field of "What a desk declares"
 itself, checked whole (an unknown or missing field, a wrong type or a text past its limit is
-refused by name); the plugin writes no full one yet. Its fields are `version`, `enabled`, `id` (its
+refused by name); an approved draft is written as one. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
 `issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
 stores), `stages` (1 to 12 `{id, label}`), `roles` (`work`, `review` or both: `{name, brief, branch,
@@ -310,8 +318,10 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 ## What a desk declares
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
-`desks.NAMES`. A new desk also adds
-its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command>` covers it already).
+`desks.NAMES`. A new starter also adds
+its session cap (`cap_<id>`) and its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example, and its session cap is in its
+store (3 until the page action `cap.set {n}`).
 
 | Field | What |
 |---|---|
@@ -329,10 +339,11 @@ its session cap (`cap_<id>`) and its 14 commands to the manifest (`desk.<command
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, bodies}`.
 
-- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?}], from, total, cards, need}` is the list for the
+- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
   `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one.
-  `cards` counts the cards that need an answer, `need` those and the desks that are stopped, held, waiting or not set up.
+  `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
+  desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
 - `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
@@ -343,7 +354,7 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   seconds. `acks` has the desk each of the last clicks led to, by its `by`.
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
-`desks` and `waiting`, so it has no body and the page asks for none. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, wait?, msg?}`,
+`desks` and `waiting`, so it has no body and the page asks for none. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the

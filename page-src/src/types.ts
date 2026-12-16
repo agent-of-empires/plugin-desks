@@ -286,6 +286,8 @@ export interface PayloadCtx {
   layout?: { listWidth?: number; listCollapsed?: boolean };
   /** what the maintainer types to the orchestrator is not about the focused card */
   aside?: boolean;
+  /** how many sessions at a time, on a desk of the maintainer's own (a starter's is a setting of aoe's) */
+  cap?: number;
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
 }
@@ -304,6 +306,8 @@ export interface DeskRow {
   /** how many items are in progress, and the title of the first */
   way?: number;
   first?: string;
+  /** the maintainer's own desk, not a starter: its definition can be edited */
+  own?: boolean;
 }
 
 /** Every desk, or the part of them from `from` on that fits the page. */
@@ -315,6 +319,10 @@ export interface DeskList {
   cards: number;
   /** and what waits in all, with the desks that stopped or are not set up */
   need: number;
+  /** desks being designed that need the maintainer */
+  drafts?: number;
+  /** the first of them */
+  designs?: Pick<Design, "title" | "icon" | "state">[];
 }
 
 /** A card that waits for the maintainer, in a line. */
@@ -425,6 +433,30 @@ export interface DeskOffBody  {
   msgAt?: number;
 }
 
+export interface Design {
+  n: number;
+  title: string;
+  icon?: string;
+  /** the desk it changes; none for a new one */
+  desk?: string;
+  /** fixing: its draft can't be used yet. ready: to approve.
+   *  asks: its session shows a prompt */
+  state: "starting" | "working" | "asks" | "fixing" | "ready" | "failed";
+  why?: string;
+  session?: string;
+}
+
+/** What the designer wrote: what approving it makes the desk. */
+export interface DeskDraft {
+  title: string;
+  icon: string;
+  about: string;
+  stages: { id: string; label: string }[];
+  roles: { name: string; brief: string; branch: string; files: { name: string; urgent: boolean }[] }[];
+  rules: string;
+  setup: string;
+}
+
 /** Manage desks, where they are chosen, added and removed; also what there is with no desk. */
 export interface ManageBody {
   v?: number;
@@ -438,6 +470,12 @@ export interface ManageBody {
   /** how many more there are, and the folder that has them */
   older?: number;
   where?: string;
+  /** desks the designer drafts, or a change to one (`desk`), in the order they were asked for */
+  designs?: Design[];
+  /** one of them in full: its draft */
+  design?: { n: number; rev: string; draft: DeskDraft; cut?: boolean; path?: string };
+  /** how many more there are than fit */
+  moreDesigns?: number;
   /** nothing can be chosen yet, and why */
   wait?: string;
   /** why the last click did nothing, and when */

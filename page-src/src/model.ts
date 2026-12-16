@@ -937,11 +937,15 @@ export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; w
 
 export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you` : "Nothing needs you");
 
+/** Manage desks, with the drafts to read there. */
+export const draftsText = (n: number) => `Manage desks, ${n} being designed need${n === 1 ? "s" : ""} you`;
+
 /** The page's tabs, as aoe's header takes them, and the open one: All, each desk, and Manage desks. One desk is
  *  a heading, with no All. */
 export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
   const { desks, desk } = s;
   const manage: Tab = { id: MANAGE, title: "Manage desks", icon: "settings-2" };
+  if (desks?.drafts) Object.assign(manage, { count: desks.drafts, label: draftsText(desks.drafts) });
   if (!desks?.total) return { tabs: [], selected: "" };
   const part = arr(desks.rows);
   const title = s.payload?.desk?.title || s.off?.title;

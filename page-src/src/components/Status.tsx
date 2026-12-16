@@ -1,10 +1,10 @@
 // The open desk's status, with its menu.
 import clsx from "clsx";
 import {
-  ChevronDown, FileText, LoaderCircle, Pause, Play, Power, RotateCcw, Settings2, SquareArrowOutUpRight, type LucideIcon,
+  ChevronDown, FileText, LoaderCircle, Pause, Play, Power, RotateCcw, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
-import { age, deskStatus, deskTitle, MANAGE, when } from "../model";
+import { age, deskStatus, deskTitle, draftsText, manyDesks, MANAGE, when } from "../model";
 import type { Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
@@ -31,6 +31,34 @@ function Item({ icon: Icon, busy, children, ...rest }: ComponentProps<"button"> 
       )}
       {children}
     </button>
+  );
+}
+
+/** How many sessions a desk of the maintainer's own may have at once. */
+function Cap({ d, cap }: { d: Desk; cap: number }) {
+  const [typed, setTyped] = useState("");
+  const n = Number(typed || cap);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 100;
+  const msg = d.s.msgs.cap || d.s.payload?.ctx?.msgs?.cap;
+  return (
+    <div data-cap className="flex flex-col gap-2 px-2 pb-2">
+      <label className="flex items-center gap-2">
+        <span className="flex-1 text-text-secondary">Sessions at a time; each counts until it is purged</span>
+        <input
+          type="number"
+          min={1}
+          max={100}
+          value={typed || cap}
+          disabled={d.ro || !d.s.connected}
+          onChange={(e) => setTyped(e.target.value)}
+          className="h-7 w-16 rounded-lg border border-surface-700 bg-surface-850 px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
+        />
+        <Button small disabled={d.ro || !d.s.connected || !ok || n === cap} onClick={() => void d.setCap(n).then(() => setTyped(""))}>
+          Save
+        </Button>
+      </label>
+      {msg && <Msg>{msg}</Msg>}
+    </div>
   );
 }
 
@@ -120,6 +148,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
               <Msg key={m}>{m}</Msg>
             ))}
           </div>
+          {p.ctx?.cap !== undefined && <Cap d={d} cap={p.ctx.cap} />}
           {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">
@@ -187,10 +216,18 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
 export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
   const p = d.s.payload;
   if (!p) return null;
+  // with one desk there is no tab to say that a draft waits
+  const drafts = (!manyDesks(d.s) && d.s.desks?.drafts) || 0;
   return (
     <>
       <Status key={d.s.desk} d={d} p={p} bare={bare} />
       <WarningBadge warnings={warningsOf(d).filter((w) => w.badge)} short={bare} />
+      {drafts > 0 && (
+        <Button small aria-label={draftsText(drafts)} title={draftsText(drafts)} disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
+          <Sparkles size={14} aria-hidden />
+          {drafts}
+        </Button>
+      )}
     </>
   );
 }

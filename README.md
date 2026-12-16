@@ -8,7 +8,7 @@ following your `CLAUDE.md`, your skills and the desk instructions. A section on 
 overview lists what needs you across the desks. Every desk is built on one framework,
 `desk_core` (see [docs/framework.md](docs/framework.md)).
 
-It comes with two desks:
+It comes with two desks, and you can design your own:
 
 - The **Build desk** takes your ideas and GitHub issues to merged pull requests: the **Build
   orchestrator** routes each piece of work through a **work session** that builds it on its own
@@ -25,7 +25,15 @@ or post anything only after your answer. You change those lines like any other.
 ## Desks
 
 **Choosing desks.** A new install starts nothing: the *Desks* page asks which desks you want. Tick
-the Build desk, the Review desk or both. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+the Build desk, the Review desk or both, fill in **Build your own**, or do all of it. There is no limit on
+the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+
+**Build your own.** Say what the desk is called and what it does for you; repositories and an icon are
+optional. A *Desk designer* session (in the sidebar group *Desks*, run with the orchestrator session
+settings) drafts its stages, what its sessions are told, its orchestrator's rules and the questions it
+asks you first. Read the draft on the page, then start the desk, ask for a change, start over or drop it.
+Nothing runs from a draft before you approve it. **Edit** on a desk of your own drafts a change the same
+way and keeps its cards, instructions and history. The Build and Review desks have no Edit: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
@@ -35,7 +43,7 @@ to the previous and the next card.
 
 The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
 up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. The icon after the tabs
-is **Manage desks**, where desks are added, removed and brought back. An aoe that takes a page's tabs shows them in its own
+is **Manage desks**, where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
 The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions, Fresh
@@ -60,7 +68,7 @@ and starts a new orchestrator session with the desk's memory.
 
 **What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
-session cap, its batched messages, its Retry and Fresh orchestrator, its `<desk>.*` commands and
+session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry and Fresh orchestrator, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floor and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
@@ -164,9 +172,9 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
 the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
@@ -196,7 +204,7 @@ Each desk has the same 14:
 | `build.orch.handover` | After Fresh orchestrator: the session saved its memory and is done; the desk replaces it. |
 
 The Review desk's are the same under `review.`. `desk.<command>` is the same command for the desk its
-params name: `desk.state` with `{"desk": "build"}` is `build.state`.
+params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of your own has only those.
 
 ## Configuring the orchestrator
 

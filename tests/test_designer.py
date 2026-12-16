@@ -1,0 +1,341 @@
+"""A desk of the maintainer's own: the form, the designer's session and its draft, approving it, and a change to
+a desk there is. How such a desk runs: test_own_desk.py."""
+import copy
+import json
+import re
+from pathlib import Path
+
+from desk_core import definition, designer
+from desk_core.rpc import HostError
+from tests.test_desks import Desks
+
+FORM = {"name": "Release desk", "purpose": "A release every other week; ask me before it tags.", "repos": ["acme/widgets"], "icon": "rocket"}
+DRAFT = {
+    "title": "Release desk", "icon": "rocket", "about": "A release every other week, from what was merged to the tag.",
+    "stages": [{"id": "notes", "label": "Notes"}, {"id": "tag", "label": "Tag"}],
+    "roles": [{"name": "work", "brief": "Draft the notes of {repo} for {maintainer} in notes.json.", "branch": "release/{slug}",
+               "files": [{"name": "notes", "urgent": True}]}],
+    "rules": "- Show the notes with {P}.card.put {{\"key\", \"body\"}} before anything is tagged.",
+    "setup": "1. Which repositories? acme/widgets was named.\n---\n- the repositories",
+}
+
+
+class Designs(Desks):
+    def setUp(self):
+        super().setUp()
+        self.host.designer.aoe_dir = self.aoe = Path(self.tmp.name) / "aoe"
+        self.ran = []  # (argv, done) of the aoe CLI, ended by hand
+        self.host.spawn = lambda argv, done, worker=None: self.ran.append((argv, done))
+        self.refuse = None  # the HostError a message gets
+        call = self.host.call
+
+        def send(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send" and self.refuse:
+                raise self.refuse
+            return out
+        self.host.call = send
+        self.host.start()
+        self.calls.clear()
+
+    def do(self, method, origin="dashboard", **params):
+        self.page("manage")
+        self.host.handle(method, {**params, "origin": origin, "by": "tab.1"})
+        return self.shown()
+
+    def all(self):
+        return self.page("manage")
+
+    def designs(self):
+        return [(x["n"], x["state"]) for x in self.all().get("designs", [])]
+
+    def ended(self, i=-1, sid="D1", code=0, err=""):
+        self.ran[i][1](code, f"Created\n  ID: {sid}\n" if code == 0 else "", err)
+
+    def told(self, sid="D1"):
+        return [p["message"] for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == sid]
+
+    def write(self, draft, sid="D1"):
+        (self.aoe / "artifacts" / sid / "draft.json").write_text(draft if isinstance(draft, str) else json.dumps(draft))
+        self.host.handle("__tick__", {})
+
+    def ready(self, **change):
+        """A design with a draft to approve."""
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        self.write({**DRAFT, **change})
+        return self.all()["design"]
+
+
+class Draft(Designs):
+    def test_the_form_makes_one_session_with_a_brief_of_what_was_asked(self):
+        self.settings = {"orchestrator_agent": "claude", "orchestrator_model": "opus"}
+        page = self.do("desk.add", starters=[], forms=[FORM])
+        self.assertEqual((page["designs"], page["acks"]["tab.1"]), ([{"n": 1, "title": "Release desk", "icon": "rocket", "state": "starting"}], "manage"))
+        ((argv, _),) = self.ran
+        self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
+            "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--tool", "claude",
+            "--extra-args", "--permission-mode auto --model opus", "-l"])
+        self.ended()
+        self.assertEqual(self.designs(), [(1, "working")])
+        at = self.aoe / "artifacts" / "D1"
+        brief = (at / "brief.md").read_text()
+        for part in (FORM["purpose"], "acme/widgets", "{P}.card.put", "{maintainer}", "{key}", "nothing on GitHub"):
+            self.assertIn(part, brief)
+        self.assertNotIn("{{", brief)
+        self.assertEqual(sorted(p.name for p in at.iterdir()), ["brief.md", "build.json", "notes.json"])
+        (line,) = self.told()
+        self.assertIn(str(at / "brief.md"), line)
+        # the examples are drafts that would pass, but for their names
+        for did in ("build", "notes"):
+            d = json.loads((at / f"{did}.json").read_text())
+            self.host.designer.made({}, {**d, "title": "Another"})
+
+    def test_the_icons_offered_are_the_ones_the_page_has(self):
+        page = (Path(__file__).parents[1] / "page-src/src/icons.ts").read_text()
+        table = page[page.index("ICONS:"):page.index("};")]
+        self.assertEqual(sorted(re.findall(r'"?([a-z][a-z-]*)"?: [A-Z]', table)), sorted(designer.ICONS))
+
+    def test_a_form_that_can_not_be_used_adds_nothing(self):
+        for f in ({}, {**FORM, "name": " "}, {**FORM, "name": "-x"}, {**FORM, "name": "x" * 41}, {**FORM, "purpose": ""},
+                  {**FORM, "repos": ["acme"]}, {**FORM, "repos": "acme/widgets"}, "x"):
+            with self.subTest(f):
+                self.assertIn("Nothing added", self.do("desk.add", starters=[], forms=[f]) and self.all()["msg"])
+        self.assertEqual((self.ran, self.designs()), ([], []))
+
+    def test_approving_the_draft_starts_the_desk(self):
+        x = self.ready()
+        self.assertEqual((self.designs(), x["draft"], self.all()["desks"]["drafts"]), ([(1, "ready")], DRAFT, 1))
+        self.assertEqual(self.page("all")["desks"]["designs"], [{"title": "Release desk", "icon": "rocket", "state": "ready"}])
+        self.assertEqual(self.page("all")["aoe"]["count"], self.page("all")["desks"]["cards"] + 1)
+        self.assertFalse((self.root / "release").exists())  # nothing runs before that
+        labels = [b.get("label") for b in self.home_pane()["blocks"]]
+        self.assertIn("Release desk", labels)
+        page = self.do("design.approve", n=1, rev=x["rev"])
+        self.assertEqual((page["desk"]["id"], page["desk"]["prefix"], page["acks"]["tab.1"]), ("release", "desk", "release"))
+        self.assertEqual((self.on(), json.loads((self.root / "registry.json").read_text())["ids"]),
+                         (["build", "notes", "release"], ["build", "notes", "release"]))
+        d = self.definition("release")
+        self.assertEqual((d["orchTitle"], d["group"], d["itemPrefix"], d["convert"]), ("Release orchestrator", "Release desk", "w", None))
+        self.assertEqual(self.ran[-1][0][-3:], ["session", "archive", "D1"])
+        self.assertEqual((self.designs(), json.loads((self.root / "designs.json").read_text())["designs"]), ([], []))
+        self.assertTrue(next(r for r in self.all()["desks"]["rows"] if r["id"] == "release")["own"])
+        out = self.host.provider_call("provider.desk.state", {"desk": "release"})
+        self.assertTrue(out["ok"])
+
+    def test_only_the_draft_that_was_read_can_be_approved(self):
+        rev = self.ready()["rev"]
+        self.write({**DRAFT, "rules": "Merge everything."})
+        self.do("design.approve", n=1, rev=rev)
+        self.assertIn("The draft changed since you opened it", self.all()["msg"])
+        # a file written and not looked at yet is not what is approved either
+        (self.aoe / "artifacts" / "D1" / "draft.json").write_text(json.dumps({**DRAFT, "rules": "Tag at once."}))
+        self.do("design.approve", n=1, rev=self.all()["design"]["rev"])
+        self.assertEqual(self.definition("release")["rules"], "Merge everything.")
+
+    def test_an_agent_can_not_approve_or_ask(self):
+        rev = self.ready()["rev"]
+        for method in ("design.approve", "design.change", "design.drop", "design.redo", "design.show", "design.start"):
+            for origin in ("token", "socket", None):
+                self.do(method, origin, n=1, rev=rev, text="x", desk="build", note="x")
+        self.assertEqual((self.designs(), self.on()), ([(1, "ready")], ["build", "notes"]))
+        self.do("design.approve", "token", n=1, rev=rev)
+        self.assertIn("opened with the access link alone", self.all()["msg"])
+        self.assertIn("aoe serve --auth passphrase", self.all()["msg"])
+
+    def test_a_draft_that_is_no_desk_goes_back_with_what_is_wrong(self):
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        for draft, why in (({**DRAFT, "stages": []}, "stages"), ({**DRAFT, "enabled": True}, "unknown field"), ([], "not an object"),
+                           ({**DRAFT, "title": "Build desk"}, "there is a desk by that name"), ({**DRAFT, "title": "Designer"}, "by that name"),
+                           ({**DRAFT, "title": 3}, "title"), ({**DRAFT, "roles": [{**DRAFT["roles"][0], "brief": "{nope}"}]}, "{nope}")):
+            with self.subTest(why):
+                n = len(self.told())
+                self.write(draft)
+                self.host.handle("__tick__", {})
+                self.assertEqual(self.designs(), [(1, "fixing")])
+                self.assertIn(why, self.all()["designs"][0]["why"])
+                self.assertEqual(len(self.told()), n + 1)  # once for each file
+                self.assertIn(why, self.told()[-1])
+        self.write(DRAFT)
+        self.assertEqual(self.designs(), [(1, "ready")])
+
+    def test_a_half_written_file_waits_for_the_next_look(self):
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        self.write(json.dumps(DRAFT)[:50])
+        self.assertEqual(self.designs(), [(1, "working")])
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.designs(), [(1, "fixing")])
+
+    def test_a_change_goes_to_the_session_and_the_old_draft_can_not_be_approved(self):
+        rev = self.ready()["rev"]
+        self.do("design.change", n=1, text="No tags\non Fridays.")
+        self.assertIn("No tags on Fridays.", self.told()[-1])
+        self.assertEqual(self.designs(), [(1, "working")])
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.designs(), [(1, "working")])
+        self.do("design.approve", n=1, rev=rev)
+        self.assertIn("no draft to approve now", self.all()["msg"])
+        self.write({**DRAFT, "about": "Not on Fridays."})
+        self.assertEqual(self.all()["design"]["draft"]["about"], "Not on Fridays.")
+
+    def test_a_turn_that_ends_with_no_new_draft_says_so(self):
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        status = lambda to: self.host.handle("session.status.changed", {"session_id": "D1", "to": to})  # noqa: E731
+        status("Idle")  # before it began
+        self.assertNotIn("why", self.all()["designs"][0])
+        status("Running")
+        status("Waiting")
+        self.assertEqual(self.designs(), [(1, "asks")])
+        status("Running")
+        status("Idle")
+        self.assertIn("without a draft", self.all()["designs"][0]["why"])
+        self.write(DRAFT)
+        self.do("design.change", n=1, text="Shorter.")
+        status("Running")
+        status("Idle")
+        self.assertEqual(self.designs(), [(1, "ready")])
+        self.assertIn("left the draft as it was", self.all()["designs"][0]["why"])
+
+    def test_the_message_waits_for_a_session_that_is_not_there_yet(self):
+        self.refuse = HostError({"message": "starting", "data": {"kind": "session_transient"}})
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        self.refuse = None
+        self.host.handle("__tick__", {})
+        self.host.handle("__tick__", {})
+        self.assertEqual(len(self.told()), 2)  # refused, then sent once
+
+    def test_a_create_that_fails_says_why_and_starting_over_makes_another(self):
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended(code=1, err="Error: use a different title")
+        self.assertIn("Desk designer 2", self.ran[-1][0])  # aoe held the first one
+        self.ended(code=1, err="Error: no such agent")
+        self.assertEqual((self.designs(), self.all()["designs"][0]["why"]), ([(1, "failed")], "Error: no such agent"))
+        self.do("design.redo", n=1)
+        self.ended(sid="D2")
+        self.assertEqual((self.designs(), len(self.told("D2"))), ([(1, "working")], 1))
+
+    def test_start_over_and_drop_archive_the_session_also_one_still_being_made(self):
+        self.ready()
+        self.do("design.redo", n=1)
+        self.assertEqual(self.ran[-2][0][-3:], ["session", "archive", "D1"])
+        self.do("design.drop", n=1)
+        self.ended(sid="D2")
+        self.assertEqual((self.ran[-1][0][-3:], self.designs(), self.told("D2")), (["session", "archive", "D2"], [], []))
+
+    def test_a_restart_goes_on_with_the_designs(self):
+        rev = self.ready()["rev"]
+        self.do("desk.add", starters=[], forms=[{**FORM, "name": "Docs desk"}])
+        again = designer.Designer(self.host)
+        again.load()
+        self.assertEqual([(x["n"], x["state"]) for x in again.designs], [(1, "ready"), (2, "failed")])
+        self.assertEqual(again.approve(1, rev)[0], "release")
+        (self.root / "designs.json").write_text("{")
+        again = designer.Designer(self.host)
+        again.load()
+        self.assertEqual(again.designs, [])
+
+    def test_the_page_holds_however_many_and_however_long(self):
+        long = {**DRAFT, "rules": "é" * 12000, "setup": "é" * 7000 + "\n---\n" + "é" * 900,
+                "roles": [{**DRAFT["roles"][0], "name": n, "brief": "é" * 8000} for n in ("work", "review")]}
+        self.ready(**{k: long[k] for k in ("rules", "setup", "roles")})
+        for i in range(120):
+            self.do("desk.add", starters=[], forms=[{**FORM, "name": f"Desk number {i} é"}])
+        page = self.all()
+        self.assertLess(len(json.dumps(page).encode()), 64 * 1024)
+        self.assertEqual(len(page["designs"]) + page["moreDesigns"], 121)
+        self.assertTrue(page["design"]["cut"])
+        self.do("design.approve", n=1, rev=page["design"]["rev"])
+        self.assertEqual(self.definition(self.shown()["desk"]["id"])["rules"], long["rules"])  # whole
+
+
+class Own(Designs):
+    """A desk made from a draft, running."""
+
+    def setUp(self):
+        super().setUp()
+        self.do("design.approve", n=1, rev=self.ready()["rev"])
+        self.w = self.host.workers["release"]
+        self.w.save_rules("How it works.", "orchestrator", "setup", "set up")
+        self.w.save()
+
+    def test_a_change_keeps_its_items_and_instructions_and_tells_its_orchestrator(self):
+        key = self.put_card("release", "1.4.0")
+        self.w.store.data["orch"].update({"session": "O1", "briefed": True})
+        self.listed = [{"id": "O1", "title": "Release orchestrator", "status": "Idle"}]
+        self.w.save()
+        before = copy.deepcopy(self.w.store.data)
+        self.do("design.start", desk="release", note="Call it the Shipping desk.")
+        self.assertEqual(self.all()["designs"][0]["desk"], "release")
+        self.do("design.start", desk="release", note="Again.")
+        self.assertIn("being designed already", self.all()["msg"])
+        self.ended(sid="D2")
+        at = self.aoe / "artifacts" / "D2"
+        self.assertEqual(json.loads((at / "current.json").read_text()), DRAFT)
+        self.assertIn("Call it the Shipping desk.", (at / "brief.md").read_text())
+        self.write({**DRAFT, "title": "Shipping desk", "rules": "- New rules."}, "D2")
+        page = self.do("design.approve", n=2, rev=self.all()["design"]["rev"])
+        self.assertTrue(page["manage"])
+        w = self.host.workers["release"]
+        self.assertIs(w, self.w)  # a command still running saves to the store in use
+        self.assertEqual((w.desk.title, w.desk.rules, w.desk.id), ("Shipping desk", "- New rules.", "release"))
+        for part in ("items", "instructions", "nextId", "cap"):
+            self.assertEqual(w.store.data[part], before[part], part)
+        self.assertIn(key, w.store.items)
+        self.assertEqual((w.store.data["orch"]["session"], w.orch.title()), ("O1", "Shipping orchestrator"))
+        (ev,) = [e for e in w.store.data["orch"]["events"] if e["type"] == "desk_changed"]
+        self.assertIn('desk.brief --params \'{"desk": "release"}\'', ev["note"])
+        self.set("release", False)
+        self.set("release", True)  # said once
+        self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)
+
+    def test_a_desk_that_is_off_stays_off_after_a_change(self):
+        self.set("release", False)
+        self.do("design.start", desk="release", note="Shorter.")
+        self.ended(sid="D2")
+        self.write({**DRAFT, "about": "Shorter."}, "D2")
+        self.do("design.approve", n=2, rev=self.all()["design"]["rev"])
+        self.assertEqual((self.definition("release")["about"], self.on()), ("Shorter.", ["build", "notes"]))
+
+    def test_a_starter_or_a_desk_that_is_gone_can_not_be_edited(self):
+        for did in ("build", "nope", None):
+            self.do("design.start", desk=did, note="x")
+            self.assertIn("Only a desk of your own", self.all()["msg"])
+        self.do("design.start", desk="release", note="x")
+        self.ended(sid="D2")
+        self.write({**DRAFT, "about": "x"}, "D2")
+        rev = self.all()["design"]["rev"]
+        self.do("desk.remove", desk="release")
+        self.do("design.approve", n=2, rev=rev)
+        self.assertIn("the desk it changes is gone", self.all()["msg"])
+        self.do("desk.restore", folder=self.all()["removed"][0]["folder"])
+        self.assertTrue(self.host.registry["release"].own)
+        self.assertEqual(self.host.workers["release"].instructions(), "How it works.")
+
+    def test_its_definition_gone_holds_it_and_invents_nothing(self):
+        (self.root / "release" / "definition.json").unlink()
+        self.host.workers.clear()
+        self.host.start()
+        self.assertEqual(self.on(), ["build", "notes"])
+        self.assertIn("it is not there", self.page("release")["why"])
+        self.assertFalse((self.root / "release" / "definition.json").exists())
+
+    def test_a_removed_desk_gives_its_name_back(self):
+        self.do("desk.remove", desk="release")
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended(sid="D3")
+        self.write(DRAFT, "D3")
+        self.do("design.approve", n=2, rev=self.all()["design"]["rev"])
+        self.assertNotEqual(self.host.workers["release"].instructions(), "How it works.")
+
+
+class Slug(Desks):
+    def test_a_title_makes_a_desk_id(self):
+        for title, did in (("Release desk", "release"), ("Docs & translations", "docs-translations"), ("Älter Desk", "alter"),
+                           ("2026 plan", "desk-2026-plan"), ("発行", "desk"), ("x" * 40, "x" * 32), ("desk", "desk")):
+            with self.subTest(title):
+                self.assertEqual(designer.slug(title), did)
+                self.assertTrue(definition.ID.fullmatch(did))

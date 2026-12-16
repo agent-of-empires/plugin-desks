@@ -19,11 +19,13 @@ from pathlib import Path
 from . import definition, roster, slots, state
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
+from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
+from .orchestrator import archive_argv
 from .rpc import NAME, HostError, Transport, log
 from .store import data_dir
-from .worker import PAGE_ACTIONS, StateLock, Worker, not_signed_in
+from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, StateLock, Worker, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
@@ -32,6 +34,7 @@ ALL = "all"  # the overview: what waits on every desk, and the desks
 MANAGE = "manage"  # where desks are chosen, added and removed
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
 STUCK = ("stopped", "waits", "setup", "held")  # what a desk itself needs the maintainer for
 PAGES = 8  # open pages the worker keeps in mind
@@ -77,6 +80,7 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.settled = True  # False: aoe has not said yet whether this is a new install, so nothing starts
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
+        self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
         self.lock = StateLock()
@@ -142,12 +146,16 @@ class Host:
 
     def add_desks(self, params):
         """The page's Start on the desks the maintainer chose: each starter begins with no data, turned on."""
-        want = params.get("starters")
+        want, forms = params.get("starters"), params.get("forms") or []
         ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
         if params.get("origin") != "dashboard":
             return self.say(not_signed_in(params, "Choose desks"))
-        if not self.settled or not ids:
+        if not self.settled or not (ids or forms):
             return self.say("Nothing added: choose a desk that is not there yet.")
+        try:
+            forms = [form(f) for f in forms]
+        except No as e:
+            return self.say(f"Nothing added. {e}")
         for did in ids:
             try:
                 definition.save(self.root, did, definition.starter(did, True))
@@ -157,8 +165,47 @@ class Host:
             log(f"{did}: added")
             self.save_roster()
         self.said = {}
-        self.show(ids[0] if len(ids) == 1 else ALL, params)
+        self.show(MANAGE if forms else ids[0] if len(ids) == 1 else ALL, params)
+        for f in forms:
+            self.designer.new(f)
         self.apply()
+
+    def design(self, method, params):
+        """A click on a desk being designed (designer.py)."""
+        if params.get("origin") != "dashboard":
+            return self.say(not_signed_in(params, "Design a desk"))
+        n, go = params.get("n"), None
+        try:
+            if method == "design.start":
+                self.designer.edit(params.get("desk"), params.get("note"))
+            elif method == "design.show":
+                self.designer.open = self.designer.find(n)["n"]
+            elif method == "design.change":
+                self.designer.change(n, params.get("text"))
+            elif method == "design.approve":
+                go = self.approved(*self.designer.approve(n, params.get("rev")))
+                self.designer.drop(n)
+            else:
+                getattr(self.designer, method[7:])(n)
+        except (No, OSError) as e:
+            return self.say(f"Nothing done. {e}")
+        self.said = {}
+        self.show(go or MANAGE, params)
+        self.apply()
+
+    def approved(self, did, data):
+        """The definition is the desk's now: a new desk starts, and one there was goes on from its own store."""
+        there = did in self.registry
+        data["enabled"] = not there or bool(self.enabled.get(did))
+        definition.save(self.root, did, data)
+        desk = self.registry[did] = definition.desk_of(data, did, self.templates)
+        if did in self.workers:
+            with as_desk(did):
+                self.workers[did].redefine(desk)
+        self.enabled[did] = data["enabled"]
+        log(f"{did}: {'changed' if there else 'added'}")
+        self.save_roster()
+        return did if not there else None
 
     def show(self, did, params):
         """The page that asked goes on to this desk."""
@@ -199,10 +246,9 @@ class Host:
         except OSError as e:  # brought back, the desk finds its session archived and makes another
             log(f"{did}: {e}")
             sids = []
-        profile = aoe_profile()
-        cli = [aoe_bin(), *(["-p", profile] if profile else [])]
+        cfg = {"aoe": aoe_bin(), "profile": aoe_profile()}
         for sid in sids:
-            self.spawn([*cli, "session", "archive", sid], lambda code, out, err, sid=sid: code and log(
+            self.spawn(archive_argv(cfg, sid), lambda code, out, err, sid=sid: code and log(
                 f"{did}: archive {sid} failed ({(err or out).strip()[:200]}); archive it in aoe"))
         self.said = {}
         self.show(MANAGE, params)
@@ -506,6 +552,7 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
+            self.designer.tick()
             if not self.settled:
                 self.read_roster()
                 self.apply()
@@ -527,6 +574,8 @@ class Host:
             self.add_desks(params)
         elif method == "desk.remove":
             self.remove_desk(params)
+        elif method in DESIGN_ACTIONS:
+            self.design(method, params)
         elif method == "desk.restore":
             self.restore_desk(params)
         elif method == "desk.open":
@@ -535,6 +584,8 @@ class Host:
             at = params.get("from")
             self.list_from = at if isinstance(at, int) and not isinstance(at, bool) else 0
             self.push_page()
+        elif method == "session.status.changed" and self.designer.status(params.get("session_id"), params.get("to")):
+            pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "orch.fresh"):
@@ -560,6 +611,7 @@ class Host:
             self.each(lambda w: w.start(), "start")
             return
         self.root.mkdir(parents=True, exist_ok=True)
+        self.designer.load()
         self.read_roster()
         self.apply()
 
@@ -583,7 +635,7 @@ class Host:
         """A desk on its tab and on the overview: how many cards need the maintainer, what is under way, and in a
         word what else is to say ("why" a desk does not work)."""
         desk, w = self.registry[did], self.workers.get(did)
-        row = {"id": did, "title": desk.title, "icon": desk.icon}
+        row = {"id": did, "title": desk.title, "icon": desk.icon, **({"own": True} if desk.own else {})}
         if not w:
             return {**row, **({"state": "held", "why": state.clip(self.held[did][0], 200)} if did in self.held else {"state": "off"})}
         need, way, st = [] if w.setting_up() else w.needs_you(), w.under_way(), w.orch.st
@@ -613,7 +665,7 @@ class Host:
     def front(self):
         """What every page gets, whichever desk it shows: the list of desks, or as many from `list_from` on as fit in
         LIST_BYTES, with how many cards (`cards`) and what in all (`need`) waits for the maintainer; the cards
-        that wait; and the count for aoe's sidebar."""
+        that wait; the desks being designed that need the maintainer; and the count for aoe's sidebar."""
         rows = [self.desk_row(did) for did in self.registry]
         at = min(max(self.list_from, 0), max(len(rows) - 1, 0))
         if state.size(rows) <= LIST_BYTES:
@@ -625,12 +677,15 @@ class Host:
                 if room < 0:
                     break
                 shown.append(r)
+        drafts = self.designer.waiting()
         cards = sum(r.get("need", 0) for r in rows)
-        need = cards + sum(r.get("state") in STUCK for r in rows)
-        return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need},
+        need = cards + sum(r.get("state") in STUCK for r in rows) + len(drafts)
+        return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
+                          **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
+                                                                 for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
-    def manage_body(self):
+    def manage_body(self, limit):
         """Manage desks: the ones to add, what removing each listed one would leave (its open cards
         and its sessions), and the ones removed before, the last ones as far as they fit."""
         away = roster.removed(self.root, self.templates)
@@ -641,14 +696,16 @@ class Host:
                 break
             fit.append(r)
         counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
-        return {"v": 1, "manage": True,
+        body = {"v": 1, "manage": True,
                 "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
                 **({} if self.settled else {"wait": "aoe has not said yet whether desks were set up here before. It is asked "
                                                     "again every minute."}),
+                **self.designer.public(),
                 **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
+        return {**body, **self.designer.full(limit - state.size(body) - 100)}
 
     def pushed(self, w):
         """A desk changed: the page, when one shows that desk, or its tab changed."""
@@ -664,7 +721,7 @@ class Host:
     def body(self, did, room):
         """A desk's part of the page, built again once the desk changed."""
         if did == MANAGE:
-            return self.manage_body()
+            return self.manage_body(room)
         w = self.workers.get(did)
         if not w:
             return off_body(self.registry[did], self.held.get(did), self.refused.get(did))
@@ -712,7 +769,8 @@ class Host:
         sections = [{"desk": w.desk, "need": w.needs_you(),
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects,
                      "setup": w.setting_up()} for w in self.workers.values()]
-        for slot, sid, payload in slots.build_slots(sections, bool(self.registry) or not self.settled, self.front()["desks"]["need"]):
+        for slot, sid, payload in slots.build_slots(sections, bool(self.registry) or not self.settled, self.front()["desks"]["need"],
+                                                    self.designer.waiting()):
             if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
                 continue
             self.send_state(slot, sid, payload)

@@ -44,7 +44,7 @@ import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { DeskIcon } from "./Tabs";
-import { Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
+import { FIELD, Button, Chip, CopyLink, Fold, Msg, ShortLink } from "./ui";
 import { Updates } from "./Updates";
 
 /** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
@@ -367,9 +367,6 @@ function Media({ d, k }: { d: Desk; k: string }) {
     </section>
   );
 }
-
-const FIELD =
-  "block min-h-16 w-full resize-y rounded-lg border border-surface-700 bg-surface-850 px-3 py-2 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base";
 
 /** A review round's drafted replies, or a drafted review's text and inline comments: each one's place and
  *  link, its text in a box to edit, and Skip.

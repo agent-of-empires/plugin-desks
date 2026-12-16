@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
-import type { Item, Payload } from "../src/types";
+import type { DeskDraft, Item, Payload } from "../src/types";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export const THEMES = JSON.parse(readFileSync(here("../harness/aoe-themes.json"), "utf8"));
@@ -42,7 +42,7 @@ export type Opts = {
   /** aoe draws the page's tabs in its own header */
   headerTabs?: boolean;
   /** every desk there is; default DESK_META */
-  meta?: { id: string; title: string; icon: string }[];
+  meta?: { id: string; title: string; icon: string; own?: boolean }[];
   /** more of the harness's desks: state, fit */
   desks?: Record<string, unknown>;
   /** which desks are on; default both */
@@ -61,6 +61,31 @@ export const STARTERS = [
   { ...DESK_META[0], about: "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on." },
   { ...DESK_META[1], about: "The PRs and issues that need you, each with a review session's draft." },
 ];
+
+/** What a designer hands back, for a release desk. */
+export const DRAFT: DeskDraft = {
+  title: "Release desk",
+  icon: "rocket",
+  about: "A release every other week, from what was merged to the tag.",
+  stages: [
+    { id: "collect", label: "Collect" },
+    { id: "notes", label: "Notes" },
+    { id: "check", label: "Check" },
+    { id: "tag", label: "Tag" },
+    { id: "done", label: "Done" },
+  ],
+  roles: [
+    {
+      name: "work",
+      brief: "You prepare a release of {repo} for {maintainer}.\n\nCollect what was merged since the last tag, draft the notes in notes.md, and write notes.json when they can be read. Tag nothing yourself.",
+      branch: "release/{slug}",
+      files: [{ name: "notes", urgent: true }, { name: "question", urgent: true }, { name: "done", urgent: false }],
+    },
+    { name: "review", brief: "Read the notes against the merged PRs and say what is missing in review.json.", branch: "", files: [{ name: "review", urgent: true }] },
+  ],
+  rules: "- One item is one release, keyed by its version.\n- The notes come to the maintainer on a card before anything is tagged.\n- A failed build on the release branch is a card at once.",
+  setup: "1. Which repositories does the desk release? acme/widgets and acme/docs were named.\n2. How often, and on which day?\n3. Who tags, you or the session?\n---\n- the repositories and their release branches\n- the rhythm\n- who tags",
+};
 
 export async function open(page: Page, o: Opts = {}) {
   const errors: string[] = [];

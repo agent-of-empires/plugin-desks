@@ -51,7 +51,7 @@ def cap_label(desk):
 def cap_where(desk):
     """Where the maintainer changes it. aoe takes settings from the manifest alone, so a desk of their own has
     it on its page."""
-    return "the desk's status details on the Desks page" if desk.own else "the plugin's settings in aoe"
+    return "the desk's menu on the Desks page, under its status" if desk.own else "the plugin's settings in aoe"
 
 
 def cap_in(text):

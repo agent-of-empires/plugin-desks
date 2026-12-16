@@ -72,6 +72,10 @@ export function Button({
   );
 }
 
+/** A box to write in. */
+export const FIELD =
+  "block min-h-16 w-full resize-y rounded-lg border border-surface-700 bg-surface-850 px-3 py-2 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base";
+
 export type Tone = "ok" | "warn" | "err" | "none";
 
 const TONE: Record<Tone, string> = {

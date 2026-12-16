@@ -31,7 +31,7 @@ class Own(Desks):
         for at in re.finditer("<<'JSON'\n", brief):
             self.assertTrue(brief[at.end():].startswith('{"desk": "release"'))
         self.assertIn('- Show the notes with desk.card.put {"desk": "release", "key", "body"}', brief)
-        self.assertIn("the desk's status details on the Desks page", brief)
+        self.assertIn("the desk's menu on the Desks page, under its status", brief)
         self.assertIn('''--params '{"desk": "release"}\'''', self.w.orch.events_cmd())
 
     def test_its_session_cap_is_three_until_its_page_changes_it(self):
@@ -47,7 +47,7 @@ class Own(Desks):
         self.assertEqual((self.page("release")["ctx"]["cap"], "1" in json.dumps(state()["sessionCap"])), (1, True))
         self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": "w1", "role": "work", "files": {}}
         self.assertIn("cap of 1", self.w.cap_reached())
-        self.assertIn("status details on the Desks page", self.w.cap_reached())
+        self.assertIn("menu on the Desks page", self.w.cap_reached())
         self.host.handle("cap.set", {"desk": "build", "n": 9, "origin": "dashboard"})  # a starter's is a setting
         self.assertNotEqual(self.host.workers["build"].session_cap()[0], 9)
 
