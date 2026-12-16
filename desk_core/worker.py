@@ -661,8 +661,8 @@ class Worker:
             made = {"key": key, "n": c["n"], "i": i, "kept": p["kept"], "forms": {}, "look": None, "failed": None}
             try:
                 data = folders.read(self.media_dir, p["kept"], media.READ_MAX)
-                if not p.get("kind"):  # a card from before the desk made previews
-                    made["look"] = media.look(data, p["kept"])
+                if not p.get("kind"):  # card.put had no time for it, or a card from before the desk made previews
+                    made["look"] = media.look(data, p["kept"], media.PLAY_TIME)
                 made["forms"] = media.convert(data, p["kept"], (made["look"] or p).get("at"))
             except media.Bad as e:
                 made["failed"], made["forms"] = str(e), e.forms
@@ -850,7 +850,7 @@ class Worker:
         status["disk"] = self.disk()
         focus = data.get("focus")
         m = self.media.get(focus)
-        payload = build(data, focus, ctx=ctx, limit=LIMIT - MARGIN - self.host.pieces.reserve(self.desk.id), extra=extra,
+        payload = build(data, focus, ctx=ctx, limit=LIMIT - MARGIN, spare=self.host.pieces.reserve(self.desk.id), extra=extra,
                         status=status, recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]})
         self.send_state("page", self.desk.id, payload)
         self.host.push_home()

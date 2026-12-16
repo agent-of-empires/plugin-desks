@@ -286,7 +286,8 @@ then makes the forms the page shows, kept beside the copy:
 
 Other limits: 4 files a card, 25 MB a file, 50 million pixels, 6 seconds a file while `card.put` waits,
 20 seconds for a picture and 60 for a video in one ffmpeg run after that, 200 MB of copies a desk (past
-that the oldest no open card shows go first; an item's go with it). A file that fails after the reply is a
+that the oldest no open card shows go first; an item's go with it). A file that takes longer than the 6 seconds is
+looked at again after the reply, for up to 60. A file that fails after the reply is a
 `media_failed` event. A file's type is read from its first bytes, and ffmpeg gets a copy in a folder of its own,
 the format by name and no protocol but `file`, so a playlist dressed up as a picture opens nothing. With no
 ffmpeg, macOS's `sips` makes the pictures; with neither, a picture goes as it is up to 1.5 MB, with no preview,
@@ -307,8 +308,10 @@ of one by its id and the host's sender puts one piece of it into the page entry,
 
 An id names only a form of a card the desk shows now; nothing the page sends is a path. A changed state is
 sent at once, with the piece that is up; a piece waits for its turn. Pages take turns, and a piece stays up until each
-page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, it is
-built again with 12 KB free until the pages have what they asked for. At most 8 pages wait at once and 2 files are in
+page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as
+small as the room, and the state is built again without the previews, which the page keeps, until the pages have what
+they asked for. Only with under 2 KB left do the rows' texts and the open item's older lines get shorter too. Pictures
+never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
 memory. A page keeps up to 48 MB of pictures for its visit.
 
 **Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:

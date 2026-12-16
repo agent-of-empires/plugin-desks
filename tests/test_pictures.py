@@ -3,6 +3,7 @@ card.put says of a file that can't be shown."""
 import base64
 import io
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -113,13 +114,22 @@ class PiecesTest(unittest.TestCase):
     def test_a_full_state_is_asked_for_room_and_gets_it_back(self):
         s = Sender({"f1": BIG}, {"v": 1, "items": ["x" * 62_000]})
         s.ask("a", "f1", 0)
-        self.assertIsNone(s.turn())
+        little = len(s.turn()["b"])  # not held up by it: a small piece goes at once
+        self.assertTrue(pieces.LEAST < little < pieces.SMALL, little)
         self.assertEqual((s.again, s.p.reserve("build"), s.p.reserve("review")), (["build"], pieces.RESERVE, 0))
+        s.entry = s.p.add("build", {"v": 1, "items": ["x" * 62_500]})  # a state that can make none: not asked again
+        self.assertEqual(s.again, ["build"])
         s.entry = s.p.add("build", {"v": 1, "items": ["x" * 50_000]})
-        self.assertGreater(len(s.entry["piece"]["b"]), pieces.SMALLEST)
+        self.assertGreater(len(s.entry["piece"]["b"]), pieces.SMALL)
         s.p.stop({"page": "a"})
         s.turn()
         self.assertEqual((s.again, s.p.reserve("build")), (["build"] * 2, 0))
+
+    def test_what_a_page_asks_of_a_card_comes_without_its_previews_when_they_have_no_room(self):
+        s = Sender({}, {"v": 1, "items": ["x" * 62_000]})
+        items = [{"name": "a.png", "src": "A" * 2700, "full": {"id": "f1"}}] * 2
+        s.p.say("a", "build", {"key": "w1", "n": 1, "items": items})
+        self.assertEqual(s.turn()["items"], [{"name": "a.png", "full": {"id": "f1"}}] * 2)
 
     def test_only_an_id_of_a_shown_file_is_answered(self):
         s = Sender({"f1": BIG})
@@ -254,6 +264,40 @@ class Warned(CardCase):
         (m,) = self.focus()["items"]
         self.assertEqual((m["why"], "wait" in m), ("no sharp picture could be made of it", False))
 
+    def test_one_that_took_too_long_to_read_is_looked_at_again_with_more_time(self):
+        (self.d / "a.png").write_bytes(png())
+        real, times = media.look, []
+
+        def look(data, name, limit=media.LOOK_TIME):
+            times.append(limit)
+            if len(times) < 2:
+                raise media.Slow(f"reading it took more than {limit} seconds")
+            return {**real(data, name), "w": 7}
+        with mock.patch.object(media, "look", look):
+            out = self.put("a.png")
+        self.assertEqual(times, [media.LOOK_TIME, media.PLAY_TIME])
+        self.assertIn("a.png: reading it took more than 6 seconds; the desk goes on with it", out["warnings"][0])
+        (m,) = self.focus()["items"]
+        self.assertEqual((m["w"], "full" in m, "why" in m, "wait" in m), (7, True, False, False))
+        self.assertFalse([e for e in self.read()["events"] if e["type"] == "media_failed"])
+
+    def test_a_probe_out_of_time_is_not_a_bad_file(self):
+        def run(argv, timeout):
+            time.sleep(timeout)  # killed at its timeout
+        with mock.patch.object(media, "run", run), mock.patch.object(media, "has_ffmpeg", lambda: True):
+            with self.assertRaises(media.Slow) as e:
+                media.look(png(), "a.png", 0.05)
+        self.assertEqual(str(e.exception), "reading it took more than 0.05 seconds")
+
+    def test_ffmpeg_is_asked_again_for_its_encoders_after_it_failed_to_name_them(self):
+        media._encoders.cache_clear()
+        self.addCleanup(media._encoders.cache_clear)
+        with mock.patch.object(media, "run", side_effect=[None, b" V..... libwebp  x\n"]) as run:
+            self.assertEqual(media.encoders(), set())
+            self.assertIn("libwebp", media.encoders())
+            self.assertIn("libwebp", media.encoders())
+        self.assertEqual(run.call_count, 2)
+
     def test_a_result_for_a_card_replaced_meanwhile_is_dropped(self):
         (self.d / "a.png").write_bytes(png())
         self.put("a.png")
@@ -287,8 +331,56 @@ class InThePayload(unittest.TestCase):
         self.assertEqual([("src" in m, "full" in m) for m in p["media"]["items"]], [(False, True)] * 4)
 
 
-@unittest.skipUnless(media.has_ffmpeg(), "no ffmpeg here")
+    def test_pictures_never_cost_a_row_however_full_the_desk(self):
+        full = 0
+        for rows in range(0, 420, 7):
+            data = self.data()
+            for i in range(rows):
+                data["items"][f"o{i}"] = {"key": f"o{i}", "title": "t" * 60, "state": "open", "updatedAt": "1", "note": "n" * (i % 3 * 90)}
+            data["items"]["w1"]["feed"] = [{"at": "1", "by": "orch", "text": "f" * 300}] * 9
+            keys = lambda p: [r["key"] for r in p["items"]]
+            alone = S.build(data, "w1")
+            for spare in (0, pieces.RESERVE):
+                p = S.build(data, "w1", media=self.MEDIA, spare=spare)
+                self.assertEqual((keys(p), p["omitted"]), (keys(alone), alone["omitted"]), rows)
+                self.assertEqual(p["focus"]["card"], alone["focus"]["card"])
+                self.assertLessEqual(S.compact(p), S.LIMIT - S.MARGIN)
+                self.assertEqual([m["full"]["id"] for m in p["media"]["items"]], ["a" * 16] * 4)
+            full += bool(alone["omitted"])
+            s = Sender({"f1": BIG}, p)  # and they come, in small pieces when the desk is full
+            s.ask("a", "f1", 0)
+            self.assertGreater(len(s.turn()["b"]), 1000, rows)
+        self.assertGreater(full, 10)
+
+    def test_room_for_a_piece_comes_from_the_previews_first_and_the_lines_stay(self):
+        data = self.data()
+        data["items"]["w1"]["feed"] = [{"at": "1", "by": "orch", "text": "f" * 3000}] * 15
+        p = S.build(data, "w1", media=self.MEDIA, spare=pieces.RESERVE)
+        self.assertEqual((len(p["focus"]["feed"]), ["src" in m for m in p["media"]["items"]]), (15, [False] * 4))
+
+
+# the tests' runners set it, so that a runner that lost its ffmpeg fails instead of skipping these
+@unittest.skipUnless(media.has_ffmpeg() or os.environ.get("NEEDS_FFMPEG"), "no ffmpeg here")
 class WithFfmpeg(CardCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        if not media.has_ffmpeg():
+            raise AssertionError("NEEDS_FFMPEG is set, and ffmpeg or ffprobe is not on the PATH")
+
+    def test_a_phone_s_photo_and_recording_have_the_size_they_show_at(self):
+        # EXIF: a big-endian TIFF with one entry, Orientation 6 (turn right to show)
+        exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x400", "-frames:v", "1",
+                        str(self.d / "flat.jpg")], check=True, stdin=subprocess.DEVNULL)
+        raw = (self.d / "flat.jpg").read_bytes()
+        (self.d / "photo.jpg").write_bytes(raw[:2] + b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif + raw[2:])
+        self.clip("flat.mp4", 1, "-pix_fmt", "yuv420p")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-display_rotation", "90", "-i", str(self.d / "flat.mp4"), "-c", "copy",
+                        str(self.d / "turned.mp4")], check=True, stdin=subprocess.DEVNULL)
+        self.put("flat.jpg", "photo.jpg", "flat.mp4", "turned.mp4")
+        self.assertEqual([(m["w"], m["h"]) for m in self.focus()["items"]], [(640, 400), (400, 640)] * 2)
+
     def clip(self, name, secs, *more):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size=640x400:rate=10:duration={secs}",
                         *more, str(self.d / name)], check=True, stdin=subprocess.DEVNULL)

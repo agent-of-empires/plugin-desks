@@ -10,27 +10,22 @@ Every open page reads the same entry. Each has its own want, they take turns, an
 page waiting for it has asked on, at most HOLD seconds: then it counts as gone, until it asks again.
 
 State goes first: it is sent the moment it changes, with the piece that is up added to it, and a piece
-only takes the room the state leaves."""
+only takes the room the state leaves: on a full desk the pieces are small and the pictures slow."""
 import base64
-import json
 import re
 import threading
 import time
 
-from .state import LIMIT
+from .state import LIMIT, bare, compact as size
 
 HOLD = 1.0  # seconds a piece waits for the pages it is for
 PAGES_MAX = 8  # pages asking at once
-SMALLEST = 6 * 1024  # bytes of a file in a piece; with less room than that, the state has to make some
-RESERVE = 12 * 1024  # of the entry, which the state then leaves free
+SMALL = 6 * 1024  # bytes of a file in a piece; with less room than that, the state is asked for some
+LEAST = 512  # with less than that a piece waits
+RESERVE = 12 * 1024  # of the entry, which the state then leaves free when it can (state.make_room)
 MARGIN = 512  # for the host's own count of the entry
 KEPT = 2  # files held in memory, each at most media.PLAY_MAX
 ID = re.compile(r"[a-z0-9]{1,32}")
-
-
-def size(payload):
-    """The entry's bytes as the host counts them: compact JSON in UTF-8."""
-    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 def number(v):
@@ -49,7 +44,7 @@ class Pieces:
         self.up = None  # the piece in the entry: {desk, entry, since, id, at, end} or {.., say}
         self.sent = {}  # entry -> its last payload, with no piece
         self.files = {}  # (desk, id) -> bytes
-        self.tight = set()  # desks whose state was asked to leave RESERVE free
+        self.tight = set()  # desks whose state was asked for RESERVE
 
     # what a page asks, on the thread that reads the host ---------------------------------------
     def want(self, params):
@@ -76,7 +71,7 @@ class Pieces:
         self.wake()
 
     def reserve(self, desk):
-        """Bytes of the entry the desk's state leaves free: only while a page waits for a piece that had no room."""
+        """Bytes of the entry the desk's state should leave free: only while a page waits for a piece that had little."""
         with self.lock:
             return RESERVE if desk in self.tight else 0
 
@@ -134,18 +129,26 @@ class Pieces:
         lean = {k: v for k, v in payload.items() if k != "details"}
         left = LIMIT - MARGIN - size(lean)
         if "say" in u:
-            return {**lean, "piece": u["say"]} if size(u["say"]) + 10 <= left else payload
+            for what in (u["say"], bare(u["say"])):
+                if size(what) + 10 <= left:
+                    return {**lean, "piece": what}
+            self.crowded(u["desk"])
+            return payload
         data = self.bytes_of(u["desk"], u["id"])
         if data is None or u["at"] >= len(data):
             return {**lean, "piece": {"id": u["id"], "gone": True}}
         n = min((left - 150) // 4 * 3, len(data) - u["at"])
-        if n < min(SMALLEST, len(data) - u["at"]):
-            if not u.get("asked"):
-                u["asked"] = True
-                self.tight.add(u["desk"])
-                self.again(u["desk"])
+        if n < min(SMALL, len(data) - u["at"]):
+            self.crowded(u["desk"])
+        if n < min(LEAST, len(data) - u["at"]):
             return payload
         with self.lock:
             u["end"] = u["at"] + n
         return {**lean, "piece": {"id": u["id"], "at": u["at"], "size": len(data),
                                   "b": base64.b64encode(data[u["at"]:u["end"]]).decode()}}
+
+    def crowded(self, desk):
+        """Have the desk's state built again with what room it can make, once until the pages have their pictures."""
+        if desk not in self.tight:
+            self.tight.add(desk)
+            self.again(desk)

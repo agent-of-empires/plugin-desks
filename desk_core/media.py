@@ -36,7 +36,7 @@ PLAY_MAX = 1536 * 1024  # a moving picture, or a file sent as it is
 AS_IS = 200 * 1024  # a picture this small is sent as it is
 SECONDS_MAX = 30  # of a video; the rest is cut off
 LOOK_TIME = 6  # seconds for one file while card.put waits; four go side by side
-STILL_TIME, PLAY_TIME = 20, 60  # seconds for one ffmpeg run after that
+STILL_TIME, PLAY_TIME = 20, 60  # seconds for one ffmpeg run after that, and PLAY_TIME for a look that was too slow
 
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 VIDEOS = (".mp4", ".mov", ".webm", ".m4v")
@@ -46,7 +46,6 @@ SMALL = ((200, 35), (200, 15), (160, 10), (120, 5), (80, 5))  # (longest side, W
 FULL = ((1920, 8000, 75), (1920, 8000, 55), (1440, 6000, 55), (1080, 4500, 45), (720, 3000, 40))
 NO_FFMPEG = "the desk has no ffmpeg, which makes the moving picture"
 UNREADABLE = "the file could not be read as a picture or a video"
-SLOW = f"reading it took more than {LOOK_TIME} seconds"
 
 
 class Bad(Exception):
@@ -55,6 +54,10 @@ class Bad(Exception):
     def __init__(self, why, forms=None):
         super().__init__(why)
         self.forms = forms or {}
+
+
+class Slow(Bad):
+    """Nothing known against the file: the machine was too busy to say in time."""
 
 
 def mb(n):
@@ -78,9 +81,19 @@ def has_ffmpeg():
 
 
 @functools.lru_cache(maxsize=1)
+def _encoders():
+    out = run(["ffmpeg", "-hide_banner", "-encoders"], 10)
+    if out is None:
+        raise OSError("ffmpeg did not name its encoders")  # not kept: asked again for the next file
+    return set(out.decode(errors="replace").split())
+
+
 def encoders():
     """The names of ffmpeg's encoders: which of WebP and AVIF it can write depends on its build."""
-    return set((run(["ffmpeg", "-hide_banner", "-encoders"], 10) or b"").decode(errors="replace").split())
+    try:
+        return _encoders()
+    except OSError:
+        return set()
 
 
 def sniff(data):
@@ -199,19 +212,20 @@ def alone(data, name):
         yield d, src
 
 
-def look(data, name):
+def look(data, name, limit=LOOK_TIME):
     """What card.put has to know of a file while it waits: {kind, small: (extension, bytes), w, h, at, note}. Making the
-    preview decodes the file, so one that can't be shown is known now. Bad says why it can't."""
+    preview decodes the file, so one that can't be shown is known now. Bad says why it can't, Slow that it took more
+    than `limit` seconds."""
     got = sniff(data)
     if not got:
         raise Bad(UNREADABLE)
     kind, fmt = got
-    until = time.monotonic() + LOOK_TIME
+    until = time.monotonic() + limit
 
     def left():
         n = until - time.monotonic()
         if n <= 0:
-            raise Bad(SLOW)
+            raise Slow(f"reading it took more than {limit} seconds")
         return n
     with alone(data, name) as (d, src):
         if not has_ffmpeg():
@@ -221,12 +235,17 @@ def look(data, name):
             if shutil.which("sips"):
                 small = next(filter(None, (sips(src, d, s, q, PREVIEW_MAX, left()) for s, q in SMALL)), None)
                 if not small:
+                    left()
                     raise Bad(UNREADABLE)
             elif len(data) > PLAY_MAX:
                 raise Bad(f"{mb(len(data))} is too large to show as it is (at most {mb(PLAY_MAX)}), and the desk has no "
                           "ffmpeg to make it smaller")
             return {"kind": kind, **({"small": small} if small else {})}
-        w, h, secs = probe(fmt, src, left())
+        try:
+            w, h, secs = probe(fmt, src, left())
+        except Bad:
+            left()  # it ran out of time, which says nothing of the file
+            raise
         out = {"kind": kind, "w": w, "h": h}
         if kind == "video":
             secs = secs or seconds(fmt, src, left())
@@ -236,9 +255,20 @@ def look(data, name):
         for side, q in SMALL:
             small = frame(fmt, src, d, side, side, q, PREVIEW_MAX, left(), out.get("at"))
             if small:
+                if turned(small, d, w, h, left()):
+                    out.update(w=h, h=w)
                 return {**out, "small": small}
         left()
     raise Bad(UNREADABLE)
+
+
+def turned(small, d, w, h, timeout):
+    """Whether the file holds its picture on its side, as a phone does, with a note to turn it: ffmpeg does, and so do
+    browsers, but ffprobe gives the size it is kept in."""
+    if w == h:
+        return False
+    sw, sh, _ = probe({"webp": "webp_pipe", "jpg": "jpeg_pipe"}[small[0]], os.path.join(d, f"out.{small[0]}"), timeout)
+    return sw != sh and (sw > sh) != (w > h)
 
 
 def convert(data, name, at=None):
@@ -282,6 +312,8 @@ def prepare(folder, picks):
             return {"why": f"over {mb(READ_MAX)}, the most the desk takes"}, f"can't be shown: over {mb(READ_MAX)}"
         except OSError:
             return {"why": UNREADABLE}, f"can't be shown: {UNREADABLE}"
+        except Slow as e:  # looked at again beside the jobs, with more time (worker.make_media)
+            return {}, f"{e}; the desk goes on with it, and a media_failed event says so if it can't be shown"
         except Bad as e:
             return {"why": str(e)}, f"can't be shown: {e}"
         return got, (f"{got['note'][0].lower()}{got['note'][1:]} Cut the recording to what matters, or say in the body "
