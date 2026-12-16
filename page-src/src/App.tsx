@@ -14,6 +14,7 @@ import { Manage } from "./components/Manage";
 import { Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
 import { Button, Msg, Note } from "./components/ui";
+import { LinksCtx } from "./links";
 import { ALL, arr, deskRow, deskTitle, HOME, MANAGE, placeIn, queueOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
@@ -188,30 +189,32 @@ export default function App({ store }: { store: DeskStore }) {
   const title = desk === ALL ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
-      <h1 className="sr-only">{title}</h1>
-      {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
-      <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
-        {!desk ? (
-          <Note className="p-3">Loading…</Note>
-        ) : desk === ALL ? (
-          <Overview d={d} />
-        ) : desk === MANAGE ? (
-          <Manage d={d} className={PHONE_SHEET} />
-        ) : s.off ? (
-          <DeskOff d={d} className={PHONE_SHEET} />
-        ) : page === "instructions" ? (
-          <InstructionsView d={d} className={PHONE_SHEET} />
-        ) : (
-          <>
-            <ListColumn d={d} cardOpen={card} />
-            {/* a box not on the screen can't be scrolled to where it was left */}
-            {(card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
-          </>
-        )}
+    <LinksCtx value={s.links ? store.openUrl : null}>
+      <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
+        <h1 className="sr-only">{title}</h1>
+        {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
+        <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+        <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
+          {!desk ? (
+            <Note className="p-3">Loading…</Note>
+          ) : desk === ALL ? (
+            <Overview d={d} />
+          ) : desk === MANAGE ? (
+            <Manage d={d} className={PHONE_SHEET} />
+          ) : s.off ? (
+            <DeskOff d={d} className={PHONE_SHEET} />
+          ) : page === "instructions" ? (
+            <InstructionsView d={d} className={PHONE_SHEET} />
+          ) : (
+            <>
+              <ListColumn d={d} cardOpen={card} />
+              {/* a box not on the screen can't be scrolled to where it was left */}
+              {(card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
+            </>
+          )}
+        </div>
+        <Sent d={d} />
       </div>
-      <Sent d={d} />
-    </div>
+    </LinksCtx>
   );
 }

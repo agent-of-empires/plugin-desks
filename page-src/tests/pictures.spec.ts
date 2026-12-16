@@ -42,7 +42,7 @@ for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
     const before = await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)));
     await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/pictures-${name}-previews.png` });
-    await expect(sharp(frame)).toHaveCount(4);
+    await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 }); // 60 ms a piece, and more on a busy machine
     expect(await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)))).toEqual(before);
     expect(await imgs.first().evaluate((e: HTMLImageElement) => [e.naturalWidth, e.src.slice(0, 5)])).toEqual([1440, "blob:"]);
     await page.screenshot({ path: `${SHOTS}/pictures-${name}.png` });
@@ -204,10 +204,10 @@ test("one kept on its side shows with its own proportions", async ({ page }) => 
 test("a zoomed picture stays as it is when the line under it goes", async ({ page }) => {
   const long = "A caption that goes on. ".repeat(4); // a line more beside the status than alone
   const media = { ...PICTURES, items: [{ ...PICTURES.items[0], caption: long }, ...PICTURES.items.slice(1)] };
-  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 60 });
+  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 150 });
   await main.getByRole("button", { name: /^A caption that goes on/ }).click();
   const status = viewer(frame).locator("[data-media-status]");
-  await expect(status).toContainText("Loading");
+  await expect(status).toHaveText(/^Loading \d\d%$/); // beside "0%" the caption can still fit one line less
   const stage = viewer(frame).locator("[data-media-stage]");
   const before = (await stage.boundingBox())!.height;
   await viewer(frame).getByRole("button", { name: "Zoom in" }).click();

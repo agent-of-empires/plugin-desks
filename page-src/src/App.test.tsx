@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
@@ -206,20 +206,6 @@ describe("the desk", () => {
     expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "instructions", version: 2 });
     await t.user.click(ins.getByRole("button", { name: "Back to the cards" }));
     expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
-  });
-
-  it("a change to the instructions: the notice opens it, and is not offered read-only", async () => {
-    const change = { rulesChange: { id: 3, at: "2026-12-10T13:00:00Z", why: "Three sessions, as asked", n: 2 } };
-    const t = await setup({ ...deskPayload(), ...change });
-    const w = within(screen.getByRole("region", { name: "Warnings" }));
-    expect(w.getByText(/^Desk instructions changed 2 times, last /)).toBeTruthy();
-    expect(w.getByText(/Saved by a desk command; the desk cannot tell which agent ran it/)).toBeTruthy();
-    await t.user.click(w.getByRole("button", { name: "See the change" }));
-    expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "instructions", version: 3 });
-    expect(within(screen.getByRole("main", { name: "Instructions" })).getByRole("complementary", { name: "History" })).toBeTruthy();
-    cleanup();
-    await setup({ ...deskPayload(), ...change }, { readOnly: true });
-    expect(screen.queryByRole("button", { name: "See the change" })).toBeNull();
   });
 
   it("Pause sends desk.pause; folds send folds.set", async () => {

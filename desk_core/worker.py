@@ -563,12 +563,7 @@ class Worker:
         self.cfg["desk_instructions"] = text
         if not old.strip():
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
-        seen = data["rulesSeen"]
-        if seen is None:
-            seen = max((v["id"] for v in data["rulesHistory"]), default=0)
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
-        # a restore is the maintainer's own, and the first text is the one they set the desk up with
-        data["rulesSeen"] = v["id"] if by != "orchestrator" or not old.strip() else seen
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
         if by != "orchestrator":
             self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
@@ -616,8 +611,6 @@ class Worker:
             v = rules.find(self.store.data["rulesHistory"], params.get("version"))
             self.store.data["focusVersion"] = v["id"] if v else None
             self.store.data["focusBefore"] = params.get("before") is True
-            if v and params.get("origin") == "dashboard":
-                self.store.data["rulesSeen"] = max(self.store.data["rulesSeen"] or 0, v["id"])
         if key is None or key in self.store.items or key == "instructions":
             self.store.data["focus"] = key
             self.store.data["aside"] = key in self.store.items and params.get("aside") is True
@@ -673,6 +666,8 @@ class Worker:
         if look:
             p.update({k: look[k] for k in ("kind", "w", "h", "at", "note") if look.get(k)})
             forms = {**forms, **({"small": look["small"]} if look.get("small") else {})}
+            if look.get("note"):  # card.put answered before it was known
+                self.event({"type": "media_shortened", "key": key, "card": n, "file": p["file"], "why": media.shortened(look["note"])})
         try:
             for form, (ext, data) in forms.items():
                 if not media.put(self.media_dir, f"{kept}.{form}.{ext}", data, self.media_shown()):
@@ -826,9 +821,6 @@ class Worker:
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
-        new = rules.unseen(data["rulesHistory"], data["rulesSeen"])
-        if new:
-            extra["rulesChange"] = new
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),

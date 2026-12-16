@@ -1,6 +1,6 @@
 // The desk as an external store: bridge pushes, polling, the focus action and answers all go
 // through dispatch, so side effects follow state changes without React effects.
-import { errText, type Bridge } from "./bridge";
+import { errText, type Bridge, type BridgeError } from "./bridge";
 import {
   answerParams,
   arr,
@@ -54,6 +54,8 @@ export interface DeskStore {
   /** open a session: in the split pane when Split view is on, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
+  /** open a web address in a new tab, from the click itself; false when the dashboard refused */
+  openUrl(url: string): Promise<boolean>;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
@@ -61,8 +63,6 @@ export interface DeskStore {
   setLayout(l: { width?: number | null; collapsed?: boolean }, later?: number): void;
   /** History: show this version's diff (null: none); `before`: and the text it replaced */
   showVersion(id: number | null, before?: boolean): void;
-  /** the changed-instructions notice: the Instructions view with that version open in History */
-  seeChange(id: number): void;
   restoreInstructions(id: number): Promise<void>;
   /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
   setPaused(paused: boolean): Promise<void>;
@@ -347,6 +347,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         () => {
           if (stopped) return;
           dispatch({ type: "connected" });
+          // no address: a dashboard that has openUrl refuses the params, an older one the method
+          bridge.call("openUrl", {}).catch((e: BridgeError) => {
+            if (e?.code === "invalid_params") dispatch({ type: "links" });
+          });
           poll();
           timer = setInterval(() => poll(), pollMs);
         },
@@ -462,12 +466,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       follow(key, () => !state.busy[key], 15_000);
     },
     showVersion,
-    seeChange(id) {
-      dispatch({ type: "toggle", key: "rules:history", open: true });
-      if (state.page === "instructions") return showVersion(id);
-      version = id;
-      dispatch({ type: "page", page: "instructions" });
-    },
     async restoreInstructions(id) {
       before = false;
       const key = INSTRUCTIONS;
@@ -500,5 +498,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       else save();
     },
     openSession,
+    // { opened: false }: the browser blocked the tab, and the dashboard shows a toast to click instead
+    openUrl: (url) =>
+      bridge.call("openUrl", { url }).then(
+        () => true,
+        () => false,
+      ),
   };
 }

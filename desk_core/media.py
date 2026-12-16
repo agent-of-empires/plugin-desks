@@ -241,11 +241,14 @@ def look(data, name, limit=LOOK_TIME):
                 raise Bad(f"{mb(len(data))} is too large to show as it is (at most {mb(PLAY_MAX)}), and the desk has no "
                           "ffmpeg to make it smaller")
             return {"kind": kind, **({"small": small} if small else {})}
-        try:
-            w, h, secs = probe(fmt, src, left())
-        except Bad:
-            left()  # it ran out of time, which says nothing of the file
-            raise
+
+        def measured(fmt, path):
+            try:
+                return probe(fmt, path, left())
+            except Bad:
+                left()  # it ran out of time, which says nothing of the file
+                raise
+        w, h, secs = measured(fmt, src)
         out = {"kind": kind, "w": w, "h": h}
         if kind == "video":
             secs = secs or seconds(fmt, src, left())
@@ -255,20 +258,15 @@ def look(data, name, limit=LOOK_TIME):
         for side, q in SMALL:
             small = frame(fmt, src, d, side, side, q, PREVIEW_MAX, left(), out.get("at"))
             if small:
-                if turned(small, d, w, h, left()):
-                    out.update(w=h, h=w)
+                # a phone keeps a picture on its side, with a note to turn it: ffmpeg does, and so do browsers, but
+                # ffprobe gives the size it is kept in
+                if w != h:
+                    sw, sh, _ = measured({"webp": "webp_pipe", "jpg": "jpeg_pipe"}[small[0]], os.path.join(d, f"out.{small[0]}"))
+                    if sw != sh and (sw > sh) != (w > h):
+                        out.update(w=h, h=w)
                 return {**out, "small": small}
         left()
     raise Bad(UNREADABLE)
-
-
-def turned(small, d, w, h, timeout):
-    """Whether the file holds its picture on its side, as a phone does, with a note to turn it: ffmpeg does, and so do
-    browsers, but ffprobe gives the size it is kept in."""
-    if w == h:
-        return False
-    sw, sh, _ = probe({"webp": "webp_pipe", "jpg": "jpeg_pipe"}[small[0]], os.path.join(d, f"out.{small[0]}"), timeout)
-    return sw != sh and (sw > sh) != (w > h)
 
 
 def convert(data, name, at=None):
@@ -299,6 +297,11 @@ def convert(data, name, at=None):
 
 # a card's pick ----------------------------------------------------------------------------------
 
+def shortened(note):
+    """What the orchestrator hears of a recording that is cut off."""
+    return f"{note[0].lower()}{note[1:]} Cut the recording to what matters, or say in the body what the rest shows"
+
+
 def prepare(folder, picks):
     """look() at each picked file, side by side: card.put waits for it. Returns (what each showed, None for one that is
     no picture or video; what the orchestrator has to hear about each)."""
@@ -313,11 +316,10 @@ def prepare(folder, picks):
         except OSError:
             return {"why": UNREADABLE}, f"can't be shown: {UNREADABLE}"
         except Slow as e:  # looked at again beside the jobs, with more time (worker.make_media)
-            return {}, f"{e}; the desk goes on with it, and a media_failed event says so if it can't be shown"
+            return {}, f"{e}; the desk goes on with it, and an event says so if it can't be shown or is shortened"
         except Bad as e:
             return {"why": str(e)}, f"can't be shown: {e}"
-        return got, (f"{got['note'][0].lower()}{got['note'][1:]} Cut the recording to what matters, or say in the body "
-                     "what the rest shows") if got.get("note") else None
+        return got, shortened(got["note"]) if got.get("note") else None
     with ThreadPoolExecutor(max_workers=4) as pool:
         got = list(pool.map(one, picks))
     return [g for g, _ in got], [f"media: {p['file']}: {w}" for p, (_, w) in zip(picks, got) if w]

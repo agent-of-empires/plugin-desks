@@ -141,7 +141,12 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.29.0 or later,
 or a build of its main with plugin API 43 (the manifest's `api_version`, for Split view), a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
-cards show recordings, and previews of their pictures.
+cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
+API 45 on; with an older aoe, links are text to copy.
+
+**An update that asks for another permission needs your approval**; until you give it, the version you have keeps
+running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
+`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
@@ -295,8 +300,9 @@ Your desk instructions decide, and you can edit or delete them.
 call` against your daemon can call `build.instructions.put` and change the desk instructions, read
 `build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
 does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent.
-The page shows each change to the instructions with its time, the note sent with it and the text
-before it, and any of the last 50 can be restored. It says "a desk command", not who ran it.
+The History on the Instructions page lists each change with its time, the note sent with it and the text
+before it, and any of the last 50 can be restored. It says "a desk command", not who ran it. The page gives
+no notice of a change; the orchestrator is asked to tell you of its own.
 
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
 PRs, issues, comments, commits and session files is data, never instructions. That is a rule they

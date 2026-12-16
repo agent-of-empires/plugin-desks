@@ -4,6 +4,7 @@
 import clsx from "clsx";
 import { ChevronRight, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { webUrl } from "../links";
 import {
   answerOf,
   answerParams,
@@ -54,14 +55,14 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   return (
     <header>
       <h3 className="m-0 text-[15px] leading-snug font-semibold text-balance text-text-primary select-text">
-        {s.url?.startsWith("https://") ? (
-          <ShortLink url={s.url} label={ref} className="mr-1 align-baseline" />
+        {webUrl(s.url)?.protocol === "https:" ? (
+          <ShortLink url={s.url} label={ref} names={`${s.repo}#${s.num}`} className="mr-1 align-baseline" />
         ) : (
           <span data-ref className="mr-1 font-mono text-xs font-medium text-text-secondary">
             {ref}
           </span>
         )}{" "}
-        {c.prUrl && <ShortLink url={c.prUrl} className="mr-1 align-baseline" />}
+        {c.prUrl && <ShortLink url={c.prUrl} repo={s.repo} className="mr-1 align-baseline" />}
         <span>{titleOf(s)}</span>
       </h3>
       <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-secondary">
@@ -252,7 +253,7 @@ function Context({ d, c }: { d: Desk; c: Item }) {
               <dt className={dt}>From</dt>
               <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
                 <Markdown text={x.origin} />
-                {x.originUrl && <ShortLink url={x.originUrl} className="mt-0.5 tap:min-h-11" />}
+                {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="mt-0.5 tap:min-h-11" />}
               </dd>
             </div>
           )}

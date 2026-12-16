@@ -344,7 +344,6 @@ function onRequest({ data: m }) {
           if (k === "instructions") {
             H.rulesVersion = m.params.params.version ?? null;
             H.rulesBefore = !!m.params.params.before;
-            if (p.rulesChange && H.rulesVersion >= p.rulesChange.id) delete p.rulesChange;
             syncRules();
             p.instructions = H.instructions;
           } else delete p.instructions;
@@ -432,6 +431,15 @@ function onRequest({ data: m }) {
         return reply(m.id, null, { code: "invalid_params", message: `No session ${m.params.id} in this profile.` });
       if (H.split.on && !m.params.newTab) select(m.params.id);
       return reply(m.id, null);
+    case "openUrl": {
+      // the dashboard's own checks, in its order; H.noOpenUrl plays an aoe before plugin API 45
+      const { url } = m.params || {};
+      if (H.noOpenUrl) return reply(m.id, null, { code: "unknown_method", message: m.method });
+      if (!/^https?:\/\//.test(url || "") || new URL(url).origin === location.origin)
+        return reply(m.id, null, { code: "invalid_params", message: "Invalid params for openUrl." });
+      window.__actions.push({ openUrl: url, active: navigator.userActivation.isActive });
+      return reply(m.id, { opened: true });
+    }
     default:
       return reply(m.id, null, { code: "unknown_method", message: m.method });
   }

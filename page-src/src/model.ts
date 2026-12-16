@@ -418,6 +418,8 @@ export interface DeskState {
   ctx: import("./types").Context;
   err: string;
   connected: boolean;
+  /** the dashboard opens a web address for the page (openUrl, aoe's plugin API 45) */
+  links: boolean;
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
@@ -466,6 +468,7 @@ export const initialState: DeskState = {
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
   connected: false,
+  links: false,
   lastRev: -1,
   busy: {},
   msgs: {},
@@ -512,6 +515,7 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
+  | { type: "links" }
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
   | { type: "link"; link: string | null }
@@ -655,6 +659,8 @@ function show(s: DeskState, body: unknown, now: number): DeskState {
 
 function step(s: DeskState, a: Action): DeskState {
   switch (a.type) {
+    case "links":
+      return { ...s, links: true };
     case "connected":
       return { ...s, connected: true };
     case "context": {
