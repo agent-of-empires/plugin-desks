@@ -3,44 +3,45 @@ action queues, the state lock, the page sender and the GitHub client, shared by 
 desk that is on. The host limits are shared too: one GitHub quota and one disk floor, whichever
 desk asks.
 
-Which desks are on: one bool setting per desk ("Build desk on", key desk_build), on unless set
-off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse, and
-its page says how to turn it on."""
+Which desks are on: each desk's definition.json says (definition.py), and the desk's page turns it
+on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
+and its page turns it on. One whose definition can't be read is held the same way, and its page
+says why."""
 import contextlib
 import json
 import os
 import queue
 import sys
 import threading
+import time
 from pathlib import Path
 
-from . import slots
+from . import definition, slots
 from .config import PLUGIN_ID, aoe_app_dir
 from .gh import Gh
 from .rpc import NAME, HostError, Transport, log
 from .store import data_dir
-from .worker import PAGE_ACTIONS, StateLock, Worker
+from .worker import PAGE_ACTIONS, StateLock, Worker, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
 
 
 def setting_key(desk):
-    """The bool setting that turns a desk on or off: desk_build."""
+    """The plugin setting that turned a desk on or off before its definition did: desk_build."""
     return f"desk_{desk.id}"
 
 
-def setting_label(desk):
-    return f"{desk.title} on"
+def off_body(desk, held=None, msg=None):
+    """A desk's page entry while it has no Worker: off, or held back ("why"), with the last refusal of a click."""
+    return {"v": 1, "off": True, "title": desk.title, "turnOn": not held or held[1],
+            **({"why": held[0]} if held else {}), **(msg or {})}
 
 
-def off_body(desk):
-    """A desk's page entry while it is off: the page shows one line naming the setting."""
-    return {"v": 1, "off": True, "title": desk.title, "setting": setting_label(desk)}
-
-
-def off_reason(desk):
-    return f"The {desk.title} is off: nothing done. Turn it on in the plugin's settings ({setting_label(desk)})."
+def off_reason(desk, held=None):
+    if held:
+        return f"The {desk.title} has not started: nothing done. {held[0]}"
+    return f"The {desk.title} is off: nothing done. The maintainer turns it on on its page."
 
 
 @contextlib.contextmanager
@@ -57,8 +58,9 @@ def as_desk(did):
 class Host:
     def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
-        self.registry = dict(registry)  # desk id -> Desk, in the page's order
-        self.by_prefix = {d.prefix: d for d in self.registry.values()}
+        self.templates = dict(registry)  # desk id -> the Desk its module declares, in the page's order
+        self.registry = dict(registry)  # desk id -> the Desk its definition gives
+        self.by_prefix = {d.prefix: did for did, d in self.registry.items()}
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
         self.lock = StateLock()
@@ -73,27 +75,84 @@ class Host:
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
-        self.enabled = {did: True for did in self.registry}  # each desk's setting; on by default
+        self.enabled = {}  # desk id -> on or off, as its definition says
+        self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
+        self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
         self.slot_sent = {}
         self.off_counts = {}  # desk id -> (mtime, sessions holding disk) for desks that are off
 
     # which desks are on --------------------------------------------------------------------
-    def read_settings(self):
-        """Each desk's on setting. Unset is on (the manifest's default); a read that fails keeps
-        what was read before."""
-        for did, desk in self.registry.items():
-            key = setting_key(desk)
+    def read_definitions(self, dids):
+        """What each desk is and whether it is on. One that can't be known is held back, and read again at
+        every tick."""
+        for did in dids:
             try:
-                v = (self.call("config.get", {"key": key}) or {}).get("value")
+                desk, saved = definition.load(self.root, did, self.templates) or self.adopt(did)
+            except definition.Bad as e:
+                self.hold(did, f"{definition.path(self.root, did)} can't be used: {e}. The file is left as it is, and the "
+                               "desk's data is kept. Correct the file, or delete it and the plugin writes a new one; the desk "
+                               "then starts within a minute.", False)
             except HostError as e:
-                log(f"config.get {key}: {e}")
-                continue
-            self.enabled[did] = not (v is False or str(v).strip().lower() in OFF_WORDS)
+                self.hold(did, f"aoe did not say whether it was on in the plugin's settings ({e}). The desk asks again "
+                               "every minute.", True)
+            else:
+                self.registry[did], self.enabled[did] = desk, saved["enabled"]
+                self.held.pop(did, None)
+
+    def hold(self, did, why, can_turn_on):
+        if self.held.get(did) != (why, can_turn_on):
+            log(f"{did}: not started: {why}")
+        self.held[did] = (why, can_turn_on)
+        self.enabled.pop(did, None)
+
+    def adopt(self, did):
+        """The first definition of a starter: on unless the setting from before definitions says off. Nothing is
+        written until aoe has answered (a null value is a setting never saved)."""
+        answer = self.call("config.get", {"key": setting_key(self.templates[did])})
+        if not isinstance(answer, dict) or "value" not in answer:
+            raise HostError({"message": "no value in the answer", "code": "config.get"})
+        v = answer["value"]
+        saved = definition.starter(did, not (v is False or str(v).strip().lower() in OFF_WORDS))
+        try:
+            definition.save(self.root, did, saved)
+            log(f"{did}: definition.json written, {'on' if saved['enabled'] else 'off'}")
+        except OSError as e:  # the setting is still there at the next start
+            log(f"{did}: definition.json not written: {e}")
+        return self.templates[did], saved
+
+    def set_enabled(self, params):
+        """The page's Turn on or Turn off."""
+        did, on = params.get("desk"), params.get("enabled")
+        if did not in self.registry or not isinstance(on, bool):
+            log(f"desk.set: no desk {did!r}, or no enabled true or false")
+            return
+        why = None
+        if params.get("origin") != "dashboard":
+            why = not_signed_in(params, "Turn a desk on or off")
+        else:
+            try:
+                desk, saved = definition.load(self.root, did, self.templates) or (
+                    self.templates[did], definition.starter(did, on))
+                definition.save(self.root, did, {**saved, "enabled": on})
+            except (definition.Bad, OSError) as e:
+                why = f"Not turned {'on' if on else 'off'}: {definition.path(self.root, did)}: {e}."
+        self.refused.pop(did, None)
+        if why:
+            log(f"{did}: {why}")
+            if did in self.workers:
+                self.workers[did].msg("power", why)
+                self.workers[did].push()
+            else:
+                self.refused[did] = {"msg": why, "msgAt": time.time()}
+        else:
+            self.registry[did], self.enabled[did] = desk, on
+            self.held.pop(did, None)
+        self.apply()
 
     def wanted(self):
         if self.fixed:
             return list(self.workers)
-        return [did for did in self.registry if self.enabled.get(did, True)]
+        return [did for did in self.registry if self.enabled.get(did)]
 
     def apply(self):
         """Start a Worker for each desk turned on, drop the one of each desk turned off. A desk
@@ -104,9 +163,10 @@ class Host:
             if did not in want:
                 log(f"{did}: turned off")
                 del self.workers[did]
-        for did in self.registry:
-            if did not in want and self.slot_sent.get(("page", did)) != off_body(self.registry[did]):
-                self.send_state("page", did, off_body(self.registry[did]))
+        for did, desk in self.registry.items():
+            body = off_body(desk, self.held.get(did), self.refused.get(did))
+            if did not in want and self.slot_sent.get(("page", did)) != body:
+                self.send_state("page", did, body)
         for did in want:
             if did not in self.workers:
                 log(f"{did}: turned on")
@@ -167,14 +227,14 @@ class Host:
 
     def provider_call(self, method, params):
         name = method[len("provider."):]
-        desk = self.by_prefix.get(name.split(".", 1)[0])
+        desk = self.registry.get(self.by_prefix.get(name.split(".", 1)[0]))
         if not desk or name not in desk.commands():
             raise LookupError(name)
         if self.threaded and not self.started.wait(max(desk.commands()[name] / 1000 - 3, 1)):
             return {"ok": False, "error": "the desks are still starting; try again in a few seconds"}
         w = self.workers.get(desk.id)
         if not w:
-            return {"ok": False, "error": off_reason(desk)}
+            return {"ok": False, "error": off_reason(desk, self.held.get(desk.id))}
         with as_desk(desk.id):
             return w.provider_call(method, params)
 
@@ -250,6 +310,9 @@ class Host:
         if method == "__start__":
             self.start()
         elif method == "__tick__":
+            if self.held:
+                self.read_definitions(list(self.held))
+                self.apply()
             self.each(lambda w: w.tick(), "tick")
             self.push_home()
         elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__"):
@@ -257,14 +320,9 @@ class Host:
             if w:
                 with as_desk(w.desk.id):
                     w.handle(method, params)
-        elif method == "plugin.settings.changed":
-            keys = params.get("changed_keys")
-            ours = {setting_key(d) for d in self.registry.values()}
-            if not params.get("project_path") and (not keys or ours & set(keys)):
-                self.read_settings()
-                self.apply()
-            self.each(lambda w: w.handle(method, params), method)
-        elif method in ("session.status.changed", "session.lifecycle.changed"):
+        elif method == "desk.set":
+            self.set_enabled(params)
+        elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
         elif method in PAGE_ACTIONS or method in ("orch.retry", "orch.fresh"):
             self.page_action(method, params)
@@ -282,14 +340,14 @@ class Host:
                 w.handle(method, params)
             return
         desk = self.registry.get(did)
-        log(off_reason(desk) if desk else f"{method}: no desk {did!r}")
+        log(off_reason(desk, self.held.get(did)) if desk else f"{method}: no desk {did!r}")
 
     def start(self):
         if self.fixed:
             self.each(lambda w: w.start(), "start")
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        self.read_settings()
+        self.read_definitions(self.registry)
         self.apply()
 
     # the home pane -------------------------------------------------------------------------

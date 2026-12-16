@@ -114,7 +114,7 @@ def home(sections):
     that is on, in order: {desk, need, orch, paused, no_projects, setup}."""
     if not sections:
         return {"title": TITLE, "icon": ICON, "blocks": [
-            {"kind": "note", "text": "No desk is on: turn one on in the plugin's settings", "tone": QUIET}]}
+            {"kind": "note", "text": "No desk is on: open a desk's page to turn it on", "tone": QUIET}]}
     if len(sections) == 1:
         return home_one(sections[0])
     need = [(s["desk"], it) for s in sections if not s["setup"] for it in s["need"]]

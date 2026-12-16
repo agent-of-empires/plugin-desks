@@ -51,7 +51,7 @@ class Desk:
     roles: list
     rules: str  # the desk's part of the orchestrator brief ({P}: the call prefix)
     setup: str  # the interview's questions, then "---" and what the instructions hold
-    about: str = ""  # one line on what it does: its on setting's description
+    about: str = ""  # one line on what it does
     item_prefix: str = "w"  # an item key the core makes: "w12"
     convert: Optional[Callable] = None  # convert(store data): a store from before in today's shape, at load
 

@@ -24,10 +24,13 @@ or post anything only after your answer. You change those lines like any other.
 
 ## Desks
 
-**Which desks are on.** Each desk has a switch in the plugin's settings, **Build desk on** and
-**Review desk on**, both on by default. A desk that is off starts no orchestrator and no
-sessions, its commands refuse with the reason, its page says it is off and names the setting,
-and its data stays for when it is turned on again.
+**Which desks are on.** Both, until you turn one off: **Turn off** is in the desk status details at
+the top of its page, with a confirm step. A desk that is off starts no orchestrator and no
+sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
+session and data stay for when it is on again. The choice is kept in the desk's `definition.json`,
+next to its `desk.json`. An update from a version with the switches *Build desk on* and *Review
+desk on* in the plugin's settings takes their values over once. If a definition can't be read,
+that desk alone stops, and its page says what is wrong with which file.
 
 **The pages.** Each desk has its own page (*Build desk*, *Review desk*, a row in the desktop
 sidebar under New session and Search, and in the command palette) that opens straight on it.
@@ -122,8 +125,8 @@ Then register the projects the desks work in (any aoe project with a GitHub remo
 desk's page and click **Set up with the orchestrator**. It asks, one question at a time, which
 repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
 waits for your answer and what does not, and how posted text should read; then it proposes the
-desk instructions and saves them once you agree. A desk you do not want is turned off in the
-plugin's settings.
+desk instructions and saves them once you agree. A desk you do not want is turned off on its
+page.
 
 To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
 the manifest, `desks/`, `desk_core/`, the built page and the build script. The checkout
@@ -143,7 +146,7 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, and `aoe add` to create the orchestrator (a plugin can create only structured sessions); and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store, `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/desk.json` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
 the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

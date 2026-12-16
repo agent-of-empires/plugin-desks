@@ -1,6 +1,6 @@
-"""What a desk runs with. The only settings are which desks are on (host.py), each desk's session cap
-(cap_key) and the orchestrator sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions, which
-the orchestrator writes with them."""
+"""What a desk runs with. The only settings are each desk's session cap (cap_key) and the orchestrator
+sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions,
+which the orchestrator writes with them."""
 import os
 import re
 import shutil

@@ -1,20 +1,26 @@
-"""One plugin, several desks: which desks are on (one bool setting per desk, on by default), a
-desk that is off (no orchestrator, its commands refuse, its page says so), two desks side by
-side, the home pane's count across desks, the import of the Build desk's old data folder and
-the shared disk floor."""
+"""One plugin, several desks: which desks are on (each desk's definition, its page's Turn on and Turn
+off), the update from the on settings to definitions, a desk that is off (no orchestrator, its
+commands refuse, its page says so) or held back by a damaged definition, two desks side by side, the
+home pane's count across desks and the shared disk floor."""
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from desk_core import definition
 from desk_core import worker as W
 from desk_core.errors import CommandError
 from desk_core.host import Host
+from desk_core.rpc import HostError
 from desks.build import DESK
+from desks.review import DESK as REVIEW
 from tests.helpers import REPO, FakeGh
+
+FIX = Path(__file__).parent / "fixtures"
 
 # a second desk for the tests: the Build desk under another id and prefix
 NOTES = replace(DESK, id="notes", title="Notes desk", prefix="notes", icon="note", orch_title="Notes orchestrator",
@@ -28,13 +34,16 @@ class Desks(unittest.TestCase):
         self.root = Path(self.tmp.name) / "data"
         self.gh = FakeGh()
         self.host = Host({"build": DESK, "notes": NOTES}, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
-        self.settings = {}  # desk_<id> -> value; unset is on
+        self.settings = {}  # the plugin's settings, desk_<id> from before definitions among them
+        self.unread = None  # a HostError every config.get gets
         self.calls = []
         self.listed = []
 
         def call(m, p=None, **kw):
             self.calls.append((m, p))
             if m == "config.get":
+                if self.unread:
+                    raise self.unread
                 return {"value": self.settings.get(p["key"])}
             if m == "sessions.list":
                 return {"sessions": self.listed}
@@ -57,10 +66,19 @@ class Desks(unittest.TestCase):
     def home_pane(self):
         return [p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "home-pane"][-1]
 
+    def set(self, did, on, origin="dashboard"):
+        self.host.handle("desk.set", {"desk": did, "enabled": on, "origin": origin})
+
     def choose(self, *ids):
-        """The maintainer sets each desk's on switch in the plugin's settings."""
-        self.settings = {f"desk_{d}": d in ids for d in ("build", "notes")}
-        self.host.handle("plugin.settings.changed", {"revision": 2, "changed_keys": sorted(self.settings)})
+        """The maintainer turns each desk on or off on its page."""
+        for d in ("build", "notes"):
+            self.set(d, d in ids)
+
+    def definition(self, did):
+        return json.loads((self.root / did / "definition.json").read_text())
+
+    def asked(self, did):
+        return sum(m == "config.get" and p["key"] == f"desk_{did}" for m, p in self.calls)
 
     def put_card(self, did, title):
         w = self.host.workers[did]
@@ -77,7 +95,7 @@ class OnAndOff(Desks):
     def test_every_desk_is_on_by_default(self):
         self.host.start()
         self.assertEqual(self.on(), ["build", "notes"])
-        self.assertEqual([p["key"] for m, p in self.calls if m == "config.get"][:2], ["desk_build", "desk_notes"])
+        self.assertEqual(self.definition("notes"), {"version": 1, "starter": "notes", "enabled": True})
         self.assertTrue(self.host.provider_call("provider.build.state", {})["ok"])
         self.assertTrue(self.host.provider_call("provider.notes.state", {})["ok"])
         self.assertNotIn("off", self.page("build"))
@@ -86,10 +104,10 @@ class OnAndOff(Desks):
         self.settings = {"desk_build": False}
         self.host.start()
         self.assertEqual(self.on(), ["notes"])
-        self.assertEqual(self.page("build"), {"v": 1, "off": True, "title": "Build desk", "setting": "Build desk on"})
+        self.assertEqual(self.page("build"), {"v": 1, "off": True, "title": "Build desk", "turnOn": True})
         out = self.host.provider_call("provider.build.state", {})
-        self.assertEqual(out, {"ok": False, "error": "The Build desk is off: nothing done. Turn it on in the "
-                                                     "plugin's settings (Build desk on)."})
+        self.assertEqual(out, {"ok": False, "error": "The Build desk is off: nothing done. The maintainer "
+                                                     "turns it on on its page."})
         with self.assertRaises(LookupError):
             self.host.provider_call("provider.build.nope", {})
         # no orchestrator was made for it, and it reads nothing
@@ -104,7 +122,7 @@ class OnAndOff(Desks):
         self.host.start()
         self.assertEqual(self.on(), [])
         self.assertEqual(self.home_pane()["blocks"],
-                         [{"kind": "note", "text": "No desk is on: turn one on in the plugin's settings", "tone": "neutral"}])
+                         [{"kind": "note", "text": "No desk is on: open a desk's page to turn it on", "tone": "neutral"}])
         self.assertTrue(self.page("notes")["off"])
 
     def test_a_desk_turned_off_keeps_its_data_and_gets_no_message(self):
@@ -125,13 +143,173 @@ class OnAndOff(Desks):
         self.assertIn("at most 2 work sessions", self.host.workers["build"].instructions())
         self.assertNotIn("off", self.page("build"))
 
-    def test_only_our_keys_reread_the_desks(self):
+    def test_turning_off_leaves_the_orchestrator_session_and_the_store_alone(self):
+        self.listed = [{"id": "O1", "title": "Build orchestrator", "status": "Idle"}]
         self.host.start()
-        self.settings = {"desk_build": False}
-        self.host.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["orchestrator_model"]})
-        self.assertEqual(self.on(), ["build", "notes"])
-        self.host.handle("plugin.settings.changed", {"revision": 3, "changed_keys": ["desk_build"]})
+        self.host.workers["build"].store.data["orch"]["session"] = "O1"
+        self.host.workers["build"].save()
+        before = (self.root / "build" / "desk.json").read_bytes()
+        self.calls.clear()
+        self.spawned.clear()
+        self.set("build", False)
+        self.assertEqual((self.on(), self.definition("build")["enabled"]), (["notes"], False))
+        self.assertEqual((self.root / "build" / "desk.json").read_bytes(), before)
+        self.assertEqual((self.spawned, {m for m, _ in self.calls}), ([], {"ui.state.set"}))
+        self.set("build", True)
+        self.assertEqual(self.host.workers["build"].store.data["orch"]["session"], "O1")
+
+    def test_only_a_signed_in_click_turns_a_desk_on_or_off(self):
+        self.host.start()
+        self.set("build", False, origin="token")
+        self.assertEqual((self.on(), self.definition("build")["enabled"]), (["build", "notes"], True))
+        self.assertIn("Refused: Turn a desk on or off only from", self.page("build")["ctx"]["msgs"]["power"])
+        self.set("build", False)
+        self.set("build", True, origin="token")
         self.assertEqual(self.on(), ["notes"])
+        self.assertIn("Refused: Turn a desk on or off only from", self.page("build")["msg"])
+        at = self.page("build")["msgAt"]
+        self.set("build", True, origin="token")  # the same words again: the page still sees an answer
+        self.assertNotEqual(self.page("build")["msgAt"], at)
+        self.set("build", True)
+        self.set("build", False)
+        self.assertNotIn("msg", self.page("build"))
+        for bad in ({"desk": "nope", "enabled": True}, {"desk": "build", "enabled": "yes"}, {"enabled": True}):
+            self.host.handle("desk.set", {**bad, "origin": "dashboard"})
+        self.assertEqual(self.on(), ["notes"])
+
+    def test_a_choice_that_could_not_be_saved_changes_nothing_and_says_so(self):
+        self.host.start()
+        with mock.patch.object(definition, "save", side_effect=OSError("disk full")):
+            self.set("build", False)
+        self.assertEqual((self.on(), self.definition("build")["enabled"]), (["build", "notes"], True))
+        self.assertIn("disk full", self.page("build")["ctx"]["msgs"]["power"])
+
+    def test_a_command_that_outlives_turn_off_leaves_the_page_off(self):
+        self.host.start()
+        w = self.host.workers["build"]
+        self.set("build", False)
+        w.push()
+        self.assertTrue(self.page("build")["off"])
+
+
+class Adopt(Desks):
+    """The first start on the version that has definitions, over what an install has."""
+
+    def restart(self):
+        self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
+        call, self.calls = self.host_call, []
+        self.host.call = call
+        self.host.disk_free_gb = lambda: 500.0
+        self.host.start()
+
+    def setUp(self):
+        super().setUp()
+        self.host_call = self.host.call
+        self.host.templates = {"build": DESK, "review": REVIEW}
+        self.before = {}
+        for did, fixture in (("build", "build-store-v1.json"), ("review", "review-store-23a20b7.json")):
+            (self.root / did).mkdir(parents=True)
+            shutil.copy(FIX / fixture, self.root / did / "desk.json")
+            self.before[did] = (self.root / did / "desk.json").read_bytes()
+
+    def test_the_old_setting_says_whether_it_is_on(self):
+        for value, on in ((None, True), (True, True), ("true", True), (False, False), ("off", False), (0, False)):
+            with self.subTest(value=value):
+                for did in ("build", "review"):
+                    definition.path(self.root, did).unlink(missing_ok=True)
+                self.settings = {"desk_build": True, "desk_review": value}
+                self.restart()
+                self.assertEqual(self.on(), ["build", "review"] if on else ["build"])
+                self.assertEqual(self.definition("review"), {"version": 1, "starter": "review", "enabled": on})
+
+    def test_adopting_never_touches_a_store(self):
+        self.settings = {"desk_build": False, "desk_review": False}
+        self.restart()
+        for did, before in self.before.items():
+            p = self.root / did / "desk.json"
+            self.assertEqual((p.read_bytes(), self.definition(did)["enabled"]), (before, False))
+            self.assertEqual(sorted(x.name for x in p.parent.iterdir()), ["definition.json", "desk.json"])
+        self.set("build", True)  # the store of an older version is still converted, as at any load
+        self.assertEqual((self.host.workers["build"].store.converted, len(self.host.workers["build"].store.items)), (True, 9))
+
+    def test_the_setting_is_read_once_and_the_page_wins_over_what_it_left(self):
+        self.settings = {"desk_review": False}
+        self.restart()
+        self.set("review", True)
+        self.host.handle("plugin.settings.changed", {"changed_keys": ["desk_review"]})
+        self.assertEqual(self.on(), ["build", "review"])
+        self.restart()
+        self.assertEqual((self.on(), self.asked("build"), self.asked("review")), (["build", "review"], 0, 0))
+
+    def test_a_setting_that_cannot_be_read_yet_is_not_taken_as_on(self):
+        self.settings = {"desk_review": False}
+        self.unread = HostError({"code": -32603, "message": "config is locked"})
+        self.restart()
+        self.assertEqual((self.on(), self.spawned), ([], []))
+        self.assertFalse(definition.path(self.root, "review").exists())
+        page = self.page("review")
+        self.assertIn("aoe did not say whether it was on in the plugin's settings (config is locked", page["why"])
+        self.assertTrue(page["turnOn"])
+        self.assertIn("has not started", self.host.provider_call("provider.review.state", {})["error"])
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.on(), [])
+        self.unread = None
+        self.host.handle("__tick__", {})
+        self.assertEqual((self.on(), self.definition("review")["enabled"]), (["build"], False))
+        self.assertNotIn("why", self.page("review"))
+        self.assertEqual((self.root / "review" / "desk.json").read_bytes(), self.before["review"])
+
+    def test_an_answer_with_no_value_is_no_answer(self):
+        call = self.host_call
+        self.host_call = lambda m, p=None, **kw: {} if m == "config.get" else call(m, p, **kw)
+        self.restart()
+        self.assertEqual(self.on(), [])
+        self.assertFalse(definition.path(self.root, "build").exists())
+        self.set("build", True)  # the maintainer knows: nothing to wait for
+        self.assertEqual((self.on(), self.definition("build")["enabled"]), (["build"], True))
+
+    def test_a_definition_that_cannot_be_written_yet_leaves_the_choice_for_the_next_start(self):
+        self.settings = {"desk_review": False}
+        with mock.patch.object(definition, "save", side_effect=OSError("disk full")):
+            self.restart()
+        self.assertEqual(self.on(), ["build"])
+        self.restart()
+        self.assertEqual((self.on(), self.definition("review")["enabled"]), (["build"], False))
+
+    def test_a_definition_that_is_none_stops_its_desk_only(self):
+        p = definition.path(self.root, "build")
+        for body, says in (('{"version": 1, "star', "can't be read"), ('{"version": 2, "id": "build"}', '"version" is 2'),
+                           ('{"version": 1, "starter": "nope", "enabled": true}', '"starter" is "nope"')):
+            with self.subTest(body), mock.patch("desk_core.host.log") as log:
+                p.write_text(body)
+                self.restart()
+                self.assertEqual(self.on(), ["review"])
+                page = self.page("build")
+                self.assertIn(str(p), page["why"])
+                self.assertIn(says, page["why"])
+                self.assertFalse(page["turnOn"])
+                self.assertIn(says, self.host.provider_call("provider.build.state", {})["error"])
+                self.assertTrue(self.host.provider_call("provider.review.state", {})["ok"])
+                self.set("build", True)  # sent anyway: refused, and the file stays
+                self.assertIn("Not turned on", self.page("build")["msg"])
+                self.host.handle("__tick__", {})
+                self.assertEqual((p.read_text(), self.asked("build"), self.on()), (body, 0, ["review"]))
+                self.assertEqual(sum("not started" in str(c) for c in log.call_args_list), 1)  # not at every tick
+                self.assertEqual((self.root / "build" / "desk.json").read_bytes(), self.before["build"])
+        definition.save(self.root, "build", definition.starter("build", True))  # corrected: no restart needed
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.on(), ["build", "review"])
+
+    def test_a_full_definition_runs_the_desk_it_describes(self):
+        templates = self.host.templates
+        mine = {**definition.full(DESK, True, templates), "title": "My desk", "orchTitle": "My orchestrator"}
+        definition.save(self.root, "build", mine)
+        self.restart()
+        w = self.host.workers["build"]
+        self.assertEqual((w.desk.title, w.store.converted), ("My desk", True))
+        self.assertIn("My orchestrator", w.orch.argv())
+        self.set("build", False)
+        self.assertEqual((self.definition("build"), self.page("build")["title"]), ({**mine, "enabled": False}, "My desk"))
 
 
 class SideBySide(Desks):

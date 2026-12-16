@@ -181,21 +181,7 @@ split_view = true
 slot = "home-pane"
 id = "desk"
 
-# Which desks are on: one switch per desk, on by default. A desk that is off starts no
-# orchestrator and no sessions, its commands refuse, and its page says it is off.
-[[settings]]
-key = "desk_build"
-label = "Build desk on"
-description = "Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
-type = "bool"
-default = true
-
-[[settings]]
-key = "desk_review"
-label = "Review desk on"
-description = "The PRs and issues that need you, each with a review session's draft. Off: no orchestrator, no sessions, and its commands refuse; its data is kept."
-type = "bool"
-default = true
+# Which desks are on is no setting: each desk's page turns it on and off (its definition.json).
 
 # Each desk's session cap. 0, the default, means the maintainer set none here: the desk keeps the
 # number it read from its instructions when this became a setting, else 3.

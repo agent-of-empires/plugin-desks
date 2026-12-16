@@ -14,11 +14,30 @@ between them.
 **Host.** One per process (`desk_core.host`): JSON-RPC over stdio with aoe, one job thread that
 runs every desk's jobs in order under one lock, page actions on their own thread, a sender
 thread for `ui.state.set`, one GitHub client (so the quota floor is shared) and the disk
-reading. It decides which desks are on from one bool setting per desk (`desk_<id>`, labelled
-"<title> on", default true), read at start and again when one of them changes. It starts a
-Worker for each desk that is on and stops the Worker of a desk turned off; a command of a desk
-that is off answers `ok: false` naming the setting, and its page entry says it is off. It sends
-the home pane its count across desks.
+reading. It reads at start which desks are on from their definitions (below), and the page action
+`desk.set {enabled}` changes it. It starts a Worker for each desk that is on and stops the Worker
+of a desk turned off, whose orchestrator session and data it leaves alone; a command of a desk that
+is off answers `ok: false` with the reason, and its page entry says it is off. It sends the home
+pane its count across desks.
+
+**The definition.** (`desk_core.definition`) `definition.json`, next to the desk's `desk.json` and
+written as atomically, in one of two forms. A starter's holds only what the maintainer chose,
+`{"version": 1, "starter": "build", "enabled": true}`: what the desk is always comes from
+`desks/build`, so plugin updates reach it. A full one carries every field of "What a desk declares"
+itself, checked whole (an unknown or missing field, a wrong type or a text past its limit is
+refused by name). The plugin writes no full one yet. Its fields are `version`, `enabled`, `id` (its
+folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
+`issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
+stores), `stages` (1 to 12 `{id, label}`), `roles` (`work`, `review` or both: `{name, brief, branch,
+files: [{name, urgent}]}`), `rules` and `setup`.
+
+A starter with no definition gets one at start, its `enabled` from the setting that did this
+before (`desk_<id>`, no longer in the manifest; aoe still returns a saved value): off when that says
+off, else on. The store is not opened for it, and the setting is never read again. Until aoe answers
+that read, nothing is written and the desk is held back: no Worker, its page entry and its commands say
+why, and the Host asks again at every tick; Turn on settles it too. A definition that can't be read (damaged, another
+version, another desk's) holds back its own desk the same way, without Turn on. The file is left as
+it is, and once it is corrected or deleted the next tick starts the desk.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
 `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk id>/`, written atomically, mode 0600)
@@ -225,7 +244,7 @@ text, card?}`, newest last, the last 30 kept.
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Retry and Fresh orchestrator are accepted only
+**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Fresh orchestrator, Turn on and Turn off are accepted only
 with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof that a
 person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
 the store says `by: "orchestrator"` for every change `instructions.put` saves.
@@ -279,12 +298,12 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new desk also adds its page entry (`[[ui]] slot = "page"`, id the desk's id),
-its on setting (`desk_<id>`), its session cap (`cap_<id>`) and its 14 commands to the manifest.
+its session cap (`cap_<id>`) and its 14 commands to the manifest.
 
 | Field | What |
 |---|---|
-| `id`, `title`, `prefix`, `icon` | Desk id (its data folder, page id and setting), title, command prefix (`build`), icon. |
-| `about` | One line on what the desk does: the start of its on setting's description. |
+| `id`, `title`, `prefix`, `icon` | Desk id (its data folder and page id), title, command prefix (`build`), icon. |
+| `about` | One line on what the desk does. |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label)]`: suggested stage labels, in the In progress order. |
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
@@ -295,7 +314,8 @@ its on setting (`desk_<id>`), its session cap (`cap_<id>`) and its 14 commands t
 ### The page schema
 
 Every desk's payload goes to the page entry named by its id (`ui.state.set` slot `page`), so the
-64 KiB cap is per desk; a desk that is off gets `{v, off: true, title, setting}`. Every action
+64 KiB cap is per desk; a desk that is off gets `{v, off: true, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
+`turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the
 maintainer across the desks that are on.
 
