@@ -14,6 +14,7 @@ from .rpc import log
 RUNTIMES = {"docker": "Docker", "podman": "Podman"}  # aoe's setting, also the CLI's name: what people call it
 IMAGE = "ghcr.io/agent-of-empires/aoe-sandbox"
 LABEL = f"{config.PLUGIN_ID}=sandbox-disk"  # finds a container that a timeout left behind
+GONE = re.compile(r"no such image|unable to find image|image.*(not known|not found|does not exist)", re.I)
 FULL = re.compile(r"no space left|enospc|not enough (free |disk )*space|insufficient (free |disk )*space|disk (is )?full", re.I)
 FRESH = 60  # seconds a reading counts for a start
 WATCHED = 5 * 60  # and for the page, while a sandbox is there and the disk is not low
@@ -24,6 +25,10 @@ TIMEOUT = 10  # for each command
 
 class Unknown(Exception):
     """Why the disk could not be measured."""
+
+
+class NoImage(Unknown):
+    """The image is gone, maybe with the prune that made room, so an earlier low reading says nothing any more."""
 
 
 def run(argv):
@@ -108,7 +113,7 @@ class SandboxDisk:
 
     def measure(self, done):
         free = runtime = why = None
-        separate = True
+        separate = stands = True
         try:
             name = self.setting("sandbox.container_runtime")
             separate, runtime = name != "apple_container", RUNTIMES.get(name)
@@ -118,13 +123,15 @@ class SandboxDisk:
                 why = "aoe did not say which container runtime it uses"
         except Exception as e:  # whatever went wrong, the disk is unknown
             why = str(e) if isinstance(e, Unknown) else f"{type(e).__name__}: {e}"
-        self.settle(done, free, runtime, why, separate)
+            stands = not isinstance(e, NoImage)
+        self.settle(done, free, runtime, why, separate, stands)
 
-    def settle(self, done, free=None, runtime=None, why=None, separate=True):
-        """Take what a measurement found. `why`: it failed, and a low reading of the same runtime stands until it is OLD."""
+    def settle(self, done, free=None, runtime=None, why=None, separate=True, stands=True):
+        """Take what a measurement found. `why`: it failed, and where it `stands` a low reading of the same runtime
+        counts until it is OLD."""
         with self.lock:
             low, said = self.was_low(), self.why
-            if not (why and low and self.younger(OLD) and runtime in (None, self.runtime)):
+            if not (why and stands and low and self.younger(OLD) and runtime in (None, self.runtime)):
                 self.at, self.free, self.runtime, self.separate = time.time(), free, runtime, separate
             self.why, self.reading = why, None
             changed = self.was_low() != low
@@ -153,4 +160,4 @@ class SandboxDisk:
             if FULL.search(err):  # no room left even for this container
                 return 0.0
         said = (err.strip().splitlines() or [f"exit {code}"])[0]
-        raise Unknown(f"{name} could not run {image}: {said[:200]}")
+        raise (NoImage if GONE.search(err) else Unknown)(f"{name} could not run {image}: {said[:200]}")

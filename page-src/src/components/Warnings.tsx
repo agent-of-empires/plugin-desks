@@ -57,7 +57,7 @@ export function WarningBadge({ warnings, short }: { warnings: Warning[]; short?:
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   if (!warnings.length) return null;
-  const words = warnings.map((w) => w.badge).join(" · ");
+  const words = [...new Set(warnings.map((w) => w.badge))].join(" · ");
   return (
     <>
       <button

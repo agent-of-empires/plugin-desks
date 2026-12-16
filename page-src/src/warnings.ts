@@ -88,22 +88,23 @@ export function warningsOf(d: Desk): Warning[] {
       badge: q.state === "low" ? "Quota low" : "Quota used up",
     });
   const disk = p?.status?.disk;
+  const inner = p?.status?.sandboxDisk;
+  const both = disk?.low && inner?.low ? "2 disks low" : undefined; // one badge for the two; the details tell them apart
   if (disk?.low)
     out.push({
       key: `disk:${disk.floorGB}`,
       text: `Disk low: ${disk.freeGB} GB free, no new sessions`,
       detail: `No session starts with under ${disk.floorGB} GB free. The orchestrator purges finished ones, and sessions start again by themselves once there is room.`,
       severity: 3,
-      badge: `${disk.freeGB} GB free`,
+      badge: both ?? `${disk.freeGB} GB free`,
     });
-  const inner = p?.status?.sandboxDisk;
   if (inner?.low)
     out.push({
       key: `sandbox-disk:${inner.floorGB}`,
       text: `Sandbox disk low: ${inner.freeGB} GB free, no new sandboxed sessions`,
       detail: `Sandboxes write to the disk of ${inner.runtime}'s virtual machine, and none starts with under ${inner.floorGB} GB free there. The Mac itself may still have room. The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.`,
       severity: 3,
-      badge: `Sandboxes: ${inner.freeGB} GB free`,
+      badge: both ?? `${inner.freeGB} GB free`,
     });
   if (p?.ctx?.noProjects)
     out.push({

@@ -337,7 +337,8 @@ requires the file.
   up while the Mac still has room. No desk starts a sandboxed session below 15 GB free there. The desk
   reads it with `df` in a container of its own, from the sandbox image aoe is set to use and without pulling
   one; no room left even for that container counts as 0 GB. When it can't tell, sessions start as usual and
-  `build.state` says why under `sandboxDisk`, but a low reading still counts for 15 minutes.
+  `build.state` says why under `sandboxDisk`, but a low reading still counts for 15 minutes unless the
+  image is gone.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px

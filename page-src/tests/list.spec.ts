@@ -132,7 +132,7 @@ test("warnings: Retry on a stopped orchestrator in the banner, the rest behind a
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w.getByRole("listitem").first()).toContainText("Orchestrator stopped: create_failed");
   await expect(w.getByRole("listitem")).toHaveCount(1);
-  await frame.getByRole("button", { name: /12 GB free.*Details/ }).click();
+  await frame.getByRole("button", { name: "2 disks low · Quota low. Details" }).click();
   const details = frame.getByRole("dialog", { name: "Warning details" });
   await expect(details).toContainText("Disk low: 12 GB free, no new sessions");
   await expect(details).toContainText("GitHub quota low");
@@ -142,6 +142,31 @@ test("warnings: Retry on a stopped orchestrator in the banner, the rest behind a
   await expect.poll(() => actions(page, "orch.retry")).toEqual([{}]);
   await expect(w.getByText(/Orchestrator stopped/)).toHaveCount(0);
 });
+
+for (const width of [1440, 390])
+  test(`at ${width} px the sandbox disk's badge is as small as the other disk's, and one badge holds both`, async ({ context }) => {
+    const disk = { freeGB: 12, floorGB: 40, low: true };
+    const sandboxDisk = { freeGB: 9, floorGB: 15, low: true, runtime: "Docker" };
+    const seen: { height: number; top: number; list: number }[] = [];
+    for (const [words, low] of [["12 GB free", { disk }], ["9 GB free", { sandboxDisk }], ["2 disks low", { disk, sandboxDisk }]] as const) {
+      const page = await context.newPage();
+      const payload = payloadFor("thinking");
+      payload.status = { ...payload.status, ...low };
+      const { frame } = await open(page, { width, data: { payload, full: {} } });
+      const badge = frame.locator("[data-warning-badge]");
+      await expect(badge).toHaveText(words);
+      await expect(badge).toHaveCount(1);
+      await expect(frame.getByRole("region", { name: "Warnings" })).toHaveCount(0);
+      // the Mac's own badge loses a pixel to the status at 1440
+      expect(await badge.locator("span").evaluate((x) => x.scrollWidth - x.clientWidth), "cut").toBeLessThanOrEqual(1);
+      const box = (await badge.boundingBox())!;
+      expect(box.width).toBeLessThanOrEqual(94);
+      seen.push({ height: box.height, top: box.y, list: (await frame.getByRole("navigation", { name: "Cards" }).boundingBox())!.y });
+      await page.close();
+    }
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
+  });
 
 test("Instructions: the text, History with a version's change, Restore", async ({ page }) => {
   const rules = [

@@ -136,6 +136,21 @@ class Measuring(OnAMac):
                 self.assertFalse(d.state()["low"])
                 self.assertIn("did not answer", d.state()["unknown"])
 
+    def test_an_image_pruned_away_ends_a_low_reading(self):
+        for said in (f"docker: Error response from daemon: No such image: {OWN}\n\nRun 'docker run --help' for more information",
+                     f"Unable to find image '{OWN}' locally\ndocker: Error response from daemon: {OWN} not there",
+                     f'time="2026-12-16" level=warning msg="something else"\nError: {OWN}: image not known'):
+            with self.subTest(said=said):
+                r = Runtime()
+                d = self.disk(r)
+                d.refresh(wait=5)
+                self.assertTrue(d.state()["low"])
+                r.fails = said
+                self.age(d, D.FRESH + 1)
+                d.refresh(wait=5)
+                self.assertEqual((d.state()["low"], d.state()["freeGB"]), (False, None))
+                self.assertIn("could not run", d.state()["unknown"])
+
     def test_a_low_reading_does_not_stand_for_another_runtime(self):
         r = Runtime()
         d = self.disk(r)
