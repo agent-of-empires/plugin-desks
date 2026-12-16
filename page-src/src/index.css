@@ -215,12 +215,20 @@ label:has(> input[type="checkbox"]),
   color: var(--color-accent-500);
   text-decoration: underline;
   text-underline-offset: 2px;
+  unicode-bidi: isolate;
 }
-/* where a link goes, when its text names another address */
-.draft-md .md-real {
+/* in a pre too, a link wraps, so that where it goes stays in sight */
+.draft-md .md-link,
+.md-real {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* where a link goes, beside its text: text before it that turns the direction does not turn this */
+.md-real {
+  unicode-bidi: isolate;
+  direction: ltr;
   color: var(--color-text-secondary);
   font-size: 0.85em;
-  overflow-wrap: anywhere;
 }
 /* Nothing in a body can stack above the card's controls (Markdown.tsx allows no style or class). */
 .draft-md {

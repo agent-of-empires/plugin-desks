@@ -322,7 +322,9 @@ with one call that names no address (`unknown_method`, where a newer one answers
 are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
 can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
 one, or on github.com the repository and number, else the path. Only a github.com link whose whole text is its own
-address goes without (`page-src/src/links.ts`).
+address goes without (`page-src/src/links.ts`). A link's text is one line with no direction marks, so that it cannot
+push or turn the address beside it. An item's own links follow the same rule: in its repository "widgets#74" and
+"PR #80", anywhere else the host or the full repository and number.
 
 **Split view.** Both page entries declare `split_view`. The pane shows the orchestrator only:
 Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.

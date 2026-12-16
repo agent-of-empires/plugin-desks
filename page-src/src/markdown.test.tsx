@@ -97,8 +97,9 @@ describe("the body sanitizer", () => {
 
   it("an item's link is named a PR only when it goes to github.com", () => {
     const label = (url: string) => render(<ShortLink url={url} />).container.querySelector("a")?.textContent;
-    expect(label("https://github.com/acme/widgets/pull/12")).toBe("PR #12");
-    expect(label("https://evil.example/github.com/acme/widgets/pull/12")).toBe("evil.example/github.com/acme/widgets/pull/12");
+    expect(label("https://github.com/acme/widgets/pull/12")).toBe("PR acme/widgets#12");
+    expect(label("https://github.com/acme/widgets")).toBe("github.com/acme/widgets");
+    expect(label("https://evil.example/github.com/acme/widgets/pull/12")).toBe("evil.example");
   });
 
   it("web links become real ones where the dashboard can open them; every other stays text", () => {

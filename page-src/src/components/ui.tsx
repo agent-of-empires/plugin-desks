@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { goesTo, webUrl } from "../links";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -105,14 +106,6 @@ export function Chip({
   );
 }
 
-/** "PR #6807" or "Issue #52" for a GitHub URL; with `repo`, "widgets PR #6807". */
-function linkLabel(url: string, repo = false) {
-  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/.exec(url);
-  if (!m) return url.replace(/^https:\/\//, "");
-  const what = `${m[2] === "pull" ? "PR" : "Issue"} #${m[3]}`;
-  return repo ? `${m[1].split("/")[1]} ${what}` : what;
-}
-
 /** Copy text: the frame's permissions policy usually blocks the Clipboard API, so a
  *  selected off-screen textarea and execCommand go first. */
 async function copyText(text: string) {
@@ -167,33 +160,40 @@ export function CopyLink({ url, className }: { url: string; className?: string }
   );
 }
 
-/** A GitHub link, short ("PR #6807"), that opens it in a new tab, with a copy button beside it:
- *  the full URL is the tooltip and what gets copied. */
+const KIND: Record<string, string> = { pull: "PR", issues: "Issue", discussions: "Discussion" };
+
+/** An item's link, opened in a new tab, with a copy button beside it: the full address is the tooltip and what gets
+ *  copied. With no label it is named by where it goes, "PR acme/widgets#17", or "PR #17" in the item's own `repo`.
+ *  A `label` says what it is for, and where it goes shows beside it, unless that is what the label `names`. */
 export function ShortLink({
   url,
   repo,
   className,
-  label: shown,
+  label,
+  names,
 }: {
   url?: string;
-  /** name the repository too (several are watched) */
-  repo?: boolean;
+  repo?: string;
   className?: string;
-  /** in place of "PR #17" */
   label?: string;
+  names?: string;
 }) {
-  if (!url || !url.startsWith("https://")) return null;
-  const label = shown || linkLabel(url, repo);
+  const to = webUrl(url);
+  if (to?.protocol !== "https:") return null;
+  const goes = goesTo("", to);
+  const n = /^(.+)(#\d+)$/.exec(goes);
+  const text = label || (n ? `${KIND[to.pathname.split("/")[3]]} ${n[1] === repo ? "" : n[1]}${n[2]}` : goes);
   return (
-    <span className={clsx("inline-flex items-center gap-0.5 align-middle", className)}>
+    <span className={clsx("inline-flex max-w-full flex-wrap items-center gap-x-0.5 align-middle", className)}>
       <WebLink
-        url={url}
+        url={to.href}
         data-pr-link
-        className="rounded-sm font-mono text-xs text-text-secondary underline-offset-2 select-text hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500"
+        className="rounded-sm font-mono text-xs [overflow-wrap:anywhere] text-text-secondary underline-offset-2 select-text hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500"
       >
-        {label}
+        {text}
       </WebLink>
-      <CopyLink url={url} />
+      {label && goes !== names && <span className="md-real mx-1 text-xs font-normal">({goes})</span>}
+      <CopyLink url={to.href} />
     </span>
   );
 }
