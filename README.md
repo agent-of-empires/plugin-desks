@@ -38,7 +38,10 @@ way and keeps its cards, instructions and history. The Build and Review desks ha
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
 waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and
-the next one opens, whatever desk it is from, with **Undo** for the last. On a phone the bar under the card leads back, and
+the next one opens, whatever desk it is from, with **Undo** for the last. On a wide frame what waits is a column that stays,
+and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
+what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
+brings the progress back, and the arrow keys go from card to card. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
 The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set

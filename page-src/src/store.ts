@@ -22,7 +22,7 @@ import {
 import { createPictures, type Pictures } from "./pictures";
 import type { Context, Frame, Item, Payload } from "./types";
 import { unpacked } from "./unpack";
-import { isPhone } from "./usePhone";
+import { isPhone, isWide, watchWide } from "./usePhone";
 
 export const POLL_MS = 3000;
 /** How long a page waits before it asks again for a desk the worker does not send it. */
@@ -78,7 +78,7 @@ export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
 export const fullItem = (s: DeskState, key: string): Item | null => fullOf(s, key);
 
 export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
-  let state = initialState;
+  let state: DeskState = { ...initialState, wide: isWide() };
   // the last focus sent: a key (with " aside"), "" for none (Home), null before the first
   let focusSent: string | null = null;
   // each desk's orchestrator session the split pane shows or was last given
@@ -338,6 +338,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         if (!document.hidden) void poll();
       };
       document.addEventListener("visibilitychange", seen);
+      const stopWide = watchWide((wide) => dispatch({ type: "wide", wide }));
       bridge.ready.then(
         () => {
           if (stopped) return;
@@ -354,6 +355,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       return () => {
         stopped = true;
         off();
+        stopWide();
         document.removeEventListener("visibilitychange", seen);
         clearInterval(timer);
       };
@@ -398,7 +400,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const { sent } = state;
       if (!sent || isReadOnly(state)) return;
       dispatch({ type: "sent", sent: null });
-      dispatch({ type: "card", desk: sent.desk, key: sent.key, fromAll: state.fromAll });
+      dispatch({ type: "card", desk: sent.desk, key: sent.key, fromAll: state.fromAll || (state.wide && state.desk === ALL) });
       await send(sent.key, "undo", { key: sent.key }, "undo");
     },
     async retryOrch() {

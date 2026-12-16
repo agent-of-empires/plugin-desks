@@ -1,6 +1,7 @@
 // The page as an app shell filling the frame: the desks as tabs (in aoe's own header where it draws them),
-// then the overview of them all, or a desk: its card list and the shown card side by side, each scrolling in its own box; in a narrow frame on a desktop the list sits
-// above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
+// then the overview of them all, or a desk: its card list and the shown card side by side, each scrolling in its own
+// box. On a wide frame a card opened from the overview shows there, beside what waits. In a narrow frame on a desktop
+// the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
 import { Check, ChevronLeft, ChevronRight, MessageSquare, type LucideIcon } from "lucide-react";
@@ -11,11 +12,11 @@ import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
-import { Overview } from "./components/Overview";
+import { AllDesks, Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, deskRow, deskTitle, HOME, MANAGE, placeIn, queueOf } from "./model";
+import { ALL, arr, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -178,10 +179,15 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       // [ hides or shows the card list on a desktop
       if (e.key === "[") {
-        if (isPhone() || !store.get().payload) return;
+        if (isPhone() || !store.get().payload || inAll(store.get())) return;
         e.preventDefault();
         const hide = !store.get().layout.collapsed;
         store.setLayout({ collapsed: hide });
+        return;
+      }
+      if (e.key === "Escape" && inAll(store.get())) {
+        e.preventDefault();
+        dispatch.current({ type: "back" });
         return;
       }
       const to =
@@ -201,6 +207,7 @@ export default function App({ store }: { store: DeskStore }) {
   // a desk that is off says so and can be turned on; what needs the maintainer is the banner under the
   // tabs, and what passes by itself a badge beside the status (components/Warnings.tsx)
   const { desk, view, page } = s;
+  const all = inAll(s);
   const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge);
   // a phone has no home: its card list is the home
   const phone = usePhone();
@@ -209,18 +216,29 @@ export default function App({ store }: { store: DeskStore }) {
     if (noCard) d.dispatch({ type: "view", view: "list" });
   }, [noCard, d]);
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
-  const title = desk === ALL ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
+  const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
   const onCard = phone && card && page === "desk" && !s.off && desk !== ALL && desk !== MANAGE && d.sel.key !== HOME;
+  const banner = <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />;
   return (
     <LinksCtx value={s.links ? store.openUrl : null}>
       <div className="flex h-full flex-col overflow-hidden bg-surface-950 text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
-        <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+        {!all && banner}
         <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
           {!desk ? (
             <Note className="p-3">Loading…</Note>
+          ) : all || (desk === ALL && s.wide) ? (
+            <AllDesks d={d}>
+              {all && (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  {/* the card's desk's own */}
+                  <div className="-mx-2 flex-none">{banner}</div>
+                  <Detail d={d} phone={false} />
+                </div>
+              )}
+            </AllDesks>
           ) : desk === ALL ? (
             <Overview d={d} />
           ) : desk === MANAGE ? (

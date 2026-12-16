@@ -384,7 +384,7 @@ store (3 until the page action `cap.set {n}`).
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, bodies, piece?}`
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies, piece?}`
 (`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
 
 - `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?}` is the list for the
@@ -393,6 +393,10 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
+- `progress: {<desk>: {rows?: [{key, title, stage?, note?, live?}], done?: {n, titles}}}` has the lines of the overview's boxes for
+  the desks in `desks.rows`: what is in progress, `live` while a session of the item works, and what was finished today (the
+  machine's day). Every desk's first item goes first, then each one's next; `way` less the rows is what was cut. It is at most
+  10 KiB, and is shortened to 6 or 3 KiB, the last without notes, before a desk's body is cut or left out for it.
 - `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
   fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
@@ -402,7 +406,8 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   seconds. `acks` has the desk each of the last clicks led to, by its `by`.
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
-`desks` and `waiting`, so it has no body and the page asks for none. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, designs?, design?, wait?, msg?}`,
+`desks`, `waiting` and `progress`, so it has no body and the page asks for none. A card opened from it on a wide frame shows beside what waits: the page then tells the
+worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts what needs the

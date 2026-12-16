@@ -732,12 +732,13 @@ describe("what the orchestrator reads as open", () => {
 });
 
 /** A dashboard with two desks on the one page: `on` says which are on, and desk.set changes it; `desk` is the one
- *  the page is opened on. `gone`: the desks the worker has no room for. */
+ *  the page is opened on, and link "all" no desk: the overview. `gone`: the desks the worker has no room for. */
 function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
   const acks: Record<string, string> = {};
   const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
+  const more: { progress?: Frame["progress"]; way?: Record<string, number> } = {};
   let on = o.on ?? ["build", "review"];
   const bridge: Bridge = {
     ready: Promise.resolve(),
@@ -748,6 +749,8 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
         const body = uiBody(bodies, on, o.desk ?? "build", acks);
         const f = body.entries[1].payload as Frame;
         f.viewed = worker.viewed;
+        f.progress = more.progress;
+        for (const r of f.desks!.rows) r.way = more.way?.[r.id];
         for (const b of Object.values(f.bodies!)) if ("off" in b) Object.assign(b, o.off);
         for (const id of worker.gone) delete f.bodies![id];
         return structuredClone(body) as T;
@@ -770,13 +773,13 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
       return null as T;
     },
     subscribe(l) {
-      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link ?? o.desk ?? "build" });
+      l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link === "all" ? null : (o.link ?? o.desk ?? "build") });
       return () => {};
     },
   };
   const store = createDeskStore(bridge, 60_000);
   render(<App store={store} />);
-  return { calls, store, worker, user: userEvent.setup() };
+  return { calls, store, worker, bodies, more, user: userEvent.setup() };
 }
 
 const actionsOf = (calls: Call[], m: string) =>
@@ -846,6 +849,67 @@ describe("one page for every desk", () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  const waits = () => within(screen.getByRole("navigation", { name: "What waits" }));
+
+  it("All beside its cards: a card opens there as on its desk, and after an answer the next one, whatever desk it is from", async () => {
+    const t = twoDesks({ link: "all" });
+    const list = within(await screen.findByRole("list", { name: "Needs you" })).getAllByRole("button");
+    expect(list.length).toBe(7);
+    await t.user.click(list.find((b) => b.dataset.key === "build:w2")!);
+    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual(["build:w2"]);
+    expect(actionsOf(t.calls, "desk.open")).toMatchObject([{ desk: "build" }]);
+    expect(actionsOf(t.calls, "focus")).toContainEqual({ key: "w2", desk: "build" });
+    await t.user.type(await main().findByRole("textbox", { name: /Reply/ }), "half a thought{ArrowDown}{Escape}");
+    expect(main().getByDisplayValue("half a thought")).toBeTruthy(); // keys in a box are the box's
+    // the same draft on its desk, and again on All
+    await t.user.click(tab(/Build desk/));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
+    await t.user.click(tab(/All desks/));
+    expect(screen.getByRole("main", { name: "All desks" })).toBeTruthy();
+    await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!);
+    expect(await main().findByDisplayValue("half a thought")).toBeTruthy();
+    await t.user.click(main().getByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
+    const build = t.bodies.build.items!.find((x) => x.key === "w2")!;
+    Object.assign(build, { state: "answered", updatedAt: "2026-12-10T15:00:00Z" });
+    t.bodies.build.ctx!.rev! += 1;
+    await act(() => t.store.poll());
+    const now = waits().getAllByRole("button", { current: true });
+    expect([now.length, now[0].dataset.key !== "build:w2", tab(/All desks/).getAttribute("aria-selected")]).toEqual([1, true, "true"]);
+  });
+
+  it("All: Close and Escape bring the progress back; an arrow opens the first card", async () => {
+    const t = twoDesks({ link: "all" });
+    await screen.findByRole("list", { name: "Needs you" });
+    await t.user.keyboard("{ArrowDown}");
+    const first = waits().getAllByRole("button", { current: true })[0].dataset.key;
+    expect(first).toBe(t.store.get().waiting.map((c) => `${c.desk}:${c.key}`)[0]);
+    await t.user.click(await main().findByRole("button", { name: "Close the card" }));
+    expect(within(screen.getByRole("main", { name: "All desks" })).getByRole("heading", { name: /^In progress/ })).toBeTruthy();
+    await t.user.keyboard("{ArrowDown}[[{Escape}");
+    expect(screen.getByRole("main", { name: "All desks" })).toBeTruthy();
+    expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
+  });
+
+  it("All: a box per desk with its lines, what was cut, and what it finished today; its head opens the desk", async () => {
+    const t = twoDesks({ link: "all" });
+    t.more.progress = {
+      build: { rows: [{ key: "w8", title: "Plugin config format", stage: "Build", note: "Tests pass.", live: true }, { key: "w9", title: "Docs" }], done: { n: 4, titles: ["A", "B", "C"] } },
+    };
+    t.more.way = { build: 5, review: 2 };
+    await act(() => t.store.poll());
+    const box = (name: string) => within(screen.getByRole("region", { name }));
+    const lines = within(box("Build desk").getByRole("list", { name: "In progress" })).getAllByRole("listitem").map((x) => x.textContent);
+    expect(lines).toEqual(["Its session works: Plugin config formatBuildTests pass.", "Docs", "+3 more"]);
+    expect(box("Build desk").getByText("Done today:").parentElement!.textContent).toBe("Done today: A, B, C +1 more");
+    expect(box("Review desk").getByRole("listitem").textContent).toBe("2 in progress"); // no room for a line of it
+    expect(screen.getByRole("heading", { name: "In progress 7" })).toBeTruthy();
+    await t.user.click(box("Review desk").getByRole("button", { name: /Review desk/ }));
+    expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
   });
 
   it("a hidden page asks for nothing", async () => {

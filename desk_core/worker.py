@@ -43,6 +43,7 @@ FOLD_GROUPS = ("need", "wait", *STAGE_GROUPS, "park", "done")
 POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
+WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
@@ -887,6 +888,20 @@ class Worker:
                 if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked")
                                                     and not self.desk.stage_group(it.get("stage")))]
 
+    def progress(self):
+        """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the
+        titles of what it finished today, the last one first."""
+        live = {s.get("key") for s in self.store.data["sessions"].values() if s.get("lastStatus") == WORKS}
+        labels = {s[0]: s[1] for s in self.desk.stages}
+        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": it.get("note"),
+                 "stage": labels.get(str(it.get("stage") or "").lower(), it.get("stage")), "live": it["key"] in live}
+                for it in self.under_way()]
+        today = now().astimezone().date()
+        done = [it for it in self.store.items.values() if it.get("state") == "done" and it.get("closedAt")
+                and ts(it["closedAt"]).astimezone().date() == today]
+        done.sort(key=lambda it: it["closedAt"], reverse=True)
+        return rows, [it.get("title") or it["key"] for it in done]
+
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
@@ -963,10 +978,13 @@ class Worker:
         s = self.store.data["sessions"].get(sid)
         if not s or s.get("lastStatus") == status:
             return
+        turned = WORKS in (status, s.get("lastStatus"))
         s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             s.pop("wrote", None)
+            if turned:
+                self.push()
             return
         self.watch_files()  # a file written just before the Idle comes first
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
@@ -977,6 +995,8 @@ class Worker:
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
+        if turned:
+            self.push()
 
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane for a stall."""

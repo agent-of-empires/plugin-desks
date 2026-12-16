@@ -160,10 +160,10 @@ for (const width of [390, 1440])
 
 test("a draft to read is on the overview, and counts", async ({ page }) => {
   const { frame } = await open(page, { desk: null, desks: { designs: [READY, { n: 2, title: "Docs desk", state: "working" }] } });
-  const all = frame.getByRole("main", { name: "All desks" });
-  await expect(all.getByRole("heading", { level: 2 })).toHaveText("8 need you");
+  const waits = frame.getByRole("navigation", { name: "What waits" });
+  await expect(waits.getByRole("heading", { level: 2 })).toHaveText("Needs you 8");
   await shot(page, "all-draft-1440");
-  await all.getByRole("button", { name: /Read the draft of the Release desk/ }).click();
+  await waits.getByRole("button", { name: /Read the draft of the Release desk/ }).click();
   await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");
 });
 
