@@ -201,6 +201,45 @@ class OnAndOff(Desks):
         self.assertTrue(self.page("build")["off"])
 
 
+class Late(Desks):
+    """`aoe add` ends after its desk was turned off."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.w = self.host.workers["build"]
+        self.run = []  # what the host itself runs: (argv, done)
+        self.host.spawn = lambda argv, done, worker=None: self.run.append((argv, done))
+        self.w.orch.creating = True
+
+    def ended(self, worker, out="Created a session\n  ID: orch-9\n", code=0):
+        self.host.handle("__spawned__", {"done": worker.orch.created, "res": (code, out, ""), "worker": worker})
+
+    def test_the_session_it_made_is_archived_and_no_store_changes(self):
+        self.set("build", False)
+        before = (self.root / "build" / "desk.json").read_bytes()
+        self.ended(self.w)
+        ((argv, done),) = self.run
+        self.assertEqual(argv[-3:], ["session", "archive", "orch-9"])
+        done(1, "", "no such session")  # only said in the log
+        self.assertEqual((self.root / "build" / "desk.json").read_bytes(), before)
+
+    def test_turned_on_again_the_new_worker_makes_its_own(self):
+        self.set("build", False)
+        self.set("build", True)
+        again = self.host.workers["build"]
+        self.ended(self.w)
+        self.assertEqual([a[-1] for a, _ in self.run], ["orch-9"])
+        self.assertIsNone(again.store.data["orch"]["session"])
+        self.ended(again, "ID: orch-10")
+        self.assertEqual((again.store.data["orch"]["session"], len(self.run)), ("orch-10", 1))
+
+    def test_a_create_that_failed_leaves_nothing_to_archive(self):
+        self.set("build", False)
+        self.ended(self.w, "", 1)
+        self.assertEqual(self.run, [])
+
+
 class Adopt(Desks):
     """The first start on the version that has definitions, over what an install has."""
 

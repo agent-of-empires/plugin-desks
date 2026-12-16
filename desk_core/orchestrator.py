@@ -79,6 +79,7 @@ def note_of(s):
 
 
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-\[\]]{0,119}$")
+ADDED = re.compile(r"\bID:\s*([0-9A-Za-z][0-9A-Za-z_-]*)")  # `aoe add` names the session it made
 
 
 def start_options(st):
@@ -408,7 +409,7 @@ class Orchestrator:
     def created(self, code, out, err):
         """`aoe add` ended: its "ID: <id>" is the session, else the create failed."""
         self.creating = False
-        m = re.search(r"\bID:\s*([0-9A-Za-z][0-9A-Za-z_-]*)", out or "")
+        m = ADDED.search(out or "")
         if code != 0 and "different title" in f"{err}{out}" and not self.numbered:
             self.numbered = True
             log("orchestrator: aoe refused the title an earlier session holds; numbering it")
@@ -428,6 +429,18 @@ class Orchestrator:
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
         self.nudge()
+
+    def unwanted(self, code, out, err, spawn):
+        """`aoe add` ended after the desk was turned off: the session it made was told nothing, and is archived."""
+        m = ADDED.search(out or "")
+        if code == 0 and m:
+            log(f"orchestrator session {m.group(1)} came after the desk was turned off; archiving it")
+            spawn(self.archive_argv(m.group(1)), lambda code, out, err: code and log(
+                f"orchestrator: archive {m.group(1)} failed ({clip(err or out, 200)}); archive it in aoe"))
+
+    def archive_argv(self, sid):
+        return [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []),
+                "session", "archive", sid]
 
     def failed(self, info):
         """A create or a session failed: the next create follows, and after FAILS_TO_BLOCK in a
@@ -550,8 +563,6 @@ class Orchestrator:
     def archive(self, why):
         """Archive the session in aoe and drop it; the next create starts one with the full brief."""
         sid = self.st["session"]
-        argv = [self.cfg.get("aoe") or aoe_bin(), *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []),
-                "session", "archive", sid]
 
         def done(code, out, err):
             if code != 0:  # still in aoe: list it for removal, as a retired one
@@ -562,7 +573,7 @@ class Orchestrator:
         self.forget()
         self.st["fresh"]["state"] = "starting"
         self.st.update({"status": "starting", "reason": "Starting a fresh orchestrator"})
-        self.spawn(argv, done)
+        self.spawn(self.archive_argv(sid), done)
 
     # messages ------------------------------------------------------------------------
     def refresh(self):

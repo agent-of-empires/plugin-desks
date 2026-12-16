@@ -358,20 +358,7 @@ class Worker:
 
     def spawn(self, argv, done):
         """Run the aoe CLI with the lock given up; done(code, out, err) runs on the main loop."""
-        def go():
-            try:
-                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
-                res = (r.returncode, r.stdout, r.stderr)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                res = (-1, "", str(e))
-            if self.threaded:
-                self.jobs.put(("__spawned__", {"done": done, "res": res, "desk": self.desk.id}))
-            else:
-                done(*res)
-        if self.threaded:
-            threading.Thread(target=go, daemon=True).start()
-        else:
-            go()
+        self.host.spawn(argv, done, self)
 
     def paused(self):
         return self.store.data.get("paused")

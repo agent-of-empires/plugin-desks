@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -227,6 +228,36 @@ class Host:
         with self.lock.released():
             return self.t.call(method, params, **kw)
 
+    def spawn(self, argv, done, worker=None):
+        """Run the aoe CLI beside the jobs; done(code, out, err) is a job of its own, for the desk's worker when
+        one asked."""
+        def go():
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+                res = (r.returncode, r.stdout, r.stderr)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                res = (-1, "", str(e))
+            if self.threaded:
+                self.jobs.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
+            else:
+                done(*res)
+        if self.threaded:
+            threading.Thread(target=go, daemon=True).start()
+        else:
+            go()
+
+    def spawned(self, done, res, worker):
+        """What the aoe CLI answered. The desk may have been turned off since, and on again with another worker:
+        its store is not this one's to change, and an orchestrator session made for it would belong to nobody."""
+        if worker is None:
+            done(*res)
+        elif self.workers.get(worker.desk.id) is worker:
+            with as_desk(worker.desk.id):
+                worker.handle("__spawned__", {"done": done, "res": res})
+        elif done == worker.orch.created:
+            with as_desk(worker.desk.id):
+                worker.orch.unwanted(*res, self.spawn)
+
     def route(self, method, params):
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
@@ -329,7 +360,9 @@ class Host:
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
             self.push_home()
-        elif method in ("__nudge__", "__spawned__", "__refresh__", "__relay__"):
+        elif method == "__spawned__":
+            self.spawned(**params)
+        elif method in ("__nudge__", "__refresh__", "__relay__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):
