@@ -1,7 +1,7 @@
 // All: what waits for the maintainer on every desk, the longest waiting first, then the desks and what each is
 // doing. The page starts here when there is more than one desk.
 import clsx from "clsx";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus, Sparkles } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { markOf } from "../icons";
 import { age, arr, DESK_WORDS, MANAGE, needText, refOf, titleOf } from "../model";
@@ -22,6 +22,13 @@ const DOT: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
   setup: "bg-status-warning",
   waits: "bg-status-warning",
   paused: "bg-status-idle",
+};
+
+/** What a desk being designed needs the maintainer for. */
+const DESIGN: Record<string, [(title: string) => string, string]> = {
+  ready: [(t) => `Read the draft of the ${t}`, "It starts once you approve it"],
+  asks: [(t) => `The designer of the ${t} waits`, "It shows a prompt in its session"],
+  failed: [(t) => `The design of the ${t} stopped`, "Start over or drop it"],
 };
 
 /** What a desk itself needs the maintainer for. */
@@ -56,8 +63,9 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
   const of = new Map(rows.map((r) => [r.id, r]));
   const asking = rows.filter((r) => r.state && ASKS[r.state]);
   const need = desks?.need || 0;
+  const designs = arr(desks?.designs).filter((x) => DESIGN[x.state]);
   // the rest: cards past what fits the page's entry, and desks on another part of the list
-  const rest = need - waiting.length - asking.length;
+  const rest = need - waiting.length - asking.length - designs.length;
   // a read-only page opens the desks the worker sent along
   const shut = (id: string) => d.ro && !d.s.bodies[id];
   const name = (id: string) => of.get(id)?.title || id;
@@ -106,6 +114,26 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
                   <>
                     <DeskIcon name={r.icon} size={13} />
                     <span className="min-w-0 truncate" title={r.why}>{r.why || ASKS[r.state!]![1]}</span>
+                  </>
+                }
+              />
+            ))}
+            {designs.map((x, i) => (
+              <Line
+                key={i}
+                data-asks="design"
+                disabled={d.ro}
+                onClick={() => d.openDesk(MANAGE)}
+                first={
+                  <>
+                    <Sparkles size={14} aria-hidden className="flex-none text-status-warning" />
+                    <span className="min-w-0 flex-1 truncate font-medium">{DESIGN[x.state][0](x.title)}</span>
+                  </>
+                }
+                second={
+                  <>
+                    <DeskIcon name={x.icon} size={13} />
+                    {DESIGN[x.state][1]}
                   </>
                 }
               />

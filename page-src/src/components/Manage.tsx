@@ -1,10 +1,12 @@
 // Manage desks: the choice on a new install, and later where one is added, removed or brought back.
 import clsx from "clsx";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { arr, MANAGE } from "../model";
+import { clearForm, formOf } from "../newDesk";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
+import { Designs, EditDesk, NewDesk } from "./Designs";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -20,6 +22,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const ROW = "flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-1.5";
 const LIST = "m-0 list-none divide-y divide-surface-700 rounded-lg border border-surface-700 p-0";
 
+const ADD = "rounded-lg border";
+const TICK = "mt-0.5 size-4 flex-none accent-brand-500 tap:size-5";
+
 const some = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** What becomes of what the desk holds. */
@@ -33,7 +38,8 @@ function left([cards, sessions]: [number, number]) {
 }
 
 function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState<"remove" | "edit" | null>(null);
+  const toggle = (what: "remove" | "edit") => setAsk(ask === what ? null : what);
   const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE];
   return (
     <li data-desk={r.id}>
@@ -45,12 +51,18 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
           <Button small disabled={d.ro} aria-label={`Open the ${r.title}`} onClick={() => d.openDesk(r.id)}>
             Open
           </Button>
-          <Button small disabled={inert} aria-label={`Remove the ${r.title}`} aria-expanded={ask} onClick={() => setAsk(!ask)}>
+          {r.own && (
+            <Button small disabled={inert} aria-label={`Edit the ${r.title}`} aria-expanded={ask === "edit"} onClick={() => toggle("edit")}>
+              Edit
+            </Button>
+          )}
+          <Button small disabled={inert} aria-label={`Remove the ${r.title}`} aria-expanded={ask === "remove"} onClick={() => toggle("remove")}>
             Remove
           </Button>
         </span>
       </div>
-      {ask && (
+      {ask === "edit" && <EditDesk d={d} id={r.id} title={r.title} close={() => setAsk(null)} />}
+      {ask === "remove" && (
         <div data-confirm className="grid gap-2 px-3 pb-3">
           <p className="m-0 max-w-prose">
             Remove the {r.title}? Its orchestrator session is archived. Its cards, instructions and history are kept, and you can bring
@@ -60,7 +72,7 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
             <Button small main tone="stop" disabled={inert} onClick={() => void d.changeDesks("desk.remove", {}, r.id)}>
               Remove
             </Button>
-            <Button small onClick={() => setAsk(false)}>
+            <Button small onClick={() => setAsk(null)}>
               Cancel
             </Button>
           </div>
@@ -76,6 +88,9 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const on = (id: string) => picked[id] ?? first;
   const chosen = starters.filter((x) => on(x.id)).map((x) => x.id);
+  const [own, setOwn] = useState(false);
+  const form = own ? formOf(d) : null;
+  const start = chosen.length > 1 ? `Start ${chosen.length} desks` : chosen.length ? "Start the desk" : "";
   const busy = d.s.busy[MANAGE]?.action === "desk.add";
   return (
     <>
@@ -84,7 +99,8 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
           key={x.id}
           data-starter={x.id}
           className={clsx(
-            "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5",
+            ADD,
+            "flex cursor-pointer items-start gap-3 px-3 py-2.5",
             on(x.id) ? "border-brand-500/60 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
           )}
         >
@@ -93,7 +109,7 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
             checked={on(x.id)}
             disabled={d.ro}
             onChange={(e) => setPicked({ ...picked, [x.id]: e.target.checked })}
-            className="mt-0.5 size-4 flex-none accent-brand-500 tap:size-5"
+            className={TICK}
           />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2 font-medium text-text-primary">
@@ -107,13 +123,32 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
           </span>
         </label>
       ))}
+      <div data-own className={clsx(ADD, "p-0", own ? "border-brand-500/60 bg-surface-850" : "border-surface-700 hover:bg-surface-850")}>
+        <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+          <input type="checkbox" checked={own} disabled={d.ro} onChange={(e) => setOwn(e.target.checked)} className={TICK} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 font-medium text-text-primary">
+              <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
+              Build your own
+            </span>
+            <span className="mt-0.5 block">Say what it is for, and a designer drafts the desk with you.</span>
+          </span>
+        </label>
+        {own && <NewDesk d={d} />}
+      </div>
       <Button
         main
         pending={busy ? "sending" : false}
-        disabled={d.ro || !d.s.connected || !chosen.length || (!!d.s.busy[MANAGE] && !busy)}
-        onClick={() => void d.changeDesks("desk.add", { starters: chosen })}
+        disabled={d.ro || !d.s.connected || (own ? !form : !chosen.length) || (!!d.s.busy[MANAGE] && !busy)}
+        onClick={async () => {
+          const ok = await d.changeDesks("desk.add", { starters: chosen, ...(form ? { forms: [form] } : {}) });
+          if (!ok || !form) return;
+          clearForm(d);
+          setOwn(false);
+          setPicked({});
+        }}
       >
-        {chosen.length > 1 ? `Start ${chosen.length} desks` : "Start the desk"}
+        {own ? (start ? `${start} and design one` : "Design the desk") : start || "Start the desk"}
       </Button>
     </>
   );
@@ -160,7 +195,8 @@ function Removed({ d, all }: { d: Desk; all: ManageBody }) {
 
 export function Manage({ d, className }: { d: Desk; className?: string }) {
   const { manage: all, desks } = d.s;
-  const first = !desks?.total;
+  const designs = arr(all?.designs).length > 0;
+  const first = !desks?.total && !designs;
   const msg = d.s.msgs[MANAGE] || all?.msg;
   return (
     <main
@@ -197,21 +233,24 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
             <Note>{all.wait}</Note>
           ) : (
             <>
-              {!first && (
+              {designs && (
+                <Section title="Being designed">
+                  <Designs d={d} all={all} className={LIST} />
+                </Section>
+              )}
+              {!!desks?.total && (
                 <Section title="Your desks">
                   <ul className={LIST}>
                     {arr(desks?.rows).map((r) => (
                       <DeskLine key={r.id} d={d} r={r} all={all} />
                     ))}
                   </ul>
-                  {desks && <Pager d={d} list={desks} />}
+                  <Pager d={d} list={desks} />
                 </Section>
               )}
-              {arr(all.starters).length > 0 && (
-                <Section title={first ? "Starter desks" : "Add a desk"}>
-                  <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
-                </Section>
-              )}
+              <Section title={first ? "Desks to start with" : "Add a desk"}>
+                <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
+              </Section>
               {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
             </>
           )}

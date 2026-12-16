@@ -186,10 +186,19 @@ def home_one(s):
     return {"title": TITLE, "icon": desk.icon, "blocks": blocks}
 
 
-def build_slots(sections, desks=True, waits=None):
-    """`desks`: whether there are any, on or off; with none, the pane's one row is the way to choose them."""
-    if not desks:
-        return [("home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "blocks": [
+def build_slots(sections, desks=True, waits=None, designs=()):
+    """`desks`: whether there are any, on or off; with none, the pane's one row is the way to choose them.
+    `designs`: the desks being designed that need the maintainer, one row for them all."""
+    if desks:
+        pane = home(sections, waits)
+    else:
+        pane = {"title": TITLE, "icon": ICON, "blocks": [] if designs else [
             {"kind": "row", "icon": ICON, "label": "Choose your desks", "value": "Open desks", "tone": LOUD, "href": PAGE,
-             "tooltip": "Open the Desks page to choose them"}]})]
-    return [("home-pane", HOME_ID, home(sections, waits))]
+             "tooltip": "Open the Desks page to choose them"}]}
+    if designs:
+        one = len(designs) == 1
+        pane["blocks"].insert(1, {"kind": "row", "icon": "sparkles", "tone": LOUD, "href": f"{PAGE}?link=manage",
+                                  "label": designs[0]["title"] if one else f"{len(designs)} desks being designed",
+                                  "value": ("Read the draft" if designs[0]["state"] == "ready" else "Needs you") if one else "Need you",
+                                  "tooltip": "Open the desks being designed"})
+    return [("home-pane", HOME_ID, pane)]

@@ -7,6 +7,7 @@ import json
 import random
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -17,7 +18,7 @@ from desk_core import definition, roster
 from desk_core import worker as W
 from desk_core.errors import CommandError
 from desk_core.host import Host
-from desk_core.rpc import HostError
+from desk_core.rpc import HostError, Transport
 from desk_core.state import compact
 from desks.build import DESK
 from desks.review import DESK as REVIEW
@@ -700,6 +701,51 @@ class OnePage(Desks):
         self.host.handle("desk.open", {"desk": "notes"})
         self.host.call = call
         self.assertEqual(self.page("notes")["desk"]["id"], "notes")
+
+
+class Sender(Desks):
+    """The thread that sends the page: one thing that can't go never stops what comes after it."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        self.sent = []
+        self.host.threaded = True
+        p = mock.patch("desk_core.host.time.sleep")
+        p.start()
+        self.addCleanup(p.stop)
+        self.fails = []  # what the next calls raise
+
+        def call(m, p=None, **kw):
+            if self.fails:
+                raise self.fails.pop(0)
+            self.sent.append(p["payload"])
+        self.host.call = call
+
+    def until(self, what):
+        return next((True for _ in range(500) if what() or threading.Event().wait(0.01)), False)
+
+    def test_it_goes_on_after_any_failure(self):
+        self.fails = [ValueError("x"), HostError("no")]
+        step, broken = self.host.pieces.step, [KeyError("y")]
+
+        def once():
+            if broken:
+                raise broken.pop()
+            return step()
+        self.host.pieces.step = once
+        threading.Thread(target=self.host.sender, daemon=True).start()
+        for n in range(2):
+            self.host.page_last = {"v": n}
+            self.host.send_state("page", "desks", {"v": n, "bodies": {}})
+            self.assertTrue(self.until(lambda: not self.host.page_last))  # the next push sends it again, changed or not
+        self.host.send_state("page", "desks", {"v": 2, "bodies": {}})
+        self.assertTrue(self.until(lambda: [x["v"] for x in self.sent] == [2]))
+
+    def test_half_a_character_goes_as_a_question_mark(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        Transport(io.StringIO(), out, None).send({"title": "half \ud800 é 👍"})
+        self.assertEqual(json.loads(out.buffer.getvalue()), {"title": "half ? é 👍"})
 
 
 class SharedLimits(Desks):

@@ -87,9 +87,10 @@ def read(folder, rel, limit):
 
 
 def read_json(folder, rel):
-    """The file's JSON; ValueError when it is not JSON."""
+    """The file's JSON; ValueError when it is not JSON. Half a character of two, which no file or message can hold,
+    reads as "?"."""
     try:
-        return json.loads(read(folder, rel, JSON_MAX))
+        return json.loads(json.dumps(json.loads(read(folder, rel, JSON_MAX)), ensure_ascii=False).encode("utf-8", "replace"))
     except RecursionError:
         raise ValueError("nested too deep") from None
 

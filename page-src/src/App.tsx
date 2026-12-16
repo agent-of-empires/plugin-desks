@@ -4,7 +4,7 @@
 // itself never scrolls.
 import clsx from "clsx";
 import { Check, ChevronLeft, ChevronRight, MessageSquare, type LucideIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
@@ -94,17 +94,38 @@ function Detail({ d, phone, className }: { d: Desk; phone: boolean; className?: 
 const SENT_MS = 6000;
 
 /** The answer just sent, while the next card is open already: where it went, and Undo. On a phone it has a row of
- *  its own, over the card's bar, so that it covers none of the next card's buttons. */
+ *  its own, over the card's bar, so that it covers none of the next card's buttons; its space stays until the next tap
+ *  or scroll, so that none of them moves away under a finger. */
 function Sent({ d }: { d: Desk }) {
   const { sent } = d.s;
   const { dispatch } = d;
+  const row = useRef<HTMLDivElement>(null);
+  const [space, setSpace] = useState(0);
   useEffect(() => {
     if (!sent) return;
-    const t = setTimeout(() => dispatch({ type: "sent", sent: null }), Math.max(0, sent.at + SENT_MS - Date.now()));
+    const t = setTimeout(() => {
+      setSpace(row.current!.offsetHeight);
+      dispatch({ type: "sent", sent: null });
+    }, Math.max(0, sent.at + SENT_MS - Date.now()));
     return () => clearTimeout(t);
   }, [sent, dispatch]);
+  useEffect(() => {
+    if (sent || !space) return;
+    const free = () => setSpace(0);
+    addEventListener("click", free); // not before: it would move what the tap is on
+    addEventListener("scroll", free, true);
+    return () => {
+      removeEventListener("click", free);
+      removeEventListener("scroll", free, true);
+    };
+  }, [sent, space]);
   return (
-    <div role="status" className={clsx("pointer-events-none fixed inset-x-2 bottom-4 z-30 flex flex-none justify-center phone:static", sent && "phone:px-2 phone:py-1.5")}>
+    <div
+      ref={row}
+      role="status"
+      style={!sent && space ? { height: space } : undefined}
+      className={clsx("pointer-events-none fixed inset-x-2 bottom-4 z-30 flex flex-none justify-center phone:static", sent && "phone:px-2 phone:py-1.5")}
+    >
       {sent && (
         <div data-undo className="float-control pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-xl py-1.5 pr-1.5 pl-3 text-[13px]">
           <Check size={14} aria-hidden className="flex-none text-status-running" />

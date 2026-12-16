@@ -549,6 +549,7 @@ def attach(w, p):
     w.store.data["trashed"].pop(sid, None)  # aoe lists it live: it came back from the trash
     w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
                                      "created": w.iso_now(), "state": "running", "sandbox": sandbox, "files": {},
+                                     "watch": [{"name": f.name, "urgent": f.urgent} for f in role.watched],
                                      "worktree": aoe_worktree(row),
                                      **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {}),
                                      **({} if slug else {"adopted": True})}

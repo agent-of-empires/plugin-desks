@@ -37,7 +37,8 @@ class Transport:
         self.closed = threading.Event()
 
     def send(self, obj):
-        line = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+        # half a character of two (json.loads takes "\ud800") has no UTF-8: it goes as "?", and the rest goes on
+        line = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "replace").decode()
         with self.lock:
             self.out.write(line + "\n")
             self.out.flush()

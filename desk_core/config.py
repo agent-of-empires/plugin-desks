@@ -32,6 +32,7 @@ QUOTA_FLOOR = 1500
 
 # The session cap: a setting per desk, 0 or unset while the maintainer has set none.
 CAP_DEFAULT = 3
+CAP_MAX = 100  # as the manifest bounds the setting
 COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 # what the cap was read from before it was a setting, and how else people write it
 CAP_LINE = re.compile(r"at most (\d+) (?:[a-z]+ )?sessions", re.I)
@@ -45,6 +46,12 @@ def cap_key(desk):
 
 def cap_label(desk):
     return f"{desk.title}: sessions at a time"
+
+
+def cap_where(desk):
+    """Where the maintainer changes it. aoe takes settings from the manifest alone, so a desk of their own has
+    it on its page."""
+    return "the desk's menu on the Desks page, under its status" if desk.own else "the plugin's settings in aoe"
 
 
 def cap_in(text):

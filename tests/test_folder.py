@@ -132,6 +132,14 @@ class Folder(Case):
             self.w.watch_files()
             self.assertEqual([e["posted"] for e in self.read()["events"]], [[]])
 
+    def test_half_a_character_in_a_result_file_reads_as_a_question_mark(self):
+        (self.d / "posted.json").write_text('[{"what": "a \\ud800 reply", "url": "https://x.test/1"}]')
+        self.w.watch_files()
+        self.assertIn("[a ? reply](https://x.test/1)", self.item()["feed"][-1]["text"])
+        (self.d / "replies.json").write_text('[{"pr": 1, "body": "Thanks \\udc00"}]')
+        self.assertTrue(self.run_("card.put", key="w1", body="b", session="S1", replies=True, buttons=["Post all"])["ok"])
+        self.assertEqual(self.item()["card"]["replies"][0]["body"], "Thanks ?")
+
     def test_planted_replies_are_not_shown(self):
         for _ in self.plant("replies.json"):
             out = self.in_time(lambda: self.run_("card.put", key="w1", body="b", session="S1", replies=True))

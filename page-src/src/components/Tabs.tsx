@@ -5,7 +5,7 @@
 import clsx from "clsx";
 import { createElement, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { iconOf, markOf } from "../icons";
-import { ALL, DESK_WORDS, fitTabs, MANAGE, tabsOf } from "../model";
+import { ALL, DESK_WORDS, fitTabs, MANAGE, tabsOf, draftsText } from "../model";
 import type { DeskList, DeskRow, Tab } from "../types";
 import type { Desk } from "../useDesk";
 import { useNarrow } from "../usePhone";
@@ -97,7 +97,7 @@ export function TabBar({ d }: { d: Desk }) {
     );
   return (
     <div className="flex flex-none items-center px-3 pt-2 pb-2 max-sm:px-2">
-      <Tabs d={d} list={s.desks} tabs={tabs.filter((t) => t.id !== MANAGE)} selected={selected} manage={!narrow} />
+      <Tabs d={d} list={s.desks} tabs={tabs.filter((t) => t.id !== MANAGE)} selected={selected} manage={!narrow || !!s.desks.drafts} />
     </div>
   );
 }
@@ -105,6 +105,7 @@ export function TabBar({ d }: { d: Desk }) {
 function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; tabs: Tab[]; selected: string; manage: boolean }) {
   const { s } = d;
   const at = tabs.findIndex((t) => t.id === selected);
+  const drafts = list.drafts || 0;
   const bar = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -160,7 +161,10 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
           +{list.total}
           {list.cards > 0 && <Count n={list.cards} />}
         </span>
-        <span className={TAB}>{gear}</span>
+        <span className={TAB}>
+          {gear}
+          {drafts > 0 && <Count n={drafts} />}
+        </span>
       </div>
       <div role="tablist" aria-label="Desks" onKeyDown={onKey} className="flex flex-none items-center gap-1">
         {shown.map((i) => {
@@ -206,14 +210,15 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
       {manage && (
         <button
           type="button"
-          aria-label="Manage desks"
-          title="Manage desks: add, remove or bring back"
+          aria-label={drafts ? draftsText(drafts) : "Manage desks"}
+          title="Manage desks: add, edit, remove or bring back"
           aria-pressed={selected === MANAGE}
           disabled={d.ro && selected !== MANAGE}
           onClick={() => d.openDesk(MANAGE)}
           className={clsx(TAB, CLICK, selected === MANAGE ? HERE : `${PLAIN} ${HOVER}`)}
         >
           {gear}
+          {drafts > 0 && <Count n={drafts} />}
         </button>
       )}
       <Popover anchor={more} open={open} onClose={close} label="More desks" id="desk-list" align="start" className="w-[20rem] p-1.5">
