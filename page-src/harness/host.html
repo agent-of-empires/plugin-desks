@@ -513,7 +513,7 @@ addEventListener("message", (e) => {
   port = e.ports[0];
   port.onmessage = onRequest;
   reply(m.id, null);
-  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}) });
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}), ...(H.ctx.inlineMedia ? { inlineMedia: true } : {}) });
   push("theme", H.theme);
   select(shown);
 });

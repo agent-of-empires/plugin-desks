@@ -53,6 +53,8 @@ export type Opts = {
   headerTabs?: boolean;
   /** aoe has the bridge's `request` */
   workerRequests?: boolean;
+  /** aoe lets a page play data: and blob: video */
+  inlineMedia?: boolean;
   /** every desk there is; default DESK_META */
   meta?: { id: string; title: string; icon: string; own?: boolean }[];
   /** more of the harness's desks: state, fit */
@@ -109,7 +111,7 @@ export async function open(page: Page, o: Opts = {}) {
   await page.route("http://desk.test/desk.html", (r) =>
     r.fulfill({
       contentType: "text/html",
-      headers: { "content-security-policy": PAGE_CSP, "cache-control": "no-store" },
+      headers: { "content-security-policy": o.inlineMedia ? `${PAGE_CSP}; media-src data: blob:` : PAGE_CSP, "cache-control": "no-store" },
       body: (o.oldAoe ? String : served)(readFileSync(here("../../page/desk.html"), "utf8")),
     }),
   );
@@ -129,7 +131,7 @@ export async function open(page: Page, o: Opts = {}) {
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs, workerRequests: !!o.workerRequests },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs, workerRequests: !!o.workerRequests, inlineMedia: !!o.inlineMedia },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
     desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),

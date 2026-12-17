@@ -294,10 +294,16 @@ then makes the forms the page shows, kept beside the copy:
 | `small` | A WebP preview, 200 px on its longer side, in the payload itself. | 2 KB |
 | `full` | An image, at most 1920 px wide, as WebP; one under 200 KB as it is. | 600 KB |
 | `still` | A frame from the middle of a video. | 600 KB |
+| `film` | The video's first 3 minutes with their sound as MP4: H.264 and AAC, 1920 px, 30 frames a second. One that is that already is copied, not encoded again. Needs libx264; a GIF gets none. | 12 MB |
 | `play` | The video's first 30 seconds with no sound as an animated image: AVIF (1280 px, 8 frames a second), else WebP or GIF, by what ffmpeg can write. | 1.5 MB |
 
+Three minutes of a browser at 1920 px come to 3 to 4 MB as `film`. One over 12 MB is made again, first with a lower
+quality, then at 1280 px with only the bits a second that fit. If that is still too large, or the desk has no room
+for it, only `play` is kept, and its note and a `media_shortened` event say that it stops after 30 seconds. A card from before there was
+`film` keeps what it has.
+
 Other limits: 4 files a card, 25 MB a file, 50 million pixels, 6 seconds a file while `card.put` waits,
-20 seconds for a picture and 60 for a video in one ffmpeg run after that, 200 MB of copies a desk (past
+20 seconds for a picture, 60 for a moving picture and 240 for an MP4 in one ffmpeg run after that, 200 MB of copies a desk (past
 that the oldest no open card shows go first; an item's go with it). A file that takes longer than the 6 seconds is
 looked at again after the reply, for up to 60. A file that fails after the reply is a
 `media_failed` event, and a recording found too long only then a `media_shortened` one. A file's type is read from its first bytes, and ffmpeg gets a copy in a folder of its own,
@@ -306,14 +312,16 @@ ffmpeg, macOS's `sips` makes the pictures; with neither, a picture goes as it is
 and a video is a sentence.
 
 The payload's `media` is `{key, n, items}` of the card in focus; an item is `{kind, name, caption?, link?, src? or
-poster? (the preview), w?, h?, full? and orig?, or play? and still?, note?, why?, wait?}`. `full`, `orig`, `still` and
-`play` are `{id, type, size}`; `orig` is the copy itself, named when it is another file than `full` and at most 12 MB.
+poster? (the preview), w?, h?, full? and orig?, or film?, play?, still? and secs?, note?, why?, wait?}`. `full`, `orig`, `still`,
+`film` and `play` are `{id, type, size}`; `orig` is the copy itself, named when it is another file than `full` and at most 12 MB;
+`secs` is the length of a video that `play` leaves some of out and `film` does not.
 The large forms never go into a desk's payload: the page asks for a range of one by its id (`page-src/src/pictures.ts`).
 
 Where aoe's page bridge has `request` (`workerRequests` in its `context`), the page calls the provider call
 `desks.media {desk, id, at}` and gets `{at, size, b}`, up to 2 MB from `at` on with `b` in base64, or `{gone: true}`. It
 asks for one slice at a time, as the worker answers everything over one pipe. Only there does it ask for `orig`, once
-the opened picture is zoomed in.
+the opened picture is zoomed in, and for `film`, once the video is opened: that also needs `inlineMedia` in the `context`
+and a browser that plays H.264. Then `play` is never asked for; else the page shows it, with a note of what it leaves out.
 
 With an older aoe the host's sender puts one piece of the file into the page entry, beside the desks' `bodies`
 (`desk_core.pieces`):

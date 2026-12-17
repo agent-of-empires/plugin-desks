@@ -2,12 +2,13 @@
 (screenshots, a recording), each with its caption. The desk copies them into its store when the card
 is written, so they outlive the session, and deletes them with the item.
 
-aoe's page CSP allows images from data: and blob: and no video (no media-src, aoe issue #6911), and a
-page's state is at most 64 KiB. So each file is kept in up to four forms, beside its copy:
+A page's state is at most 64 KiB, and an older aoe lets a page show images and no video. So each
+file is kept in up to five forms, beside its copy:
 - small: a preview of at most PREVIEW_MAX bytes, in the card's payload itself;
 - full: the picture, sharp enough to read a desktop screenshot's text;
-- still and play: a frame of a video, and the video as a silent animated image.
-The payload names the last three by an id ("ref"), and the page asks for them: by the worker request where aoe
+- still and film: a frame of a video, and the video itself, with its sound;
+- play: the video as a silent animated image, for an aoe that plays none.
+The payload names all but the first by an id ("ref"), and the page asks for them: by the worker request where aoe
 has it, with the copy itself ("orig") to zoom into, else in pieces (pieces.py).
 ffmpeg makes them; macOS sips can make a still picture's; with neither, a picture goes as it is when
 it is at most PLAY_MAX, and a video is a plain sentence."""
@@ -34,16 +35,22 @@ PIXELS_MAX = 50_000_000  # a picture's or a frame's width times height, checked 
 PREVIEW_MAX = 2 * 1024  # raw bytes; four are about 11 KB of the payload
 FULL_MAX = 600 * 1024  # a picture or a still frame
 PLAY_MAX = 1536 * 1024  # a moving picture, or a file sent as it is
+FILM_MAX = 12 * 1024 * 1024  # a video as MP4
 AS_IS = 200 * 1024  # a picture this small is sent as it is
 ORIG_MAX = 12 * 1024 * 1024  # a picture's original, for the page that zooms in
-SECONDS_MAX = 30  # of a video; the rest is cut off
+SECONDS_MAX = 30  # of a video as a moving picture; the rest is cut off
+FILM_SECONDS = 180  # and of one as MP4
 LOOK_TIME = 6  # seconds for one file while card.put waits; four go side by side
 STILL_TIME, PLAY_TIME = 20, 60  # seconds for one ffmpeg run after that, and PLAY_TIME for a look that was too slow
+FILM_TIME = 240  # and for one that makes an MP4
 
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 VIDEOS = (".mp4", ".mov", ".webm", ".m4v")
-TYPES = {"webp": "image/webp", "jpg": "image/jpeg", "avif": "image/avif", "gif": "image/gif", "png": "image/png"}
-FORMS = ("small", "full", "still", "play")
+TYPES = {"webp": "image/webp", "jpg": "image/jpeg", "avif": "image/avif", "gif": "image/gif", "png": "image/png",
+         "mp4": "video/mp4"}
+LOOKED = ("kind", "w", "h", "at", "secs", "note")  # what look() says of a file that a card's pick keeps
+FORMS = ("small", "full", "still", "film", "play")
+FILM_SIDE, AUDIO_BITS = 1920, 96_000
 SMALL = ((200, 35), (200, 15), (160, 10), (120, 5), (80, 5))  # (longest side, WebP quality), until it fits
 FULL = ((1920, 8000, 75), (1920, 8000, 55), (1440, 6000, 55), (1080, 4500, 45), (720, 3000, 40))
 NO_FFMPEG = "the desk has no ffmpeg, which makes the moving picture"
@@ -148,6 +155,13 @@ def seconds(fmt, src, timeout):
     return max(times, default=0.0) or None
 
 
+def duration(fmt, src):
+    """Its seconds, else None."""
+    with contextlib.suppress(Bad):
+        return probe(fmt, src, STILL_TIME)[2] or seconds(fmt, src, STILL_TIME)
+    return None
+
+
 def made(argv, dst, most, timeout):
     """What the command wrote at dst, when it did and it fits."""
     if run([*argv, dst], timeout) is None:
@@ -202,6 +216,44 @@ def moving(fmt, src, d):
     return None
 
 
+def films(fmt):
+    """Whether a video of this format becomes an MP4: a GIF that loops stays an image."""
+    return fmt != "gif" and "libx264" in encoders()
+
+
+def is_film(fmt, src):
+    """Whether what is in the file plays everywhere as it is: H.264 up to FILM_SIDE, with AAC or no sound."""
+    out = run(["ffprobe", "-v", "error", *source(fmt, src), "-of", "json",
+               "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height"], STILL_TIME)
+    try:
+        streams = json.loads(out)["streams"]
+        v = next(s for s in streams if s["codec_type"] == "video")
+        a = next((s for s in streams if s["codec_type"] == "audio"), {"codec_name": "aac"})
+        return (v["codec_name"], v["pix_fmt"], a["codec_name"]) == ("h264", "yuv420p", "aac") and max(v["width"], v["height"]) <= FILM_SIDE
+    except (TypeError, ValueError, LookupError, StopIteration):
+        return False
+
+
+def film(fmt, src, d, secs):
+    """("mp4", bytes) of the video's first FILM_SECONDS seconds with its sound, else None. Three minutes of a browser
+    are 3 to 4 MB; text that scrolls all the time needs the second try, a camera's picture the third, which gets
+    fewer pixels and only the bits a second that fit."""
+    secs = min(secs or FILM_SECONDS, FILM_SECONDS)
+    fits = int(FILM_MAX * 8 * 0.93 / secs) - AUDIO_BITS
+    x264 = ["-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-fpsmax", "30"]
+    sound = ["-c:a", "aac", "-b:a", str(AUDIO_BITS), "-ac", "2"]
+    tries = [["-c", "copy"]] if is_film(fmt, src) else []
+    tries += [[*x264, "-vf", fit(FILM_SIDE, FILM_SIDE), "-crf", crf, *sound] for crf in ("25", "29")]
+    tries.append([*x264, "-vf", fit(1280, 1280), "-crf", "25", "-maxrate", str(fits), "-bufsize", str(fits * 4), *sound])
+    for how in tries:
+        data = made(["ffmpeg", "-y", "-loglevel", "error", "-t", str(FILM_SECONDS), *source(fmt, src), "-map", "0:v:0",
+                     "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", *how, "-movflags", "+faststart"],
+                    os.path.join(d, "film.mp4"), FILM_MAX, FILM_TIME)
+        if data:
+            return "mp4", data
+    return None
+
+
 # one file ---------------------------------------------------------------------------------------
 
 @contextlib.contextmanager
@@ -214,8 +266,14 @@ def alone(data, name):
         yield d, src
 
 
+def cut(secs, most):
+    """What the page says of a video longer than it shows, else None."""
+    return f"Shortened: the first {most} of {round(secs)} seconds." if secs and secs > most + 0.5 else None
+
+
 def look(data, name, limit=LOOK_TIME):
-    """What card.put has to know of a file while it waits: {kind, small: (extension, bytes), w, h, at, note}. Making the
+    """What card.put has to know of a file while it waits: {kind, small: (extension, bytes), w, h, at, secs (of a video
+    longer than its moving picture), note}. Making the
     preview decodes the file, so one that can't be shown is known now. Bad says why it can't, Slow that it took more
     than `limit` seconds."""
     got = sniff(data)
@@ -255,7 +313,9 @@ def look(data, name, limit=LOOK_TIME):
         if kind == "video":
             secs = secs or seconds(fmt, src, left())
             if secs and secs > SECONDS_MAX + 0.5:
-                out["note"] = f"Shortened: the first {SECONDS_MAX} of {round(secs)} seconds."
+                out["secs"] = round(secs)
+            if note := cut(secs, FILM_SECONDS if films(fmt) else SECONDS_MAX):
+                out["note"] = note
             out["at"] = round(min(secs or 0, SECONDS_MAX) / 2, 2)
         for side, q in SMALL:
             small = frame(fmt, src, d, side, side, q, PREVIEW_MAX, left(), out.get("at"))
@@ -272,8 +332,8 @@ def look(data, name, limit=LOOK_TIME):
 
 
 def convert(data, name, at=None):
-    """The large forms, {form: (extension, bytes)}: "full" of a picture, "still" and "play" of a video. Bad when there
-    is none to show."""
+    """The large forms, {form: (extension, bytes)}: "full" of a picture, "still", "film" and "play" of a video.
+    Bad when there is none to show."""
     kind, fmt = sniff(data) or (None, None)
     if not kind:
         raise Bad(UNREADABLE)
@@ -291,7 +351,11 @@ def convert(data, name, at=None):
                 raise Bad("no sharp picture could be made of it")
             return {"full": still}
         forms_ = {"still": still} if still else {}
+        if films(fmt) and (mp4 := film(fmt, src, d, duration(fmt, src))):
+            forms_["film"] = mp4
         play = moving(fmt, src, d)
+        if not play and "film" in forms_:
+            return forms_
         if not play:
             raise Bad("no moving picture could be made of it; only a frame of it shows", forms_)
         return {**forms_, "play": play}
@@ -367,7 +431,7 @@ def keep(root, key, card, folder, shown, looked=None):
             continue
         got = looked[i - 1] if looked else None
         if got:
-            p.update({k: got[k] for k in ("kind", "w", "h", "at", "note", "why") if got.get(k)})
+            p.update({k: got[k] for k in (*LOOKED, "why") if got.get(k)})
         if p.get("why"):
             continue
         rel = f"{copies(key)}/{card['n']}-{i}{ext}"
@@ -422,12 +486,12 @@ def original(root, p, full):
 def todo(root, p):
     """Whether the copy's large forms are still to be made."""
     return bool(p.get("kept")) and not p.get("why") and not p.get("failed") \
-        and not {"full", "play"} & set(forms(root, p["kept"]))
+        and not {"full", "film", "play"} & set(forms(root, p["kept"]))
 
 
 def load(folder, picks, root=None):
     """(the items for the page in the pick's order, {id: file in the store} of what it may ask for). An item is
-    {kind, name, caption, link, src | poster (the preview), w, h, full and orig | play, still, note, why, wait}."""
+    {kind, name, caption, link, src | poster (the preview), w, h, full and orig | film, play, still, secs, note, why, wait}."""
     out, files = [], {}
     for p in picks:
         ext = os.path.splitext(p["file"])[1].lower()
@@ -456,7 +520,7 @@ def load(folder, picks, root=None):
                 item.update(kind="file", why="the session's file is gone")
         if small:
             item["src" if kind == "image" else "poster"] = small
-        for form in ("full", "still", "play"):
+        for form in ("full", "still", "film", "play"):
             if form in got:
                 f, ext_, st = got[form]
                 item[form] = ref(f, TYPES[ext_], st)
@@ -464,6 +528,8 @@ def load(folder, picks, root=None):
         if kind == "image" and "full" in item and (orig := original(root, p, item["full"])):
             item["orig"] = orig
             files[orig["id"]] = p["kept"]
+        if "film" in item and p.get("secs"):
+            item["secs"] = p["secs"]
         if p.get("why") or p.get("failed"):
             item["why"] = p.get("why") or p["failed"]
         elif root and todo(root, p):

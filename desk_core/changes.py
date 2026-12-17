@@ -65,6 +65,8 @@ JSON
 - The page has two more groups, folded and out of the in-progress count: Waiting and Queued. An item is there by its stage: "waiting", while it waits on someone else, or "queued", while nobody has started it. Any other stage stays under In progress, so set these two where they fit, also on the items you have now; give an item its working stage back when work goes on.""", ("build", "review")),
     (16, """\
 - {P}.session.plan also refuses a sandboxed session when the disk its container writes to is low. On a Mac that is the disk of Docker's or Podman's virtual machine, which fills up while the Mac still has room. {P}.state "sandboxDisk" has the number and the limit; "unknown" there means it could not be measured and holds nothing back. Purge finished sessions first; if that is not enough, ask the maintainer to make room there. Do not start a session without its sandbox to get around it.""", None),
+    (17, """\
+- A recording on a card now plays as a video with its sound, its first 3 minutes; before, it was 30 seconds with no sound, and an older aoe still shows that. A file can still have at most 25 MB: three minutes a browser recorded at 1920 by 1080 can be more, so have the session cut them or record smaller. Cards put before this keep what they have; put one again to change it.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

@@ -185,6 +185,83 @@ test("a video moves in the viewer, and pauses", async ({ page }) => {
   expect(await colours(page, frame)).toBe(1);
 });
 
+const FILMS = { workerRequests: true, inlineMedia: true };
+const film = (f: FrameLocator) => f.locator("video[data-media-film]");
+const state = (f: FrameLocator) =>
+  film(f).evaluate((v: HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) => ({ at: v.currentTime, paused: v.paused, muted: v.muted, sound: v.webkitAudioDecodedByteCount }));
+
+for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  test(`${name}: where aoe lets a page play video, one plays with its sound and the browser's controls`, async ({ page }) => {
+    const { frame, main, errors } = await openCard(page, { ...size, ...FILMS });
+    await expect(sharp(frame)).toHaveCount(4);
+    await expect(main.getByText(/^Shortened/)).toHaveCount(0);
+    expect((await requests(page)).map((r) => r.id)).not.toContain("v1"); // not before it is opened
+    await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: object }).__HARNESS, { sliceDelay: 500 }));
+    const second = main.getByRole("button", { name: "Filtering the list: play" });
+    await second.click();
+    const v = viewer(frame);
+    await expect(v.locator("[data-media-status]")).toHaveText("Loading the video");
+    const still = await box(frame);
+    await expect(film(frame)).toBeVisible();
+    await expect.poll(async () => (await state(frame)).at).toBeGreaterThan(0.3);
+    const s = await state(frame);
+    expect([s.muted, s.sound! > 0]).toEqual([false, true]);
+    const b = (await film(frame).boundingBox())!;
+    expect([b.x, b.width, b.height].map(Math.round)).toEqual([still.x, still.width, still.height].map(Math.round)); // in the frame's place
+    await page.screenshot({ path: `${SHOTS}/pictures-${name}-video.png` });
+    await expect(v.locator("[data-media-status], [data-zoom], [data-media-play]")).toHaveCount(0);
+    expect((await requests(page)).map((r) => r.id)).not.toContain("a5");
+    await page.keyboard.press("Escape");
+    await expect(v).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("the video's keys: Space, and the arrows on the video seek and beside it go on", async ({ page }) => {
+  const { frame, main } = await openCard(page, { ...DESKTOP, ...FILMS });
+  await main.getByRole("button", { name: "Filtering the list: play" }).click();
+  const v = viewer(frame);
+  await expect.poll(async () => (await state(frame)).paused).toBe(false);
+  await page.keyboard.press(" ");
+  await expect.poll(async () => (await state(frame)).paused).toBe(true);
+  await film(frame).evaluate((e: HTMLVideoElement) => void (e.currentTime = 0));
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(film(frame)).toBeFocused({ timeout: 100 });
+  }).toPass();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await state(frame)).at).toBeGreaterThan(0);
+  await expect(v.locator("[data-media-at]")).toHaveText("4 of 4");
+  await v.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(v.locator("[data-media-at]")).toHaveText("3 of 4");
+  await page.keyboard.press("ArrowRight");
+  await expect(film(frame)).toBeVisible();
+  await page.mouse.click(30, 700); // beside it
+  await expect(v).toHaveCount(0);
+});
+
+test("with an aoe that lets no page play video, and in a browser with no H.264, the moving picture says what it leaves out", async ({ page }) => {
+  for (const [o, codec] of [[{ workerRequests: true }, true], [FILMS, false]] as const) {
+    if (!codec) await page.addInitScript(() => void (HTMLVideoElement.prototype.canPlayType = () => ""));
+    const { frame, main } = await openCard(page, { ...DESKTOP, ...o });
+    await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
+    await main.getByRole("button", { name: "Filtering the list: play" }).click();
+    await expect(big(frame)).toHaveAttribute("data-sharp", "");
+    expect(await colours(page, frame)).toBeGreaterThan(1);
+    await expect(film(frame)).toHaveCount(0);
+    expect((await requests(page)).map((r) => r.id)).not.toContain("v1");
+  }
+});
+
+test("a video that can't be decoded says so over its frame", async ({ page }) => {
+  const broken = Buffer.from(FILES.v1, "base64").fill(7, 40);
+  const { frame, main } = await openCard(page, { ...DESKTOP, ...FILMS }, { files: { ...FILES, v1: broken.toString("base64") } });
+  await main.getByRole("button", { name: "Filtering the list: play" }).click();
+  await expect(viewer(frame).locator("[data-media-status]")).toHaveText("This browser can't show the video.");
+  await expect(big(frame)).toBeVisible();
+});
+
 /** The next state the worker sends: the card in focus with this number and these pictures, or no card. */
 const put = (page: Page, n: number | null, media: unknown) =>
   page.evaluate(

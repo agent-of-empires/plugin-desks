@@ -355,9 +355,10 @@ requires the file.
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
   wide. With an aoe whose pages can ask their worker (`workerRequests`), zooming in loads the original, up to 12 MB.
-  The page frame's CSP allows only `data:` and `blob:` images and has no `media-src` (aoe issue
-  #6911), so a recording plays as an animated image, with no sound: its first 30 seconds, at 8 frames
-  a second. That needs ffmpeg on the machine aoe runs on; without it a card shows pictures only. The
+  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs an
+  aoe whose pages can play video (`inlineMedia`) and an ffmpeg that writes H.264 (libx264); with either missing it is an
+  animated image with no sound, its first 30 seconds at 8 frames a second. Without ffmpeg on the machine aoe runs
+  on, a card shows pictures only. The
   copies a desk keeps are at most 200 MB.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its

@@ -681,17 +681,22 @@ class Worker:
         if c.get("n") != n or not p or p[0].get("kept") != kept:
             return
         p = p[0]
+        said, stored = p.get("note"), set()
         if look:
-            p.update({k: look[k] for k in ("kind", "w", "h", "at", "note") if look.get(k)})
+            p.update({k: look[k] for k in media.LOOKED if look.get(k)})
             forms = {**forms, **({"small": look["small"]} if look.get("small") else {})}
-            if look.get("note"):  # card.put answered before it was known
-                self.event({"type": "media_shortened", "key": key, "card": n, "file": p["file"], "why": media.shortened(look["note"])})
         try:
             for form, (ext, data) in forms.items():
-                if not media.put(self.media_dir, f"{kept}.{form}.{ext}", data, self.media_shown()):
+                if media.put(self.media_dir, f"{kept}.{form}.{ext}", data, self.media_shown()):
+                    stored.add(form)
+                elif form != "film" or "play" not in forms:  # with no room for the MP4 the moving picture shows
                     failed = "only a small picture: the desk had no room for a larger one"
         except OSError as e:
             failed = f"only a small picture: the larger one could not be written ({e.strerror})"
+        if "play" in stored and "film" not in stored and (note := media.cut(p.get("secs"), media.SECONDS_MAX)):
+            p["note"] = note
+        if p.get("note") != said:  # card.put answered before it was known
+            self.event({"type": "media_shortened", "key": key, "card": n, "file": p["file"], "why": media.shortened(p["note"])})
         if failed:
             p["failed"] = failed
             log(f"media: {p['file']} ({key}): {failed}")
