@@ -171,8 +171,9 @@ class Aoe(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["env"]["AOE_NO_AUTOSTART"], "1")
 
     def test_only_web_addresses_reach_the_browser(self):
+        seen = {k: v for k, v in os.environ.items() if k not in ("TMUX_PANE", "SSH_CONNECTION", "SSH_TTY")}
         with mock.patch.object(aoe.subprocess, "Popen") as popen, mock.patch.object(aoe.shutil, "which", return_value="/bin/x"), \
-                mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
+                mock.patch.object(aoe.sys, "platform", "linux"), mock.patch.dict(os.environ, {**seen, "DISPLAY": ":0"}, clear=True):
             for u in ("javascript:alert(1)", "file:///etc/passwd", "-a", "https://x.y/a b", "https://x.y\n"):
                 aoe.browse(u)
             popen.assert_not_called()

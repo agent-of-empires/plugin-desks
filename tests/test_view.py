@@ -19,7 +19,7 @@ class Groups(Case):
         for it, want in (({}, "need"), ({"state": "answered"}, "wait"), ({"state": "answered", "parked": True}, "wait"),
                          ({"state": "open", "parked": True}, "need"), ({"state": "done", "parked": True}, "done"),
                          ({"state": "dropped"}, "done"), ({"state": "active", "parked": True}, "park"),
-                         ({"state": "active", "stage": "parked"}, "wait"), ({"state": "active", "stage": "Waiting"}, "waiting"),
+                         ({"state": "active", "stage": "Parked"}, "park"), ({"state": "active", "stage": "Waiting"}, "waiting"),
                          ({"state": "active", "stage": "waiting", "parked": True}, "park"), ({"state": "active", "stage": "queued"}, "queued")):
             self.assertEqual(group_of(it, DESK), want, it)
             self.assertIn(want, GROUPS)
@@ -49,7 +49,7 @@ class View(Desks):
         self.assertEqual(out["head"], "1 needs you")
         desk = out["sections"][0]
         self.assertEqual((desk["title"], desk["note"]), ("Build desk", "1 needs you"))
-        self.assertEqual(desk["rows"], [{"text": f"{self.key} Two windows", "sub": "Start?", "open": {"desk": "build", "key": self.key}}])
+        self.assertEqual(desk["rows"], [{"text": "Two windows", "sub": "Start?", "open": {"desk": "build", "key": self.key}}])
         self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Nothing needs you"))
         (queued,) = [s for s in out["sections"] if s["title"] == "Queued"]
         self.assertEqual((queued["note"], queued["fold"], queued["rows"][0]["text"]), ("1", True, "Build · widgets#75 Faster picker"))
@@ -73,7 +73,7 @@ class View(Desks):
         out = self.view(desk="build", key=self.key)
         s = out["sections"]
         self.assertEqual(out["page"], f"/plugins/dev.njbrake.desks/desks?link=build.{self.key}")
-        self.assertEqual(texts(s)[:2], [f"{self.key} Two windows", "Build desk · new · Needs you · Card 2"])
+        self.assertEqual(texts(s)[:2], ["Two windows", "Build desk · new · Needs you · Card 2"])
         self.assertIn({"text": "https://github.com/acme/widgets/pull/1", "indent": 2, "open": {"url": "https://github.com/acme/widgets/pull/1"}},
                       [r for x in s for r in x["rows"]])
         self.assertEqual(texts(s, "1. Scope: One file or two?"), ["( ) Two (recommended)", "( ) One", "( ) Other"])
