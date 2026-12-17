@@ -198,8 +198,8 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
-**Commands.** The manifest's `provider_calls` are each orchestrator's way into its desk, under
-the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
+**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, are each
+orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
 JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 
 ```sh
@@ -354,7 +354,8 @@ requires the file.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
-  wide. The page frame's CSP allows only `data:` and `blob:` images and has no `media-src` (aoe issue
+  wide. With an aoe whose pages can ask their worker (`workerRequests`), zooming in loads the original, up to 12 MB.
+  The page frame's CSP allows only `data:` and `blob:` images and has no `media-src` (aoe issue
   #6911), so a recording plays as an animated image, with no sound: its first 30 seconds, at 8 frames
   a second. That needs ffmpeg on the machine aoe runs on; without it a card shows pictures only. The
   copies a desk keeps are at most 200 MB.

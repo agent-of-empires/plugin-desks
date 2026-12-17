@@ -51,13 +51,17 @@ const MOVING = "UklGRtQAAABXRUJQVlA4WAoAAAACAAAALwAAHQAAQU5JTQYAAAD/////AABBTk1G
 const full = [png(1440, 900, 20), png(1440, 900, 120), png(780, 1688, 200), png(1280, 800, 60)];
 const b64 = full.map((f) => f.toString("base64"));
 
-export const FILES: Record<string, string> = { a1: b64[0], a2: b64[1], a3: b64[2], a4: b64[3], a5: MOVING };
+/** The first picture as its session wrote it: twice the pixels of the sharp form. */
+const original = png(2880, 1800, 20);
+
+export const FILES: Record<string, string> = { o1: original.toString("base64"), a1: b64[0], a2: b64[1], a3: b64[2], a4: b64[3], a5: MOVING };
 
 const ref = (i: number) => ({ id: `a${i + 1}`, type: "image/png", size: full[i].length });
 export const PICTURES: Media = {
   key: "w3",
   items: [
-    { kind: "image", name: "before.png", caption: "Before: the list with no filter", src: small(48, 30, 20), w: 1440, h: 900, full: ref(0) },
+    { kind: "image", name: "before.png", caption: "Before: the list with no filter", src: small(48, 30, 20), w: 2880, h: 1800, full: ref(0),
+      orig: { id: "o1", type: "image/png", size: original.length } },
     { kind: "image", name: "after.png", caption: "After: the filter above the list", src: small(48, 30, 120), w: 1440, h: 900, full: ref(1) },
     { kind: "image", name: "phone.png", caption: "On a phone", src: small(20, 43, 200), w: 780, h: 1688, full: ref(2) },
     { kind: "video", name: "demo.webm", caption: "Filtering the list", poster: small(48, 30, 60), w: 1280, h: 800, still: ref(3),

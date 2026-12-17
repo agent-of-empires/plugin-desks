@@ -7,6 +7,7 @@ Which desks there are: registry.json says (roster.py), and the maintainer choose
 are on: each desk's definition.json says (definition.py), and the page turns it on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
 and its page turns it on. One whose definition can't be read is held the same way, and its page
 says why."""
+import base64
 import contextlib
 import os
 import queue
@@ -24,7 +25,7 @@ from .fields import shown
 from .gh import Gh
 from .orchestrator import archive_argv
 from .phone import Phone
-from .pieces import Pieces
+from .pieces import Pieces, number
 from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
 from .store import data_dir
@@ -37,6 +38,7 @@ ALL = "all"  # the overview: what waits on every desk, and the desks
 MANAGE = "manage"  # where desks are chosen, added and removed
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
 # and for what is in progress on them: bytes in all, and the characters of a title and of a note, the fullest first.
@@ -494,6 +496,8 @@ class Host:
     def provider_call(self, method, params):
         """build.state is the Build desk's; desk.state {"desk": "build"} is the same command, for the desk it names."""
         name = method[len("provider."):]
+        if name == "desks.media":
+            return self.media_part(params)
         prefix, _, cmd = name.partition(".")
         if cmd not in CORE or not (prefix == definition.SHARED or prefix in self.by_prefix):
             raise LookupError(name)
@@ -582,6 +586,16 @@ class Host:
     def picture(self, did, fid):
         w = self.workers.get(did)
         return w.picture(fid) if w else None
+
+    def media_part(self, params):
+        """What a page's request gets of a card's picture {desk, id, at}: its bytes from `at` on, SLICE at most."""
+        q = params if isinstance(params, dict) else {}
+        did, fid, at = q.get("desk"), q.get("id"), number(q.get("at"))
+        w = self.workers.get(did) if isinstance(did, str) else None
+        got = w.picture_part(fid, at, SLICE) if w and isinstance(fid, str) and at is not None else None
+        if not got or not got[1]:
+            return {"gone": True}
+        return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
 
     def make(self, did, key):
         if self.threaded:

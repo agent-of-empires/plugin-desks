@@ -306,10 +306,17 @@ ffmpeg, macOS's `sips` makes the pictures; with neither, a picture goes as it is
 and a video is a sentence.
 
 The payload's `media` is `{key, n, items}` of the card in focus; an item is `{kind, name, caption?, link?, src? or
-poster? (the preview), w?, h?, full? or play? and still?, note?, why?, wait?}`. `full`, `still` and `play` are
-`{id, type, size}`. The large forms never go into a desk's payload: the page asks for a range
-of one by its id and the host's sender puts one piece of it into the page entry, beside the desks' `bodies`
-(`desk_core.pieces`, `page-src/src/pictures.ts`):
+poster? (the preview), w?, h?, full? and orig?, or play? and still?, note?, why?, wait?}`. `full`, `orig`, `still` and
+`play` are `{id, type, size}`; `orig` is the copy itself, named when it is another file than `full` and at most 12 MB.
+The large forms never go into a desk's payload: the page asks for a range of one by its id (`page-src/src/pictures.ts`).
+
+Where aoe's page bridge has `request` (`workerRequests` in its `context`), the page calls the provider call
+`desks.media {desk, id, at}` and gets `{at, size, b}`, up to 2 MB from `at` on with `b` in base64, or `{gone: true}`. It
+asks for one slice at a time, as the worker answers everything over one pipe. Only there does it ask for `orig`, once
+the opened picture is zoomed in.
+
+With an older aoe the host's sender puts one piece of the file into the page entry, beside the desks' `bodies`
+(`desk_core.pieces`):
 
 - `media.want {desk, page, id, at}`: the file's bytes from `at` on, for the page that calls itself `page` (a random
   name per visit). The entry then holds `piece: {id, at, size, b}`, `b` in base64, up to what the state leaves of the
@@ -318,7 +325,7 @@ of one by its id and the host's sender puts one piece of it into the page entry,
 - `media.refs {desk, page, key}`: the media of a card that is not the one in focus, for a second page; the answer is
   `piece: {page, desk, key, n, items}`.
 
-An id names only a form of a card the desk shows now; nothing the page sends is a path. A changed state is
+An id names only a file of a card the desk shows now; nothing the page sends is a path. A changed state is
 sent at once, with the piece that is up; a piece waits for its turn. Meanwhile the desks no page shows are left out of
 `bodies`, and the page keeps them as they were. Pages take turns, and a piece stays up until each
 page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as

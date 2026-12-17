@@ -31,6 +31,9 @@ export function Viewer(o: {
   readOnly: boolean;
   playing: boolean;
   setPlaying: (on: boolean) => void;
+  /** the opened picture was zoomed in, and its original is on its way or there */
+  original: boolean;
+  setZoomed: (on: boolean) => void;
   go: (to: number) => void;
   close: () => void;
 }) {
@@ -86,14 +89,20 @@ export function Viewer(o: {
 }
 
 function Shown({
-  m, at, items, pics, readOnly, playing, setPlaying, step, close,
+  m, at, items, pics, readOnly, playing, setPlaying, original, setZoomed, step, close,
 }: Parameters<typeof Viewer>[0] & { m: MediaItem; step: (by: 1 | -1) => void }) {
   const video = m.kind === "video";
-  const ref = video ? (playing && m.play ? m.play : m.still) : m.full;
-  const pic = pics.get(ref);
+  const sharp = video ? (playing && m.play ? m.play : m.still) : m.full;
+  const [bad, setBad] = useState<string[]>([]); // what this browser could not show
+  const good = (u?: string) => (u && !bad.includes(u) ? u : undefined);
+  const orig = original ? pics.get(m.orig) : null;
+  const url = good(orig?.url) || good(pics.get(sharp)?.url);
+  // what the words under the picture are about: the original once something sharp is there
+  const more = !!orig && !!url;
+  const ref = more ? m.orig : sharp;
+  const pic = more ? orig : pics.get(sharp);
+  const broken = !!pic?.url && bad.includes(pic.url);
   const still = video ? pics.get(m.still)?.url : undefined;
-  const [broken, setBroken] = useState<string | null>(null);
-  const url = pic?.url && pic.url !== broken ? pic.url : undefined;
   const src = url || still || previewOf(m);
   // the original's size, so nothing jumps when the sharp one takes the preview's place
   const [loaded, setLoaded] = useState<Size | null>(null);
@@ -102,11 +111,15 @@ function Shown({
   const turned = !!loaded && m.w && m.h && m.w !== m.h && loaded.w !== loaded.h && m.w > m.h !== loaded.w > loaded.h;
   const natural = m.w && m.h ? (turned ? { w: m.h, h: m.w } : { w: m.w, h: m.h }) : { w: 1600, h: (1600 * shape.h) / shape.w };
   const { ref: stage, on, view, pic: size, zoom, toggle, max } = usePanZoom(natural, { close, go: step });
+  const closer = view.z > 1.01;
+  useEffect(() => {
+    if (closer) setZoomed(true);
+  }, [closer, setZoomed]);
 
-  const moving = video && playing;
+  const what = more ? "original" : video && playing ? "moving picture" : "full picture";
   const status = broken
-    ? `This browser can't show the ${moving ? "moving" : "full"} picture.`
-    : url
+    ? `This browser can't show the ${what}.`
+    : pic?.url
       ? ""
       : m.wait && !ref
         ? `The ${video ? "moving" : "full"} picture is still being made.`
@@ -115,8 +128,8 @@ function Shown({
           : readOnly
             ? "This dashboard is read-only: only a small picture shows."
             : pic?.failed
-              ? `The ${moving ? "moving" : "full"} picture did not come.`
-              : `Loading ${Math.floor((pic?.got || 0) * 100)}%`;
+              ? `The ${what} did not come.`
+              : `Loading${more ? " the original" : ""}${pic?.got ? ` ${Math.floor(pic.got * 100)}%` : ""}`;
   return (
     <>
       <div className="flex flex-none items-center gap-1 px-2 py-1.5">
@@ -163,7 +176,7 @@ function Shown({
               data-media-big
               data-sharp={url ? "" : undefined}
               onLoad={(e) => setLoaded({ w: e.currentTarget.naturalWidth || 16, h: e.currentTarget.naturalHeight || 10 })}
-              onError={() => url && setBroken(url)}
+              onError={() => url && setBad((l) => [...l, url])}
               style={{
                 width: size.w,
                 height: size.h,

@@ -7,7 +7,8 @@ page's state is at most 64 KiB. So each file is kept in up to four forms, beside
 - small: a preview of at most PREVIEW_MAX bytes, in the card's payload itself;
 - full: the picture, sharp enough to read a desktop screenshot's text;
 - still and play: a frame of a video, and the video as a silent animated image.
-The payload names the last three by an id ("ref"), and the page asks for them in pieces (pieces.py).
+The payload names the last three by an id ("ref"), and the page asks for them: by the worker request where aoe
+has it, with the copy itself ("orig") to zoom into, else in pieces (pieces.py).
 ffmpeg makes them; macOS sips can make a still picture's; with neither, a picture goes as it is when
 it is at most PLAY_MAX, and a video is a plain sentence."""
 import base64
@@ -34,6 +35,7 @@ PREVIEW_MAX = 2 * 1024  # raw bytes; four are about 11 KB of the payload
 FULL_MAX = 600 * 1024  # a picture or a still frame
 PLAY_MAX = 1536 * 1024  # a moving picture, or a file sent as it is
 AS_IS = 200 * 1024  # a picture this small is sent as it is
+ORIG_MAX = 12 * 1024 * 1024  # a picture's original, for the page that zooms in
 SECONDS_MAX = 30  # of a video; the rest is cut off
 LOOK_TIME = 6  # seconds for one file while card.put waits; four go side by side
 STILL_TIME, PLAY_TIME = 20, 60  # seconds for one ffmpeg run after that, and PLAY_TIME for a look that was too slow
@@ -401,11 +403,20 @@ def forms(root, rel):
     return out
 
 
-def ref(made_):
-    """What the page asks for a form by: an id that says nothing of where it is, its type and its size."""
-    f, ext, st = made_
+def ref(f, ctype, st):
+    """What the page asks for a file by: an id that says nothing of where it is, its type and its size."""
     return {"id": hashlib.sha256(f"{f}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:16],
-            "type": TYPES[ext], "size": st.st_size}
+            "type": ctype, "size": st.st_size}
+
+
+def original(root, p, full):
+    """The copy of a picture, when it shows more than the form made of it and is not too large for the page."""
+    ctype = IMAGES.get(os.path.splitext(p["kept"])[1])
+    with contextlib.suppress(OSError):
+        st = folders.stat(root, p["kept"])
+        if ctype and full["size"] != st.st_size <= ORIG_MAX:  # the same size: sent as it is already
+            return ref(p["kept"], ctype, st)
+    return None
 
 
 def todo(root, p):
@@ -416,7 +427,7 @@ def todo(root, p):
 
 def load(folder, picks, root=None):
     """(the items for the page in the pick's order, {id: file in the store} of what it may ask for). An item is
-    {kind, name, caption, link, src | poster (the preview), w, h, full | play, still, note, why, wait}."""
+    {kind, name, caption, link, src | poster (the preview), w, h, full and orig | play, still, note, why, wait}."""
     out, files = [], {}
     for p in picks:
         ext = os.path.splitext(p["file"])[1].lower()
@@ -447,8 +458,12 @@ def load(folder, picks, root=None):
             item["src" if kind == "image" else "poster"] = small
         for form in ("full", "still", "play"):
             if form in got:
-                item[form] = ref(got[form])
-                files[item[form]["id"]] = got[form][0]
+                f, ext_, st = got[form]
+                item[form] = ref(f, TYPES[ext_], st)
+                files[item[form]["id"]] = f
+        if kind == "image" and "full" in item and (orig := original(root, p, item["full"])):
+            item["orig"] = orig
+            files[orig["id"]] = p["kept"]
         if p.get("why") or p.get("failed"):
             item["why"] = p.get("why") or p["failed"]
         elif root and todo(root, p):

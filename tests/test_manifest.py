@@ -88,7 +88,12 @@ class Manifest(unittest.TestCase):
         from desks import registry
         from desk_core.commands import CORE, handlers
         prefixes = "|".join(d.prefix for d in registry().values())
-        for c in M["provider_calls"]:
+        # the page's own, for the pictures: one slice in base64 fits, and a worker that hangs is given up soon
+        from desk_core.host import SLICE
+        (page, *commands) = M["provider_calls"]
+        self.assertEqual(page, {"name": "desks.media", "timeout_ms": 10000, "max_bytes": 3 * 1024 * 1024})
+        self.assertLess(SLICE * 4 / 3 + 200, page["max_bytes"])
+        for c in commands:
             self.assertRegex(c["name"], rf"^(desk|{prefixes})\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
             self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
@@ -97,7 +102,7 @@ class Manifest(unittest.TestCase):
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())
             self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler
-        self.assertEqual({c["name"]: c["timeout_ms"] for c in M["provider_calls"]}, every)
+        self.assertEqual({c["name"]: c["timeout_ms"] for c in commands}, every)
 
 
     def test_ui_slots_and_their_api_versions(self):
