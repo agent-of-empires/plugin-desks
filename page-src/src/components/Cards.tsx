@@ -201,6 +201,7 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
             maxLength={1000}
             aria-label={`${q.header}: your own answer`}
             placeholder="Your own answer"
+            data-ask={q.text}
             data-other={q.id}
             onChange={(e) => {
               const text = e.target.value;

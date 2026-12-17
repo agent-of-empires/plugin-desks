@@ -1,0 +1,132 @@
+import clsx from "clsx";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { Button, FIELD, Note } from "./ui";
+
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"])';
+
+/** What a field asks for: its question's words, or its own name. */
+const asks = (el: Field) => el.dataset.ask || el.ariaLabel || el.closest("label")?.firstChild?.textContent || "";
+
+/** The sheet ends above an iPhone's keyboard, which only aoe's window knows: the page's frame keeps its size. */
+const room = () => innerHeight * (innerHeight > innerWidth ? 0.45 : 0.35);
+
+/** Puts text in a field as typing does, so its own onChange has it. */
+function write(el: Field, text: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, text);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** On a touch screen a tap on any text field of the page opens this in its place: the field's question and a box at the
+ *  top of the page, clear of the keyboard, so neither the page nor iOS moves anything to show what is typed. Done puts
+ *  the text in the field. A mouse and the Tab key type in the field itself. */
+export function TextSheet() {
+  const [field, setField] = useState<{ el: Field; asks: string } | null>(null);
+  const [gone, setGone] = useState(false);
+  const [height, setHeight] = useState(room);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    let finger = false;
+    const under = (e: Event) => {
+      const t = e.target as Element;
+      const el = t.closest("label")?.control ?? t;
+      return finger && matchMedia("(pointer: coarse)").matches && !t.closest("[data-sheet]") && el.matches(TEXT) ? (el as Field) : null;
+    };
+    const point = (e: PointerEvent) => (finger = e.pointerType !== "mouse");
+    // the field itself takes no focus: iOS would scroll the window for it
+    const press = (e: MouseEvent) => {
+      if (under(e)) e.preventDefault();
+    };
+    const tap = (e: MouseEvent) => {
+      const el = under(e);
+      if (!el || el.matches(":disabled")) return;
+      e.preventDefault();
+      // drawn and focused inside the tap, or iOS opens no keyboard
+      flushSync(() => {
+        setGone(false);
+        setHeight(room());
+        setField({ el, asks: asks(el) });
+      });
+      box.current!.focus({ preventScroll: true });
+      box.current!.setSelectionRange(el.value.length, el.value.length);
+    };
+    addEventListener("pointerdown", point, true);
+    addEventListener("mousedown", press, true);
+    addEventListener("click", tap, true);
+    return () => {
+      removeEventListener("pointerdown", point, true);
+      removeEventListener("mousedown", press, true);
+      removeEventListener("click", tap, true);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!field) return;
+    const page = document.getElementById("root");
+    page?.toggleAttribute("inert", true);
+    // only a turned phone: a frame that gets shorter makes room for the keyboard by itself
+    let width = innerWidth;
+    const turned = () => {
+      if (innerWidth !== width) setHeight(room());
+      width = innerWidth;
+    };
+    addEventListener("resize", turned);
+    return () => {
+      page?.toggleAttribute("inert", false);
+      removeEventListener("resize", turned);
+    };
+  }, [field]);
+
+  if (!field) return null;
+  const { el } = field;
+  const line = el.tagName === "INPUT";
+  const close = () => setField(null);
+  const done = () => {
+    const text = box.current!.value;
+    // the card may have changed while the sheet was open
+    if (!el.isConnected || asks(el) !== field.asks) return setGone(true);
+    if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
+    close();
+  };
+  const key = (e: KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === "Escape") close();
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && (line || e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      done();
+    }
+  };
+  return createPortal(
+    <div data-sheet className="fixed inset-0 z-50 touch-none bg-black/60" onKeyDown={key}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={field.asks}
+        style={{ height }}
+        className="float-control mx-auto grid max-h-full min-h-[118px] max-w-2xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
+      >
+        <Button onClick={close}>Cancel</Button>
+        <Button main className="col-start-3" onClick={done}>
+          Done
+        </Button>
+        <div className="col-span-3 row-start-2 min-w-0 px-1 landscape:col-span-1 landscape:col-start-2 landscape:row-start-1">
+          <p className={clsx("m-0 text-sm font-medium text-text-primary", gone ? "hidden" : "line-clamp-3 landscape:line-clamp-2")}>{field.asks}</p>
+          {gone && <Note className="text-status-error-text">This field is no longer on the page. Copy your text, then press Cancel.</Note>}
+        </div>
+        <textarea
+          ref={box}
+          defaultValue={el.value}
+          maxLength={el.maxLength < 0 ? undefined : el.maxLength}
+          placeholder={el.placeholder}
+          inputMode={el.type === "number" ? "numeric" : undefined}
+          enterKeyHint={line ? "done" : undefined}
+          aria-label={field.asks}
+          className={clsx(FIELD, "col-span-3 h-full min-h-0! touch-pan-y resize-none! overscroll-contain")}
+        />
+      </div>
+    </div>,
+    document.body,
+  );
+}

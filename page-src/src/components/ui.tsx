@@ -325,8 +325,10 @@ export function Popover({
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
+    // a field of the panel can have its sheet open over it (TextSheet.tsx)
+    const inSheet = (e: Event) => !!(e.target as Element).closest?.("[data-sheet]");
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !inSheet(e)) {
         e.stopPropagation();
         onClose();
         back?.focus();
@@ -334,7 +336,7 @@ export function Popover({
     };
     const away = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!panel.current?.contains(t) && !back?.contains(t)) onClose();
+      if (!panel.current?.contains(t) && !back?.contains(t) && !inSheet(e)) onClose();
     };
     addEventListener("keydown", key, true);
     addEventListener("mousedown", away, true);
