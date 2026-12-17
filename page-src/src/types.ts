@@ -215,9 +215,12 @@ export interface MediaItem {
   /** the sharp picture, and the file as the session wrote it when that shows more: only a worker request brings it */
   full?: PicRef;
   orig?: PicRef;
-  /** a sharp frame of the video, and the video as a silent animated image */
+  /** a sharp frame of the video, the video as an MP4 with its sound, and as a silent animated image */
   still?: PicRef;
+  film?: PicRef;
   play?: PicRef;
+  /** the video's length in seconds, when the animated image leaves some of it out and the MP4 does not */
+  secs?: number;
   /** the worker is still making the large forms */
   wait?: boolean;
   /** what the maintainer has to know of what it shows: a shortened video */
@@ -484,6 +487,8 @@ export interface Context {
   headerTabs?: boolean;
   /** aoe has the bridge's `request`, with which the page calls its worker and gets the reply */
   workerRequests?: boolean;
+  /** aoe lets the page play data: and blob: video */
+  inlineMedia?: boolean;
 }
 
 /** The page on a desk that is off or held back: no payload. */

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { wanted } from "./gallery";
+import { shownAs, wanted } from "./gallery";
 import { createPictures, joined } from "./pictures";
 import type { Media, MediaItem, PicRef, Piece } from "./types";
 import { fitted, FIT, kept, resized, zoomed } from "./usePanZoom";
@@ -225,6 +225,18 @@ it("fetches the opened one first, then what is sharp, and a moving picture only 
   expect(ids(2, true)).toBe("bas");
   expect(ids(1, true)).toBe("psab");
   expect(ids(1, false)).toBe("sab");
+  const film: MediaItem = { kind: "video", still: ref("s"), play: ref("p"), film: ref("f"), secs: 95 };
+  const one = (films: boolean, playing: boolean) => wanted([shownAs(film, films)], 0, playing).map((r) => r.id).join("");
+  expect([one(true, true), one(true, false), one(false, true)]).toEqual(["sf", "s", "ps"]);
+});
+
+it("a video shows whole where MP4s play, and else says what its moving picture leaves out", () => {
+  const m: MediaItem = { kind: "video", film: ref("f"), play: ref("p"), secs: 240, note: "Shortened: the first 180 of 240 seconds." };
+  expect(shownAs(m, true)).toBe(m);
+  expect(shownAs(m, false)).toMatchObject({ film: undefined, note: "Shortened: the first 30 of 240 seconds." });
+  expect(shownAs({ ...m, secs: undefined, note: undefined }, false).note).toBeUndefined();
+  const old: MediaItem = { kind: "video", play: ref("p"), note: "Shortened: the first 30 of 95 seconds." };
+  expect(shownAs(old, true)).toBe(old);
 });
 
 it("zoom keeps the point under the finger, and the picture's edges outside the stage", () => {

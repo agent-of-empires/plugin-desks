@@ -177,6 +177,17 @@ class CardCase(Case):
         self.w.focus({"key": key})
         return self.page()["media"]
 
+    def request(self, **q):
+        return self.w.host.provider_call("provider.desks.media", {"desk": "build", "at": 0, **q})
+
+    def whole(self, ref):
+        got, n = b"", 0
+        while len(got) < ref["size"]:
+            r = self.request(id=ref["id"], at=len(got))
+            self.assertEqual((r["at"], r["size"]), (len(got), ref["size"]))
+            got, n = got + base64.b64decode(r["b"]), n + 1
+        return got, n
+
 
 class Asked(CardCase):
     def test_a_page_gets_the_picture_by_its_id_until_the_card_closes(self):
@@ -199,17 +210,6 @@ class Asked(CardCase):
         self.w.push()
         self.w.host.route("media.want", {"desk": "build", "page": "p1", "id": ref["id"], "at": 0})
         self.assertTrue(self.page()["piece"]["gone"])
-
-    def request(self, **q):
-        return self.w.host.provider_call("provider.desks.media", {"desk": "build", "at": 0, **q})
-
-    def whole(self, ref):
-        got, n = b"", 0
-        while len(got) < ref["size"]:
-            r = self.request(id=ref["id"], at=len(got))
-            self.assertEqual((r["at"], r["size"]), (len(got), ref["size"]))
-            got, n = got + base64.b64decode(r["b"]), n + 1
-        return got, n
 
     def test_a_page_s_request_gets_the_picture_and_its_original_in_slices_and_the_state_stays_as_it_is(self):
         raw = png(noise=90_000)
@@ -475,23 +475,82 @@ class WithFfmpeg(CardCase):
             if limit == media.LOOK_TIME:
                 raise media.Slow("reading it took more than 6 seconds")
             return real(data, name, limit)
-        with mock.patch.object(media, "look", look):
+        with mock.patch.object(media, "look", look), mock.patch.object(media, "FILM_SECONDS", 30):
             self.put("long.mp4")
         (ev,) = [e for e in self.read()["events"] if e["type"].startswith("media_")]
         self.assertEqual((ev["type"], ev["key"], ev["card"], ev["file"]), ("media_shortened", "w1", 1, "long.mp4"))
         self.assertIn("shortened: the first 30 of 45 seconds. Cut the recording", ev["why"])
 
-    def test_a_video_plays_as_an_image_and_a_long_one_is_shortened_and_says_so(self):
-        self.clip("long.mp4", 45, "-pix_fmt", "yuv420p")
+    def streams(self, data):
+        (self.d / "out.mp4").write_bytes(data)
+        out = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_entries", "stream=codec_name,pix_fmt,width:format=duration",
+                              str(self.d / "out.mp4")], check=True, capture_output=True).stdout
+        got = json.loads(out)
+        return [s["codec_name"] for s in got["streams"]], got["streams"][0], float(got["format"]["duration"])
+
+    def test_a_recording_is_kept_as_an_mp4_with_its_sound_and_beside_it_the_moving_picture(self):
+        self.clip("long.webm", 45, "-f", "lavfi", "-i", "sine=duration=45", "-c:v", "libvpx", "-deadline", "realtime", "-c:a", "libopus")
         self.clip("short.mp4", 2, "-pix_fmt", "yuv420p")
-        out = self.put("long.mp4", "short.mp4")
-        self.assertEqual(len(out["warnings"]), 1)
-        self.assertIn("long.mp4: shortened: the first 30 of 45 seconds.", out["warnings"][0])
+        self.assertNotIn("warnings", self.put("long.webm", "short.mp4"))
         long, short = self.focus()["items"]
-        self.assertEqual((long["note"], short.get("note")), ("Shortened: the first 30 of 45 seconds.", None))
+        self.assertEqual([(m.get("secs"), m.get("note"), m.get("why")) for m in (long, short)], [(45, None, None), (None, None, None)])
         for m in (long, short):
-            self.assertTrue(m["poster"] and m["still"] and "why" not in m)
+            self.assertTrue(m["poster"] and m["still"])
             self.assertLessEqual(m["play"]["size"], media.PLAY_MAX)
+            self.assertEqual(m["film"]["type"], "video/mp4")
+        codecs, v, secs = self.streams(self.whole(long["film"])[0])
+        self.assertEqual((codecs, v["pix_fmt"], v["width"], round(secs)), (["h264", "aac"], "yuv420p", 640, 45))
+
+    def test_one_longer_than_the_desk_shows_is_cut_and_says_so(self):
+        self.clip("long.mp4", 45, "-pix_fmt", "yuv420p")
+        with mock.patch.object(media, "FILM_SECONDS", 40):
+            out = self.put("long.mp4")
+        self.assertIn("long.mp4: shortened: the first 40 of 45 seconds.", out["warnings"][0])
+        (m,) = self.focus()["items"]
+        self.assertEqual((m["note"], m["secs"]), ("Shortened: the first 40 of 45 seconds.", 45))
+        self.assertAlmostEqual(self.streams(self.whole(m["film"])[0])[2], 40, delta=0.5)
+        with mock.patch.object(media, "encoders", lambda: media._encoders() - {"libx264"}):  # no MP4: the moving picture's 30
+            self.assertIn("long.mp4: shortened: the first 30 of 45 seconds.", self.put("long.mp4")["warnings"][0])
+        self.assertNotIn("film", self.focus()["items"][0])
+
+    def tries(self, raw, name, most=media.FILM_MAX):
+        """The width each try at an MP4 asked for, 0 for a copy, and what came of it."""
+        seen, real = [], media.made
+
+        def made(argv, dst, most, timeout):
+            if dst.endswith("film.mp4"):
+                seen.append(0 if "copy" in argv else 1280 if "min(1280,iw)" in argv[argv.index("-vf") + 1] else 1920)
+            return real(argv, dst, most, timeout)
+        with mock.patch.object(media, "made", made), mock.patch.object(media, "FILM_MAX", most):
+            return seen, media.convert(raw, name)
+
+    def test_an_mp4_that_plays_everywhere_is_not_encoded_again_and_one_too_large_is_tried_smaller(self):
+        self.clip("a.mp4", 2, "-pix_fmt", "yuv420p")
+        self.clip("b.webm", 2, "-c:v", "libvpx", "-deadline", "realtime")
+        self.clip("c.gif", 1)
+        a, b, c = [(self.d / n).read_bytes() for n in ("a.mp4", "b.webm", "c.gif")]
+        seen, got = self.tries(a, "a.mp4")
+        self.assertEqual((seen, self.streams(got["film"][1])[0]), ([0], ["h264"]))
+        self.assertEqual(self.tries(b, "b.webm")[0], [1920])
+        size = len(media.convert(b, "b.webm")["film"][1])
+        seen, got = self.tries(b, "b.webm", size - 1)
+        self.assertEqual((seen, len(got["film"][1]) < size), ([1920, 1920], True))
+        seen, got = self.tries(a, "a.mp4", 1000)
+        self.assertEqual((seen, sorted(got)), ([0, 1920, 1920, 1280], ["play", "still"]))
+        self.assertEqual(sorted(self.tries(c, "c.gif")[1]), ["play", "still"])
+
+    def test_with_no_mp4_the_moving_picture_shows_and_the_orchestrator_hears_what_it_leaves_out(self):
+        self.clip("long.mp4", 45, "-pix_fmt", "yuv420p")
+        real = media.put
+        for what in (mock.patch.object(media, "film", lambda *a: None),
+                     mock.patch.object(media, "put", lambda root, rel, *a: ".film." not in rel and real(root, rel, *a))):
+            with what:
+                self.assertNotIn("warnings", self.put("long.mp4"))
+            (m,) = self.focus()["items"]
+            self.assertEqual((m["note"], "film" in m, "why" in m, "secs" in m), ("Shortened: the first 30 of 45 seconds.", False, False, False))
+            (ev,) = [e for e in self.read()["events"] if e["type"].startswith("media_")]
+            self.assertEqual((ev["type"], ev["card"]), ("media_shortened", self.item()["card"]["n"]))
+            self.w.store.data["orch"]["events"] = []
 
     def test_each_build_of_ffmpeg_makes_a_moving_picture(self):
         self.clip("a.mp4", 2, "-pix_fmt", "yuv420p")
@@ -506,6 +565,10 @@ class WithFfmpeg(CardCase):
         self.clip("a.mp4", 1, "-pix_fmt", "yuv420p")
         with mock.patch.object(media, "moving", lambda *a: None):
             self.put("a.mp4")
+            (m,) = self.focus()["items"]
+            self.assertEqual(("film" in m, "why" in m, "wait" in m), (True, False, False))  # the MP4 is enough
+            with mock.patch.object(media, "film", lambda *a: None):
+                self.put("a.mp4")
         (m,) = self.focus()["items"]
         self.assertTrue(m["still"])
         self.assertIn("only a frame of it shows", m["why"])
