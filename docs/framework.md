@@ -82,7 +82,9 @@ picks work: it says what changed.
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
-event (a session's question file) wake it at once. When aoe refuses the line because its input box
+event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
+when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
+a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
 tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
 failed creates or sessions in a row stop it until Retry. A session that fails, or that the maintainer archives or

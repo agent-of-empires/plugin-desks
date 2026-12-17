@@ -265,7 +265,8 @@ drafted issue to paste. It never posts it itself.
 ## How the orchestrator works
 
 Each orchestrator is one long-lived terminal session that the worker creates with `aoe add`
-(terminal view, its desk's group) and types short lines into when it is Idle. Its brief is the
+(terminal view, its desk's group) and types short lines into when it is Idle, or at once for an
+answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
 listings, long files in parts) and to read the brief once.

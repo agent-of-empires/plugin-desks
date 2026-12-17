@@ -96,6 +96,41 @@ class Quiet(Awake, Case):
         self.run_("session.forget", session="S2")
         self.assertEqual(self.types(), [])
 
+    def answered(self, host, pane="running"):
+        """An answer while aoe says `host` and the pane shows `pane`; the lines typed at once."""
+        self.run_("card.put", key="w1", body="Go?", buttons=["Go"])
+        self.calls.clear()
+        self.at += timedelta(minutes=1)
+        self.w.orch.host_status = self.listed[-1]["status"] = host
+        self.panes = {"O1": {"status": pane}} if pane else {}
+        self.answer(button="Go")
+        return self.typed()
+
+    def test_an_answer_is_typed_while_a_background_command_keeps_it_running(self):
+        self.w.orch.st["pendingRefresh"] = True
+        (said,) = self.answered("Running")
+        self.assertTrue(said.startswith("Desk: 1 answer."), said)
+        self.assertTrue(self.w.orch.st["pendingRefresh"])  # the look for new work still waits for Idle
+        self.at += timedelta(minutes=1)
+        self.calls.clear()
+        self.w.tick()
+        self.assertEqual(self.typed(), [])  # once
+
+    def test_a_routine_event_waits_until_it_is_idle(self):
+        self.w.orch.host_status = self.listed[-1]["status"] = "Running"
+        self.panes["O1"] = {"status": "running"}
+        self.w.event({"type": "session_restored", "session": "S9"})
+        self.at += timedelta(minutes=6)
+        self.w.tick()
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(len(self.tick()), 1)
+
+    def test_an_answer_is_not_typed_into_a_prompt(self):
+        for host, pane in (("Waiting", "waiting"), ("Running", "waiting"), ("Running", None)):  # a prompt, one aoe has
+            with self.subTest(host=host, pane=pane):  # not reported yet, and a pane it can't read
+                self.assertEqual(self.answered(host, pane), [])
+                self.read()
+
     def test_a_question_an_error_and_an_answer_still_wake_it_at_once(self):
         self.write_file("question", {"questions": []})
         self.assertEqual(len(self.tick()), 1)
