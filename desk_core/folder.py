@@ -69,8 +69,9 @@ def names(folder, rel):
         return []
 
 
-def read(folder, rel, limit):
-    """The regular file's bytes; TooLarge past the limit."""
+@contextlib.contextmanager
+def regular(folder, rel):
+    """The regular file, open to read."""
     dirs, name = split(rel)
     with opened(folder, dirs) as d:  # O_NONBLOCK: opening a pipe returns at once, and is then refused
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=d)
@@ -78,12 +79,26 @@ def read(folder, rel, limit):
         if not st.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file", str(rel))
         with os.fdopen(fd, "rb", closefd=False) as f:
-            data = f.read(limit + 1)  # the cap holds even while the session goes on writing
+            yield f
     finally:
         os.close(fd)
+
+
+def read(folder, rel, limit):
+    """The regular file's bytes; TooLarge past the limit."""
+    with regular(folder, rel) as f:
+        data = f.read(limit + 1)  # the cap holds even while the session goes on writing
     if len(data) > limit:
         raise TooLarge(errno.EFBIG, f"over {limit:,} bytes", str(rel))
     return data
+
+
+def part(folder, rel, at, n):
+    """(the regular file's size, at most n of its bytes from `at` on)."""
+    with regular(folder, rel) as f:
+        size = os.fstat(f.fileno()).st_size
+        f.seek(at)
+        return size, f.read(n)
 
 
 def read_json(folder, rel):

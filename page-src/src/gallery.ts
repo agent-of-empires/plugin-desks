@@ -8,13 +8,15 @@ export const visual = (m: MediaItem) => m.kind !== "file" && !!(previewOf(m) || 
 export const nameOf = (m: MediaItem) => m.caption || mediaName(m);
 
 /** What to fetch, the most wanted first: what the viewer shows, then the sharp pictures and frames in the card's
- *  order. A moving picture is the largest by far, so only once it is opened and plays. */
-export function wanted(items: MediaItem[], open: number | null, playing: boolean): PicRef[] {
+ *  order. A moving picture and an original are the largest by far: the one only once it is opened and plays, the
+ *  other once the opened picture is zoomed in. */
+export function wanted(items: MediaItem[], open: number | null, playing: boolean, zoomed = false): PicRef[] {
   const o = open === null ? undefined : items[open];
   const all = [
     o?.full,
     playing ? o?.play : undefined,
     o?.still,
+    zoomed ? o?.orig : undefined,
     ...items.map((m) => m.full || m.still),
   ];
   return [...new Map(all.filter((r) => !!r).map((r) => [r.id, r])).values()];

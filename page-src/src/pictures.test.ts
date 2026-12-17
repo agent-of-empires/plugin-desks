@@ -101,6 +101,53 @@ describe("the large pictures", () => {
     expect(v.pics.get(ref("a"))!.url).toBeTruthy();
   });
 
+  it("come as the replies to requests where aoe has them, one slice at a time, with nothing asked of the entry", async () => {
+    const w = worker({});
+    const asked: string[] = [];
+    const sizes: Record<string, number> = { a: 9000, b: 4000 };
+    let running = 0, read = 0;
+    const pics = createPictures({
+      act: async (m) => void w.asked.push(m),
+      slice: async (desk, id, at) => {
+        asked.push(`${desk}/${id}@${at}${running++ ? " beside another" : ""}`);
+        await new Promise((r) => setTimeout(r, 50));
+        running--;
+        return sizes[id] ? { at, size: sizes[id], b: btoa("x".repeat(Math.min(3000, sizes[id] - at))) } : { gone: true };
+      },
+      desk: () => "build",
+      read: async () => void read++,
+      can: () => true,
+    });
+    pics.show([ref("b", 4000), ref("none"), ref("a")]);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(pics.get(ref("b", 4000))!.got).toBe(0.75);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toEqual(["build/b@0", "build/b@3000", "build/none@0", "build/a@0", "build/a@3000", "build/a@6000"]);
+    expect(blobs.map((b) => b.size)).toEqual([4000, 9000]);
+    expect(pics.get(ref("none"))!.failed).toBe(true);
+    expect([w.asked, read]).toEqual([[], 0]);
+  });
+
+  it("are given up after four requests that failed or brought nothing, and stop with the card", async () => {
+    const replies: (() => Promise<Piece>)[] = [
+      () => Promise.reject({ code: "failed" }),
+      async () => ({ at: 0, size: 5, b: btoa("other") }),
+      async () => ({}),
+      async () => null as unknown as Piece,
+    ];
+    let n = 0;
+    const slice = vi.fn(() => replies[n++ % 4]());
+    const pics = createPictures({ act: async () => {}, slice, desk: () => "build", read: async () => {}, can: () => true });
+    pics.show([ref("a")]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([slice.mock.calls.length, pics.get(ref("a"))!.failed]).toEqual([4, true]);
+    pics.retry(ref("a"));
+    await vi.advanceTimersByTimeAsync(100);
+    pics.show(null);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(slice).toHaveBeenCalledTimes(5);
+  });
+
   it("use pieces another page asked for, and take no odd one", () => {
     const w = worker({});
     w.online = false;
@@ -167,11 +214,13 @@ it("ranges join where they touch", () => {
 
 it("fetches the opened one first, then what is sharp, and a moving picture only once it is opened and plays", () => {
   const items: MediaItem[] = [
-    { kind: "image", full: ref("a") },
+    { kind: "image", full: ref("a"), orig: ref("o") },
     { kind: "video", still: ref("s"), play: ref("p") },
     { kind: "image", full: ref("b") },
   ];
   const ids = (...a: [number | null, boolean]) => wanted(items, ...a).map((r) => r.id).join("");
+  expect(ids(0, true)).toBe("asb");
+  expect(wanted(items, 0, true, true).map((r) => r.id).join("")).toBe("aosb"); // zoomed in: its original too
   expect(ids(null, true)).toBe("asb");
   expect(ids(2, true)).toBe("bas");
   expect(ids(1, true)).toBe("psab");

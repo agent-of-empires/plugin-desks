@@ -200,6 +200,55 @@ class Asked(CardCase):
         self.w.host.route("media.want", {"desk": "build", "page": "p1", "id": ref["id"], "at": 0})
         self.assertTrue(self.page()["piece"]["gone"])
 
+    def request(self, **q):
+        return self.w.host.provider_call("provider.desks.media", {"desk": "build", "at": 0, **q})
+
+    def whole(self, ref):
+        got, n = b"", 0
+        while len(got) < ref["size"]:
+            r = self.request(id=ref["id"], at=len(got))
+            self.assertEqual((r["at"], r["size"]), (len(got), ref["size"]))
+            got, n = got + base64.b64decode(r["b"]), n + 1
+        return got, n
+
+    def test_a_page_s_request_gets_the_picture_and_its_original_in_slices_and_the_state_stays_as_it_is(self):
+        raw = png(noise=90_000)
+        (self.d / "a.png").write_bytes(raw)
+        with mock.patch.object(media, "convert", lambda *a: {"full": ("webp", b"sharp" * 100)}):
+            self.put("a.png")
+        (m,) = self.focus()["items"]
+        self.assertEqual((m["full"]["size"], m["orig"]["size"], m["orig"]["type"]), (500, len(raw), "image/png"))
+        sent = len(self.calls)
+        with mock.patch("desk_core.host.SLICE", 40_000):
+            self.assertEqual(self.whole(m["full"]), (b"sharp" * 100, 1))
+            self.assertEqual(self.whole(m["orig"]), (raw, -(-len(raw) // 40_000)))
+        self.assertEqual(len(self.calls), sent)
+        self.assertNotIn("1-1", json.dumps(m))
+        self.run_("card.drop", key="w1")
+        self.w.push()
+        self.assertEqual(self.request(id=m["orig"]["id"]), {"gone": True})
+
+    def test_a_request_names_a_shown_picture_by_its_id_and_nothing_else(self):
+        (self.d / "a.png").write_bytes(png())
+        self.put("a.png")
+        fid = self.focus()["items"][0]["full"]["id"]
+        self.assertIn("b", self.request(id=fid))
+        for q in ({"id": "w1/1-1.png"}, {"id": None}, {"id": [fid]}, {"id": fid, "desk": "review"}, {"id": fid, "desk": ["build"]},
+                  {"id": fid, "at": -1}, {"id": fid, "at": "0"}, {"id": fid, "at": 1 << 40}):
+            self.assertEqual(self.request(**q), {"gone": True}, q)
+        self.assertEqual(self.w.host.provider_call("provider.desks.media", []), {"gone": True})
+
+    def test_an_original_is_named_only_where_it_shows_more_and_is_not_too_large(self):
+        raw = png(noise=90_000)
+        (self.d / "a.png").write_bytes(raw)
+        self.put("a.png")  # small enough to go as it is
+        self.assertNotIn("orig", self.focus()["items"][0])
+        with mock.patch.object(media, "convert", lambda *a: {"full": ("webp", b"sharp")}):
+            for most, named in ((len(raw), True), (len(raw) - 1, False)):
+                with mock.patch.object(media, "ORIG_MAX", most):
+                    self.put("a.png")
+                    self.assertEqual("orig" in self.focus()["items"][0], named)
+
     def test_a_page_on_another_card_than_the_one_in_focus_asks_for_its_media(self):
         (self.d / "a.png").write_bytes(png())
         self.put("a.png")
@@ -399,6 +448,7 @@ class WithFfmpeg(CardCase):
         self.assertEqual((m["w"], m["h"]), (2880, 1800))
         self.assertLessEqual(len(base64.b64decode(m["src"].split(",")[1])), media.PREVIEW_MAX)
         self.assertLessEqual(m["full"]["size"], media.FULL_MAX)
+        self.assertEqual(m["orig"]["size"], (self.d / "a.png").stat().st_size)
         self.assertNotIn("wait", m)
 
     def test_a_slow_measure_of_the_preview_is_not_a_bad_file_either(self):

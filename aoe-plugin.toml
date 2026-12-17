@@ -39,7 +39,13 @@ platforms = ["linux", "macos"]
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
 # dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk:
-# desk.<command> with the desk's id in its params ("desk": "build").
+# desk.<command> with the desk's id in its params ("desk": "build"). The first is for the page (its bridge's
+# `request`): 2 MB of a card's picture a call.
+[[provider_calls]]
+name = "desks.media"
+timeout_ms = 10000
+max_bytes = 3145728
+
 [[provider_calls]]
 name = "desk.brief"
 timeout_ms = 10000

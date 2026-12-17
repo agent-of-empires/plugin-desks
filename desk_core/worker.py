@@ -707,13 +707,20 @@ class Worker:
 
     def picture(self, fid):
         """The bytes of a form one of the shown cards names by this id, else None. The page never names a file."""
-        for m in list(self.media.values()):
-            if fid in m["files"]:
-                try:
-                    return folders.read(self.media_dir, m["files"][fid], media.PLAY_MAX)
-                except OSError:
-                    return None
+        f = self.picture_file(fid)
+        with contextlib.suppress(OSError):
+            return f and folders.read(self.media_dir, f, media.PLAY_MAX)
         return None
+
+    def picture_part(self, fid, at, n):
+        """(the file's size, its bytes from `at` on), else None: as picture(), and of an original too."""
+        f = self.picture_file(fid)
+        with contextlib.suppress(OSError):
+            return f and folders.part(self.media_dir, f, at, n)
+        return None
+
+    def picture_file(self, fid):
+        return next((m["files"][fid] for m in list(self.media.values()) if fid in m["files"]), None)
 
     def show_media(self, key):
         """The open card's media pick for the page: the desk's copies, else its session's folder."""

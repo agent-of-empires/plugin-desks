@@ -4,7 +4,7 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { deskPayload, FULL, payloadFor } from "../harness/fixtures";
 import { FILES, PICTURES } from "../harness/pictures";
 import type { Item, Media, Payload } from "../src/types";
-import { actions, card, loaded, open, pageFrame, sentActions, SHOTS, type Opts } from "./harness";
+import { actions, card, loaded, open, pageFrame, requests, sentActions, SHOTS, type Opts } from "./harness";
 
 const DESKTOP = { width: 1440, height: 844 };
 const PHONE = { width: 390, height: 844 };
@@ -111,6 +111,53 @@ test("phone: back on the list, nothing more is asked for; the card again goes on
   expect((await actions(page, "media.want")).length).toBe(n);
   await frame.locator('nav [data-key="w3"]').click();
   await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 });
+});
+
+test("with aoe's worker requests a picture is one reply, and zooming in brings its original", async ({ page }) => {
+  const original = PICTURES.items[0].orig!;
+  const sliceBytes = Math.ceil(original.size / 9) * 3; // three replies, cut where base64 can be
+  const { frame, main, errors } = await openCard(page, { ...DESKTOP, workerRequests: true }, { sliceBytes: 9e6 });
+  await expect(sharp(frame)).toHaveCount(4);
+  expect((await requests(page)).map((r) => `${r.name} ${r.id}@${r.at}`)).toEqual(["a1", "a2", "a3", "a4"].map((id) => `desks.media ${id}@0`));
+  await page.evaluate((h) => Object.assign((window as unknown as { __HARNESS: object }).__HARNESS, h), { sliceBytes, sliceDelay: 400 });
+  await main.getByRole("button", { name: /^Before: the list/ }).click();
+  const v = viewer(frame);
+  const pixels = () => big(frame).evaluate((e: HTMLImageElement) => e.naturalWidth);
+  await expect(big(frame)).toHaveAttribute("data-sharp", "");
+  await page.waitForTimeout(300);
+  expect(await requests(page)).toHaveLength(4); // opened, and not yet zoomed
+  await v.getByRole("button", { name: "Zoom in" }).click();
+  const z = await box(frame);
+  await expect(v.locator("[data-media-status]")).toHaveText(/^Loading the original \d\d%$/);
+  expect(await pixels()).toBe(1440); // the sharp one until it is there
+  await expect.poll(pixels).toBe(2880);
+  await expect(v.locator("[data-media-status]")).toHaveCount(0);
+  expect((await box(frame)).width).toBeCloseTo(z.width, 0);
+  expect((await requests(page)).slice(4).map((r) => [r.id, r.at])).toEqual([0, 1, 2].map((i) => ["o1", i * sliceBytes]));
+  await v.locator('[data-zoom="fit"]').click();
+  await page.keyboard.press("ArrowRight");
+  await v.getByRole("button", { name: "Zoom in" }).click();
+  await page.waitForTimeout(300);
+  expect(await requests(page)).toHaveLength(7); // this one has no other original
+  expect(await actions(page, "media.want")).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("an original the desk no longer has says so over the sharp picture, and an aoe without requests is not asked for it", async ({ page }) => {
+  const { frame, main } = await openCard(page, { ...DESKTOP, workerRequests: true }, { files: { ...FILES, o1: undefined } });
+  await main.getByRole("button", { name: /^Before: the list/ }).click();
+  await viewer(frame).getByRole("button", { name: "Zoom in" }).click();
+  await expect(viewer(frame).locator("[data-media-status]")).toHaveText("The original did not come.");
+  await expect(viewer(frame).getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(big(frame)).toHaveAttribute("data-sharp", "");
+  const old = await openCard(page, DESKTOP);
+  await expect(sharp(old.frame)).toHaveCount(4);
+  await old.main.getByRole("button", { name: /^Before: the list/ }).click();
+  await viewer(old.frame).getByRole("button", { name: "Zoom in" }).click();
+  await page.waitForTimeout(400);
+  await expect(viewer(old.frame).locator("[data-media-status]")).toHaveCount(0);
+  expect((await actions(page, "media.want")).map((a) => a.id)).not.toContain("o1");
+  expect(await requests(page)).toEqual([]);
 });
 
 /** The two colours of the moving picture, read off the screen. */
@@ -241,11 +288,13 @@ test("a click right after a picture opened keeps its zoom, however late the stag
 test("a read-only dashboard asks for nothing and says why the picture stays small", async ({ page }) => {
   // it can't bring a card into focus either: the one another page has open shows in full
   const payload = { ...deskPayload("w3"), media: PICTURES };
-  const { frame } = await open(page, { ...DESKTOP, readOnly: true, link: "w3", data: { payload, full: FULL } });
+  const { frame } = await open(page, { ...DESKTOP, readOnly: true, workerRequests: true, link: "w3", data: { payload, full: FULL } });
   const main = await loaded(frame);
   await main.getByRole("button", { name: /^Before: the list/ }).click();
+  await viewer(frame).getByRole("button", { name: "Zoom in" }).click();
   await expect(viewer(frame).locator("[data-media-status]")).toHaveText("This dashboard is read-only: only a small picture shows.");
   expect(await actions(page, "media.want")).toEqual([]);
+  expect(await requests(page)).toEqual([]);
 });
 
 test("one the desk no longer has says so, with Try again; leaving the card stops the asking", async ({ page }) => {

@@ -23,6 +23,8 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
   const [open, setOpen] = useState<number | null>(null);
   const [stopped, setStopped] = useState<boolean | null>(null);
   const playing = !(stopped ?? calm);
+  const [zoomed, setZoomed] = useState(false); // the opened one, once
+  const originals = !!d.s.ctx.workerRequests && !d.ro;
   const from = useRef<HTMLElement | null>(null);
 
   // on a phone the card stays behind the list, where nobody sees it
@@ -33,7 +35,7 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
     pics.ask(elsewhere ? k : null);
   }, [elsewhere, pics, k, payload]);
 
-  const refs = behind ? [] : wanted(items, open, playing);
+  const refs = behind ? [] : wanted(items, open, playing, originals && zoomed);
   const ids = refs.map((r) => r.id).join();
   const waiting = !behind && items.some((m) => m.wait);
   const latest = useRef(refs);
@@ -68,6 +70,7 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
                     onClick={(e) => {
                       from.current = e.currentTarget;
                       setStopped(null);
+                      setZoomed(false);
                       setOpen(i);
                     }}
                     className="relative grid w-full flex-1 cursor-zoom-in place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500"
@@ -130,8 +133,11 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
           readOnly={d.ro}
           playing={playing}
           setPlaying={(on) => setStopped(!on)}
+          original={originals && zoomed}
+          setZoomed={setZoomed}
           go={(to) => {
             setStopped(null);
+            setZoomed(false);
             setOpen(seen[to].i);
           }}
           close={() => {

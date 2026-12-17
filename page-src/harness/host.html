@@ -201,6 +201,7 @@ function setLayout(p, q, id) {
 const NONCE = "n" + Math.random().toString(36).slice(2);
 window.__calls = [];
 window.__actions = [];
+window.__requests = []; // the worker calls the page made with `request`
 window.__hints = []; // what aoe's script in the page sent: touches, shortcuts, focus
 let port = null;
 
@@ -342,6 +343,8 @@ function undo(q) {
   else setItem(q.key, { state: "open", answer: undefined });
   D.payload.ctx.rev += 1;
 }
+/** The bytes of a base64 text. */
+const sizeOf = (b) => (b.length * 3) / 4 - (b.endsWith("==") ? 2 : b.endsWith("=") ? 1 : 0);
 function onRequest({ data: m }) {
   if (m && m.aoeBridge === 1 && /^input\./.test(m.method)) return void window.__hints.push({ method: m.method, ...m.params });
   if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
@@ -402,8 +405,7 @@ function onRequest({ data: m }) {
         const put = () => {
           const f = (H.files || {})[id];
           const n = H.pieceBytes || 30000;
-          const size = f && (f.length * 3) / 4 - (f.endsWith("==") ? 2 : f.endsWith("=") ? 1 : 0);
-          H.piece = f ? { id, at, size, b: f.slice((at / 3) * 4, ((at + n) / 3) * 4) } : { id, gone: true };
+          H.piece = f ? { id, at, size: sizeOf(f), b: f.slice((at / 3) * 4, ((at + n) / 3) * 4) } : { id, gone: true };
         };
         if (H.pieceDelay) setTimeout(put, H.pieceDelay);
         else put();
@@ -459,6 +461,19 @@ function onRequest({ data: m }) {
       }
       return reply(m.id, { baselineRevision: 1 });
     }
+    case "request": {
+      if (!H.ctx.workerRequests) return reply(m.id, null, { code: "unknown_method", message: m.method });
+      if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
+      // desks.media, as desk_core/host.py answers it
+      const { name, params: q } = m.params;
+      window.__requests.push({ name, ...q });
+      if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
+      const f = (H.files || {})[q.id];
+      const n = H.sliceBytes || 2097150;
+      const slice = f ? { at: q.at, size: sizeOf(f), b: f.slice((q.at / 3) * 4, ((q.at + n) / 3) * 4) } : { gone: true };
+      setTimeout(() => reply(m.id, slice), H.sliceDelay || 0);
+      return;
+    }
     case "header.tabs":
       window.__tabs.push(m.params);
       if (H.tabsRefused) return reply(m.id, null, { code: "invalid_params", message: "tabs" });
@@ -494,7 +509,7 @@ addEventListener("message", (e) => {
   port = e.ports[0];
   port.onmessage = onRequest;
   reply(m.id, null);
-  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}) });
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}) });
   push("theme", H.theme);
   select(shown);
 });
