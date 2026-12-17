@@ -49,8 +49,6 @@ export interface DeskStore {
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
-  /** the same from the toast, for the answer sent last: its card opens again */
-  undoSent(): Promise<void>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -397,13 +395,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       await send(key, "undo", { key }, "undo");
-    },
-    async undoSent() {
-      const { sent } = state;
-      if (!sent || isReadOnly(state)) return;
-      dispatch({ type: "sent", sent: null });
-      dispatch({ type: "card", desk: sent.desk, key: sent.key, fromAll: state.fromAll || (state.wide && state.desk === ALL) });
-      await send(sent.key, "undo", { key: sent.key }, "undo");
     },
     async retryOrch() {
       const key = "retry";

@@ -891,6 +891,9 @@ describe("one page for every desk", () => {
     await act(() => t.store.poll());
     const now = waits().getAllByRole("button", { current: true });
     expect([now.length, now[0].dataset.key !== "build:w2", tab(/All desks/).getAttribute("aria-selected")]).toEqual([1, true, "true"]);
+    const said = screen.getAllByRole("status").map((x) => x.textContent!).find((x) => x.startsWith("Next card: "))!;
+    expect(main().getByRole("article").getAttribute("aria-label")).toContain(said.slice("Next card: ".length));
+    expect(screen.queryByText(/^Sent to the/)).toBeNull();
   });
 
   it("All: Close and Escape bring the progress back; an arrow opens the first card", async () => {

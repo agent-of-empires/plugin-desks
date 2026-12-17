@@ -123,27 +123,28 @@ test("nothing waits: the column says so in a line, and the progress stays", asyn
   await shot(page, "all-none-1440");
 });
 
-test("phone: after an answer the next card opens, whatever desk it is from, and Undo brings the last back", async ({ page }) => {
+test("phone: after an answer the next card opens, whatever desk it is from, with nothing over it; the answered one is three taps from its Undo", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], desk: null });
   await needs(frame).nth(1).click();
   await title(frame, "Review desk");
   const main = await loaded(frame);
   await expect(main).toContainText(REVIEW_FULL[RM].title!);
   await main.getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
-  const next = (await frame.locator("[data-undo]").textContent()) && (await frame.getByRole("heading", { level: 1 }).textContent());
-  expect(next).toBe("Build desk");
-  await expect(frame.locator("[data-undo]")).toContainText("Sent to the Review desk");
+  await title(frame, "Build desk");
+  await loaded(frame);
+  const box = (await card(frame).locator(".scroll-box").boundingBox())!;
+  expect(box.y + box.height).toBeCloseTo((await frame.locator("[data-card-bar]").boundingBox())!.y, 0);
+  await expect(frame.getByText(/^Sent to the/)).toHaveCount(0);
   await shot(page, "all-next-390");
-  await frame.locator("[data-undo]").getByRole("button", { name: "Undo" }).click();
-  await title(frame, "Review desk");
-  await expect(card(frame)).toContainText(REVIEW_FULL[RM].title!);
+  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RM}"]`).click();
+  await card(frame).getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Undo" }).click();
   await expect(card(frame).getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label })).toBeEnabled();
   expect(await actions(page, "undo", "review")).toEqual([{ key: RM }]);
-  await expect(frame.locator("[data-undo]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test("desktop: a card opens beside what waits, then the next one from any desk; Undo and Close stay on All", async ({ page }) => {
+test("desktop: a card opens beside what waits, then the next one from any desk; Close stays on All", async ({ page }) => {
   const { frame, errors } = await open(page, { ...DESKTOP, desk: null });
   const was = (await needs(frame).nth(1).boundingBox())!;
   await needs(frame).nth(1).click();
@@ -157,31 +158,13 @@ test("desktop: a card opens beside what waits, then the next one from any desk; 
   await expect(column(frame).getByRole("list", { name: "Desks" }).getByRole("button")).toHaveCount(2);
   await shot(page, "all-card-1440");
   await main.getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
-  await expect(frame.locator("[data-undo]")).toContainText("Sent to the Review desk");
   await expect(marked(frame)).toHaveAttribute("data-key", /^build:/);
   await onAll(frame);
-  await frame.locator("[data-undo]").getByRole("button", { name: "Undo" }).click();
-  await expect(card(frame)).toContainText(REVIEW_FULL[RM].title!);
-  await expect(marked(frame)).toHaveAttribute("data-key", `review:${RM}`);
-  expect(await actions(page, "undo", "review")).toEqual([{ key: RM }]);
+  await expect(frame.getByText(/^Sent to the/)).toHaveCount(0);
   await card(frame).getByRole("button", { name: "Close the card" }).click();
   await expect(boxes(frame)).toHaveCount(2);
   await expect(marked(frame)).toHaveCount(0);
   expect(errors).toEqual([]);
-});
-
-test("desktop: the last answer brings the progress back, and its Undo the card on All", async ({ page }) => {
-  const { frame } = await open(page, { ...DESKTOP, desk: null, on: ["review"], payload: "quiet" });
-  for (const key of [RP, RM]) {
-    if (key === RP) await needs(frame).first().click();
-    await expect(card(frame)).toContainText(REVIEW_FULL[key].title!);
-    await page.waitForTimeout(1000); // its buttons take no click meant for the card before
-    await card(frame).getByRole("button", { name: REVIEW_FULL[key].card!.buttons![0].label }).click();
-  }
-  await expect(boxes(frame)).toHaveCount(2);
-  await frame.locator("[data-undo]").getByRole("button", { name: "Undo" }).click();
-  await expect(card(frame)).toContainText(REVIEW_FULL[RM].title!);
-  await onAll(frame);
 });
 
 test("desktop: the keys go through what waits, and Escape closes the card but not from its reply box or a picture", async ({ page }) => {
@@ -286,40 +269,6 @@ for (const theme of ["dark", "light"] as const)
       expect(row.x + row.width).toBeLessThanOrEqual(main.x);
       expect(main.width).toBeGreaterThan(width / 2);
     });
-
-test("a small phone: the Undo after an answer covers none of the next card, nor the bar", async ({ page }) => {
-  const { frame } = await open(page, { width: 375, height: 667, desk: null });
-  await needs(frame).nth(1).click();
-  await (await loaded(frame)).getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
-  const undo = frame.locator("[data-undo]");
-  await title(frame, "Build desk");
-  const at = (await undo.boundingBox())!;
-  const bar = (await frame.locator("[data-card-bar]").boundingBox())!;
-  expect(at.y + at.height).toBeLessThanOrEqual(bar.y);
-  const card_ = (await card(frame).locator(".scroll-box").boundingBox())!;
-  expect(card_.y + card_.height).toBeLessThanOrEqual(at.y);
-  await shot(page, "all-next-375");
-});
-
-for (const by of ["tap", "scroll"])
-  test(`a small phone: the card's buttons stay where they are when Undo goes, until the next ${by}`, async ({ page }) => {
-    const { frame } = await open(page, { width: 375, height: 667, desk: null });
-    await needs(frame).nth(1).click();
-    await (await loaded(frame)).getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
-    await title(frame, "Build desk");
-    await loaded(frame);
-    const box = card(frame).locator(".scroll-box");
-    await box.evaluate((e) => e.scrollTo(0, e.scrollHeight));
-    const button = frame.getByRole("region", { name: "Your answer" }).getByRole("button").last();
-    const was = (await button.boundingBox())!;
-    const height = (await box.boundingBox())!.height;
-    await expect(frame.locator("[data-undo]")).toHaveCount(0, { timeout: 8000 });
-    await page.waitForTimeout(300);
-    expect(await button.boundingBox()).toEqual(was);
-    if (by === "tap") await frame.getByRole("region", { name: "Your answer" }).getByRole("textbox").last().click();
-    else await box.evaluate((e) => e.scrollBy(0, -40));
-    await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(height + 40);
-  });
 
 test("phone: the bar under the card goes over every desk, and back to where the card was opened", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, desk: null });
