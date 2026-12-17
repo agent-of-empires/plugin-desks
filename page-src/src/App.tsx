@@ -4,8 +4,8 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { Check, ChevronLeft, ChevronRight, MessageSquare, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, MessageSquare, type LucideIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
@@ -16,7 +16,7 @@ import { AllDesks, Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf } from "./model";
+import { ALL, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -64,7 +64,7 @@ function CardBar({ d }: { d: Desk }) {
   );
 }
 
-function Detail({ d, phone, className }: { d: Desk; phone: boolean; className?: string }) {
+function Detail({ d, className }: { d: Desk; className?: string }) {
   const e = d.sel.entry;
   if (d.s.payload && d.sel.key === HOME)
     return <HomeView d={d} className={className} />;
@@ -86,57 +86,8 @@ function Detail({ d, phone, className }: { d: Desk; phone: boolean; className?: 
       )}
     >
       {body}
-      {phone && <Sent d={d} />}
       <CardBar d={d} />
     </main>
-  );
-}
-
-const SENT_MS = 6000;
-
-/** The answer just sent, while the next card is open already: where it went, and Undo. On a phone it has a row of
- *  its own, over the card's bar, so that it covers none of the next card's buttons; its space stays until the next tap
- *  or scroll, so that none of them moves away under a finger. */
-function Sent({ d }: { d: Desk }) {
-  const { sent } = d.s;
-  const { dispatch } = d;
-  const row = useRef<HTMLDivElement>(null);
-  const [space, setSpace] = useState(0);
-  useEffect(() => {
-    if (!sent) return;
-    const t = setTimeout(() => {
-      setSpace(row.current!.offsetHeight);
-      dispatch({ type: "sent", sent: null });
-    }, Math.max(0, sent.at + SENT_MS - Date.now()));
-    return () => clearTimeout(t);
-  }, [sent, dispatch]);
-  useEffect(() => {
-    if (sent || !space) return;
-    const free = () => setSpace(0);
-    addEventListener("click", free); // not before: it would move what the tap is on
-    addEventListener("scroll", free, true);
-    return () => {
-      removeEventListener("click", free);
-      removeEventListener("scroll", free, true);
-    };
-  }, [sent, space]);
-  return (
-    <div
-      ref={row}
-      role="status"
-      style={!sent && space ? { height: space } : undefined}
-      className={clsx("pointer-events-none fixed inset-x-2 bottom-4 z-30 flex flex-none justify-center phone:static", sent && "phone:px-2 phone:py-1.5")}
-    >
-      {sent && (
-        <div data-undo className="float-control pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-xl py-1.5 pr-1.5 pl-3 text-[13px]">
-          <Check size={14} aria-hidden className="flex-none text-status-running" />
-          <span className="min-w-0 truncate">Sent to the {arr(d.s.desks?.rows).find((r) => r.id === sent.desk)?.title || "desk"}</span>
-          <Button small onClick={() => void d.undoSent()}>
-            Undo
-          </Button>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -218,12 +169,15 @@ export default function App({ store }: { store: DeskStore }) {
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
-  const onCard = phone && card && page === "desk" && !s.off && desk !== ALL && desk !== MANAGE && d.sel.key !== HOME;
   const banner = <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />;
   return (
     <LinksCtx value={s.links ? store.openUrl : null}>
       <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
+        {/* the page moved on by itself: said, since focus does not follow */}
+        <p role="status" className="sr-only">
+          {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
+        </p>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         {!all && banner}
         <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
@@ -235,7 +189,7 @@ export default function App({ store }: { store: DeskStore }) {
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   {/* the card's desk's own */}
                   <div className="-mx-2 flex-none">{banner}</div>
-                  <Detail d={d} phone={false} />
+                  <Detail d={d} />
                 </div>
               )}
             </AllDesks>
@@ -251,11 +205,10 @@ export default function App({ store }: { store: DeskStore }) {
             <>
               <ListColumn d={d} cardOpen={card} />
               {/* a box not on the screen can't be scrolled to where it was left */}
-              {(card || !phone) && <Detail d={d} phone={phone} className={PHONE_SHEET} />}
+              {(card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
             </>
           )}
         </div>
-        {!onCard && <Sent d={d} />}
       </div>
     </LinksCtx>
   );

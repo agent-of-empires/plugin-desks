@@ -418,8 +418,6 @@ export interface DeskState {
   fromAll: boolean;
   /** the frame has room for the list beside the card (usePhone.ts) */
   wide: boolean;
-  /** the answer sent last, while its Undo shows */
-  sent: { desk: string; key: string; at: number } | null;
   /** the desks as the worker last sent them, and the ones it keeps up to date for an open page */
   bodies: NonNullable<Frame["bodies"]>;
   viewed: string[];
@@ -478,7 +476,6 @@ export const initialState: DeskState = {
   progress: {},
   fromAll: false,
   wide: false,
-  sent: null,
   bodies: {},
   viewed: [],
   asked: "",
@@ -546,7 +543,6 @@ export type Action =
   | { type: "card"; desk: string; key: string; fromAll?: boolean }
   | { type: "back" }
   | { type: "step"; by: 1 | -1 }
-  | { type: "sent"; sent: null }
   | { type: "asked"; by: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
@@ -655,16 +651,14 @@ export const queueOf = (s: DeskState): { desk: string; key: string }[] =>
   manyDesks(s) ? s.waiting : groups(s.payload).need.map((it) => ({ desk: s.desk, key: it.key }));
 export const placeIn = (q: { desk: string; key: string }[], desk: string, key: string) => q.findIndex((c) => c.desk === desk && c.key === key);
 
-/** Once the worker took an answer, the next card that waits opens, whatever desk it is from, with Undo for the one
- *  sent; after the last one, the overview. */
+/** Once the worker took an answer, the next card that waits opens, whatever desk it is from; after the last one,
+ *  the overview. */
 function onward(was: DeskState, s: DeskState, now: number): DeskState {
   const key = Object.keys(was.busy).find((k) => {
     const b = was.busy[k];
     return !s.busy[k] && b.state === "open" && b.action !== "undo" && summaryOf(s.payload, k)?.state === "answered";
   });
-  if (!key) return s;
-  s = { ...s, sent: { desk: s.desk, key, at: now } };
-  if (key !== selOf(was).key || s.page !== "desk") return s;
+  if (!key || key !== selOf(was).key || s.page !== "desk") return s;
   const q = queueOf(s);
   const next = q[Math.min(Math.max(0, placeIn(queueOf(was), was.desk, key)), q.length - 1)];
   if (next) return { ...openCard(s, next.desk, next.key, s.fromAll), armed: { key: next.key, at: now } };
@@ -737,8 +731,6 @@ function step(s: DeskState, a: Action): DeskState {
       const x = s.manage?.design;
       return x?.n === a.n ? { ...s, read: { ...s.read, [a.n]: x } } : s;
     }
-    case "sent":
-      return { ...s, sent: a.sent };
     case "asked":
       return { ...s, asked: a.by };
     // none: aoe's Desks row, while the page was open on a link
