@@ -2,7 +2,7 @@
 // plugin page, with a payload from harness/fixtures.ts.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { expect, type FrameLocator, type Page } from "@playwright/test";
+import { expect, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, MEDIA, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, type PayloadName } from "../harness/fixtures";
 import type { DeskDraft, Item, Payload } from "../src/types";
 
@@ -179,6 +179,16 @@ export const opened = (page: Page, tab = false) =>
 export async function menu(frame: FrameLocator) {
   await frame.getByRole("button", { name: /^Desk status/ }).click();
   return frame.getByRole("dialog", { name: "Desk status" });
+}
+
+/** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
+export async function tap(page: Page, on: Locator) {
+  const box = (await on.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
 }
 
 export const card = (frame: FrameLocator) => frame.getByRole("main", { name: "Card" });
