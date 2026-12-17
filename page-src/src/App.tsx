@@ -14,6 +14,7 @@ import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
+import { TextSheet } from "./components/TextSheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
 import { ALL, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, titleOf } from "./model";
@@ -210,6 +211,7 @@ export default function App({ store }: { store: DeskStore }) {
           )}
         </div>
       </div>
+      <TextSheet />
     </LinksCtx>
   );
 }

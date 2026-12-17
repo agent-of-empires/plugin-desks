@@ -138,7 +138,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* an app shell: the page never scrolls, its panes do. The frame's size is all it follows; for
-     the on-screen keyboard see keyboard.ts. */
+     the on-screen keyboard see TextSheet.tsx. */
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;

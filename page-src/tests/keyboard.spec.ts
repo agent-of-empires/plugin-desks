@@ -1,39 +1,43 @@
-// On a phone the keyboard covers the lower half of the page, which the page cannot see: every field that opens it
-// moves clear of it (src/keyboard.ts).
+// On a phone the keyboard covers the lower half of the page, which the page cannot see: a tap on a text field opens a
+// sheet over it at the top (src/components/TextSheet.tsx). iphone.ts plays what iOS does with the window meanwhile.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { DESK_META, DRAFT, loaded, menu, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
+import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
-const UPRIGHT = { width: 390, height: 844 };
-const SIDEWAYS = { width: 844, height: 390 };
-/** where an iPhone's keyboard starts, with the bar above its keys */
-const KEYS = { upright: 844 - 390, sideways: 390 - 209 };
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
 const CAP = { v: 1, items: [], focus: null, orch: { status: "idle" }, sessions: [], ctx: { rev: 1, cap: 3 }, desk: { id: "build", title: "Build desk" } };
 
-/** Every place in the source with a text field, by its label, where the page shows it, and the button that sends it. */
-const PLACES: { on: string; fields: (string | RegExp)[]; send: string; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
-  { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], send: "Submit", opts: { link: "w1" }, to: loaded },
-  { on: "a card's drafted replies", fields: [/^Reply 1: /], send: "Post all", opts: { link: "w20", payload: "replies" }, to: loaded },
+/** Every place in the source with a text field, by its label, and where the page shows it. */
+const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
+  { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: loaded },
+  { on: "a card's drafted replies", fields: [/^Reply 1: /], opts: { link: "w20", payload: "replies" }, to: loaded },
   {
-    on: "a new desk's form", fields: ["Name", "What it does for you", /^Repositories/], send: "Design the desk",
+    on: "a new desk's form", fields: ["Name", "What it does for you", /^Repositories/],
     opts: { desk: "manage", desks: { starters: STARTERS } },
     to: (frame) => frame.getByRole("checkbox", { name: /Build your own/ }).check(),
   },
   {
-    on: "a change to a desk", fields: [/^What should change/], send: "Draft the change",
+    on: "a change to a desk", fields: [/^What should change/],
     opts: { desk: "manage", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },
     to: (frame) => frame.getByRole("button", { name: "Edit the Release desk" }).click(),
   },
   {
-    on: "a designer's draft", fields: [/^Ask for a change/], send: "Ask for the change",
+    on: "a designer's draft", fields: [/^Ask for a change/],
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
-  { on: "a desk's menu", fields: [/^Sessions at a time/], send: "Save", opts: { data: { payload: CAP as never, full: {} } }, to: menu },
+  { on: "a desk's menu", fields: [/^Sessions at a time/], opts: { data: { payload: CAP as never, full: {} } }, to: menu },
 ];
+
+const PHONE = { ...UPRIGHT, extra: { strip: true } };
+const sheet = (frame: FrameLocator) => frame.locator("[data-sheet]").getByRole("dialog");
+const drawn = (page: Page) => pageFrame(page).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+/** Every pane's scroll position. */
+const scrolls = (page: Page) =>
+  pageFrame(page).evaluate(() => [...document.querySelectorAll("#root *")].filter((e) => e.scrollHeight > e.clientHeight).map((e) => e.scrollTop));
 
 /** Turns the phone, and waits until the page has drawn itself anew. */
 async function turn(page: Page, size: typeof UPRIGHT) {
@@ -41,57 +45,114 @@ async function turn(page: Page, size: typeof UPRIGHT) {
   await pageFrame(page).waitForFunction((w) => innerWidth === w, size.width);
   await drawn(page);
 }
-const drawn = (page: Page) => pageFrame(page).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-async function clear(field: Locator, line: number, what: string) {
-  await expect.poll(async () => {
-    const b = (await field.boundingBox())!;
-    return b.y >= 0 && b.y + b.height <= line ? "clear" : `from ${Math.round(b.y)} to ${Math.round(b.y + b.height)}, the keyboard starts at ${line}`;
-  }, { message: what, timeout: 1500 }).toBe("clear");
+/** The whole sheet shows over the keyboard. */
+async function clear(frame: FrameLocator, size: typeof UPRIGHT, what: string) {
+  const line = size.height - keysOf(size);
+  for (const part of [sheet(frame), sheet(frame).getByRole("textbox"), sheet(frame).getByRole("button", { name: "Done" })]) {
+    const b = (await part.boundingBox())!;
+    expect(b.y, what).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height, what).toBeLessThanOrEqual(line);
+  }
+  expect((await sheet(frame).getByRole("textbox").boundingBox())!.height, `${what}: room for a line`).toBeGreaterThanOrEqual(40);
 }
 
 test("the walk below has every text field of the page", () => {
   const src = fileURLToPath(new URL("../src/", import.meta.url));
   const inSource = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => /(?<!\.test)\.tsx$/.test(f))
+    .filter((f) => /(?<!\.test|TextSheet)\.tsx$/.test(f))
     .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea)\b[\s\S]*?\/>|contentEditable/g) || [])
     .filter((tag) => !/type=("checkbox"|"radio"|\{type\})/.test(tag));
   expect(inSource, "a text field was added or removed: change PLACES").toHaveLength(PLACES.flatMap((p) => p.fields).length);
 });
 
-for (const { on, fields, send, opts, to } of PLACES)
-  test(`${on}: every field and its button come clear of the keyboard, and stay so when the phone is turned`, async ({ page }) => {
-    const { frame } = await open(page, { ...UPRIGHT, extra: { strip: true }, ...opts });
+for (const { on, fields, opts, to } of PLACES)
+  test(`${on}: a tap on a text field opens a sheet over the keyboard, and its text goes back`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...PHONE, ...opts });
     await to?.(frame);
     for (const name of fields) await expect(frame.getByLabel(name).first()).toBeVisible();
-    const all = frame.locator(TEXT);
+    const all = frame.locator(`#root :is(${TEXT})`);
     for (let i = 0; i < (await all.count()); i++) {
       const field = all.nth(i);
-      await field.evaluate((e) => e.scrollIntoView({ block: "end" }));
-      await tap(page, field);
-      await expect(field).toBeFocused();
       const name = (await field.getAttribute("aria-label")) || `field ${i + 1}`;
-      await clear(field, KEYS.upright, name);
+      await field.evaluate((e) => e.scrollIntoView({ block: "end" }));
+      const was = await field.inputValue();
+      const at = await scrolls(page);
+      await tap(page, field);
+      const box = sheet(frame).getByRole("textbox");
+      await expect(box, name).toBeFocused();
+      await expect(box).toHaveValue(was);
+      await clear(frame, UPRIGHT, name);
       await turn(page, SIDEWAYS);
-      await clear(field, KEYS.sideways, `${name}, the phone on its side`);
+      await clear(frame, SIDEWAYS, `${name}, the phone on its side`);
       await turn(page, UPRIGHT);
-      await clear(field, KEYS.upright, `${name}, upright again`);
-      const button = frame.getByRole("button", { name: send, exact: true });
-      await button.evaluate((e) => e.scrollIntoView({ block: "start" }));
-      await clear(button, KEYS.upright, `${send}, from ${name}`);
-      await field.evaluate((e) => (e as HTMLElement).blur());
+      await clear(frame, UPRIGHT, `${name}, upright again`);
+      expect(await scrolls(page), `${name}: nothing scrolls behind the sheet`).toEqual(at);
+      // a number is the one field that takes no words
+      const text = (await field.getAttribute("type")) === "number" ? "7" : "owner/name";
+      await box.fill("half a thought");
+      await tap(page, sheet(frame).getByRole("button", { name: "Cancel" }));
+      await expect(sheet(frame)).toHaveCount(0);
+      await expect(field, `${name}: Cancel`).toHaveValue(was);
+      await tap(page, field);
+      await box.fill(text);
+      await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+      await expect(sheet(frame)).toHaveCount(0);
+      await expect(field, `${name}: Done`).toHaveValue(text);
     }
+    expect(errors).toEqual([]);
   });
 
-test("a text that grows past the keyboard while it is typed stays clear of it", async ({ page }) => {
-  const { frame } = await open(page, { ...UPRIGHT, extra: { strip: true }, payload: "review", link: "w34" });
-  const text = (await loaded(frame)).getByRole("textbox", { name: "Review text" });
-  await text.fill("Short.");
-  await tap(page, text);
-  for (let i = 0; i < 25; i++) await page.keyboard.press("Enter");
-  await page.keyboard.type("The end.");
-  await clear(text, KEYS.upright, "the review text");
-  expect(await text.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop), "its last line shows").toBeLessThan(24);
+for (const reads of ["at focus", "after a frame"] as const)
+  for (const lock of [true, false])
+    test(`typing an answer on an iPhone moves nothing (iOS reads the place ${reads}, aoe's lock ${lock ? "on" : "off"})`, async ({ page }) => {
+      await iphone(page, { reads, lock });
+      const { frame } = await open(page, { ...PHONE, link: "w1" });
+      const other = (await loaded(frame)).getByLabel("Checks: your own answer");
+      await other.evaluate((e) => e.scrollIntoView({ block: "end" }));
+      await tap(page, other);
+      const { opened, typing, pans } = await typed(page, "Lint.");
+      expect(opened, "one place since the keyboard is up").toHaveLength(1);
+      expect(opened[0].y).toBeGreaterThanOrEqual(0);
+      expect(opened[0].bottom, "over the keyboard").toBeLessThanOrEqual(UPRIGHT.height - keysOf(UPRIGHT));
+      expect(typing, "the same place at every key").toEqual(opened);
+      expect(pans, "iOS had no reason to scroll the window").toEqual([]);
+    });
+
+test("a multi question: the sheet has its words, Enter puts the answer in, and Other is ticked beside the picks", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w1" });
+  const q = (await loaded(frame)).locator('[data-question="q3"]');
+  await tap(page, q.getByRole("checkbox", { name: "lint" }));
+  await tap(page, q.getByLabel("Checks: your own answer"));
+  await expect(sheet(frame).getByText("Which checks should run first?")).toBeVisible();
+  await page.keyboard.type("the new one");
+  await page.keyboard.press("Enter");
+  await expect(sheet(frame)).toHaveCount(0);
+  await expect(q.getByLabel("Checks: your own answer")).toHaveValue("the new one");
+  await expect(q.getByRole("checkbox", { name: "Other" })).toBeChecked();
+  await expect(q.getByRole("checkbox", { name: "lint" })).toBeChecked();
+});
+
+test("a text written for a card that is gone meanwhile stays in the sheet", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w1" });
+  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  await page.keyboard.type("Looks good.");
+  // the box on the page is now another card's
+  await pageFrame(page).evaluate(() => document.querySelector("[data-reply]")!.setAttribute("aria-label", "Reply on another"));
+  await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+  await expect(sheet(frame).getByText(/no longer on the page/)).toBeVisible();
+  await expect(sheet(frame).getByRole("textbox")).toHaveValue("Looks good.");
+  await expect(frame.locator("[data-reply]")).toHaveValue("");
+});
+
+test("a frame that gets shorter for the keyboard keeps the sheet whole", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w1" });
+  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  await page.setViewportSize({ width: 390, height: 500 });
+  await drawn(page);
+  const b = (await sheet(frame).boundingBox())!;
+  expect(b.y + b.height).toBeLessThanOrEqual(500);
+  expect(b.height).toBeGreaterThan(300);
 });
 
 for (const [what, size, act] of [
@@ -101,16 +162,17 @@ for (const [what, size, act] of [
     await on.evaluate((e) => e.closest("[data-option]")!.querySelector("input")!.focus());
     await page.keyboard.press("Tab");
   }],
-  ["a tap on a choice", UPRIGHT, (page: Page, on: Locator) => tap(page, on.locator("xpath=preceding-sibling::label/input"))],
 ] as const)
-  test(`${what} moves nothing`, async ({ page }) => {
+  test(`${what} types in the field itself, and moves nothing`, async ({ page }) => {
     const { frame } = await open(page, { ...size, link: "w1" });
-    const main = await loaded(frame);
-    const field = main.getByLabel(/: your own answer$/).last();
+    const field = (await loaded(frame)).getByLabel(/: your own answer$/).last();
     await field.evaluate((e) => e.scrollIntoView({ block: "end" }));
     const before = await field.boundingBox();
     await act(page, field);
-    await expect(what.includes("choice") ? main.getByRole("radio", { name: "Other" }).or(main.getByRole("checkbox", { name: "Other" })).last() : field).toBeFocused();
+    await expect(field).toBeFocused();
+    await page.keyboard.type("Yes");
+    await expect(field).toHaveValue("Yes");
+    await expect(sheet(frame)).toHaveCount(0);
     await drawn(page);
     expect(await field.boundingBox()).toEqual(before);
   });

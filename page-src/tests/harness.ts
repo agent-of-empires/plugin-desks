@@ -183,6 +183,7 @@ export async function menu(frame: FrameLocator) {
 
 /** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
 export async function tap(page: Page, on: Locator) {
+  await on.scrollIntoViewIfNeeded();
   const box = (await on.boundingBox())!;
   const cdp = await page.context().newCDPSession(page);
   const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
