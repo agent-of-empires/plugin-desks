@@ -111,24 +111,14 @@ export const DEFAULT_FOLDS: Partial<Record<GroupName, boolean>> = { waiting: tru
 
 export const ENDED = ["done", "dropped"];
 
-/** The item's group; `p` has the desk's stages, some of which name a group of their own. */
-export function groupOf(it: Item, p: Payload | null): GroupName {
-  const st = it.state || "open";
-  if (st === "open") return "need";
-  if (ENDED.includes(st)) return "done";
-  // an answer not read yet stays in view, and its Undo with it
-  if (st === "answered") return "wait";
-  if (it.parked) return "park";
-  const stage = (it.stage || "").toLowerCase();
-  return stagesOf(p).find((s) => s.id === stage)?.group || "wait";
-}
+/** The item's group, worked out by the worker (group_of in desk_core/state.py). */
+export const groupOf = (it: Item): GroupName => it.group || "need";
 
 /** The item's state in a word, for the card's header. */
-export const stateWord = (it: Item, p: Payload | null) => {
+export const stateWord = (it: Item) => {
   const st = it.state || "open";
   if (st !== "active") return STATE_WORD[st] || st;
-  const group = groupOf(it, p);
-  return GROUPS.find((g) => g.name === group)!.label;
+  return GROUPS.find((g) => g.name === groupOf(it))!.label;
 };
 
 /** One row: an item, its group, and in In progress its stage. */
@@ -141,7 +131,7 @@ export interface Entry {
 
 /** In progress subgroups in the desk's stage order, then any stage it did not list. */
 export function subgroups(p: Payload | null): { id: string; label: string }[] {
-  const used = new Set(arr(p?.items).filter((it) => groupOf(it, p) === "wait").map((it) => it.stage || ""));
+  const used = new Set(arr(p?.items).filter((it) => groupOf(it) === "wait").map((it) => it.stage || ""));
   const out = stagesOf(p).filter((s) => used.has(s.id));
   const known = new Set(out.map((s) => s.id));
   for (const id of used) if (!known.has(id)) out.push({ id, label: id });
@@ -155,7 +145,7 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
   const out: Entry[] = [];
   for (const { name } of GROUPS) {
     if (folded?.[name]) continue;
-    const mine = items.filter((it) => groupOf(it, p) === name);
+    const mine = items.filter((it) => groupOf(it) === name);
     if (name !== "wait") {
       out.push(...mine.map((item) => ({ key: item.key, group: name, item })));
       continue;

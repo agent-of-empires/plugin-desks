@@ -377,10 +377,17 @@ export const MEDIA: Record<string, Media> = {
   },
 };
 
+// each item's group, as the worker sends it (group_of in desk_core/state.py)
+for (const it of Object.values(FULL)) {
+  const ended = it.state === "done" || it.state === "dropped";
+  const stage = DESK.stages!.find((s) => s.id === it.stage?.toLowerCase());
+  it.group = it.state === "open" ? "need" : ended ? "done" : it.state === "answered" ? "wait" : it.parked ? "park" : stage?.group || "wait";
+}
+
 export const ORDER = ["w1", "w2", "w3", "w6", "w7", "w4", "w5", "w8", "w9", "w10", "w11", "w12"];
 /** The desk with an HTML body and its context (w17) and a hostile one (w18). */
 export const HTML_ORDER = ["w17", "w18", ...ORDER];
-const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "result", "updatedAt", "session",
+const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "group", "parked", "note", "result", "updatedAt", "session",
   "closedAt", "sessionGone", "lastFeed"] as const;
 
 /** An item's summary. */

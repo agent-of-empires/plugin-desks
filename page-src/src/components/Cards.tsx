@@ -51,7 +51,7 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const ref = refOf(s);
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
   const st = s.state || "open";
-  const word = stateWord(s, d.s.payload);
+  const word = stateWord(s);
   const phone = usePhone();
   const many = manyDesks(d.s);
   return (

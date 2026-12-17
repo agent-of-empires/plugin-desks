@@ -170,7 +170,8 @@ API 45 on; with an older aoe, links are text to copy.
 **An update that asks for another permission needs your approval**; until you give it, the version you have keeps
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
 `aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`. Notifications about
-new cards ask for `notifications`.
+new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
+and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
@@ -179,13 +180,31 @@ waits for your answer and what does not, and how posted text should read; then i
 desk instructions and saves them once you agree.
 
 To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
-the manifest, `desks/`, `desk_core/`, the built page and the build script. The checkout
+the manifest, `desks/`, `desk_core/`, `desk_terminal/`, the built page and the build script. The checkout
 itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
 
 **Data from before the one card kind.** A store written by an earlier version is converted once,
 when it loads: an open card of any old kind becomes the one kind with its body, its choices as
 options or buttons, and the item's context; a decision you made that was not carried out yet
 reaches the orchestrator as an answer; done items keep their history as card records.
+
+## In the terminal
+
+The desks also open as a session in aoe's terminal interface:
+
+```sh
+aoe add --scratch --tool desks -t Desks -l
+```
+
+The row *Desks* reads Waiting while something needs you. It shows the same list and cards as the page, to read: you answer
+on the page. `↑↓` select, `Enter` opens what is selected (a card, a folded group, a link, a session), `Esc` goes back, `n` goes to the next card that
+waits and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on, the card stands beside the list.
+
+- In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
+- It has no key to quit. If it stops, its row shows Error; `Enter` starts it again.
+- After an update of the plugin it starts its new version by itself.
+- Without a browser where you sit, as over SSH, it shows the address instead of opening it.
+- aoe also lists *Desks* among the agents for a new session; it is not an agent. Started in a project, it runs nothing from it.
 
 ## Grants, and why
 
@@ -194,12 +213,13 @@ reaches the orchestrator as an answer; done items keep their history as card rec
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
+| `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
-**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, are each
-orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
+**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
+`desks.view`, which gives the terminal its list and cards, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
 JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 
 ```sh
@@ -382,9 +402,9 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 `gh` is faked in every test (`tests/fake_gh.py` refuses writes); no test touches GitHub.
 `desk_core/` is the framework, `desks/` the list of desks and each desk's declaration
 (`desks/build/`, `desks/review/`: roles, prompts and the conversion of older stores);
-[docs/framework.md](docs/framework.md) is the seam between them.
+[docs/framework.md](docs/framework.md) is the seam between them. `desk_terminal/` is the terminal program.
 `scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
-`.aoe-build/bin/desks-worker`. Worker diagnostics go to stderr, each line naming its desk
+`.aoe-build/bin/desks-worker` and `desk-terminal`. Worker diagnostics go to stderr, each line naming its desk
 (`aoe plugin logs dev.njbrake.desks`).
 
 Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps

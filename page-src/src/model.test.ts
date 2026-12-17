@@ -14,7 +14,6 @@ import {
   entries,
   fitTabs,
   fullOf,
-  groupOf,
   groups,
   headerTabs,
   HOME,
@@ -59,41 +58,25 @@ describe("groups", () => {
     expect(g.need.map((x) => x.key)).toEqual(["w1", "w2", "w3", "w6", "w7"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11", "w12"]);
     expect(g.wait.map((x) => x.key)).toEqual(["w9", "w5", "w8", "w10", "w4"]);
-    expect(groupOf({ key: "x" }, null)).toBe("need");
-    expect(groupOf({ key: "x", state: "answered" }, null)).toBe("wait");
   });
 
-  it("parks on the flag, not on a stage named parked", () => {
+  it("lists a parked item in its own group, folded", () => {
     const g = groups(parkedPayload());
     expect(g.need.map((x) => x.key)).toEqual(["w31"]);
     expect(g.wait.map((x) => x.key)).toEqual(["w8", "w32"]);
     expect(g.park.map((x) => x.key)).toEqual(["w30"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11"]);
-    expect(groupOf({ key: "x", state: "active", stage: "parked" }, null)).toBe("wait");
-    expect(groupOf({ key: "x", state: "active", parked: true }, null)).toBe("park");
-    expect(groupOf({ key: "x", state: "open", parked: true }, null)).toBe("need");
-    expect(groupOf({ key: "x", state: "done", parked: true }, null)).toBe("done");
-    expect(groupOf({ key: "x", state: "answered", parked: true }, null)).toBe("wait");
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
   });
 
-  it("lists a stage the desk marks in its own group, folded; an answer not read yet stays in In progress", () => {
+  it("lists a stage the desk marks in its own group, folded", () => {
     const p = groupedPayload();
     const g = groups(p);
     expect([g.wait, g.waiting, g.queued, g.park].map((x) => x.map((it) => it.key))).toEqual([["w8", "w10"], ["w40", "w41"], ["w42"], ["w30"]]);
     expect(entries(p, DEFAULT_FOLDS).map((e) => e.key)).toEqual(["w1", "w2", "w8", "w10"]);
-    const waiting = { key: "x", state: "active", stage: "Waiting" } as const;
-    expect(groupOf(waiting, p)).toBe("waiting");
-    expect(groupOf({ ...waiting, parked: true }, p)).toBe("park");
-    expect(groupOf({ ...waiting, state: "answered" }, p)).toBe("wait");
-    expect(groupOf({ ...waiting, state: "open" }, p)).toBe("need");
-    expect(stateWord(waiting, p)).toBe("Waiting");
+    expect(stateWord(g.waiting[0])).toBe("Waiting");
     const h = homeOf(p);
     expect([h.line, h.waiting.length, h.queued.length]).toEqual(["2 in progress.", 2, 1]);
-    // a desk that marks no stage
-    p.desk!.stages = p.desk!.stages!.map(({ id, label }) => ({ id, label }));
-    expect(groups(p).wait).toHaveLength(5);
-    expect(subgroups(p).map((x) => x.label)).toEqual(["Build", "Review", "Waiting", "Queued"]);
   });
 
   it("splits In progress by the desk's stage order", () => {
@@ -105,7 +88,7 @@ describe("groups", () => {
 
   it("puts a stage the desk did not list after the listed ones", () => {
     const p = deskPayload();
-    p.items!.push({ key: "w99", title: "x", stage: "mystery", state: "active" });
+    p.items!.push({ key: "w99", title: "x", stage: "mystery", state: "active", group: "wait" });
     expect(subgroups(p).map((s) => s.id)).toEqual(["idea", "build", "review", "merge", "mystery"]);
   });
 
@@ -287,7 +270,7 @@ describe("selection", () => {
     let s = withPayload(deskPayload());
     s = reducer(s, { type: "select", key: "w2" });
     const p = deskPayload();
-    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "answered" as const } : x));
+    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "answered" as const, group: "wait" as const } : x));
     p.ctx!.rev = 2;
     s = withPayload(p, s);
     expect(s.cur).toBe("w3");
@@ -297,7 +280,7 @@ describe("selection", () => {
     let s = withPayload(deskPayload());
     s = reducer(s, { type: "select", key: "w8" });
     const p = deskPayload();
-    p.items = p.items!.map((x) => (x.key === "w8" ? { ...x, state: "open" as const } : x));
+    p.items = p.items!.map((x) => (x.key === "w8" ? { ...x, state: "open" as const, group: "need" as const } : x));
     s = withPayload(p, s);
     expect(s.cur).toBe("w8");
   });
@@ -636,7 +619,7 @@ describe("what waits, over every desk", () => {
   const entry = (s: DeskState, b: Record<string, Payload>, now = 5000) =>
     reducer(s, { type: "entry", body: pageEntries(uiBody(b), PLUGIN).desks, err: "", now });
   const answered = (b: ReturnType<typeof bodies>, desk: "build" | "review", ...keys: string[]) => {
-    for (const it of b[desk].items!) if (keys.includes(it.key)) it.state = "answered";
+    for (const it of b[desk].items!) if (keys.includes(it.key)) Object.assign(it, { state: "answered", group: "wait" });
     b[desk].ctx!.rev! += keys.length;
     return b;
   };

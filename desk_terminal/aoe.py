@@ -1,0 +1,97 @@
+"""What the program asks of aoe, through its command line. Nothing here returns an access token."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+from .text import clean
+
+PLUGIN = "dev.njbrake.desks"
+
+
+class Failed(Exception):
+    """A line for the maintainer."""
+
+
+def run(*argv):
+    try:
+        # a look every few seconds must not start the Daemon again that someone stopped
+        p = subprocess.run(argv, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=20,
+                           env={**os.environ, "AOE_NO_AUTOSTART": "1"})
+    except FileNotFoundError:
+        raise Failed(f"{argv[0]} was not found") from None
+    except (OSError, subprocess.TimeoutExpired):
+        raise Failed(f"{os.path.basename(argv[0])} did not answer") from None
+    if p.returncode:
+        lines = [x for x in (p.stderr or p.stdout).splitlines() if x.strip()]
+        # an address in it may carry the access token
+        raise Failed(re.sub(r"(https?://[^\s?#]*)[?#]\S*", r"\1", clean(lines[0]).removeprefix("Error: ")) if lines else "aoe failed")
+    return p.stdout
+
+
+def aoe(*args):
+    return run(os.environ.get("AOE_BIN") or "aoe", *args)
+
+
+def view(desk=None, key=None):
+    out = aoe("plugin", "call", PLUGIN, "desks.view", "--params", json.dumps({"desk": desk, "key": key} if key else {}))
+    try:
+        got = json.loads(out)
+    except ValueError:
+        raise Failed("the answer could not be read") from None
+    if not isinstance(got, dict) or not got.get("ok"):
+        raise Failed(clean(got.get("error") if isinstance(got, dict) else "") or "the answer could not be read")
+    return got
+
+
+def page_url(path):
+    """A dashboard address without what `aoe url` adds: its query holds the access token."""
+    out = aoe("url")
+    try:
+        u = urlsplit(out.strip().splitlines()[0])
+    except (IndexError, ValueError):
+        u = None
+    if not u or u.scheme not in ("http", "https"):
+        raise Failed("aoe gave no address")
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path.rstrip('/')}{path}"
+
+
+def over_ssh():
+    """Whether the maintainer sits at another machine. tmux has it from the last attach, this program from its start."""
+    if os.environ.get("TMUX_PANE"):
+        try:
+            return run("tmux", "show-environment", "-t", os.environ["TMUX_PANE"], "SSH_CONNECTION").startswith("SSH_CONNECTION=")
+        except Failed:
+            pass
+    return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
+
+
+def browse(url):
+    """Open an address in the browser; the line to show."""
+    if not re.fullmatch(r"https?://[!-~]+", url, re.I):
+        return "This address is not a web link"
+    mac = sys.platform == "darwin"
+    opener = "open" if mac else "xdg-open"
+    seen = not over_ssh() if mac else os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    if not seen or not shutil.which(opener):
+        return f"No browser here. The address: {url}"
+    subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return f"Opened {url}"
+
+
+def attach(session, profile=None):
+    """Switch this terminal to a session; the line to show."""
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        return "Sessions open only from aoe"
+    # with no terminal attached (aoe's preview) the session would open inside this pane
+    if run("tmux", "display-message", "-p", "-t", pane, "#{session_attached}").strip() == "0":
+        return "Press Ctrl+Q and then Tab for full screen first"
+    for name in run("tmux", "list-sessions", "-F", "#{session_name}").splitlines():
+        if name.endswith(f"_{session[:8]}"):  # aoe's preview leaves the window at the preview's size
+            run("tmux", "set-window-option", "-t", f"={name}:", "window-size", "latest")
+    aoe(*(["-p", profile] if profile else []), "session", "attach", session)
+    return ""

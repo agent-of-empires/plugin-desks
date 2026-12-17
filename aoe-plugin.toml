@@ -16,12 +16,14 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   result files in each work session's aoe artifact folder.
 # browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
 #   plugin API 45; an older one has the capability already and leaves links as text to copy).
+# session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
 #   phone from plugin API 51 on; an older one shows it on the dashboard only.
 capabilities = [
   "runtime.worker",
   "session.read",
   "session.message",
+  "session.integration",
   "process.spawn",
   "net",
   "fs.read",
@@ -40,6 +42,25 @@ command = [".aoe-build/bin/desks-worker"]
 command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
+# The desks in the terminal: a session with the tool "desks" runs desk_terminal/. aoe takes no plugin path in a
+# command, so the shell finds aoe's folder: on Linux, or on a Mac (the last one).
+[[agent_integrations]]
+tool = "desks"
+display_name = "Desks"
+provider_versions = [">=0.1.0"]
+command = "sh -c 'for d in \"$XDG_CONFIG_HOME/agent-of-empires\" \"$HOME/.config/agent-of-empires\" \"$HOME/.agent-of-empires\"; do p=$d/plugins/dev.njbrake.desks/.aoe-build/bin/desk-terminal; [ -x \"$p\" ] && exec \"$p\"; done; echo The Desks plugin is not installed; exit 1'"
+
+[agent_integrations.launch]
+host_only = true
+
+# the first line counts what waits, in the words of desk_core/slots.py (need_text)
+[agent_integrations.detection]
+mode = "native_or_pane"
+
+[[agent_integrations.detection.pane]]
+status = "waiting"
+regex = "(?m)^[1-9][0-9]* needs? you"
+
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
 # dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk:
 # desk.<command> with the desk's id in its params ("desk": "build"). The first is for the page (its bridge's
@@ -48,6 +69,11 @@ platforms = ["linux", "macos"]
 name = "desks.media"
 timeout_ms = 10000
 max_bytes = 3145728
+
+# what the terminal program shows (desk_core/view.py); it changes nothing
+[[provider_calls]]
+name = "desks.view"
+timeout_ms = 10000
 
 [[provider_calls]]
 name = "desk.brief"

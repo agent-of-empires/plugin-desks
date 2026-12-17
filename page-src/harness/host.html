@@ -141,7 +141,7 @@ function deskList() {
   const all = H.desks.meta.map((m) => {
     const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] : "off";
     const need = waiting().filter((c) => c.desk === m.id).length;
-    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.state === "answered" || (x.state === "active" && !x.parked && !deskOf(m.id).payload.desk?.stages?.some((s) => s.group && s.id === x.stage)));
+    const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
       id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
@@ -160,9 +160,8 @@ function progress() {
   for (const m of H.desks.meta.filter((x) => on(x.id))) {
     const p = deskOf(m.id).payload || {};
     const label = (id) => ((p.desk?.stages || []).find((s) => s.id === id) || {}).label || id;
-    const grouped = (id) => (p.desk?.stages || []).some((s) => s.group && s.id === id);
     const works = new Set((p.sessions || []).filter((x) => x.state === "running").map((x) => x.key));
-    const rows = (p.items || []).filter((x) => x.state === "answered" || (x.state === "active" && !x.parked && !grouped(x.stage)))
+    const rows = (p.items || []).filter((x) => x.group === "wait")
       .map((x) => ({ key: x.key, title: x.title, ...(x.stage ? { stage: label(x.stage) } : {}), ...(x.note ? { note: x.note } : {}), ...(works.has(x.key) ? { live: true } : {}) }));
     const done = (p.items || []).filter((x) => x.state === "done" && (x.closedAt || "").startsWith("2026-12-10")).map((x) => x.title);
     const box = { ...(rows.length ? { rows } : {}), ...(done.length ? { done: { n: done.length, titles: done.slice(0, 3) } } : {}), ...(H.desks.progress || {})[m.id] };
@@ -290,7 +289,7 @@ function say(key, text) {
   p.ctx.msgs = { ...(p.ctx.msgs || {}), [key]: text };
   p.ctx.msgAt = { ...(p.ctx.msgAt || {}), [key]: Date.now() / 1000 };
 }
-const SUMMARY = ["state", "note", "result", "lastFeed"];
+const SUMMARY = ["state", "group", "note", "result", "lastFeed"];
 function setItem(key, change) {
   const p = D.payload;
   const at = new Date().toISOString();
@@ -323,6 +322,7 @@ function answer(q) {
     else
       setItem(q.key, {
         state: "answered",
+        group: "wait",
         answer: {
           n: c.n,
           at: new Date().toISOString(),
@@ -341,7 +341,7 @@ function answer(q) {
 function undo(q) {
   const it = D.full[q.key];
   if (!it || it.state !== "answered") say(q.key, "Nothing to undo.");
-  else setItem(q.key, { state: "open", answer: undefined });
+  else setItem(q.key, { state: "open", group: "need", answer: undefined });
   D.payload.ctx.rev += 1;
 }
 /** The bytes of a base64 text. */

@@ -464,7 +464,7 @@ describe("the card", () => {
 
   it("answered on a drafted review: what became of each part", async () => {
     const it = structuredClone(FULL.w34);
-    it.state = "answered";
+    Object.assign(it, { state: "answered", group: "wait" });
     it.answer = { n: 2, button: "Comment", replies: [{ i: 0 }, { i: 3, skip: true }], review: "review text edited; comments 1, 2 as drafted; comment 3 skipped" };
     const was = FULL.w34;
     FULL.w34 = it;
@@ -491,8 +491,8 @@ describe("the card", () => {
     await t.user.click(main().getByRole("button", { name: "Approve plan" }));
     const at = "2026-12-10T14:00:00Z";
     const answered = () => {
-      p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "answered" as const, updatedAt: at } : x));
-      p.focus = { ...structuredClone(FULL.w2), state: "answered", updatedAt: at, answer: { n: 1, button: "Approve plan", text: "Go" } };
+      p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "answered" as const, group: "wait" as const, updatedAt: at } : x));
+      p.focus = { ...structuredClone(FULL.w2), state: "answered", group: "wait", updatedAt: at, answer: { n: 1, button: "Approve plan", text: "Go" } };
       p.ctx = { ...p.ctx, rev: (p.ctx?.rev || 0) + 1 };
     };
     answered();
@@ -504,7 +504,7 @@ describe("the card", () => {
     await act(() => t.store.poll());
     expect(await main().findByText("Your words: Go")).toBeTruthy();
     await t.user.click(main().getByRole("button", { name: "Undo" }));
-    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "open" as const, updatedAt: "2026-12-10T14:01:00Z" } : x));
+    p.items = p.items!.map((x) => (x.key === "w2" ? { ...x, state: "open" as const, group: "need" as const, updatedAt: "2026-12-10T14:01:00Z" } : x));
     p.focus = { ...structuredClone(FULL.w2), updatedAt: "2026-12-10T14:01:00Z" };
     p.ctx = { ...p.ctx, rev: 99 };
     await act(() => t.store.poll());
@@ -886,7 +886,7 @@ describe("one page for every desk", () => {
     expect(await main().findByDisplayValue("half a thought")).toBeTruthy();
     await t.user.click(main().getByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
     const build = t.bodies.build.items!.find((x) => x.key === "w2")!;
-    Object.assign(build, { state: "answered", updatedAt: "2026-12-10T15:00:00Z" });
+    Object.assign(build, { state: "answered", group: "wait", updatedAt: "2026-12-10T15:00:00Z" });
     t.bodies.build.ctx!.rev! += 1;
     await act(() => t.store.poll());
     const now = waits().getAllByRole("button", { current: true });
