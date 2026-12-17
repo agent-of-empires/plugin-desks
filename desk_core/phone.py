@@ -1,0 +1,117 @@
+"""Notifications about new cards, on the desks whose switch is on: aoe's ui.notify, with "push" for the phone (an aoe
+before plugin API 51 ignores it and shows the message on the dashboard only). One for each card, and when many come,
+one that says how many wait. The desks share a phone and aoe's cap of 10 in 10 minutes, so they share this too."""
+import html
+import re
+import time
+from collections import deque
+
+from . import slots
+from .rpc import log
+
+FEW, WINDOW = 3, 600  # cards that get a notification of their own, within so many seconds
+GATHER = 60  # seconds the next ones wait for each other
+APART = 120  # seconds between two that count: with FEW at most 8 in WINDOW, under aoe's cap
+TITLE_MAX, BODY_MAX = 90, 140  # about two lines of body on a phone
+NAMED, NAME_MAX = 2, 50  # the new cards a counting one names
+
+CODE = re.compile(r"^\s*(```|~~~).*?(^\s*\1|\Z)", re.S | re.M)
+LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+BREAK = re.compile(r"</?(?:br|p|div|li|ul|ol|tr|t[dh]|table|h\d|summary|details|blockquote)\b[^>]*>", re.I)
+TAG = re.compile(r"<!--.*?-->|</?[a-z][^>]*>", re.S | re.I)
+LEAD = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)]|#{1,6}|>)\s+)+(?:\[[ x]\]\s+)?", re.M | re.I)
+RULE = re.compile(r"^[\s|:*_-]+$", re.M)
+MARK = re.compile(r"`+|~~|\*+(?=\S)|(?<=\S)\*+|(?<!\w)_+(?=\w)|(?<=\w)_+(?!\w)")
+CELL = re.compile(r"^\s*\||\s\|(?=\s)|\|\s*$", re.M)
+
+
+def plain(md):
+    """Markdown and the page's HTML as a phone shows it: its words, a line for each of its lines."""
+    s = LINK.sub(r"\1", CODE.sub("\n", str(md or "")))
+    s = LEAD.sub("", RULE.sub("", TAG.sub("", BREAK.sub("\n", s))))
+    s = html.unescape(MARK.sub("", CELL.sub(" ", s)))
+    return "\n".join(" ".join(x.split()) for x in s.split("\n") if x.strip())
+
+
+def asks(card):
+    """What a card asks: its first question, else the first one in its body, else how the body begins."""
+    qs = card.get("questions") or []
+    if qs:
+        more = len(qs) - 1
+        tail = f" (and {more} more question{'s' * (more > 1)})" if more else ""
+        return slots.at_word(plain(qs[0].get("text")), BODY_MAX - len(tail)) + tail
+    body = plain(card.get("body"))
+    q = next((x for x in re.split(r"(?<=[.!?:])\s+|\n", body) if x.endswith("?")), None)
+    return slots.at_word(q or body, BODY_MAX)
+
+
+class Phone:
+    def __init__(self, host):
+        self.host = host
+        self.cards = {}  # (desk, item) -> (its card's number, when it came), not told yet
+        self.sent = deque()  # when a card last got a notification of its own
+        self.counted = -APART  # when the last one that counts went
+        self.unable = False  # the last reply came from an aoe that can't reach a phone
+
+    def card(self, w, it):
+        self.cards.pop((w.desk.id, it["key"]), None)
+        self.cards[(w.desk.id, it["key"])] = (it["card"]["n"], time.monotonic())
+        self.host.soon("__phone__")
+
+    def untold(self):
+        """The new cards that still wait, on the desks whose switch is on: [(worker, item)]."""
+        out = []
+        for (did, key), (n, _) in list(self.cards.items()):
+            w = self.host.workers.get(did)
+            it = w and w.store.items.get(key)
+            if it and w.store.data["notify"] and it.get("state") == "open" and (it.get("card") or {}).get("n") == n:
+                out.append((w, it))
+            else:
+                del self.cards[(did, key)]
+        return out
+
+    def tell(self):
+        while new := self.untold():
+            now = time.monotonic()
+            while self.sent and now - self.sent[0] >= WINDOW:
+                self.sent.popleft()
+            w, it = new[0]
+            if len(self.sent) < FEW:
+                del self.cards[(w.desk.id, it["key"])]
+                self.sent.append(now)
+                self.one(w, it)
+                continue
+            if now < max(self.counted + APART, min(at for _, at in self.cards.values()) + GATHER):
+                return  # the tick asks again
+            self.cards.clear()
+            self.counted = now
+            if len(new) == 1:
+                self.one(w, it)
+            else:
+                self.many([it for _, it in new])
+
+    def one(self, w, it):
+        to = slots.link_to(w.desk, it["key"])
+        self.send(slots.at_word(it.get("title") or it["key"], TITLE_MAX), asks(it["card"]), to, to)
+
+    def many(self, new):
+        """It replaces the one before it, so it counts every card that waits, not only the new ones."""
+        n = sum(len(w.needs_you()) for w in self.host.workers.values() if w.store.data["notify"])
+        names = [slots.at_word(it.get("title") or it["key"], NAME_MAX) for it in new[:NAMED]]
+        if len(new) > NAMED:
+            names.append(f"and {len(new) - NAMED} more")
+        self.send(f"{n} cards need you", "New: " + "; ".join(names), "all", "cards")
+
+    def send(self, title, body, to, tag):
+        try:
+            said = self.host.call("ui.notify", {"title": title, "body": body, "link": {"page": slots.PAGE_ID, "value": to},
+                                                "push": {"tag": tag}})
+        except Exception as e:  # the card is on the page all the same
+            log(f"ui.notify: {type(e).__name__}: {e}")
+            return
+        push = said.get("push") if isinstance(said, dict) else None
+        if self.unable != (push is None):  # the page says so under the switch
+            self.unable = push is None
+            self.host.each(lambda w: w.push(), "push")
+        if push == "rate_limited":
+            log("aoe sent no notification to the phone: the plugin is at aoe's cap")

@@ -24,6 +24,7 @@ from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
 from .orchestrator import archive_argv
+from .phone import Phone
 from .pieces import Pieces, number
 from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
@@ -118,6 +119,7 @@ class Host:
         self.slot_sent = {}
         self.pieces = Pieces(self.picture, lambda did: slots.PAGE_ID, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
+        self.phone = Phone(self)
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
 
@@ -447,6 +449,13 @@ class Host:
         with self.lock.released():
             return self.t.call(method, params, **kw)
 
+    def soon(self, method):
+        """A job of the desks' own, after the one at hand."""
+        if self.threaded:
+            self.jobs.put((method, {}))
+        else:
+            self.handle(method, {})
+
     def spawn(self, argv, done, worker=None):
         """Run the aoe CLI beside the jobs; done(code, out, err) is a job of its own, for the desk's worker when
         one asked."""
@@ -646,8 +655,11 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
             self.push_home()
+        elif method == "__phone__":
+            self.phone.tell()
         elif method == "__disk__":
             self.each(lambda w: w.push(), "push")
         elif method == "__spawned__":

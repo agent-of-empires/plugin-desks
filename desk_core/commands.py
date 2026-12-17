@@ -421,6 +421,7 @@ def put_card(w, p):
     w.keep_media(item, looked)
     w.show_media(item["key"])
     w.host.make(w.desk.id, item["key"])
+    w.host.phone.card(w, item)
     return {"ok": True, "key": item["key"], "card": c["n"], "stage": item.get("stage"),
             **({"warnings": warnings} if warnings else {})}
 

@@ -43,13 +43,14 @@ class Manifest(unittest.TestCase):
         self.assertEqual(len(caps), len(set(caps)))
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
-                                     "fs.read", "fs.write", "browser_open"})
+                                     "fs.read", "fs.write", "browser_open", "notifications"})
 
     def test_the_readme_says_that_a_new_permission_needs_an_approval(self):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("needs your approval", readme)
         self.assertIn(f"aoe plugin update {M['id']}", readme)
         self.assertIn("asks for `browser_open`", readme)
+        self.assertIn("ask for `notifications`", readme)
 
     def test_nothing_needs_api_above_43(self):
         # split_view needs 43, sidebar placement 41. Still unused above 35: 36

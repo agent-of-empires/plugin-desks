@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { SCENES } from "../harness/fixtures";
-import { card, open, pageFrame, SHOTS } from "./harness";
+import { card, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 /** The frame aoe gives a page: the browser window minus the dashboard's top bar (56px), and a phone. */
 const SIZES = [
@@ -65,4 +65,23 @@ test("the theme's surface paints the page", async ({ page }) => {
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
   const bg = await pageFrame(page).evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-surface-950").trim());
   expect(bg).not.toBe("");
+});
+
+test("the menu under the status turns notifications about new cards on and off", async ({ page }) => {
+  const { frame } = await open(page);
+  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  const box = frame.getByRole("checkbox", { name: "Notify my phone about new cards" });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
+  await expect(frame.getByText("turn on push notifications in aoe")).toBeVisible();
+  await box.uncheck();
+  await expect(box).toBeEnabled();
+  await expect(box).not.toBeChecked();
+  const sent = (await sentActions(page)).filter((a) => a.method === "notify.set");
+  expect(sent.map((a) => a.params)).toEqual([
+    { on: true, desk: "build" },
+    { on: false, desk: "build" },
+  ]);
 });

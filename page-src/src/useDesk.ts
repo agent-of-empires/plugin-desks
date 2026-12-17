@@ -29,6 +29,7 @@ export function useDesk(store: DeskStore) {
     openSession: store.openSession,
     setPaused: store.setPaused,
     setCap: store.setCap,
+    setNotify: store.setNotify,
     setOn: store.setOn,
     retryOrch: store.retryOrch,
     setFold: store.setFold,
