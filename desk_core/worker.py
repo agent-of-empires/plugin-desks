@@ -48,7 +48,7 @@ SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "erro
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "media.refs", "desk.pause", "cap.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -447,6 +447,8 @@ class Worker:
             self.set_paused(params)
         elif method == "cap.set":
             self.set_cap(params)
+        elif method == "notify.set":
+            self.set_notify(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -819,6 +821,16 @@ class Worker:
             self.save()
         self.push()
 
+    def set_notify(self, params):
+        """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
+        on = params.get("on")
+        if params.get("origin") != "dashboard":
+            self.msg("notify", not_signed_in(params, "Change the notifications"))
+        elif isinstance(on, bool):
+            self.store.data["notify"] = on
+            self.save()
+        self.push()
+
     def set_folds(self, params):
         f = dict(self.store.data["listFolds"])
         for g, v in (params.get("folded") or {}).items():
@@ -856,10 +868,12 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if self.desk.own:
             ctx["cap"] = self.session_cap()[0]
+        if data["notify"] and self.host.phone.unable:
+            ctx["noPhone"] = True
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:

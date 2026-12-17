@@ -381,6 +381,10 @@ listCollapsed?}` saves the layout in the worker's store per desk (bounded; null 
 default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
 Stacked, the list can be hidden but not resized; on a phone neither control shows.
 
+**Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
+`ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
+`phone.py`, one for all the desks, which decides between a notification for the card and one that counts.
+
 ## What a desk declares
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
@@ -433,7 +437,7 @@ the page sends carries `desk`. The home pane (`home-pane`, id `desk`) counts wha
 maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:

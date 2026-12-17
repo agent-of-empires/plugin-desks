@@ -72,7 +72,15 @@ commands, while their orchestrators would run on. Their data stays.
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
 and starts a new orchestrator session with the desk's memory.
 
-**What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
+**Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
+for that desk. Each new card then sends a notification with the item's title and the card's question, and a tap opens the
+card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
+are gathered for a minute or two into one that says how many wait. aoe shows the message on the dashboard as well, and
+sends nothing to the phone while you use aoe. The phone first needs
+[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/), and aoe plugin API 51; with an older
+aoe only the dashboard shows the message.
+
+**What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floors and the GitHub
@@ -161,7 +169,8 @@ API 45 on; with an older aoe, links are text to copy.
 
 **An update that asks for another permission needs your approval**; until you give it, the version you have keeps
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
-`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`.
+`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`. Notifications about
+new cards ask for `notifications`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which

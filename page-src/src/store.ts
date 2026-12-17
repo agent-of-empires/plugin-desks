@@ -66,6 +66,8 @@ export interface DeskStore {
   setPaused(paused: boolean): Promise<void>;
   /** How many sessions at a time, on a desk of the maintainer's own. */
   setCap(n: number): Promise<void>;
+  /** Whether each new card on this desk sends a notification. */
+  setNotify(on: boolean): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
@@ -435,6 +437,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         dispatch({ type: "msg", key: "cap", text: "Could not send that: " + errText(e) });
       }
       setTimeout(poll, 300);
+    },
+    async setNotify(on) {
+      const key = "notify";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(on) } });
+      try {
+        await act("notify.set", { on });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      follow(key, () => !state.busy[key], 15_000);
     },
     async setOn(on) {
       const key = "power";

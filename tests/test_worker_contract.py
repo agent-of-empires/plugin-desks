@@ -246,6 +246,8 @@ class WorkerContract(unittest.TestCase):
         # the card list's layout, kept by the worker
         self.act(host, "layout.set", listWidth=400, listCollapsed=False)
         self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
+        self.act(host, "notify.set", on=True)  # told from the next card on
+        self.page(host, lambda p: p["ctx"]["notify"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
                   and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/dev.njbrake.desks/desks?link=build.w1")
@@ -285,6 +287,8 @@ class WorkerContract(unittest.TestCase):
         put = host.command("build.card.put", {"key": "w1", "body": "The session asks.", "questions": q,
                                               "session": "sess-1", "stage": "building"}, "h-q")
         self.assertTrue(put["ok"], put)
+        host.seen(lambda m: m.get("method") == "ui.notify" and m["params"] == {
+            "title": "Add a thing", "body": "One file or two?", "link": {"page": "desks", "value": "build.w1"}, "push": {"tag": "build.w1"}})
         self.page(host, lambda p: p["items"][0]["stage"] == "building" and p["items"][0]["state"] == "open")
         self.idle(host, "orch-1")
         mark = len(host.lines)

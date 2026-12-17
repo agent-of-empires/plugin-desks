@@ -16,6 +16,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   result files in each work session's aoe artifact folder.
 # browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
 #   plugin API 45; an older one has the capability already and leaves links as text to copy).
+# notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
+#   phone from plugin API 51 on; an older one shows it on the dashboard only.
 capabilities = [
   "runtime.worker",
   "session.read",
@@ -25,6 +27,7 @@ capabilities = [
   "fs.read",
   "fs.write",
   "browser_open",
+  "notifications",
 ]
 
 [runtime]
