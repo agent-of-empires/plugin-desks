@@ -1,7 +1,8 @@
 // The large pictures of a card. The page entry holds only small previews and an id for each large form; this asks
-// the worker for one piece after the other (media.want), takes each from the entries the store reads, and puts the
-// file together as a blob: URL, kept for the visit. The next question is also the word that the last piece
-// came, so nothing is sent once the card closes or the page goes away.
+// the worker for one slice after the other and puts the file together as a blob: URL, kept for the visit. Where aoe has
+// the bridge's `request`, a slice is its reply. Else the page asks for a piece (media.want) and takes it from the entries
+// the store reads; the next question is then also the word that the last piece came, so nothing is sent once the card
+// closes or the page goes away.
 import type { Media, MediaItem, PicRef, Piece } from "./types";
 
 /** Files kept for the visit; past it the ones shown longest ago go. */
@@ -90,6 +91,8 @@ export function joined(have: [number, number][], at: number, end: number): [numb
 
 export function createPictures(o: {
   act: (method: string, params: Record<string, unknown>, desk?: string) => Promise<unknown>;
+  /** a file's bytes from `at` on, by the worker request; null where aoe has none */
+  slice?: (desk: string, id: string, at: number) => Promise<Piece> | null;
   /** the desk the page shows: two desks can have a card by the same key */
   desk: () => string;
   /** read the page entry now; its piece comes back through take() */
@@ -138,23 +141,57 @@ export function createPictures(o: {
     }
   };
 
-  // one file at a time, one piece at a time: the poll goes out a moment after the question, not after its
-  // reply, so a piece costs one round trip. After a pause (no connection, a hidden tab) the next read goes on
+  /** Bytes of a file, or that the desk no longer has it. */
+  const put = (f: File_, p: Piece) => {
+    if (p.gone) {
+      f.gone = true;
+      return;
+    }
+    if (typeof p.at !== "number" || !p.b || p.size !== f.ref.size) return;
+    if (f.have.some(([a, b]) => a <= p.at! && p.at! < b && b >= p.at! + Math.floor((p.b!.length * 3) / 4) - 2)) return;
+    const b = bytesOf(p.b);
+    f.bytes ||= new Uint8Array(f.ref.size);
+    if (p.at + b.length > f.bytes.length) return;
+    f.bytes.set(b, p.at);
+    f.have = joined(f.have, p.at, p.at + b.length);
+    if (f.have[0][0] === 0 && f.have[0][1] === f.ref.size) {
+      f.url = URL.createObjectURL(new Blob([f.bytes], { type: f.ref.type }));
+      f.bytes = null;
+      f.have = [];
+      trim();
+    }
+    changed();
+  };
+
+  // one file at a time, one slice at a time. For a piece the poll goes out a moment after the question, not after
+  // its reply, so it costs one round trip. After a pause (no connection, a hidden tab) the next read goes on
   const run = async () => {
     if (running || !next() || !o.can() || hidden()) return;
     running = true;
+    let pieces = false;
     let f: File_ | undefined;
     while ((f = next()) && o.can() && !hidden()) {
       const was = gotOf(f);
       const moved = () => gotOf(f!) !== was || !!f!.gone || next() !== f;
       let refused = false;
-      o.act("media.want", { page, id: f.ref.id, at: missing(f) }, f.desk).catch(() => (refused = true));
-      const t0 = Date.now();
-      for (let wait = lead, first = true; !moved() && !refused && Date.now() - t0 < ANSWER_MS; first = false) {
-        await sleep(wait);
-        await o.read();
-        if (moved()) lead = first ? Math.max(LEAD[0], lead * 0.85) : Math.min(LEAD[1], lead * 1.3);
-        wait = Math.min(400, wait * 1.6);
+      const reply = o.slice?.(f.desk, f.ref.id, missing(f));
+      if (reply) {
+        try {
+          put(f, await reply);
+        } catch {
+          refused = true;
+        }
+        refused ||= !moved();
+      } else {
+        pieces = true;
+        o.act("media.want", { page, id: f.ref.id, at: missing(f) }, f.desk).catch(() => (refused = true));
+        const t0 = Date.now();
+        for (let wait = lead, first = true; !moved() && !refused && Date.now() - t0 < ANSWER_MS; first = false) {
+          await sleep(wait);
+          await o.read();
+          if (moved()) lead = first ? Math.max(LEAD[0], lead * 0.85) : Math.min(LEAD[1], lead * 1.3);
+          wait = Math.min(400, wait * 1.6);
+        }
       }
       if (moved() && !f.gone) f.tries = 0;
       else if (f.gone || ++f.tries >= TRIES) {
@@ -163,7 +200,7 @@ export function createPictures(o: {
       } else if (refused) await sleep(500);
     }
     running = false;
-    if (o.can()) o.act("media.stop", { page }).catch(() => {});
+    if (pieces && o.can()) o.act("media.stop", { page }).catch(() => {});
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => void run());
 
@@ -235,25 +272,7 @@ export function createPictures(o: {
         return changed();
       }
       const f = p.id ? files.get(p.id) : undefined;
-      if (!f || f.url) return;
-      if (p.gone) {
-        f.gone = true;
-        return;
-      }
-      if (typeof p.at !== "number" || !p.b || p.size !== f.ref.size) return;
-      if (f.have.some(([a, b]) => a <= p.at! && p.at! < b && b >= p.at! + Math.floor((p.b!.length * 3) / 4) - 2)) return;
-      const b = bytesOf(p.b);
-      f.bytes ||= new Uint8Array(f.ref.size);
-      if (p.at + b.length > f.bytes.length) return;
-      f.bytes.set(b, p.at);
-      f.have = joined(f.have, p.at, p.at + b.length);
-      if (f.have[0][0] === 0 && f.have[0][1] === f.ref.size) {
-        f.url = URL.createObjectURL(new Blob([f.bytes], { type: f.ref.type }));
-        f.bytes = null;
-        f.have = [];
-        trim();
-      }
-      changed();
+      if (f && !f.url) put(f, p);
     },
   };
 }

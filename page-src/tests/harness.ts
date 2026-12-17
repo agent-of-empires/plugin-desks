@@ -51,6 +51,8 @@ export type Opts = {
   desk?: string | null;
   /** aoe draws the page's tabs in its own header */
   headerTabs?: boolean;
+  /** aoe has the bridge's `request` */
+  workerRequests?: boolean;
   /** every desk there is; default DESK_META */
   meta?: { id: string; title: string; icon: string; own?: boolean }[];
   /** more of the harness's desks: state, fit */
@@ -127,7 +129,7 @@ export async function open(page: Page, o: Opts = {}) {
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs, workerRequests: !!o.workerRequests },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
     desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),
@@ -145,6 +147,9 @@ export async function open(page: Page, o: Opts = {}) {
 /** Every action the page sent with the bridge, as sent. */
 export const sentActions = (page: Page) =>
   page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method));
+
+/** Every worker call the page made with the bridge's `request`. */
+export const requests = (page: Page) => page.evaluate(() => (window as unknown as { __requests: { name: string; id: string; at: number }[] }).__requests);
 
 /** What the page sent with the action bridge call, by method, for one desk (by default the
  *  build desk), without the desk param. */

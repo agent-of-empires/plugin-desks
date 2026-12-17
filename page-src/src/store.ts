@@ -20,7 +20,7 @@ import {
   type GroupName,
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
-import type { Context, Frame, Item, Payload } from "./types";
+import type { Context, Frame, Item, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { isPhone, isWide, watchWide } from "./usePhone";
 
@@ -248,6 +248,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   const pictures = createPictures({
     act,
+    slice: (desk, id, at) =>
+      state.ctx.workerRequests ? bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }) : null,
     desk: () => state.desk,
     read: () => poll(true),
     can: () => state.connected && !!state.desks && !isReadOnly(state),
