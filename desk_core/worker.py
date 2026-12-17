@@ -26,12 +26,12 @@ from . import commands, folder as folders, look, media, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
-from .desk import STAGE_GROUPS, File
+from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
-from .state import build, ordered
+from .state import GROUPS, build, group_of, ordered
 from .store import HISTORY_MAX, Store
 from .times import iso, ts
 
@@ -39,7 +39,7 @@ DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
-FOLD_GROUPS = ("need", "wait", *STAGE_GROUPS, "park", "done")
+FOLD_GROUPS = tuple(GROUPS)
 POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
@@ -897,7 +897,7 @@ class Worker:
         focus = data.get("focus")
         m = self.media.get(focus)
         return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
-                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]})
+                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk)
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())
@@ -909,11 +909,8 @@ class Worker:
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
     def under_way(self):
-        """The items in progress, as the page groups them (groupOf in model.ts): sent answers too; parked ones and
-        those in a stage with a group of its own not."""
-        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"])
-                if it.get("state") == "answered" or (it.get("state") == "active" and not it.get("parked")
-                                                    and not self.desk.stage_group(it.get("stage")))]
+        """The items in progress: sent answers too; parked ones and those in a stage with a group of its own not."""
+        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "wait"]
 
     def progress(self):
         """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the

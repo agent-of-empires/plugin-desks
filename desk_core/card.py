@@ -348,8 +348,8 @@ def answer_of(card, p):
     return out, None
 
 
-def summary(a):
-    """The answer in a line: "Approve", "Push: Yes; Who: Other: me", "Reply: ..."."""
+def picked(a):
+    """The answer but for the reply, a part each: "Approve", "Who: Other: me", "replies: 1 edited"."""
     parts = [a["button"]] if a.get("button") else []
     for x in a.get("answers") or []:
         got = x.get("picks", []) + ([f"Other: {x['other']}"] if x.get("other") else [])
@@ -361,6 +361,12 @@ def summary(a):
         skipped = sum(1 for e in edits if e.get("skip"))
         parts.append("replies: " + ", ".join(x for x in (f"{len(edits) - skipped} edited" if len(edits) > skipped else "",
                                                           f"{skipped} skipped" if skipped else "") if x))
+    return parts
+
+
+def summary(a):
+    """The answer in a line: "Approve", "Push: Yes; Who: Other: me", "Reply: ..."."""
+    parts = picked(a)
     if a.get("text") and not parts:
         parts.append("Reply: " + " ".join(a["text"].split()))
     s = "; ".join(parts)

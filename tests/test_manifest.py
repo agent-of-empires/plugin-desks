@@ -43,7 +43,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(len(caps), len(set(caps)))
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
-                                     "fs.read", "fs.write", "browser_open", "notifications"})
+                                     "fs.read", "fs.write", "browser_open", "notifications", "session.integration"})
 
     def test_the_readme_says_that_a_new_permission_needs_an_approval(self):
         readme = (ROOT / "README.md").read_text()
@@ -51,12 +51,14 @@ class Manifest(unittest.TestCase):
         self.assertIn(f"aoe plugin update {M['id']}", readme)
         self.assertIn("asks for `browser_open`", readme)
         self.assertIn("ask for `notifications`", readme)
+        self.assertIn("asks for `session.integration`", readme)
 
     def test_nothing_needs_api_above_43(self):
         # split_view needs 43, sidebar placement 41. Still unused above 35: 36
         # launch.blocked_markers, 37 acp tables / acp.agent.provide, 38 free_text_options,
-        # 42 adapter_args.
-        self.assertNotIn("agent_integrations", M)
+        # 42 adapter_args. The pane rules of agent_integrations need 39.
+        (agent,) = M["agent_integrations"]
+        self.assertEqual((agent["tool"], agent["launch"]), ("desks", {"host_only": True}))
         keys = set()
 
         def walk(v):
@@ -90,7 +92,8 @@ class Manifest(unittest.TestCase):
         prefixes = "|".join(d.prefix for d in registry().values())
         # the page's own, for the pictures: one slice in base64 fits, and a worker that hangs is given up soon
         from desk_core.host import SLICE
-        (page, *commands) = M["provider_calls"]
+        (page, look, *commands) = M["provider_calls"]
+        self.assertEqual(look, {"name": "desks.view", "timeout_ms": 10000})
         self.assertEqual(page, {"name": "desks.media", "timeout_ms": 10000, "max_bytes": 3 * 1024 * 1024})
         self.assertLess(SLICE * 4 / 3 + 200, page["max_bytes"])
         for c in commands:

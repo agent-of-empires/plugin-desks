@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import definition, roster, slots, state
+from . import definition, roster, slots, state, view
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
@@ -498,6 +498,11 @@ class Host:
         name = method[len("provider."):]
         if name == "desks.media":
             return self.media_part(params)
+        if name == "desks.view":
+            if self.threaded and not self.started.wait(7):
+                return {"ok": False, "error": "the desks are still starting"}
+            with self.lock:
+                return view.view(self, params)
         prefix, _, cmd = name.partition(".")
         if cmd not in CORE or not (prefix == definition.SHARED or prefix in self.by_prefix):
             raise LookupError(name)

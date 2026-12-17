@@ -124,7 +124,7 @@ class FakeHost:
 
 def build_plugin(dst):
     """Copy the plugin source and run the manifest's build steps in it."""
-    for name in ("aoe-plugin.toml", "desks", "desk_core", "scripts", "page"):
+    for name in ("aoe-plugin.toml", "desks", "desk_core", "desk_terminal", "scripts", "page"):
         src = ROOT / name
         (shutil.copytree if src.is_dir() else shutil.copy)(src, dst / name)
     manifest = tomllib.loads((dst / "aoe-plugin.toml").read_text())

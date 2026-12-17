@@ -171,6 +171,8 @@ export interface Item {
   author?: string;
   stage?: string;
   state?: ItemState;
+  /** the group of the list it is in */
+  group?: "need" | "wait" | "waiting" | "queued" | "park" | "done";
   /** in the page's Parked group; an open card still shows in Needs you, an answer not read yet in
    *  In progress */
   parked?: boolean;

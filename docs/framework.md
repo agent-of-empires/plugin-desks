@@ -440,8 +440,9 @@ maintainer across the desks that are on.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, parked?, note?,
-result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`. The full item adds `prUrl`
+instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
+result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
+`state.py`), for the page and the terminal alike. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, with `moves` and `next`), `card: {n, body,
 questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
@@ -455,6 +456,22 @@ and `#` written as `~`; `manage` is Manage desks.
 **The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
 `header.tabs {tabs: [{id, title, icon?, count?, mark?, label?, iconOnly?}], selected}`, again after each `context` and when
 they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
+
+### The terminal
+
+`desk_terminal/` is a program for aoe's terminal interface: the manifest's `[[agent_integrations]]` declares it as the agent `desks`, and
+the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It only reads, with the provider call `desks.view {desk?, key?}`
+every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
+shape). The call changes nothing, and not which card is open on the page.
+
+- **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own
+  `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.
+- **The first line is the count** (`slots.need_text`). The manifest's `waiting` rule reads it from the screen, so the two change together.
+- **No text controls the terminal.** `desk_terminal/text.py` drops escape sequences, controls and characters that turn the direction
+  from all it draws. Only `http` and `https` addresses open, and each is a row of its own that shows it.
+- **No access token leaves `desk_terminal/aoe.py`**: an address from `aoe url` loses its query, and so does one in an error.
+- **It runs nothing from the folder it starts in**: the launcher has Python look only in the plugin (`-P`), as the session can be in anyone's checkout.
+- **It starts no Daemon** (`AOE_NO_AUTOSTART`), so one that was stopped stays stopped; it shows a line and tries again.
 
 ## The Build desk
 

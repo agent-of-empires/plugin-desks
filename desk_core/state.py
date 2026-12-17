@@ -55,9 +55,27 @@ def links(it):
     return url, None
 
 
-def summary(it, short=SHORT):
+# the groups of the list in their order, as the page and the terminal name them; "wait" is In progress
+GROUPS = {"need": "Needs you", "wait": "In progress", "waiting": "Waiting", "queued": "Queued", "park": "Parked", "done": "Done"}
+
+
+def group_of(it, desk=None):
+    """The group an item is listed in; `desk` has the stages that name a group of their own."""
+    st = it.get("state") or "open"
+    if st == "open":
+        return "need"
+    if st in ENDED:
+        return "done"
+    if st == "answered":  # an answer not read yet stays in view, and its Undo with it
+        return "wait"
+    if it.get("parked"):
+        return "park"
+    return (desk and desk.stage_group(it.get("stage"))) or "wait"
+
+
+def summary(it, short=SHORT, desk=None):
     it = {**it, "url": links(it)[0]}
-    out = {}
+    out = {"group": group_of(it, desk)}
     for k in SUMMARY:
         v = it.get(k)
         if v in (None, "", [], {}) or (k == "parked" and v is not True):
@@ -117,9 +135,9 @@ def record(h):
     return out
 
 
-def full(it, sessions=None):
+def full(it, sessions=None, desk=None):
     """The item as the card view shows it."""
-    out = summary(it, {})
+    out = summary(it, {}, desk)
     if links(it)[1]:
         out["prUrl"] = links(it)[1]
     ctx = context(it, sessions)
@@ -155,7 +173,7 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0):
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0, desk=None):
     """The payload for the page. Trims, in order: summary text, ended items, other summaries, the
     focused item's feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media and the `spare` bytes for a piece of a picture then take what room is left, or can be
@@ -163,18 +181,18 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
-               "items": [summary(it) for it in order], "focus": None, "omitted": 0}
+               "items": [summary(it, desk=desk) for it in order], "focus": None, "omitted": 0}
     if ctx:
         payload["ctx"] = ctx
     payload.update(extra or {})
     if focus_key in items:
-        payload["focus"] = full(items[focus_key], data.get("sessions"))
+        payload["focus"] = full(items[focus_key], data.get("sessions"), desk)
     if size(payload) <= limit:
         add_media(payload, media, limit)
         if spare:
             make_room(payload, limit, spare)
         else:
-            add_details(payload, order, focus_key, recent, limit, data.get("sessions"))
+            add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
         return payload
     payload["items"] = short(payload["items"])
     if size(payload) > limit:
@@ -205,7 +223,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         f["card"]["body"] = clip(f["card"]["body"], 1500)
         f["card"]["cut"] = True
     if f and size(payload) > limit:
-        payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state") if k in f}
+        payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state", "group") if k in f}
         payload["focus"]["cut"] = True
     add_media(payload, media, limit)
     if spare:
@@ -254,7 +272,7 @@ def make_room(payload, limit, spare):
         shrink(payload["focus"])
 
 
-def add_details(payload, order, focus_key, recent, limit, sessions):
+def add_details(payload, order, focus_key, recent, limit, sessions, desk=None):
     """Full items beyond the focused one, so the page opens them with no wait: the focused item's
     neighbours in Needs you, then the ones opened most recently, each whole and only while it fits."""
     need = [it["key"] for it in order if it.get("state") == "open"]
@@ -268,7 +286,7 @@ def add_details(payload, order, focus_key, recent, limit, sessions):
     for k in want:
         if k == focus_key or k in details or len(details) >= DETAILS_MAX:
             continue
-        details[k] = full(by_key[k], sessions)
+        details[k] = full(by_key[k], sessions, desk)
         payload["details"] = details
         if size(payload) > limit:
             del details[k]
