@@ -30,8 +30,7 @@ npm run e2e
 What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 
 - Downloads the aoe Linux release named in `rig.sh` (sha256-checked, cached in
-  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Until aoe 1.29.0 is released, set
-  `AOE_BIN` to a build of aoe's main: 1.28.0 refuses the manifest's `api_version` 43. Needs `tmux`
+  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Needs `tmux`
   and `git`.
   aoe's tmux server is the rig's own (`AOE_TMUX_SOCKET`), never the caller's, even when run
   from inside tmux.
