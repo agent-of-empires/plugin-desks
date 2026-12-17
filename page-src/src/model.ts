@@ -790,6 +790,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "pause") {
             if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
+          } else if (k === "notify") {
+            if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
           } else {
             const c = summaryOf(p, k);
             if (!c || c.state !== b.state || c.updatedAt !== b.updatedAt || said(k) || old) delete busy[k];

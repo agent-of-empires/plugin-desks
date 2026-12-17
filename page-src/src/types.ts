@@ -334,6 +334,10 @@ export interface PayloadCtx {
   aside?: boolean;
   /** how many sessions at a time, on a desk of the maintainer's own (a starter's is a setting of aoe's) */
   cap?: number;
+  /** whether each new card on this desk sends a notification */
+  notify?: boolean;
+  /** the last one went through an aoe that sends nothing to a phone */
+  noPhone?: boolean;
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
 }

@@ -43,6 +43,7 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
+        "notify": False,  # whether the maintainer wants a notification for each new card
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }

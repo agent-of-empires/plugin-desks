@@ -1,0 +1,186 @@
+"""Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many."""
+import unittest
+from unittest import mock
+
+from desk_core import commands, phone
+from desk_core.rpc import HostError
+from tests import test_desks
+from tests.base import CONTEXT, ask
+
+
+class Notifications(unittest.TestCase):
+    chosen, restart = test_desks.Desks.chosen, test_desks.Desks.restart
+    entry, look = test_desks.Desks.entry, test_desks.Desks.look
+
+    def setUp(self):
+        test_desks.Desks.setUp(self)
+        self.reply = {"seq": 1, "push": "queued"}
+        host_call = self.host.call
+
+        def call(m, p=None, **kw):
+            out = host_call(m, p, **kw)
+            if m == "ui.notify":
+                if isinstance(self.reply, Exception):
+                    raise self.reply
+                return self.reply
+            return out
+        self.host.call = self.host_call = call
+        self.clock = 1000.0
+        clock = mock.patch.object(phone.time, "monotonic", lambda: self.clock)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.host.start()
+        for w in self.host.workers.values():
+            w.store.data["instructions"] = "Ask first."
+        self.switch("build")
+
+    def switch(self, did, on=True, origin="dashboard"):
+        self.host.handle("notify.set", {"desk": did, "on": on, "origin": origin})
+
+    def put(self, title="Add a thing", did="build", **p):
+        p = {"title": title, **CONTEXT, **p} if "key" not in p else p
+        out = commands.run(self.host.workers[did], f"{did}.card.put", {"body": "Start?", **p})
+        self.assertTrue(out.get("ok"), out)
+        return out["key"]
+
+    def after(self, seconds):
+        self.clock += seconds
+        self.host.phone.tell()
+
+    def told(self):
+        out = [p for m, p in self.calls if m == "ui.notify"]
+        self.calls.clear()
+        return out
+
+    def titles(self):
+        return [p["title"] for p in self.told()]
+
+    def test_a_desk_tells_nothing_until_its_switch_is_on(self):
+        self.put(did="notes")
+        self.assertEqual(self.told(), [])
+        self.switch("notes", origin="token")
+        self.put(did="notes")
+        self.assertEqual(self.told(), [])
+        self.switch("notes")
+        self.put("Read this", did="notes")
+        self.assertEqual(self.titles(), ["Read this"])
+        self.switch("notes", on=False)
+        self.put(did="notes")
+        self.assertEqual(self.told(), [])
+
+    def test_the_switch_survives_a_restart_and_the_page_shows_it(self):
+        self.restart()
+        shown = {did: self.look("p", did)["bodies"][did]["ctx"]["notify"] for did in ("build", "notes")}
+        self.assertEqual(shown, {"build": True, "notes": False})
+
+    def test_a_card_is_told_with_its_question_and_opens_itself(self):
+        key = self.put("Release 1.29", body="All checks pass.", questions=[
+            ask("Release", "Ship **1.29** [now](https://example.com)?", "Yes", "No"), ask("Notes", "Which notes?", "A", "B")])
+        link = f"build.{key}"
+        self.assertEqual(self.told(), [{"title": "Release 1.29", "body": "Ship 1.29 now? (and 1 more question)",
+                                        "link": {"page": "desks", "value": link}, "push": {"tag": link}}])
+        self.put(key=key, body="It moved. Ship it anyway?")
+        (again,) = self.told()
+        self.assertEqual((again["body"], again["push"]), ("Ship it anyway?", {"tag": link}))
+
+    def test_only_a_card_is_told_not_a_change_to_its_item(self):
+        key = self.put()
+        self.told()
+        for name, p in (("item.put", {"key": key, "note": "Waits"}), ("item.update", {"key": key, "text": "Done"}),
+                        ("card.drop", {"key": key}), ("item.put", {"title": "No card", **CONTEXT})):
+            self.assertTrue(commands.run(self.host.workers["build"], f"build.{name}", p).get("ok"), name)
+        self.after(3600)
+        self.assertEqual(self.told(), [])
+
+    def test_past_a_few_one_counts_them_all(self):
+        self.switch("notes")
+        for i in range(1, 9):
+            self.put(f"Card {i}", did="notes" if i == 8 else "build")
+        self.assertEqual(self.titles(), ["Card 1", "Card 2", "Card 3"])
+        self.after(phone.GATHER - 1)
+        self.assertEqual(self.told(), [])
+        self.after(1)
+        self.assertEqual(self.told(), [{"title": "8 cards need you", "body": "New: Card 4; Card 5; and 3 more",
+                                        "link": {"page": "desks", "value": "all"}, "push": {"tag": "cards"}}])
+        self.after(phone.WINDOW)
+        self.assertEqual(self.told(), [])
+
+    def test_a_card_that_waited_alone_gets_its_own(self):
+        for i in range(1, 7):
+            self.put(f"Card {i}", buttons=["Yes", "No"])
+        self.told()
+        commands.run(self.host.workers["build"], "build.card.drop", {"key": "w4"})
+        self.host.handle("answer", {"desk": "build", "key": "w5", "card": 1, "button": "Yes", "origin": "dashboard"})
+        self.after(phone.GATHER)
+        self.assertEqual(self.titles(), ["Card 6"])
+
+    def test_the_tick_tells_what_was_gathered(self):
+        for i in range(1, 6):
+            self.put(f"Card {i}")
+        self.told()
+        self.clock += phone.GATHER
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.titles(), ["5 cards need you"])
+
+    def test_however_many_come_aoes_cap_is_never_reached(self):
+        at = []
+        for _ in range(120):  # a card every 20 seconds for 40 minutes
+            self.put()
+            at += [self.clock] * len(self.told())
+            self.after(20)
+            at += [self.clock] * len(self.told())
+        self.assertGreater(len(at), 10)
+        self.assertLessEqual(max(sum(t <= x < t + 600 for x in at) for t in at), 10)
+
+    def test_a_desk_switched_off_meanwhile_is_left_out(self):
+        for i in range(1, 6):
+            self.put(f"Card {i}")
+        self.told()
+        self.switch("build", on=False)
+        self.after(phone.WINDOW)
+        self.assertEqual(self.told(), [])
+
+    def test_the_page_says_when_aoe_cannot_reach_a_phone(self):
+        def says():
+            return self.look("p", "build")["bodies"]["build"]["ctx"].get("noPhone")
+        self.assertIsNone(says())
+        self.reply = {"seq": 1}  # an aoe before plugin API 51
+        self.put()
+        self.assertTrue(says())
+        self.reply = {"seq": 2, "push": "rate_limited"}
+        self.put()
+        self.assertIsNone(says())
+
+    def test_a_refusal_leaves_the_card_alone(self):
+        self.reply = HostError({"code": -32000, "message": "no"})
+        key = self.put()
+        self.assertEqual(self.host.workers["build"].store.items[key]["state"], "open")
+
+
+class Text(unittest.TestCase):
+    def test_plain(self):
+        for md, text in (
+                ("## Plan\n\n- [x] **Ship** `1.29`\n- _Then_ rest", "Plan\nShip 1.29\nThen rest"),
+                ("![a shot](x.png) See [the PR](https://example.com/a_b).", "a shot See the PR."),
+                ("Before\n```sh\nrm -rf x\n```\nAfter", "Before\nAfter"),
+                ("<details><summary>Why</summary>\n\n<b>CI</b>, red &amp; slow</details>", "Why\nCI, red & slow"),
+                ("| A | B |\n|---|---|\n| one | two |", "A B\none two"),
+                ("> quoted\n\n---\n1. first", "quoted\nfirst"),
+                ("keep snake_case, 2 * 3, a < b and ~5 minutes", "keep snake_case, 2 * 3, a < b and ~5 minutes"),
+                (None, "")):
+            with self.subTest(md):
+                self.assertEqual(phone.plain(md), text)
+
+    def test_a_body_is_told_by_its_question(self):
+        for body, text in (("All 4 checks pass on 1.29. Merge it?\nThanks", "Merge it?"),
+                           ("**Sign in** to the registry.\nThen press Done.", "Sign in to the registry. Then press Done."),
+                           ("", ""), ("word " * 99, None)):
+            got = phone.asks({"body": body})
+            if text is None:
+                self.assertTrue(len(got) <= phone.BODY_MAX and got.endswith("word…"), got)
+            else:
+                self.assertEqual(got, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

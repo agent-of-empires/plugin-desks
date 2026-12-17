@@ -36,11 +36,16 @@ def link_value(key):
     return str(key or "").replace("/", "~").replace("#", "~")
 
 
-def link(desk, key):
-    """The page opened on one item of a desk (an id has no dot, so the first one ends it), or on the desk for a
+def link_to(desk, key):
+    """The deep link value of one item of a desk (an id has no dot, so the first one ends it), or the desk's for a
     key the host would refuse."""
     v = f"{desk.id}.{link_value(key)}"
-    return f"{PAGE}?link={v}" if LINK_OK.match(v) else page_href(desk)
+    return v if LINK_OK.match(v) else desk.id
+
+
+def link(desk, key):
+    """The page opened on one item of a desk."""
+    return f"{PAGE}?link={link_to(desk, key)}"
 
 
 def one_line(s, n):

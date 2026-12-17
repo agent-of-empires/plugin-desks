@@ -62,6 +62,36 @@ function Cap({ d, cap }: { d: Desk; cap: number }) {
   );
 }
 
+/** Whether each new card on the desk sends a notification. */
+function Notify({ d, p }: { d: Desk; p: Payload }) {
+  const sent = d.s.busy.notify;
+  const on = sent ? sent.state === "true" : !!p.ctx?.notify;
+  const msg = d.s.msgs.notify || p.ctx?.msgs?.notify;
+  return (
+    <div data-notify className="border-t border-surface-700 px-2 py-1">
+      <label className="flex min-h-8 cursor-pointer items-center gap-2.5 tap:min-h-11">
+        <input
+          type="checkbox"
+          checked={on}
+          aria-describedby="notify-about"
+          disabled={d.ro || !d.s.connected || !!sent}
+          onChange={(e) => void d.setNotify(e.target.checked)}
+          className="size-4 flex-none accent-brand-500 tap:size-5"
+        />
+        <span className="flex-1 text-text-primary">Notify my phone about new cards</span>
+      </label>
+      {on && (
+        <p id="notify-about" className={clsx("m-0 pb-1 text-xs", p.ctx?.noPhone ? "text-status-warning" : "text-text-secondary")}>
+          {p.ctx?.noPhone
+            ? "This aoe shows them on the dashboard only. Update aoe to get them on your phone."
+            : "On the phone, turn on push notifications in aoe\u2019s settings first."}
+        </p>
+      )}
+      {msg && <Msg>{msg}</Msg>}
+    </div>
+  );
+}
+
 /** What the open desk is doing now, at the top of its cards (`bare`: its dot alone, beside the hidden list). A click
  *  opens its menu: the details, Retry when it stopped, and what can be done with the desk; Turn off asks first. */
 export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
@@ -139,6 +169,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             ))}
           </div>
           {p.ctx?.cap !== undefined && <Cap d={d} cap={p.ctx.cap} />}
+          {p.ctx?.notify !== undefined && <Notify d={d} p={p} />}
           {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">
