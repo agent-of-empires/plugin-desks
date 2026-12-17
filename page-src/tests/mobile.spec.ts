@@ -1,5 +1,4 @@
-// The phone layout (390x844 with touch, and frames too short to stack in): the list is the home, a card is its own view with Back, and a
-// field that takes focus lifts clear of the keyboard.
+// The phone layout (390x844 with touch, and frames too short to stack in): the list is the home, a card is its own view with Back.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
 import { card, loaded, open, opened, pageFrame } from "./harness";
@@ -29,14 +28,6 @@ test("the card's session button opens the session in place of the desk", async (
   await main.getByRole("button", { name: "Open session" }).click();
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
   expect(await opened(page, true)).toEqual([]);
-});
-
-test("a reply box that takes focus moves to the top of the card, clear of the keyboard", async ({ page }) => {
-  const { frame } = await open(page, { ...PHONE, link: "w2" });
-  const main = await loaded(frame);
-  const box = main.getByRole("textbox", { name: /Reply on/ });
-  await box.click();
-  await expect.poll(async () => (await box.boundingBox())!.y).toBeLessThan(PHONE.height / 3);
 });
 
 test("no This card switch: the orchestrator covers the desk, and the card's bar is full", async ({ page }) => {

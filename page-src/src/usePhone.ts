@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type FocusEvent } from "react";
+import { useSyncExternalStore } from "react";
 
 // The page's three layouts. index.css has the same queries as the `phone` and `stack` variants
 // (usePhone.test.ts compares them); neither matches on a frame 720px wide or more with a mouse,
@@ -49,16 +49,3 @@ export function useColumns() {
 export const useNarrow = () => useMedia("(width < 640px)");
 /** The system asks for less motion: a video shows its still frame until it is played. */
 export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)");
-
-/** On a phone the keyboard covers the frame's lower half, which the frame cannot see: a field
- *  that takes focus scrolls to the top of its pane. The pane keeps the room below it for as long
- *  as it lives, so nothing shifts under a tap when the field loses focus. */
-export function lift(e: FocusEvent<HTMLElement>) {
-  const el = e.currentTarget;
-  const box = el.closest<HTMLElement>(".scroll-box");
-  if (!box || !isPhone()) return;
-  box.style.paddingBottom = "60vh";
-  requestAnimationFrame(() => {
-    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
-  });
-}

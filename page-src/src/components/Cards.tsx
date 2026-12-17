@@ -37,7 +37,7 @@ import {
 import type { CardReply, FormQuestion, HistoryRecord, Item } from "../types";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { lift, usePhone } from "../usePhone";
+import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -342,7 +342,6 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
                 rows={Math.min(8, Math.max(2, (e.body ?? r.body).split("\n").length))}
                 maxLength={replyMax(r)}
                 disabled={off || !!e.skip}
-                onFocus={lift}
                 onChange={(ev) => set(r, { body: ev.target.value })}
                 aria-label={[replyName(r), replyWhere(r)].filter(Boolean).join(": ")}
                 data-reply-body={r.i}
@@ -408,7 +407,6 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
       <textarea
         value={reply}
         rows={only ? 3 : 2}
-        onFocus={lift}
         onChange={(e) => d.dispatch({ type: "draft", key: dk, text: e.target.value })}
         placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
         aria-label={`Reply on ${refOf(c)}`}
