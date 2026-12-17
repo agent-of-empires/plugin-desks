@@ -643,15 +643,13 @@ describe("what waits, over every desk", () => {
   const press = (s: DeskState, key: string, action = "Approve") => reducer(s, { type: "busy", key, busy: { state: "open", at: 4000, action } });
   const openOnes = (b: Payload) => b.items!.filter((x) => x.state === "open").map((x) => x.key);
 
-  it("an answer taken opens the card after it, from whichever desk, with Undo for it and its buttons held a moment", () => {
+  it("an answer taken opens the card after it, from whichever desk, with its buttons held a moment", () => {
     const build = openOnes(deskPayload());
     const review = openOnes(reviewPayload());
     let s = entry(initialState, bodies());
     s = press(reducer(s, { type: "card", desk: "build", key: build[0], fromAll: true }), build[0]);
     s = entry(s, answered(bodies(), "build", build[0]));
-    expect([s.desk, s.cur, s.view, s.fromAll, s.sent, s.armed]).toEqual([
-      "build", build[1], "card", true, { desk: "build", key: build[0], at: 5000 }, { key: build[1], at: 5000 },
-    ]);
+    expect([s.desk, s.cur, s.view, s.fromAll, s.armed]).toEqual(["build", build[1], "card", true, { key: build[1], at: 5000 }]);
     // the last of the Build desk's: on to the Review desk's first
     const rest = answered(bodies(), "build", ...build.slice(0, -1));
     const last = build.at(-1)!;
@@ -667,10 +665,12 @@ describe("what waits, over every desk", () => {
   it("an answer refused, an Undo, and a card left meanwhile move nothing", () => {
     const [a, b] = openOnes(deskPayload());
     const s = reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a });
-    expect(entry(press(s, a), bodies())).toMatchObject({ cur: a, sent: null });
-    expect(entry(press(s, a, "undo"), answered(bodies(), "build", a)).sent).toBeNull();
+    expect(entry(press(s, a), bodies())).toMatchObject({ cur: a });
+    const [last, ...others] = openOnes(deskPayload()).reverse();
+    const undone = press(reducer(entry(initialState, answered(bodies(), "build", ...others)), { type: "card", desk: "build", key: last }), last, "undo");
+    expect(entry(undone, answered(bodies(), "build", last, ...others)).desk).toBe("build");
     const left = reducer(press(s, a), { type: "select", key: b });
-    expect(entry(left, answered(bodies(), "build", a))).toMatchObject({ cur: b, sent: { key: a } });
+    expect(entry(left, answered(bodies(), "build", a))).toMatchObject({ cur: b });
   });
 
   it("with one desk the next is in that desk's order, and after the last its own home", () => {

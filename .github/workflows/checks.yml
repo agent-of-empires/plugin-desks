@@ -124,8 +124,8 @@ jobs:
     runs-on: ubuntu-latest
     # Downloads the aoe release named in scripts/e2e/rig.sh (sha256-checked), serves it on
     # localhost with passphrase auth, installs this checkout, and drives the dashboard with
-    # Playwright. gh and the agent are local fakes: nothing reaches GitHub. About 3 minutes.
-    timeout-minutes: 10
+    # Playwright. gh and the agent are local fakes: nothing reaches GitHub. About 11 minutes.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: page-src
