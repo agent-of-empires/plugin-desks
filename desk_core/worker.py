@@ -372,6 +372,7 @@ class Worker:
         o.session_settings = lambda: orch_settings(self.settings)
         o.title = lambda: self.desk.orch_title
         o.home = str(self.store.path.parent / "orchestrator")
+        o.prompted = self.orch_prompted
         o.wake = self.wake
         return o
 
@@ -1034,6 +1035,18 @@ class Worker:
             self.check_stall(self.store.data["orch"]["session"], orch=True)
         else:
             self.store.data["orchStall"] = None
+
+    def orch_prompted(self):
+        """Whether the orchestrator's pane shows a prompt or an error now, read afresh: aoe's status is up
+        to a poll old. True too when aoe can't say, so that nothing is typed unseen."""
+        prof = self.cfg.get("profile")
+        code, out, err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture",
+                                       self.store.data["orch"]["session"], "--json"], timeout=20)
+        try:
+            return json.loads(out)["status"] in ("waiting", "error")
+        except (ValueError, KeyError, TypeError):
+            log(f"orchestrator: its pane can't be read, so nothing is typed while it runs ({clip(err or out, 200)})")
+            return True
 
     def check_stall(self, sid, orch=False):
         """Stall alerts: the bottom of a stopped session's pane, read for a quota or API error. A new one

@@ -317,6 +317,7 @@ class Orchestrator:
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in when the orchestrator_dir setting is blank
+        self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
@@ -565,6 +566,12 @@ class Orchestrator:
                 return (f"{who}, and the desk is not set up yet. Run {self.cmd('brief')} and follow it: you set it "
                         "up with the maintainer here.")
             return f"{who}. Run {self.cmd('brief')} and follow it."
+        if self.host_status == "Running":
+            # aoe also says Running while only a background command of its runs, for up to 30 minutes, so
+            # what is urgent goes now: the harness takes the line during a turn
+            if any(e.get("now") for e in self.unread()) and self.due(True):
+                return f"Desk: {headline(self.st['events'])}. Run {self.events_cmd()}."
+            return None
         if self.host_status not in ("Idle", "Stopped"):
             return None
         if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
@@ -597,10 +604,16 @@ class Orchestrator:
             return
         text = self.message()
         if not text:
-            if self.st["status"] == "unsent" or self.st["status"] == "waiting" and self.host_status in ("Idle", "Stopped"):
-                self.st.update({"status": "idle", "reason": ""})  # nothing waits any more (an Undo), or aoe shows no prompt
+            if self.st["status"] == "unsent" or self.st["status"] == "waiting" and self.host_status in ("Idle", "Stopped", "Running"):
+                # nothing waits any more (an Undo), or aoe shows no prompt
+                self.st.update({"status": "thinking" if self.host_status == "Running" else "idle", "reason": ""})
             return
-        kind = ("brief" if not self.st["briefed"] else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
+        running = self.st["briefed"] and self.host_status == "Running"
+        # aoe's send types into a prompt too, and Enter would answer it; the next tick tries again. The look
+        # gave up the lock, so it may have read its events meanwhile
+        if running and (self.prompted() or not (text := self.message())):
+            return
+        kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
@@ -625,7 +638,8 @@ class Orchestrator:
         if kind == "changes":
             for c in self.st["changes"]:
                 c["told"] = True
-        self.st["pendingRefresh"] = False
+        if not running:
+            self.st["pendingRefresh"] = False
         for e in self.st["events"]:
             e["told"] = True
 

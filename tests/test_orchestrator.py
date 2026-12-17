@@ -51,6 +51,7 @@ class Desk(unittest.TestCase):
             return {}
         self.w.call = call
         self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*self.create))
+        self.w.run_aoe = lambda args, timeout=60: (0, '{"status": "running"}', "")  # its pane shows no prompt
         self.w.orch = self.w.make_orch()
         self.clock = self.w.orch.clock = Clock()
         self.w.projects_read = True
@@ -277,12 +278,18 @@ class Messages(Desk):
         self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
         (msg,) = self.sent()
         self.assertEqual(msg, f"Desk: 1 answer, 1 event. {EV}")
-        # one while it works waits for it to be idle, then goes at once
+        # a second one, with the first line's turn still on: once, after the gap between two messages
         self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
         self.assertEqual(len(self.sent()), 1)
         self.clock.tick(seconds=31)
+        self.w.last_sync = time.time()  # no listing yet: Running is still the desk's own assumption
+        self.w.tick()
+        self.assertTrue(self.w.orch.held())
+        self.assertEqual(self.sent()[1:], [f"Desk: 2 answers, 1 event. {EV}"])
+        self.clock.tick(seconds=31)
+        self.w.tick()
         self.status("Idle")
-        self.assertEqual(self.sent()[-1], f"Desk: 2 answers, 1 event. {EV}")
+        self.assertEqual(len(self.sent()), 2)
         self.assertNotIn("now", json.dumps(self.w.orch.take()))
 
     def test_an_urgent_notice_wakes_it_at_once(self):
