@@ -3,6 +3,7 @@ the answer from the page (button or picks plus the reply), Undo until the orches
 the relay into the session the card names, and the record each card leaves."""
 from desk_core import card as cards
 from desk_core.errors import CommandError
+from desk_core.rpc import HostError
 from tests.base import CONTEXT, Case, answers, ask
 from tests.helpers import page_of
 
@@ -150,6 +151,22 @@ class Relay(Case):
         self.assertEqual((ev["type"], ev["key"], ev["card"], ev["session"]), ("relay_failed", "w1", 1, "S1"))
         self.assertIn("session_not_found", ev["why"])
         self.assertIn("tell it yourself", ev["why"])
+
+    def test_a_relay_refused_by_a_session_being_purged_is_told_only_while_its_item_is_open(self):
+        self.w.relay_soon = lambda: None  # the relay runs after the reply, and what the orchestrator does next can be faster
+        self.refuse["sessions.message.send"] = HostError({"message": "session is Deleting", "data": {"kind": "session_transient"}})
+        for sid, ended in (("S1", False), ("S2", True)):
+            with self.subTest(ended=ended):
+                key = self.work_item()
+                self.started(sid, key=key)
+                self.run_("card.put", key=key, body="b", session=sid, buttons=["Go"])
+                self.answer(key, button="Go")
+                self.assertEqual(len(self.read()["answers"]), 1)
+                if ended:
+                    self.assertTrue(self.run_("item.end", key=key, **{"as": "done", "why": "Posted."})["ok"])
+                self.w.relay()
+                self.assertEqual(self.w.store.data["relays"], [])
+                self.assertEqual([e["key"] for e in self.read()["events"] if e["type"] == "relay_failed"], [] if ended else [key])
 
 
 class Record(Case):

@@ -254,8 +254,8 @@ class Worker:
             self.relay()
 
     def relay(self):
-        """Each waiting answer into its card's session. One that does not arrive is an event; one a
-        restart or a failed save left waiting goes at the next tick."""
+        """Each waiting answer into its card's session. One that does not arrive is an event, unless its
+        item ended meanwhile; one a restart or a failed save left waiting goes at the next tick."""
         waiting = self.store.data["relays"]
         while waiting:
             self.save()  # the answer is read for good before its session hears of it
@@ -263,8 +263,11 @@ class Worker:
             try:
                 self.tell(r["session"], r["text"], f"card-{r['card']}")
             except Exception as e:  # whatever went wrong, the orchestrator can still tell it
-                self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
-                            "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
+                if (self.store.items.get(r["key"]) or {}).get("state") in ENDED:  # its purge can be faster than this
+                    log(f"{r['key']} ended before {r['session']} heard the answer to card {r['card']}: {clip(e, 300)}")
+                else:
+                    self.event({"type": "relay_failed", "key": r["key"], "card": r["card"], "session": r["session"],
+                                "why": f"{clip(e, 300)}; tell it yourself"}, urgent=True)
             waiting.pop(0)
 
     def end(self, item, state, result):
