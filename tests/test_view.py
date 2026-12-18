@@ -51,12 +51,24 @@ class Shown(Desks):
 
 
 class View(Shown):
+    def test_a_picture_is_its_name_length_size_and_file(self):
+        it = self.w.store.items[self.key]
+        it["card"].update(session="S1", media=[{"file": "demo/run.mp4", "caption": "The run", "secs": 12}, {"file": "a.png", "kept": "w2/1-0.png"},
+                                               {"file": "gone.png"}])
+        film, copy = self.w.session_dir("S1") / "demo" / "run.mp4", self.w.media_dir / "w2" / "1-0.png"
+        for at, size in ((film, 3000), (copy, 10)):
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_bytes(b"x" * size)
+        self.assertEqual(texts(self.view(desk="build", key=self.key)["sections"], "Pictures and video"),
+                         ["run.mp4 · The run · 12 seconds · 3 KB", str(film), "a.png · 1 KB", str(copy), "gone.png · its file is gone"])
+
     def test_the_list_has_each_desk_its_cards_and_the_groups(self):
         out = self.view()
         self.assertEqual(out["head"], "1 needs you")
         desk = out["sections"][0]
         self.assertEqual((desk["title"], desk["note"]), ("Build desk", "1 needs you"))
-        self.assertEqual(desk["rows"], [{"text": "Two windows", "sub": "Start?", "open": {"desk": "build", "key": self.key}}])
+        self.assertEqual(desk["rows"][-1], {"text": "Two windows", "sub": "Start?", "note": "0m", "open": {"desk": "build", "key": self.key}})
+        self.assertEqual(desk["open"], {"desk": "build", "key": "desk"})
         self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Nothing needs you"))
         (queued,) = [s for s in out["sections"] if s["title"] == "Queued"]
         self.assertEqual((queued["note"], queued["fold"], queued["rows"][0]["text"]), ("1", True, "Build · widgets#75 Faster picker"))
@@ -120,21 +132,20 @@ class View(Shown):
         self.put("item.end", key=self.key, **{"as": "dropped", "why": "Not needed."})
         self.assertIn("Dropped", texts(self.view(desk="build", key=self.key)["sections"])[1])
 
-    def test_a_proposed_change_to_the_instructions_shows_with_its_diff_and_where_to_approve_it(self):
+    def test_a_proposed_change_to_the_instructions_shows_with_its_diff(self):
         self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
         row = {"text": view.PROPOSED, "style": "warn", "open": {"desk": "build", "key": "instructions"}}
         self.assertIn(row, self.view()["sections"][0]["rows"])
         before = copy.deepcopy(self.w.store.data)
         out = self.view(desk="build", key="instructions")
         self.assertEqual(out["page"], "/plugins/agent-of-empires.desks/desks?link=build.instructions")
-        self.assertEqual(texts(out["sections"])[0], view.PROPOSED)
-        self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][1]["rows"])
-        self.assertTrue(texts(out["sections"])[2].startswith("No force pushes. A desk command sent it"))
-        self.assertIn({"text": "Approve or discard it on the Desks page", "open": {"page": out["page"]}}, out["sections"][-1]["rows"])
+        self.assertEqual(texts(out["sections"])[2], view.PROPOSED)
+        self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][2]["rows"])
+        self.assertTrue(texts(out["sections"])[4].startswith("No force pushes. A desk command sent it"))
         self.assertEqual(self.w.store.data, before)
         self.w.store.data["proposed"] = None
         self.assertNotIn(row, self.view()["sections"][0]["rows"])
-        self.assertEqual(texts(self.view(desk="build", key="instructions")["sections"])[0], "No change to the desk instructions waits.")
+        self.assertNotIn(view.PROPOSED, texts(self.view(desk="build", key="instructions")["sections"]))
 
     def test_what_its_session_asks_shows_on_its_row_and_its_card(self):
         self.w.store.items[self.key]["asks"] = {"text": "QUESTION: which base?", "session": "S1", "at": "2026-12-18T12:00:00Z"}
@@ -223,9 +234,9 @@ class Act(Shown):
         self.assertIn("From: You asked in the terminal", texts(self.view(desk="build", key=new["key"])["sections"], "About"))
         self.assertIn("1 to 1000", self.act("ask", text="x" * 1001))
 
-    def test_only_those_three_on_a_desk_that_runs(self):
+    def test_nothing_else_and_only_on_a_desk_that_is_there(self):
         before = copy.deepcopy(self.w.store.data)
-        for p in ({"method": "desk.pause", "paused": True}, {"method": "orch.retry"}, {"method": "__tick__"}, {"method": ["answer"]}, {"desk": 3}, {"desk": "nope"}):
+        for p in ({"method": "layout.set"}, {"method": "desk.open"}, {"method": "__tick__"}, {"method": ["answer"]}, {"desk": 3}, {"desk": "nope"}):
             self.assertIn("Nothing sent", self.act(**{"method": "ask", "text": "x", **p}), p)
         self.assertFalse(by_terminal(self.host, None)["ok"])
         self.assertEqual(self.w.store.data, before)
@@ -236,8 +247,6 @@ class Act(Shown):
         for origin in ("token", "socket", None):
             self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": origin})
         self.assertIsNone(self.w.store.items[self.key].get("answer"))
-        self.w.handle("desk.pause", {"paused": True, "origin": "terminal"})
-        self.assertFalse(self.w.paused())
 
     def test_each_desk_that_is_set_up_can_be_asked(self):
         (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]

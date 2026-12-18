@@ -32,7 +32,7 @@ class Briefs(Case):
                          "First re-check what it depends on", "write a new card and ask again",
                          f'{did}.item.update {{"key", "card": its number, "text"}}', "Code attaches no meaning to an option",
                          '["Done", "Can\'t do it"]', "New work reaches you here in your session: make its item", f"{did}.events",
-                         '"viewing": the card the maintainer has open on the page'):
+                         '"viewing": the card the maintainer has open, on the page or in the terminal view'):
                 self.assertIn(want, text, (did, want))
 
     def test_no_brief_speaks_of_messages_from_the_page(self):

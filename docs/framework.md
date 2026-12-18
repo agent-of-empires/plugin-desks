@@ -493,9 +493,9 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
 
 - **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own
   `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.
-- **One set of rules.** `desks.act` runs the worker's own `answer`, `undo` and `ask`, as a click on the page does, with the origin `terminal`: a
+- **One set of rules.** `desks.act` runs the worker's own action (`view.ACTS`), as a click on the page does, with the origin `terminal`: a
   card that changed, an option that is not on it or a question without an answer is refused in the same words. The answer keeps
-  `from: "terminal"`.
+  `from: "terminal"`, a version of the instructions `by: "terminal"`.
 - **Only the terminal view's calls count** (`desk_core/seal.py`). aoe does not say who makes a provider call, and the dashboard's access link is enough
   to make one. So `desks.act` goes as `{call, sign}`: `call` is the JSON text of `{params, at, once}`, and `sign` its HMAC-SHA256 with the key in `terminal.key`
   (mode 0600, new with each worker and when missing). It is good once, for 60 seconds. The key itself is never sent: `aoe plugin call` takes its
@@ -514,8 +514,9 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
   from all it draws. Only `http` and `https` addresses open, and each is a row of its own that shows it.
 - **No access token leaves `desk_terminal/aoe.py`**: an address from `aoe url` loses its query, and so does one in an error.
 - **It runs nothing from the folder it starts in**: the launcher has Python look only in the plugin (`-P`), as the session can be in anyone's checkout.
-- **A change to the desk instructions is still approved on the page only.** It shows under the key `instructions`, with its diff, and
-  the row to approve it opens the page.
+- **Places** (`desk_core/places.py`) are keys beside the items': `desk`, `instructions` and `instructions.<version>` of a desk, and `manage` and
+  `design.<n>` of the desk `manage`. A change to the instructions is approved only when its diff shows whole.
+- **The open card** is the desk's `viewing`, as on the page: the program sends `focus` when one opens and when it is left.
 - **It starts no Daemon** (`AOE_NO_AUTOSTART`), so one that was stopped stays stopped; it shows a line and tries again.
 
 ## The Build desk

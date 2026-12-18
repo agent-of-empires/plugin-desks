@@ -59,8 +59,8 @@ def called(name, params):
     return got
 
 
-def view(desk=None, key=None):
-    got = called("desks.view", {"desk": desk, "key": key} if key else {})
+def view(desk=None, key=None, order=None):
+    got = called("desks.view", {"desk": desk, "key": key} if key else {"order": order} if order else {})
     if not got.get("ok"):
         raise Failed(clean(got.get("error")) or "the answer could not be read")
     return got
@@ -76,18 +76,18 @@ def signed(params):
 
 
 def act(params):
-    """What the maintainer sends (Host.act): "" once the worker has it, else why it refused. Failed: nobody knows."""
+    """What the maintainer sends (Host.act): (why the worker refused it or "", what it says when it took it). Failed: nobody knows."""
     try:
         params = signed(params)
     except (OSError, ValueError):
-        return "Nothing sent: the terminal view's key can't be read. Try again in a few seconds."
+        return ("Nothing sent: the terminal view's key can't be read. Try again in a few seconds.", "")
     try:
         got = called("desks.act", params)
     except TooLong:
-        return "Nothing sent: this is too long for the terminal view. Shorten it, or send it on the page."
+        return ("Nothing sent: this is too long for the terminal view. Shorten it, or send it on the page.", "")
     if got.get("lost"):
         raise Failed(clean(got.get("error")))
-    return "" if got.get("ok") else clean(got.get("error")) or "The desk refused it."
+    return ("", clean(got.get("note"))) if got.get("ok") else (clean(got.get("error")) or "The desk refused it.", "")
 
 
 def theme():

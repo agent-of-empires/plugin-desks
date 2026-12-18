@@ -28,7 +28,7 @@ def clip_diff(d):
 
 def add(history, *, old, new, by, kind, why, at):
     """Append a version (returns it) and drop the oldest past HISTORY_MAX. by: "orchestrator"
-    (the desk command, which any agent on the machine can run) or "you" (Restore on the page); kind: "orchestrator" or "restore" ("edit" and "reset" in older history)."""
+    (the desk command, which any agent on the machine can run), "you" (on the page) or "terminal"; kind: "orchestrator" or "restore" ("edit" and "reset" in older history)."""
     vid = max((v.get("id", 0) for v in history), default=0) + 1
     v = {"id": vid, "at": at, "by": by, "kind": kind, "why": why, "text": new, "diff": diff(old, new)}
     if old != (history[-1]["text"] if history else ""):

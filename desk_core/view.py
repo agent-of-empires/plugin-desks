@@ -1,12 +1,12 @@
-"""What the terminal program shows (desk_terminal/), from `desks.view {desk?, key?}`: the list across the desks, or one
-card whole. Looking changes no state, and not which card is open on the page. Every word, group and order is
+"""What the terminal program shows (desk_terminal/), from `desks.view {desk?, key?, order?}`: the list across the desks, one
+card whole, or a place (places.py): a desk, its instructions, Manage desks, a draft. Looking changes no state, and not which card is open on the page. Every word, group and order is
 decided here; the program draws what it gets and knows no desk.
 
-{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
+{ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
 on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add or del.
-`more`: the row goes with the one above. `fold`: the rows start hidden. `open` is what Enter does: {desk, key} a card, or with the
-key "instructions" a change to the desk's instructions that waits; {url} an address, {page} a place on the dashboard, {session,
+`more`: the row goes with the one above. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
+does. `open` is what Enter does: {desk, key} a card or a place; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
 marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a confirm.
 
@@ -17,30 +17,32 @@ marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a c
   send {button?}             the answer with all of that, or a button of the card
   undo {}                    takes the answer back
   ask {card?}                a question about the item, or with no key to the desk
+  field {name}               words for a `do` beside it
+  set {name, value}          the same, one to choose
+  do {method, params?, fields?, say}   anything else: `fields` {what goes: the name of its field}, `say` what the confirm shows
 
 `form` is what the open card takes: {card: its number, questions: [{id, header, labels}], drafts: [{i, name, body}]}."""
-from datetime import datetime
+import re
 
-from . import rules, slots, state
+from . import places, slots, state
 from .card import OTHER, REPLY_BODY_MAX, REPLY_MAX, REVIEW_TEXT_MAX, part, picked
 from .state import asks_note
 from .plain import raw, web
 from .plain import rows as text_rows
-from .times import ts
-from .worker import ASK_MAX
+from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
+from .worker import ASK_MAX, DESIGN_ACTIONS
 
-STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": "Paused", "stopped": "Stopped",
-          "waits": "Its session shows a prompt"}
 FOLDED = ("waiting", "queued", "park", "done")
 CI = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
-ACTS = {"answer", "undo", "ask"}  # the page's actions that the terminal has too
+# the page's actions that the terminal has too; the first ones only on a desk that is on
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "cap.set", "notify.set", "instructions.approve",
+           "instructions.discard", "instructions.restore"}
+ACTS = AT_WORK | {"desk.set", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 OTHER_MAX = 1000
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
          "stopped": "Its orchestrator stopped: your question waits until you retry it.",
          "waits": "Its orchestrator shows a prompt in its session: your question waits until you answer that."}
-INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key
-PROPOSED = "A change to the desk instructions waits for your approval"
 CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "ended": "the item ended", "set aside": "set aside"}
 
 
@@ -49,11 +51,19 @@ def view(host, params):
     need = host.front()["desks"]["need"]
     w = host.workers.get(p.get("desk")) if isinstance(p.get("desk"), str) else None
     page, more = slots.PAGE, {}
+    key = p.get("key") if isinstance(p.get("key"), str) else ""
     if p.get("key") is None:
-        sections = listed(host)
-    elif w and p["key"] == INSTRUCTIONS:
+        sections = listed(host, p.get("order") == "time")
+    elif p.get("desk") == MANAGE:
+        page = f"{slots.PAGE}?link={MANAGE}"
+        sections = places.design(host, key.removeprefix("design.")) if key.startswith("design.") else places.manage(host)
+    elif key == DESK and p.get("desk") in host.registry:
+        did = p["desk"]
+        page = f"{slots.PAGE}?link={did}"
+        sections = places.desk(host, did, one_desk(host, w) if w else [])
+    elif w and key.startswith(INSTRUCTIONS):
         page = f"{slots.PAGE}?link={w.desk.id}.{INSTRUCTIONS}"
-        sections = proposal(w, page)
+        sections = places.version(w, key[len(INSTRUCTIONS) + 1:]) if "." in key else places.instructions(w)
     elif w and isinstance(p["key"], str) and p["key"] in w.store.items:
         page = slots.link(w.desk, p["key"])
         sections = card(w, w.store.items[p["key"]], page)
@@ -80,46 +90,88 @@ def named(it):
     return " ".join(x for x in (ref, it.get("title")) if x) or it["key"]
 
 
-def when(iso):
-    try:
-        at = ts(iso).astimezone()
-    except (ValueError, TypeError, AttributeError):
-        return ""
-    return at.strftime("%H:%M" if at.date() == datetime.now().astimezone().date() else "%b %d %H:%M")
+def typed(p):
+    """What a form in the terminal sends, as the page's form does: words become a number or a list of repositories."""
+    if p["method"] == "cap.set" and str(p.get("n") or "").strip().isdecimal():
+        return {**p, "n": int(str(p["n"]).strip()[:9])}
+    if p["method"] == "desk.add" and "name" in p:
+        repos = [re.sub(r"^https://github\.com/|(\.git)?/?$", "", x) for x in re.split(r"[\s,]+", str(p.get("repos") or "")) if x]
+        return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{**{k: p.get(k) for k in ("name", "purpose", "icon")}, "repos": [*dict.fromkeys(repos)]}]}
+    return p
 
 
 # the list ------------------------------------------------------------------------------------
-def listed(host):
-    out, groups = [], {g: [] for g in state.GROUPS}
-    asks = {}
+def listed(host, by_time=False):
+    """by_time: the cards that wait in one group, the longest first, as on the page's All."""
+    out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
     for r in host.waiting():
-        asks[r["desk"], r["key"]] = r.get("ask")
+        waits[r["desk"], r["key"]] = r
     for did in host.registry:
         row, w = host.desk_row(did), host.workers.get(did)
-        rows = [{"text": row["why"], "style": "warn"}] if row.get("why") else []
-        if w and w.store.data.get("proposed"):
-            rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
+        rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
+            rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
+            if w.store.data.get("proposed"):
+                rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
             which = f"{w.desk.title.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
-            live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
-            for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-                line = {"text": named(it), "open": {"desk": did, "key": it["key"]}, **({"aside": asks_note(it)} if it.get("asks") else {})}
-                g = state.group_of(it, w.desk)
-                if g == "need":
-                    rows.append({**line, "sub": asks.get((did, it["key"])) or ""})
-                else:
-                    groups[g].append({**line, "text": which + line["text"], **({"live": True} if g == "wait" and it["key"] in live else {})})
-        out.append({"title": row["title"], "rows": rows,
+            mine = grouped(w, waits)
+            if by_time:
+                groups["need"] += [{**r, "text": which + r["text"]} for r in mine["need"]]
+            else:
+                rows += mine["need"]
+            for g in mine:
+                if g != "need":
+                    groups[g] += [{**r, "text": which + r["text"]} for r in mine[g]]
+        out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
                     "note": STATES.get(row.get("state")) or slots.need_text(row.get("need", 0))})
-    drafts = host.designing("waiting") or []
-    if drafts or not host.registry:
-        out.append({"title": "New desks", "rows": [
-            {"text": x["title"], "open": {"page": f"{slots.PAGE}?link=manage"}}
-            for x in drafts or [{"title": "Choose your desks on the Desks page"}]]})
-    out += [{"title": label, "note": str(len(groups[g])), "rows": groups[g], **({"fold": True} if g in FOLDED else {})}
-            for g, label in state.GROUPS.items() if groups[g]]
+    if by_time and groups["need"]:
+        order = {k: i for i, k in enumerate(waits)}
+        groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
+        out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
+    out += folded(host.workers.values(), groups)
     orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
-    return [*out, {"title": "Orchestrators", "rows": orch}] if orch else out
+    if orch:
+        out.append({"title": "Orchestrators", "rows": orch})
+    drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
+    return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+
+
+def grouped(w, waits):
+    """The desk's items, a row each, by their group."""
+    out = {g: [] for g in state.GROUPS}
+    live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
+    for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
+        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": asks_note(it)} if it.get("asks") else {})}
+        g = state.group_of(it, w.desk)
+        if g == "need":
+            r = waits.get((w.desk.id, it["key"])) or {}
+            line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
+        elif g == "wait" and it["key"] in live:
+            line["live"] = True
+        out[g].append(line)
+    return out
+
+
+def folded(workers, groups):
+    """The groups but the first, each with whether its desks keep it open, and what was done today."""
+    out, workers = [], list(workers)
+    today = sum(len(w.progress()[1]) for w in workers)
+    for g, label in state.GROUPS.items():
+        if g == "need" or not groups[g]:
+            continue
+        dids = [*dict.fromkeys(r["open"]["desk"] for r in groups[g])]
+        is_open = all(not w.store.data["listFolds"].get(g, g in FOLDED) for w in workers if w.desk.id in dids)
+        out.append({"title": label, "note": f"{today} today, {len(groups[g])} in all" if g == "done" and today else str(len(groups[g])), "rows": groups[g],
+                    "fold": True, "group": {"name": g, "desks": dids, "open": is_open}})
+    return out
+
+
+def one_desk(host, w):
+    """The desk alone: what waits on it, its groups and its orchestrator."""
+    waits = {(r["desk"], r["key"]): r for r in host.waiting()}
+    groups = grouped(w, waits)
+    rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
+    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
 
 
 def orchestrator(host, w):
@@ -130,37 +182,6 @@ def orchestrator(host, w):
             ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
     if sid:
         yield {"text": f"{title}: open its session", "open": session(w, sid)}
-
-
-def session(w, sid):
-    profile = w.profile_of(sid)
-    return {"session": sid, **({"profile": profile} if profile else {})}
-
-
-def proposal(w, href):
-    """A change a desk command proposed, as the page's Instructions view shows it, and where to approve it."""
-    prop = w.store.data.get("proposed")
-    if not prop:
-        return [{"rows": [{"text": "No change to the desk instructions waits."},
-                          {"text": "The instructions on the Desks page", "open": {"page": href}}]}]
-    d = rules.diff(w.instructions(), prop["text"])
-    change = [diff_row(l) for l in rules.clip_diff(d).split("\n")] if d.strip() else [{"text": "No change to the text.", "style": "dim"}]
-    act = ("Approve or discard it on the Desks page" if rules.whole(d) else
-           "Too long to show whole, so it can't be approved: discard it on the Desks page")
-    return [{"rows": [{"text": PROPOSED, "style": "title"},
-                      {"text": f"{w.desk.title} · Proposed {when(prop['at'])}, not in use yet", "style": "dim"},
-                      {"text": f"{prop.get('why') or 'No reason given.'} A desk command sent it, which any agent on this machine can run: "
-                               "approve only a change you asked for."}]},
-            {"title": "Change", "rows": change},
-            {"rows": [{"text": act, "open": {"page": href}},
-                      {"text": "Only a signed-in click on the page approves it, not a key here.", "style": "dim"}]}]
-
-
-def diff_row(line):
-    if line.startswith("@@"):
-        return {"text": "⋯", "style": "dim"}
-    style = {"+": "add", "-": "del"}.get(line[:1])
-    return {"text": line, **({"style": style} if style else {})}
 
 
 # one card ------------------------------------------------------------------------------------
@@ -258,9 +279,21 @@ def ask(w, it, c, page):
             {"text": "Your reply", **do("reply", title="Your reply", send=f"Send this answer? {named(it)}", max=REPLY_MAX, hint="In your own words, beside an answer or instead of one.")},
             *sends, {"text": f"[ {word} ]", **do("send", title=f"Send this answer? {named(it)}")}]})
     if it["card"].get("media"):
-        out.append({"title": "Pictures and video", "rows": [
-            {"text": " · ".join(x for x in (m["file"].rsplit("/", 1)[-1], m.get("caption")) if x), "open": page} for m in it["card"]["media"]]})
+        out.append({"title": "Pictures and video", "rows": [r for m in it["card"]["media"] for r in picture(w, it, m)]})
     return out
+
+
+def picture(w, it, m):
+    """A terminal shows no picture: what it is, and where its file is, to open or copy."""
+    folder = w.session_dir(it["card"].get("session") or it.get("session"))
+    at = w.media_dir / m["kept"] if m.get("kept") else folder / m["file"] if folder else None
+    secs = f"{round(m['secs'])} seconds" if isinstance(m.get("secs"), (int, float)) else ""
+    try:
+        size = f"{max(1, round(at.stat().st_size / 1024))} KB" if at else ""
+    except OSError:
+        at, size = None, "its file is gone"
+    return [{"text": " · ".join(x for x in (m["file"].rsplit("/", 1)[-1], m.get("caption"), secs, size, m.get("why")) if x)},
+            *([{"text": str(at), "style": "code", "indent": 2, "more": True}] if at else [])]
 
 
 def best_first(options):

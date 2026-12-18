@@ -81,6 +81,8 @@ def stamp():
 
 TERMINAL = "terminal"  # the origin of what comes from desk_terminal/
 
+DONE = ("Approved", "Discarded", "Restored")  # what a message starts with that is no refusal
+
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
 
@@ -101,6 +103,11 @@ def not_signed_in(params, what):
 def by_hand(params):
     """Whether the maintainer sent it: from a signed-in dashboard, or in the terminal (Host.act)."""
     return params.get("origin") in ("dashboard", TERMINAL)
+
+
+def chosen(params):
+    """Who changed the instructions, as a version keeps it (rules.add)."""
+    return TERMINAL if params["origin"] == TERMINAL else "you"
 
 
 class StateLock:
@@ -635,7 +642,7 @@ class Worker:
 
     def decide_proposal(self, params, approve):
         what = "Approve" if approve else "Discard"
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("instructions", not_signed_in(params, what))
             return self.push()
         prop = self.store.data.get("proposed")
@@ -649,7 +656,7 @@ class Worker:
         self.store.data["proposed"] = None
         if approve:
             why = "Approved" + (f": {prop['why']}" if prop["why"] else "")
-            self.save_rules(prop["text"], "you", "approved", why)
+            self.save_rules(prop["text"], chosen(params), "approved", why)
             self.msg("instructions", "Approved. The orchestrator hears of it now.")
         else:
             self.event({"type": "rules_discarded", "why": prop["why"]})
@@ -658,7 +665,7 @@ class Worker:
         self.push()
 
     def restore_instructions(self, params):
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("instructions", not_signed_in(params, "Restore"))
             return self.push()
         v = rules.find(self.store.data["rulesHistory"], params.get("id"))
@@ -668,7 +675,7 @@ class Worker:
         reason = str(params.get("why") or "").strip()[:300]
         self.store.data["focusBefore"] = False
         why = f"Restored version {v['id']}" + (f": {reason}" if reason else "")
-        if self.save_rules(v["text"], "you", "restore", why) is None:
+        if self.save_rules(v["text"], chosen(params), "restore", why) is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
             self.msg("instructions", "Restored. The orchestrator hears of it now.")
@@ -676,7 +683,7 @@ class Worker:
         self.push()
 
     def retry_orchestrator(self, params):
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("retry", not_signed_in(params, "Retry"))
             return self.push()
         if self.orch.retry():
@@ -902,7 +909,7 @@ class Worker:
 
     def set_paused(self, params):
         """Paused: no orchestrator messages and no new session. Resume sends one catch-up refresh."""
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("pause", not_signed_in(params, "Pause and resume work"))
             return self.push()
         want = bool(params.get("paused"))
@@ -923,7 +930,7 @@ class Worker:
     def set_cap(self, params):
         """How many sessions at a time, for a desk of the maintainer's own: a starter's is a setting."""
         n = params.get("n")
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("cap", not_signed_in(params, "Change the session cap"))
         elif not self.desk.own or type(n) is not int or not 1 <= n <= CAP_MAX:
             self.msg("cap", f"Not changed: the cap is a number from 1 to {CAP_MAX}.")
@@ -936,7 +943,7 @@ class Worker:
     def set_notify(self, params):
         """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
         on = params.get("on")
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("notify", not_signed_in(params, "Change the notifications"))
         elif isinstance(on, bool):
             self.store.data["notify"] = on

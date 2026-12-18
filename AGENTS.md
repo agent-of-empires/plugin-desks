@@ -17,4 +17,3 @@ not apply.
 
 What the maintainer can do on the page, the terminal view does too, through the worker's own
 action (`Host.act`), never with a check of its own. Nothing there goes out without a confirm.
-A change to the desk instructions is still approved on the signed-in page only.

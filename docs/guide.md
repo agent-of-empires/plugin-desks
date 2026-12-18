@@ -31,7 +31,7 @@ the number of desks. An install from before this choice keeps both desks, on or 
 **Build your own.** Say what the desk is called and what it does for you; repositories and an icon are
 optional. A *Desk designer* session (in the sidebar group *Desks*, run with the orchestrator session
 settings) drafts its stages, what its sessions are told, its orchestrator's rules and the questions it
-asks you first. Read the draft on the page, then start the desk, ask for a change, start over or drop it.
+asks you first. Read the draft on the page or in the terminal, then start the desk, ask for a change, start over or drop it.
 Nothing runs from a draft before you approve it. **Edit** on a desk of your own drafts a change the same
 way and keeps its cards, instructions and history. The Build and Review desks have no Edit: their text comes with the plugin.
 
@@ -166,15 +166,15 @@ token is refused. The origin says where a click came from, not that a person mad
 can use your signed-in browser session can answer too. Serve aoe with `--auth
 passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
 arrives as `token`, which an agent on the machine can read too, and the plugin refuses it, saying how to
-sign in. That holds for choosing, adding and removing desks as well, so a new install needs a signed-in dashboard.
+sign in. That holds for choosing, adding and removing desks on the page as well.
 
-The terminal view is the exception: it answers, takes back an answer and asks questions through the provider call `desks.act`. aoe does not say
+The terminal view is the exception: what you do there goes through the provider call `desks.act`. aoe does not say
 who makes such a call, so the view signs each one with a key from `terminal.key` in the plugin's data folder, which only your user can read and
 which is new each time the plugin starts. The worker refuses a call without a signature, and one it has seen before. So the dashboard's access link is not
 enough to make the call, and neither is a sandboxed session. Any program that runs as your user outside a sandbox, an agent among them, can read the key
-and answer that way. And whoever signs in to aoe's dashboard can type into your sessions' terminals, the *Desks* one
-among them: under aoe's default token auth that takes only the link, so set a passphrase. Such an answer is marked as given in the
-terminal, here and in the card's record.
+and answer a card, approve a change to the desk instructions or add and remove desks that way. And whoever signs in to aoe's dashboard can type into your sessions' terminals, the *Desks* one
+among them: under aoe's default token auth that takes only the link, so set a passphrase. An answer or an approval is marked
+as given in the terminal, in the card's record and in the instructions' History.
 
 ## Install
 
@@ -220,10 +220,10 @@ The desks also open as a session in aoe's terminal interface:
 aoe add --scratch --tool desks -t Desks -l
 ```
 
-The row *Desks* reads Waiting while something needs you. It shows the same list and cards as the page, and you answer there too.
+The row *Desks* reads Waiting while something needs you. It does what the page does, without a browser.
 `↑↓` select, `Enter` opens or chooses what is selected (a card, a folded group, a link, a session, a part of your answer), `Esc` goes back,
-`n` goes to the next card that waits, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
-the card stands beside the list. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
+`n` and `p` go to the next and the previous card that waits, `o` lists the longest waiting first, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
+the card stands beside the list, and `<` and `>` move the line between them. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
 the side under the pointer.
 
 **Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
@@ -231,6 +231,12 @@ leaves a draft out. Then choose one of the card's buttons or *Send*: what will g
 orchestrator has read it, the card has *Undo*.
 
 **Ask.** `a` asks about the open card, or on the list the orchestrator of the selected row's desk; each desk's *Ask* also stands at the end of the list.
+
+**A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, Pause, the notifications, its instructions
+(read, approve or discard a change, restore an earlier version), Turn off and Remove. *Manage desks*, at the end of the list, adds a desk, has one
+designed and brings a removed one back. Each of these says what it does, and `y` does it.
+
+**Pictures and video.** A terminal shows none: the card gives each one's name, size and file, to open there or to copy with `scp`.
 
 **In a field**, `Enter` starts a new line, `Esc` leaves it and keeps your words, and in a reply or a question `Ctrl+S` goes on to send it. Pasted text is
 only text: outside a field nothing happens with it, and it can't confirm. What you wrote stays while the program runs, also when the card
@@ -383,12 +389,14 @@ Your desk instructions decide, and you can edit or delete them.
 call` against your daemon can call `build.instructions.put` and propose a change to the desk instructions,
 read `build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
 does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent. That is why
-a change takes effect only when you approve it on the page; approve only one you asked the orchestrator for.
+a change takes effect only when you approve it; approve only one you asked the orchestrator for. The terminal view approves through
+`desks.act`, whose key a program that runs as your user can read (*Who can answer*): the orchestrators are told never to make that call, and nothing stops one that runs
+outside a sandbox.
 The first instructions, saved at the end of the interview, are the exception. The History on the Instructions
 page lists each change with its time, the note sent with it and the text before it, and any of the last 50 can
 be restored.
 
-**A dashboard click is provenance, not proof.** The plugin acts on an answer, Approve or Restore only when aoe
+**A dashboard click is provenance, not proof.** On the page, the plugin acts on an answer, Approve or Restore only when aoe
 marks it `origin == "dashboard"`, a signed-in browser session. That says where the click came from, not that you
 made it: an agent that can drive your signed-in browser can click too.
 

@@ -954,13 +954,13 @@ export function deskStatus(p: Payload | null): DeskStatus {
 }
 
 /** Who changed the instructions, as far as the desk can tell: a desk command carries no caller. */
-export const changedBy = (v: RulesVersion) => (v.by === "orchestrator" ? "a desk command" : "the page");
+export const changedBy = (v: RulesVersion) => (v.by === "orchestrator" ? "a desk command" : v.by === "terminal" ? "the terminal" : "the page");
 
 /** "Changed Dec 10, 2:05 PM by a desk command: Only widgets." */
 export function lastChange(v: RulesVersion | undefined, custom: boolean | undefined) {
   if (!v) return custom ? "Changed before the desk kept a history." : "No instructions yet.";
   const why = v.why || (v.kind === "reset" ? "Reset to defaults" : v.kind === "edit" ? "Edited by hand" : "");
-  return `Changed ${when(v.at)} ${v.by === "orchestrator" ? "by" : "on"} ${changedBy(v)}${why ? `: ${why.replace(/\.$/, "")}` : ""}.`;
+  return `Changed ${when(v.at)} ${v.by === "orchestrator" ? "by" : v.by === "terminal" ? "in" : "on"} ${changedBy(v)}${why ? `: ${why.replace(/\.$/, "")}` : ""}.`;
 }
 
 export interface HomeData {
