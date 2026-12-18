@@ -621,6 +621,12 @@ export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
 export const inAll = (s: DeskState) =>
   s.wide && s.fromAll && s.view === "card" && s.page === "desk" && s.desk !== ALL && s.desk !== MANAGE && manyDesks(s);
 
+/** A desk's orchestrator session to open from All: none while the split pane shows it, or the worker had no room for the desk. */
+export const orchToOpen = (s: DeskState, desk = "") => {
+  const id = (s.bodies[desk] as Payload | undefined)?.orch?.session;
+  return id && id !== s.pane.session ? id : undefined;
+};
+
 /** A read-only page opens the desks the worker sent along: it can't ask for another. */
 export const isShut = (s: DeskState, desk: string) => (s.ctx.readOnly || s.ctx.cityhall) && !s.bodies[desk];
 

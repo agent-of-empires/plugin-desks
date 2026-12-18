@@ -181,7 +181,7 @@ function waiting() {
 let D = H;
 const deskOf = (id) =>
   id === "build" ? H : id === "review" ? H.review
-    : (empty[id] ||= { payload: { v: 1, items: [], focus: null, status: {}, orch: { status: "idle" }, sessions: [], ctx: { rev: 1 }, desk: {} }, full: {} });
+    : (empty[id] ||= { payload: { v: 1, items: [], focus: null, status: {}, orch: { status: "idle", session: `orch-${id}` }, sessions: [], ctx: { rev: 1 }, desk: {} }, full: {} });
 // the card list's layout, kept across a reload as the worker keeps it across restarts
 const layoutKey = (id) => `harness-layout-${id}`;
 for (const id of ["build", "review"]) {

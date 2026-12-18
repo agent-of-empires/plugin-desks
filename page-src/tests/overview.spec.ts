@@ -61,7 +61,7 @@ for (const size of NARROW)
         await expect(needs(frame).nth(1)).toContainText("The Docs and translations desk stoppedIts sign-in expired");
       }
       if (n === 12) await expect(needs(frame).nth(2)).toContainText("Redirect them, or let them go?"); // waits the longest
-      const list = all(frame).getByRole("list", { name: "Desks" }).getByRole("button");
+      const list = all(frame).getByRole("list", { name: "Desks" }).locator("[data-desk]");
       await expect(list).toHaveCount(n);
       await expect(list.nth(0)).toContainText(/Build desk.*Idle.*under way/);
       await expect(frame.getByRole("tab", { selected: true })).toHaveText(`All${count}`);
@@ -88,7 +88,7 @@ for (const size of WIDE)
       }
       await expect(boxes(frame)).toHaveCount(n);
       const build = all(frame).getByRole("region", { name: "Build desk" });
-      await expect(build.getByRole("button")).toContainText(/Build desk.*Idle.*Open desk/);
+      await expect(build.locator("[data-desk]")).toContainText(/Build desk.*Idle.*Open desk/);
       await expect(build.locator('[data-way="w8"]')).toContainText(FULL.w8.title!);
       await expect(build.locator("[data-done]")).toContainText(`Done today: ${FULL.w11.title}`);
       // the boxes are beside the column, use the frame to its right edge, and lie over no other
@@ -102,11 +102,52 @@ for (const size of WIDE)
       expect(await fits(page)).toBe(true);
       expect((await sentActions(page)).map((a) => a.method)).toEqual([]);
       await shot(page, `all-${n}-${size.width}`);
-      await all(frame).getByRole("region", { name: META[1].title }).getByRole("button").click();
+      await all(frame).getByRole("region", { name: META[1].title }).locator("[data-desk]").click();
       await title(frame, META[1].title);
       await expect(frame.getByRole("tab", { selected: true })).toContainText(META[1].title);
       expect(errors).toEqual([]);
     });
+
+for (const size of [...NARROW, ...WIDE])
+  test(`${size.name}: each desk opens its orchestrator in one click, and stays on All`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...desks(5), desk: null });
+    const buttons = all(frame).locator("[data-orch]");
+    await expect(buttons).toHaveCount(5);
+    for (const name of ["Build", "Review", "Docs and translations"]) {
+      const b = all(frame).getByRole("button", { name: `Open the ${name} orchestrator` });
+      const box = (await b.boundingBox())!;
+      if (size.touch) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      await b.click();
+    }
+    await expect.poll(() => opened(page)).toEqual(["orch-2", "orch-review", "orch-docs"]);
+    expect(await opened(page, true)).toEqual([]);
+    expect(await sentActions(page)).toEqual([]);
+    expect(await fits(page)).toBe(true);
+    await title(frame, "All desks");
+    expect(errors).toEqual([]);
+  });
+
+test("desktop: 1 to 9 open a desk's orchestrator, also beside a card, but not from its reply box", async ({ page }) => {
+  const { frame } = await open(page, { ...DESKTOP, ...desks(12), desk: null });
+  await frame.getByRole("tab", { name: /^All desks/ }).click(); // a key reaches the frame that was clicked
+  for (const k of ["2", "9", "0", "Control+1"]) await page.keyboard.press(k);
+  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4"]);
+  await frame.locator('[data-key="build:w3"]').click();
+  await expect(column(frame).locator("[data-orch]")).toHaveCount(12);
+  const reply = (await loaded(frame)).getByRole("textbox").last();
+  await reply.fill("");
+  await reply.press("1");
+  await expect(reply).toHaveValue("1");
+  await column(frame).getByRole("heading", { level: 2 }).click();
+  await page.keyboard.press("1");
+  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4", "orch-2"]);
+  // on a desk the digits do nothing
+  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  await page.keyboard.press("1");
+  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await page.keyboard.press("2");
+  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4", "orch-2", "orch-review"]);
+});
 
 test("nothing waits: the column says so in a line, and the progress stays", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, desk: null, on: ["review"], payload: "quiet", meta: DESK_META });
@@ -155,7 +196,7 @@ test("desktop: a card opens beside what waits, then the next one from any desk; 
   await expect(marked(frame)).toHaveAttribute("data-key", `review:${RM}`);
   expect(await needs(frame).nth(1).boundingBox()).toEqual(was); // the column does not move
   expect((await main.boundingBox())!.x).toBeGreaterThan(was.x + was.width);
-  await expect(column(frame).getByRole("list", { name: "Desks" }).getByRole("button")).toHaveCount(2);
+  await expect(column(frame).getByRole("list", { name: "Desks" }).locator("[data-desk]")).toHaveCount(2);
   await shot(page, "all-card-1440");
   await main.getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
   await expect(marked(frame)).toHaveAttribute("data-key", /^build:/);

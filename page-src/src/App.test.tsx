@@ -749,13 +749,15 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
   const bodies = { build: deskPayload(), review: reviewPayload() };
   const acks: Record<string, string> = {};
   const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
-  const more: { progress?: Frame["progress"]; way?: Record<string, number> } = {};
+  const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string } = {};
   let on = o.on ?? ["build", "review"];
+  let push: Parameters<Bridge["subscribe"]>[0] = () => {};
   const bridge: Bridge = {
     ready: Promise.resolve(),
     async call<T>(method: string, params?: object): Promise<T> {
       const p = params as Record<string, unknown> | undefined;
       calls.push({ method, params: p });
+      if (method === "openSession" && more.refuse) throw new Error(more.refuse);
       if (method === "plugins.uiState") {
         const body = uiBody(bodies, on, o.desk ?? "build", acks);
         const f = body.entries[1].payload as Frame;
@@ -784,13 +786,14 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
       return null as T;
     },
     subscribe(l) {
+      push = l;
       l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: o.link === "all" ? null : (o.link ?? o.desk ?? "build") });
       return () => {};
     },
   };
   const store = createDeskStore(bridge, 60_000);
   render(<App store={store} />);
-  return { calls, store, worker, bodies, more, user: userEvent.setup() };
+  return { calls, store, worker, bodies, more, push: (e: string, data: unknown) => push(e, data), user: userEvent.setup() };
 }
 
 const actionsOf = (calls: Call[], m: string) =>
@@ -924,6 +927,32 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("heading", { name: "In progress 7" })).toBeTruthy();
     await t.user.click(box("Review desk").getByRole("button", { name: /Review desk/ }));
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+  });
+
+  it("All: each desk's orchestrator opens by its button and its key; none for one that is off, has none or is in the pane", async () => {
+    const t = twoDesks({ link: "all" });
+    const sent = () => t.calls.filter((c) => c.method === "openSession").map((c) => c.params);
+    const button = (name: string) => screen.queryByRole("button", { name: `Open the ${name} orchestrator` });
+    await t.user.click(await screen.findByRole("button", { name: "Open the Review orchestrator" }));
+    expect(button("Review")!.getAttribute("aria-keyshortcuts")).toBe("2");
+    await t.user.keyboard("1{Control>}2{/Control}3");
+    expect(sent()).toEqual([{ id: "orch-review" }, { id: "orch-2" }]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
+    act(() => t.push("selection", { sessionId: "orch-2" }));
+    expect([button("Build"), !!button("Review")]).toEqual([null, true]);
+    t.bodies.review.orch!.session = null;
+    await act(() => t.store.poll());
+    expect(button("Review")).toBeNull();
+    await t.user.keyboard("12");
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("All: an orchestrator that can't open says so under its desk", async () => {
+    const t = twoDesks({ link: "all" });
+    t.more.refuse = "the session is gone";
+    await t.user.click(await screen.findByRole("button", { name: "Open the Review orchestrator" }));
+    expect(within(screen.getByRole("region", { name: "Review desk" })).getByRole("alert").textContent).toBe("Couldn't open it: the session is gone.");
+    expect(within(screen.getByRole("region", { name: "Build desk" })).queryByRole("alert")).toBeNull();
   });
 
   it("a hidden page asks for nothing", async () => {

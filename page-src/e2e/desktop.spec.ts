@@ -96,6 +96,16 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
   await expect(frame.getByRole("button", { name: "Open orchestrator" })).toBeVisible();
+  // and one click from All, which stays
+  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  const direct = frame.getByRole("button", { name: "Open the Build orchestrator" });
+  await direct.click();
+  await expect(pane).toHaveText("Build orchestrator");
+  await expect(direct).toHaveCount(0);
+  await expect(frame.getByRole("tab", { name: /^All desks/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Close session" }).click();
+  await expect(direct).toBeVisible();
+  await openItem(frame);
   if (toggled) await toggle.click();
 
   // Approve plan, picked on the form; the answer lands in the session's own folder

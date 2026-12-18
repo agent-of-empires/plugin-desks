@@ -17,7 +17,7 @@ import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, titleOf } from "./model";
+import { ALL, arr, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -119,6 +119,15 @@ export default function App({ store }: { store: DeskStore }) {
           e.preventDefault();
           b.click();
         }
+        return;
+      }
+      // 1 to 9 open a desk's orchestrator from All, in the order it lists the desks; also from its tab, just clicked
+      if (/^[1-9]$/.test(e.key) && (store.get().desk === ALL || inAll(store.get()))) {
+        if (isPhone() || e.repeat || t?.matches?.("textarea,input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+        const orch = orchToOpen(store.get(), arr(store.get().desks?.rows)[+e.key - 1]?.id);
+        if (!orch) return;
+        e.preventDefault();
+        store.openSession(orch);
         return;
       }
       if (
