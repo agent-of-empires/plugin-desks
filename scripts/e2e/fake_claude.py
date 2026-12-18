@@ -5,7 +5,8 @@ It draws what aoe watches for (Claude's input box when idle, a spinner while wor
 each line the desk types and does what the brief asks, through `aoe plugin call`, the fake gh
 and the aoe CLI. On a fresh desk it saves the instructions at once. Each turn it reads the
 events: new work typed here ("New work: ...") becomes an item and a card, "This one: ..." gets a
-reply on the feed of the card open on the page, an answer is carried out with its own tools after a re-check (a work session started with a
+reply on the feed of the card open on the page, a question asked on the page is answered on the item's feed as its
+"reply" says, an answer is carried out with its own tools after a re-check (a work session started with a
 real `aoe add`, a PR opened and merged with gh) and reported on the item's feed, and a purge
 event purges the session. It also stands in for the work session: it writes the result files
 the session would (plan.json, pr.json).
@@ -169,6 +170,8 @@ def handle(out):
         if ev.get("type") == "purge":
             purge(ev)
             done.append(ev)
+        elif ev.get("type") == "question":
+            answer_question(ev)
     for a in out.get("answers") or []:
         record("answer", a)
         carry(a)
@@ -180,6 +183,12 @@ def this_one(prefix, text):
     key = desk(f"{prefix}.state").get("viewing")
     if key:
         desk(f"{prefix}.item.update", {"key": key, "text": f"Noted: {text[len('This one:'):].strip()[:200]}"})
+
+
+def answer_question(ev):
+    """A question asked on the page about an item or its card: answered on the item's feed; the card stays as it is."""
+    desk("build.item.update", {"key": ev["key"], **({"card": ev["card"]} if ev.get("card") else {}),
+                               "text": f"About \"{ev['text'][:80]}\": nothing has started on it yet."})
 
 
 def new_work(text):

@@ -675,6 +675,18 @@ describe("Split view", () => {
     expect(screen.queryByRole("dialog", { name: /^Ask the orchestrator/ })).toBeNull();
   });
 
+  it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {
+    const t = await openCard("w20", payloadFor("replies"));
+    const card = main().getByRole("article");
+    await t.user.click(within(card).getByRole("button", { name: "Ask about this card" }));
+    const box = within(card).getByRole("textbox", { name: /^Your question about / });
+    expect(document.activeElement).toBe(box);
+    await t.user.type(box, "Which reply answers carol?{Control>}{Enter}{/Control}");
+    expect(sent(t.calls, "ask")).toEqual([{ key: "w20", card: 4, text: "Which reply answers carol?" }]);
+    expect(within(card).queryByRole("textbox", { name: /^Your question about / })).toBeNull();
+    expect(sent(t.calls, "answer")).toEqual([]);
+  });
+
   it("unsent text: the banner says it in full, with a way there while the pane does not show it", async () => {
     const p = deskPayload();
     const reason = "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it.";

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, groupedPayload, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
   ALL,
+  askedAbout,
   updatesOf,
   answerParams,
   buttonsOf,
@@ -793,5 +794,14 @@ describe("a question about a card", () => {
       ],
     };
     expect(updatesOf(it_).map((e) => e.text)).toEqual(["Did CI run?", "Yes, green.", "Rebasing first."]);
+  });
+});
+
+describe("what a question is about", () => {
+  it("the open card, else the item's last card, else the item", () => {
+    const history = [{ n: 1 }, { n: 3 }, { n: 2 }];
+    expect(askedAbout({ key: "w1", card: { n: 4 }, history })).toBe(4);
+    expect(askedAbout({ key: "w1", history })).toBe(3);
+    expect(askedAbout({ key: "w1" })).toBeUndefined();
   });
 });

@@ -356,7 +356,9 @@ def update_item(w, p):
     answers = asked["at"] if asked and asked.get("ask") and asked.get("card") == n else None
     add_feed(feed, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
-    return {"ok": True, "key": item["key"], "feed": len(item["feed"])}
+    if answers:
+        w.host.phone.answer(w, item, text)
+    return {"ok": True, "key": item["key"], "feed": len(item["feed"]), **({"answered": asked["text"]} if answers else {})}
 
 
 # ---- cards -----------------------------------------------------------------------------------

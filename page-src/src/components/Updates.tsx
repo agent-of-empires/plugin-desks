@@ -10,7 +10,7 @@ import { Chip, Fold } from "./ui";
 
 const SHOWN = 3;
 
-function Line({ e, waits }: { e: FeedEntry; waits?: boolean }) {
+function Line({ e, waits, open }: { e: FeedEntry; waits?: boolean; open?: boolean }) {
   const you = e.by === "you";
   return (
     <li data-feed={e.by} data-ask={e.ask || undefined} data-re={e.re || undefined} className={clsx("min-w-0 text-[13px]", e.re && "ml-3")}>
@@ -30,7 +30,7 @@ function Line({ e, waits }: { e: FeedEntry; waits?: boolean }) {
       </div>
       {waits && (
         <p data-waits className="m-0 mt-1 ml-3 text-xs text-text-secondary">
-          Waiting for the orchestrator&apos;s answer. The card stays open.
+          Waiting for the orchestrator&apos;s answer.{open ? " The card stays open." : ""}
         </p>
       )}
     </li>
@@ -46,7 +46,7 @@ export function Updates({ d, c }: { d: Desk; c: Item }) {
   const list = (x: FeedEntry[]) => (
     <ol className="m-0 list-none space-y-2.5 p-0">
       {x.map((e, i) => (
-        <Line key={i} e={e} waits={e.ask && !all.some((a) => a.re === e.at)} />
+        <Line key={i} e={e} waits={e.ask && !all.some((a) => a.re === e.at)} open={!!e.card && e.card === c.card?.n} />
       ))}
     </ol>
   );

@@ -1,6 +1,7 @@
 // The phone layout on a real aoe: new work asked in the orchestrator's session, the card's buttons and
-// reply box, Not now with a reply (the orchestrator parks it and starts nothing), and "this one"
-// typed in its session, answered on the open item's feed.
+// reply box, Not now with a reply (the orchestrator parks it and starts nothing), "this one"
+// typed in its session, answered on the open item's feed, and a question about the answered card
+// asked from the card bar, answered under it.
 import { expect, test } from "@playwright/test";
 import { hostSessions, openDesk, shot, tellOrchestrator, toCards, until, viewing } from "./rig";
 
@@ -45,5 +46,18 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text === "Noted: Pick it up after 1.29."), "the reply");
   await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Pick it up after 1.29.");
   await shot(page, "phone-3-parked");
+
+  // Ask in the card bar: a question about the card answered last, answered under it on the feed
+  await frame.locator("[data-card-bar]").getByRole("button", { name: "Ask about this card" }).tap();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await expect(sheet.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("Why parked?");
+  await sheet.getByRole("button", { name: "Send" }).tap();
+  const updates = frame.getByRole("main", { name: "Card" }).getByRole("region", { name: "Updates" });
+  await expect(updates.locator("[data-ask]")).toContainText("Why parked?");
+  const answered = await until(KEY, (it) => (it.feed || []).some((f) => (f as { re?: string }).re), "the answer");
+  expect(answered.history?.[0].reports, "an answer is no report on the card").toHaveLength(1);
+  await expect(updates.locator("[data-re]")).toContainText('About "Why parked?"');
+  await shot(page, "phone-4-asked");
   expect(errors).toEqual([]);
 });

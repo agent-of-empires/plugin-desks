@@ -2,12 +2,13 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, Undo2, X } from "lucide-react";
+import { ChevronRight, MessageSquare, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { webUrl } from "../links";
 import {
   answerOf,
   answerParams,
+  askedAbout,
   ARM_MS,
   arr,
   BODY_SHOWN,
@@ -664,12 +665,78 @@ export function CardView({ d, s }: { d: Desk; s: Item }) {
           {asks && <Ask d={d} c={F} />}
           {sent && <Sent d={d} s={s} c={c} />}
           {msg && <Msg className="mt-2">{msg}</Msg>}
+          {F && <AskAbout d={d} c={F} />}
           {msgOf(d.s, `ask:${s.key}`) && <Msg className="mt-2">{msgOf(d.s, `ask:${s.key}`)}</Msg>}
           {F && <Updates d={d} c={F} />}
           {F && <History d={d} c={F} />}
         </article>
       </div>
     </>
+  );
+}
+
+/** A question about the card for the orchestrator, beside the card on a desktop (a phone has Ask in the bar under the
+ *  card). It answers on the item's feed; the card stays as it is. */
+function AskAbout({ d, c }: { d: Desk; c: Item }) {
+  const phone = usePhone();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  if (phone || d.ro) return null;
+  const n = askedAbout(c);
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    const ok = await d.ask(c.key, n, text.trim());
+    setSending(false);
+    if (ok) {
+      setText("");
+      setOpen(false);
+    }
+  };
+  if (!open)
+    return (
+      <div className="mt-4">
+        <Button small onClick={() => setOpen(true)}>
+          <MessageSquare size={14} aria-hidden />
+          Ask about this {c.card ? "card" : n ? "item's last card" : "item"}
+        </Button>
+      </div>
+    );
+  return (
+    <form
+      data-ask-about
+      className="mt-4 grid max-w-2xl gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <textarea
+        autoFocus
+        value={text}
+        maxLength={1000}
+        rows={2}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void send();
+          } else if (e.key === "Escape") setOpen(false);
+        }}
+        aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
+        placeholder={`A question for the orchestrator. It answers under the card${c.card ? "; the card stays open" : ""}.`}
+        className={clsx(FIELD, "min-h-12 font-[inherit]")}
+      />
+      <span className="flex gap-2">
+        <Button small main type="submit" disabled={!text.trim() || sending}>
+          Send question
+        </Button>
+        <Button small type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </span>
+    </form>
   );
 }
 

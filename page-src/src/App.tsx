@@ -18,7 +18,7 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, refOf, titleOf } from "./model";
+import { ALL, arr, askedAbout, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, refOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -61,11 +61,12 @@ function CardBar({ d }: { d: Desk }) {
             disabled={d.ro}
             onClick={() =>
               openSheet({
-                asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card; the card stays open.`,
+                asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
                 done: "Send",
                 box: { maxLength: 1000, placeholder: "Your question" },
                 put: (text) => {
-                  if (text.trim()) void d.ask(it.key, it.card?.n, text.trim());
+                  const full = d.full(it.key) || it;
+                  if (text.trim()) void d.ask(it.key, askedAbout(full), text.trim());
                   return true;
                 },
               })
@@ -126,9 +127,10 @@ export default function App({ store }: { store: DeskStore }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       // Ctrl/Cmd+Enter, from the reply box or anywhere on the card, presses the filled button:
-      // whatever the card recommends, never a fixed Approve
+      // whatever the card recommends, never a fixed Approve; in a question about the card it sends the question
       if (
         e.key === "Enter" &&
+        !t?.closest?.("[data-ask-about]") &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&

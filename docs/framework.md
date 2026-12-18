@@ -253,8 +253,9 @@ item. What is cut or left out is in the reply's `warnings`.
 The page action `ask {key, card?, text}` (at most 1000 characters, origin guard as `answer`) puts the question on
 the item's feed (`ask: true`) and gives the orchestrator an urgent `question` event `{key, title, card?, text, reply}`,
 kept like an answer; `reply` says how to answer. It is no answer: the card and the item's state stay as they were.
-The orchestrator's next `item.update` about that card answers it: its feed line gets `re` (the question's `at`), and it
-goes on no card record, so the question and its answer stay together in Updates.
+The orchestrator's next `item.update` about that card (with no `card`, about the item) answers it: its feed line gets
+`re` (the question's `at`), it goes on no card record, so the question and its answer stay together in Updates, and
+the reply has `answered` (the question). The page asks about the open card, else the item's last card.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
@@ -390,7 +391,9 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
-`phone.py`, one for all the desks, which decides between a notification for the card and one that counts.
+`phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
+`item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
+minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
 ## What a desk declares
 

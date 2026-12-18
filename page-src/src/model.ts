@@ -932,6 +932,10 @@ export function homeOf(p: Payload | null): HomeData {
   };
 }
 
+/** The card a question asked now is about: the open one, else the last one the item had (none: the item). */
+export const askedAbout = (it: Item): number | undefined =>
+  it.card?.n ?? arr(it.history).reduce<number | undefined>((n, h) => (n === undefined || h.n > n ? h.n : n), undefined);
+
 /** The worker's message for a key (a refusal), or the page's own. */
 export const msgOf = (s: { msgs: Record<string, string>; payload: Payload | null }, key: string) =>
   s.msgs[key] || (s.payload?.ctx as PayloadCtx | undefined)?.msgs?.[key] || "";

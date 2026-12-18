@@ -132,6 +132,27 @@ class Notifications(unittest.TestCase):
         self.assertGreater(len(at), 10)
         self.assertLessEqual(max(sum(t <= x < t + 600 for x in at) for t in at), 10)
 
+    def test_an_answer_to_a_question_is_told_at_once_within_its_own_share_of_the_cap(self):
+        w = self.host.workers["build"]
+        key = self.put("Add a thing", buttons=["Go"])
+        self.told()
+        run = lambda name, **p: commands.run(w, f"build.{name}", p)
+        for i in range(phone.ANSWERS + 1):  # the last one past its share
+            w.ask({"key": key, "card": 1, "text": f"Question {i}?", "origin": "dashboard"})
+            self.assertEqual(run("item.update", key=key, card=1, text=f"**Answer** {i}.")["answered"], f"Question {i}?")
+        link = f"build.{key}"
+        self.assertEqual(self.told(), [{"title": "Answer: Add a thing", "body": f"Answer {i}.", "link": {"page": "desks", "value": link},
+                                        "push": {"tag": f"answer:{link}"}} for i in range(phone.ANSWERS)])
+        run("item.update", key=key, card=1, text="Progress, no answer.")
+        self.clock += phone.WINDOW
+        w.ask({"key": key, "card": 1, "text": "Again?", "origin": "dashboard"})
+        run("item.update", key=key, card=1, text="Yes.")
+        self.assertEqual(self.titles(), ["Answer: Add a thing"])
+        self.switch("build", on=False)
+        w.ask({"key": key, "card": 1, "text": "Off?", "origin": "dashboard"})
+        run("item.update", key=key, card=1, text="Still answered on the page.")
+        self.assertEqual(self.told(), [])
+
     def test_a_desk_switched_off_meanwhile_is_left_out(self):
         for i in range(1, 6):
             self.put(f"Card {i}")
