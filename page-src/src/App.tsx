@@ -43,7 +43,7 @@ function CardBar({ d }: { d: Desk }) {
     </Button>
   );
   return (
-    <div data-card-bar className="hidden flex-none border-t border-surface-700 phone:block">
+    <div data-card-bar className="hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
       {err && (
         <p role="alert" className="m-0 px-3 pt-1.5 text-xs text-status-error-text">
           {err}
@@ -226,7 +226,7 @@ export default function App({ store }: { store: DeskStore }) {
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         {!all && banner}
         {!all && <AskSaid d={d} desk={desk} className="flex-none px-4 pb-1.5" />}
-        <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
+        <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0">
           {!desk ? (
             <Note className="p-3">Loading…</Note>
           ) : all || (desk === ALL && s.wide) ? (

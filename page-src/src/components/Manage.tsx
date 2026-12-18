@@ -203,7 +203,7 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
       aria-label="Manage desks"
       data-desk={MANAGE}
       className={clsx(
-        "card-shadow scroll-box min-h-0 min-w-0 flex-1 rounded-xl border border-surface-700 bg-surface-900 text-[13px] text-text-secondary",
+        "card-shadow scroll-box scroll-end min-h-0 min-w-0 flex-1 rounded-xl border border-surface-700 bg-surface-900 text-[13px] text-text-secondary",
         className,
       )}
     >

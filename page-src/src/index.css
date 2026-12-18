@@ -130,6 +130,25 @@ html {
   overscroll-behavior: contain;
 }
 
+/* aoe's page frame runs under an iPhone's home indicator, and env() has the whole screen's inset in a frame too.
+   With the text sheet open aoe ends the frame above the keyboard, so there is nothing to keep clear of. */
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root:has([data-sheet]) {
+  --safe-bottom: 0px;
+}
+/* A box that scrolls to the screen's edge on a phone: its last line can still be scrolled clear of the indicator. */
+@utility scroll-end {
+  @variant phone {
+    &::after {
+      content: "";
+      display: block;
+      height: var(--safe-bottom);
+    }
+  }
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

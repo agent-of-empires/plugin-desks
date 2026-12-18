@@ -150,7 +150,7 @@ export function InstructionsView({
           <article
             aria-label="Desk instructions"
             className={clsx(
-              "scroll-box min-h-0 min-w-0 flex-1 px-2 text-sm select-text",
+              "scroll-box scroll-end min-h-0 min-w-0 flex-1 px-2 text-sm select-text",
               history && !changed && "max-[720px]:hidden",
             )}
           >

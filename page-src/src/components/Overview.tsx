@@ -226,7 +226,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
   const ref = useScroll<HTMLDivElement>("all");
   const need = desks?.need || 0;
   return (
-    <main ref={ref} aria-label="All desks" className={clsx("scroll-box min-h-0 min-w-0 flex-1", className)}>
+    <main ref={ref} aria-label="All desks" className={clsx("scroll-box scroll-end min-h-0 min-w-0 flex-1", className)}>
       <div className="mx-auto max-w-[820px] px-3 pt-4 pb-8 max-sm:px-2 max-sm:pt-2">
         <h2 className="m-0 px-1.5 text-base font-semibold text-text-primary">{needText(need)}</h2>
         {!need && <Note className="px-1.5 pt-0.5">The desks go on by themselves.</Note>}
