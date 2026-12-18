@@ -704,14 +704,7 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
       </div>
     );
   return (
-    <form
-      data-ask-about
-      className="mt-4 grid max-w-2xl gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-    >
+    <div data-ask-about className="mt-4 grid max-w-2xl gap-2">
       <textarea
         autoFocus
         value={text}
@@ -729,14 +722,14 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
         className={clsx(FIELD, "min-h-12 font-[inherit]")}
       />
       <span className="flex gap-2">
-        <Button small main type="submit" disabled={!text.trim() || sending}>
+        <Button small main disabled={!text.trim() || sending} onClick={() => void send()}>
           Send question
         </Button>
-        <Button small type="button" onClick={() => setOpen(false)}>
+        <Button small onClick={() => setOpen(false)}>
           Cancel
         </Button>
       </span>
-    </form>
+    </div>
   );
 }
 
