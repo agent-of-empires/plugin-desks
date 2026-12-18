@@ -104,7 +104,7 @@ def typed(p):
 def listed(host, by_time=False):
     """by_time: the cards that wait in one group, the longest first, as on the page's All."""
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
-    for r in host.waiting():
+    for r in host.waiting(whole=True):
         waits[r["desk"], r["key"]] = r
     for did in host.registry:
         row, w = host.desk_row(did), host.workers.get(did)
@@ -168,7 +168,7 @@ def folded(workers, groups):
 
 def one_desk(host, w):
     """The desk alone: what waits on it, its groups and its orchestrator."""
-    waits = {(r["desk"], r["key"]): r for r in host.waiting()}
+    waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
     rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
     return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]

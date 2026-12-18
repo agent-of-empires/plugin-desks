@@ -225,7 +225,7 @@ class Host:
             elif method == "design.change":
                 self.designer.change(n, params.get("text"))
             elif method == "design.approve":
-                go = self.approved(*self.designer.approve(n, params.get("rev")))
+                go = self.approved(*self.designer.approve(n, params.get("rev"), params["origin"] == TERMINAL))
                 self.designer.drop(n)
             else:
                 getattr(self.designer, method[7:])(n)
@@ -818,12 +818,13 @@ class Host:
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {})}
 
-    def waiting(self):
+    def waiting(self, whole=False):
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
-        without the question when they are many, so that none is missing while other desks' bodies do not fit."""
+        without the question when they are many, so that none is missing while other desks' bodies do not fit.
+        whole: all of them as they are, for the terminal view, which has no such limit."""
         rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
         rows.sort(key=lambda r: r.get("at") or "~")
-        if state.size(rows) <= WAITING_BYTES:
+        if whole or state.size(rows) <= WAITING_BYTES:
             return rows
         out, room = [], WAITING_BYTES
         for r in rows:

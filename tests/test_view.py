@@ -77,6 +77,19 @@ class View(Shown):
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
 
+    def test_many_that_wait_are_sorted_to_the_last_and_keep_their_question(self):
+        items, one = self.w.store.items, self.w.store.items[self.key]
+        for i in range(200):
+            at = f"2026-01-{1 + i // 24:02}T{i % 24:02}:00:00Z"
+            items[f"c{i}"] = {**copy.deepcopy(one), "key": f"c{i}", "title": f"{i} " + "long " * 20, "card": {**one["card"], "at": at}}
+        self.w.store.data["orch"]["order"] = [f"c{i}" for i in reversed(range(200))]
+        self.assertLess(len(self.host.waiting()), 200)  # what the page gets is cut
+        rows = self.view(order="time")["sections"][0]["rows"]
+        self.assertEqual([r["open"]["key"] for r in rows], [*(f"c{i}" for i in range(200)), self.key])
+        for at in ({"order": "time"}, {"desk": "build", "key": "desk"}):
+            rows = [r for s in self.view(**at)["sections"] for r in s["rows"] if r.get("open", {}).get("key", "").startswith("c")]
+            self.assertTrue(all(r["sub"] == "Start?" and r["note"] for r in rows), at)
+
     def test_looking_changes_nothing(self):
         self.look("p1", "build", key=self.key)
         before, sent = copy.deepcopy(self.w.store.data), len(self.calls)

@@ -148,6 +148,18 @@ class Places(Designs):
         self.assertEqual(self.press("manage", f"design.{self.host.designer.designs[0]['n']}", "Drop"), "ok")
         self.assertEqual(self.host.designer.designs, [])
 
+    def test_a_draft_the_page_had_to_cut_is_read_and_approved_in_the_terminal(self):
+        rules = "\n".join(f"- Rule {i} " + "é" * 100 for i in range(100))
+        roles = [{**DRAFT["roles"][0], "name": n, "brief": "é" * 8000} for n in ("work", "review")]
+        page = self.ready(rules=rules, roles=roles, setup="é" * 7000 + "\n---\n" + "é" * 900)
+        self.assertTrue(page["cut"])
+        key = f"design.{page['n']}"
+        self.assertEqual(self.texts("manage", key, "The orchestrator's rules"), rules.split("\n"))
+        self.do("design.approve", n=page["n"], rev=page["rev"])
+        self.assertIn("too long to show whole", self.all()["msg"])  # still so on the page
+        self.assertEqual(self.press("manage", key, "Start the desk"), "ok")
+        self.assertIn("release", self.host.workers)
+
     def test_a_desk_is_removed_brought_back_and_started_anew(self):
         self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
         self.assertNotIn("build", self.host.registry)

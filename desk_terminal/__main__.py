@@ -15,10 +15,11 @@ from pathlib import Path
 from . import aoe
 from .box import Confirm, Editor
 from .draft import Draft, filled, rows
-from .screen import PLAIN, REACH, SPLIT, Pane, frame, ink, keybar, lines, look, painted, titled
+from .screen import PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, titled
 from .text import clean
 
 EVERY = 3.0  # seconds between two looks
+REFUSALS = 20  # and how often what nobody waits for is said again to one who refuses it: a desk can be off or gone
 ESCAPED = 0.05  # seconds after which an Esc is the key, not the start of one over a slow line
 PASTED = 10.0  # and after which a paste without an end is over
 CALM = 0.4  # seconds a confirm has stood, and no key came, before `y` counts: pasted or buffered text never confirms
@@ -425,8 +426,8 @@ class App:
             if "act" in do:
                 self.choose(do)
             elif "fold" in do:
-                name, view = do["fold"], self.cards.get(self.open) if self.reading else self.list
-                was = next((s.get("group") or {} for s in (view or {}).get("sections") or [] if clean(s.get("title")) == name), {}).get("open", False)
+                name, view = folding(do), self.cards.get(self.open) if self.reading else self.list
+                was = next((s.get("group") or {} for s in (view or {}).get("sections") or [] if clean(s.get("title")) == do["fold"]), {}).get("open", False)
                 self.folds[name] = not self.folds.get(name, was)
                 for desk in do.get("desks") or []:
                     self.quiet.append({"method": "folds.set", "desk": desk, "folded": {do["group"]: not self.folds[name]}})
@@ -471,12 +472,24 @@ class Feed(threading.Thread):
         threading.Thread(target=go, daemon=True).start()
 
     def whisper(self):
-        """One after the other, so that the last one said is the last one heard."""
+        """One after the other, so that the last one said is the last one heard; the latest of each kind again until it is taken."""
+        waits = {}  # what it is about -> it, and how often it was refused
         while True:
             try:
-                aoe.act(self.quiet.get())
-            except aoe.Failed:
+                p = self.quiet.get(timeout=EVERY if waits else None)
+                while True:
+                    waits[p["method"], p["desk"], *p.get("folded", ())] = p, 0
+                    p = self.quiet.get_nowait()
+            except queue.Empty:
                 pass
+            for about, (p, n) in list(waits.items()):
+                try:
+                    if aoe.act(p)[0] and n < REFUSALS:
+                        waits[about] = p, n + 1
+                    else:
+                        del waits[about]
+                except aoe.Failed:
+                    pass
 
     def run(self):
         threading.Thread(target=self.whisper, daemon=True).start()

@@ -420,6 +420,8 @@ class Places(unittest.TestCase):
         self.assertIn("w9 Later", "\n".join(self.draw()))
         self.assertNotIn("w9 Later", "\n".join(self.click("Queued")))
         self.assertEqual(self.app.quiet, [{"method": "folds.set", "desk": "build", "folded": {"queued": True}}])
+        self.app.took(None, {**LIST, "sections": [{**group, "group": {**group["group"], "desks": ["notes"]}}]}, None, "")
+        self.assertIn("w9 Later", "\n".join(self.draw()))  # another desk's is as that desk keeps it
 
 
 class Field(unittest.TestCase):

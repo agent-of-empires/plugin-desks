@@ -55,9 +55,14 @@ def painted(rows, style):
     return [base + x.replace("\x1b[0m", base) for x in rows]
 
 
-def lines(view, width, folds=frozenset(), compact=False):
+def folding(do):
+    """Which fold it is: a group of the desks is one for each choice of desks."""
+    return do["fold"], *do.get("desks", ())
+
+
+def lines(view, width, folds=None, compact=False):
     """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected, and every line of that thing has its `id`.
-    compact: a line a row, cut to fit. folds: {a section's title: whether it is open}, once that was chosen here."""
+    compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here."""
     out, seen, width, owner = [], {}, width - 2, None
 
     def add(text, style, do=None, indent=0, more=False):
@@ -77,7 +82,7 @@ def lines(view, width, folds=frozenset(), compact=False):
             out.append({"text": "", "style": None})
         group = s.get("group") or {}
         fold = {"fold": title, **({"group": group["name"], "desks": group["desks"]} if group else {})} if s.get("fold") else None
-        shut = fold and not folds.get(title, group.get("open", False))
+        shut = fold and not (folds or {}).get(folding(fold), group.get("open", False))
         if title:
             title = f"{'▸' if shut else '▾'} {title}" if fold else title
             gap = width - cells(title) - cells(note)
