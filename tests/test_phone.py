@@ -78,7 +78,7 @@ class Notifications(unittest.TestCase):
             ask("Release", "Ship **1.29** [now](https://example.com)?", "Yes", "No"), ask("Notes", "Which notes?", "A", "B")])
         link = f"build.{key}"
         self.assertEqual(self.told(), [{"title": "Release 1.29", "body": "Ship 1.29 now? (and 1 more question)",
-                                        "link": {"page": "desks", "value": link}, "push": {"tag": link}}])
+                                        "link": {"page": "desks", "value": link}, "push": {"tag": link}, "toast": False}])
         self.put(key=key, body="It moved. Ship it anyway?")
         (again,) = self.told()
         self.assertEqual((again["body"], again["push"]), ("Ship it anyway?", {"tag": link}))
@@ -101,7 +101,7 @@ class Notifications(unittest.TestCase):
         self.assertEqual(self.told(), [])
         self.after(1)
         self.assertEqual(self.told(), [{"title": "8 cards need you", "body": "New: Card 4; Card 5; and 3 more",
-                                        "link": {"page": "desks", "value": "all"}, "push": {"tag": "cards"}}])
+                                        "link": {"page": "desks", "value": "all"}, "push": {"tag": "cards"}, "toast": False}])
         self.after(phone.WINDOW)
         self.assertEqual(self.told(), [])
 
@@ -142,7 +142,7 @@ class Notifications(unittest.TestCase):
             self.assertEqual(run("item.update", key=key, card=1, text=f"**Answer** {i}.")["answered"], f"Question {i}?")
         link = f"build.{key}"
         self.assertEqual(self.told(), [{"title": "Answer: Add a thing", "body": f"Answer {i}.", "link": {"page": "desks", "value": link},
-                                        "push": {"tag": f"answer:{link}"}} for i in range(phone.ANSWERS)])
+                                        "push": {"tag": f"answer:{link}"}, "toast": False} for i in range(phone.ANSWERS)])
         run("item.update", key=key, card=1, text="Progress, no answer.")
         self.clock += phone.WINDOW
         w.ask({"key": key, "card": 1, "text": "Again?", "origin": "dashboard"})

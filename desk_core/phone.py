@@ -1,7 +1,7 @@
 """Notifications about new cards, on the desks whose switch is on: aoe's ui.notify, with "push" for the phone (an aoe
-before plugin API 51 ignores it and shows the message on the dashboard only). One for each card, and when many come,
-one that says how many wait; and the orchestrator's answer to a question asked on the page. The desks share a phone
-and aoe's cap of 10 in 10 minutes, so they share this too."""
+before plugin API 51 ignores it and shows the message on the dashboard only) and no toast in aoe (one before API 54
+shows it too). One for each card, and when many come, one that says how many wait; and the orchestrator's answer to a
+question asked on the page. The desks share a phone and aoe's cap of 10 in 10 minutes, so they share this too."""
 import html
 import re
 import time
@@ -124,7 +124,7 @@ class Phone:
     def send(self, title, body, to, tag):
         try:
             said = self.host.call("ui.notify", {"title": title, "body": body, "link": {"page": slots.PAGE_ID, "value": to},
-                                                "push": {"tag": tag}})
+                                                "push": {"tag": tag}, "toast": False})
         except Exception as e:  # the card is on the page all the same
             log(f"ui.notify: {type(e).__name__}: {e}")
             return

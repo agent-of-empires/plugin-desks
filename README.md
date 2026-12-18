@@ -77,10 +77,11 @@ and starts a new orchestrator session with the desk's memory.
 for that desk. Each new card then sends a notification with the item's title and the card's question, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
 are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
-about a card is told at once, up to two in 10 minutes. aoe shows the message on the dashboard as well, and
-sends nothing to the phone while you use aoe. The phone first needs
-[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/), and aoe plugin API 51; with an older
-aoe only the dashboard shows the message.
+about a card is told at once, up to two in 10 minutes. They all go to every device with
+[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/) on, also while you use aoe, which shows
+no toast of its own; without such a device, nothing tells you but the desk's page and its count. This needs aoe plugin
+API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
+the toast.
 
 **What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its

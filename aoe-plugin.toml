@@ -18,7 +18,7 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   plugin API 45; an older one has the capability already and leaves links as text to copy).
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
-#   phone from plugin API 51 on; an older one shows it on the dashboard only.
+#   phone from plugin API 51 on; an older one shows it on the dashboard only. From API 54 on aoe shows no toast for it.
 capabilities = [
   "runtime.worker",
   "session.read",
