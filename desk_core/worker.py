@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, folder as folders, look, media, rules, stall, watch
+from . import commands, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
@@ -32,7 +32,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
-from .state import GROUPS, build, group_of, ordered
+from .state import GROUPS, asks_note, build, group_of, ordered
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -282,6 +282,7 @@ class Worker:
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
         for slug in item.pop("briefs", None) or []:
             (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
+        item.pop("asks", None)
         for s in self.item_sessions(item):
             s.pop("restored", None)
 
@@ -995,7 +996,7 @@ class Worker:
         titles of what it finished today, the last one first."""
         live = {s.get("key") for s in self.store.data["sessions"].values() if s.get("lastStatus") == WORKS}
         labels = {s[0]: s[1] for s in self.desk.stages}
-        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": it.get("note"),
+        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or it.get("note"),
                  "stage": labels.get(str(it.get("stage") or "").lower(), it.get("stage")), "live": it["key"] in live}
                 for it in self.under_way()]
         today = now().astimezone().date()
@@ -1085,6 +1086,10 @@ class Worker:
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             s.pop("wrote", None)
+            it = self.store.items.get(s.get("key") or "")
+            if it and (it.get("asks") or {}).get("session") == sid:
+                it.pop("asks")
+                turned = True
             if turned:
                 self.push()
             return
@@ -1092,13 +1097,25 @@ class Worker:
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        # an Idle after a result file says nothing the file did not; one with no file may be a stop or a question
-        self.event(ev, wake=not (status == "Idle" and s.get("wrote")))
+        asked = self.asked(sid, s) if status in ("Idle", "Waiting") else None
+        if asked:
+            ev["untrusted"], turned = asked, True
+        # an Idle after a result file says nothing the file did not, unless the session wrote why it stopped
+        self.event(ev, wake=bool(asked) or not (status == "Idle" and s.get("wrote")))
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
         if turned:
             self.push()
+
+    def asked(self, sid, s):
+        """The line in the session's state files that says why it stopped, new since the last one: on the event and
+        on its item until it works again. Only shown: nothing acts on it."""
+        got = requests.newest(self.session_dir(sid), s) if s.get("state") == "running" else None
+        it = self.store.items.get(s.get("key") or "")
+        if got and it and it.get("state") not in ENDED:
+            it["asks"] = {"text": got["request"], "session": sid, "at": iso(now())}
+        return got
 
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane for a stall."""

@@ -115,7 +115,12 @@ no brief, for an item or a new one (role `job`, files `question` and `result`); 
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
-status changes are `session_status` events. The worker reads and writes in that folder only through
+status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
+the session's state files, `state`, `state.md` and `<folder>/state` (20 folders at most), and the newest line that starts
+`NEED-`, `PLAN-`, `DONE-` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
+the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
+session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
+on its card; nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the

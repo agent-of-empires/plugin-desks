@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { ChevronLeft, CircleCheck, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
-import { arr, deskStatus, homeOf, refOf, titleOf } from "../model";
+import { arr, deskStatus, homeOf, noteOf, refOf, titleOf } from "../model";
 import type { Item } from "../types";
 import type { Desk } from "../useDesk";
 import { SetUp } from "./SetUp";
@@ -97,21 +97,21 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
             {h.sent.length > 0 && (
               <Group title="Sent to the orchestrator" count={h.sent.length}>
                 {h.sent.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={it.note || "Sent"} />
+                  <Row key={it.key} d={d} it={it} meta={noteOf(it) || "Sent"} />
                 ))}
               </Group>
             )}
             {h.stages.map((sg) => (
               <Group key={sg.id} title={sg.label} count={sg.items.length}>
                 {sg.items.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={it.note || ""} />
+                  <Row key={it.key} d={d} it={it} meta={noteOf(it)} />
                 ))}
               </Group>
             ))}
             {aside.map(([title, items]) => (
               <Group key={title} title={title} count={items.length}>
                 {items.map((it) => (
-                  <Row key={it.key} d={d} it={it} meta={it.note || ""} />
+                  <Row key={it.key} d={d} it={it} meta={noteOf(it)} />
                 ))}
               </Group>
             ))}

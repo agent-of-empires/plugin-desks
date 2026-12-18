@@ -93,6 +93,8 @@ def lines(view, width, folds=frozenset(), compact=False):
                 int(r.get("indent") or 0), bool(r.get("more")))
             if r.get("sub"):
                 add(clean(r["sub"]), "warn", indent=4, more=True)
+            if r.get("aside"):
+                add(clean(r["aside"]), "code", indent=4, more=True)
     return out
 
 

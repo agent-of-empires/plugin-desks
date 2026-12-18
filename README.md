@@ -365,6 +365,11 @@ be restored.
 marks it `origin == "dashboard"`, a signed-in browser session. That says where the click came from, not that you
 made it: an agent that can drive your signed-in browser can click too.
 
+**What a session says it stopped for is its own words.** When a work session goes Idle or Waiting, the desk shows the
+newest `NEED-`, `PLAN-`, `DONE-` or `QUESTION` line from the state file in its folder, as "Asks: ..." on the item, and
+passes it to the orchestrator marked as untrusted. A session that read a hostile issue can write anything there: the
+desk never acts on it, and the orchestrator is told to check it.
+
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
 PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
 are asked to follow, not a barrier: text written to mislead an agent can still do so, and the agent

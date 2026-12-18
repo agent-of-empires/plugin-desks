@@ -114,6 +114,18 @@ describe("the desk", () => {
     }
   });
 
+  it("what an item's session asks shows on its row in place of the note, and on its card", async () => {
+    FULL.w31.asks = { text: "QUESTION: rebase on main or keep the base?", session: "s31", at: "2026-12-10T13:55:00Z" };
+    try {
+      await openCard("w31", parkedPayload("w31"));
+      expect(row("w31").textContent).toContain("Asks: QUESTION: rebase on main or keep the base?");
+      expect(row("w31").textContent).not.toContain("A card is still open.");
+      expect(main().getByText((_, el) => el?.hasAttribute("data-asks") ?? false).textContent).toMatch(/^Its session asks \(.+\): QUESTION: rebase/);
+    } finally {
+      delete FULL.w31.asks;
+    }
+  });
+
   it("parks an item in its own group, folded, and keeps an open card in Needs you", async () => {
     const t = await setup(parkedPayload("w31"), { link: "w31" });
     await act(() => t.store.poll());

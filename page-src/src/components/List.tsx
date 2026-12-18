@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
-import { GROUPS, HOME, homeOf, manyDesks, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { GROUPS, HOME, homeOf, manyDesks, noteOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -38,7 +38,7 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
   const stage = stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
-  const note = it.note || (e.group === "done" ? it.result || "" : "");
+  const note = noteOf(it) || (e.group === "done" ? it.result || "" : "");
   return (
     <li>
       <button

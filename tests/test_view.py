@@ -4,6 +4,7 @@ import time
 
 from desk_core import plain, view
 from desk_core.state import GROUPS, group_of
+from desk_terminal.screen import lines
 from desks.build import DESK
 from tests.base import CONTEXT, Case, ask
 from tests.helpers import REPO
@@ -122,6 +123,14 @@ class View(Desks):
         self.w.store.data["proposed"] = None
         self.assertNotIn(row, self.view()["sections"][0]["rows"])
         self.assertEqual(texts(self.view(desk="build", key="instructions")["sections"])[0], "No change to the desk instructions waits.")
+
+    def test_what_its_session_asks_shows_on_its_row_and_its_card(self):
+        self.w.store.items[self.key]["asks"] = {"text": "QUESTION: which base?", "session": "S1", "at": "2026-12-18T12:00:00Z"}
+        (row,) = [r for r in self.view()["sections"][0]["rows"] if r["open"]["key"] == self.key]
+        self.assertEqual(row["aside"], "Asks: QUESTION: which base?")
+        self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
+        drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
+        self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

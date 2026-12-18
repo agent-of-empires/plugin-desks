@@ -12,7 +12,7 @@ from .watch import line as watch_line, quote
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
 ENDED = ("done", "dropped")
-SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "result",
+SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "asks", "result",
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
@@ -71,6 +71,11 @@ def group_of(it, desk=None):
     if it.get("parked") or str(it.get("stage") or "").lower() == "parked":  # an orchestrator may park it by its stage
         return "park"
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
+
+
+def asks_note(it):
+    """What the item's session said it stopped for, as a row's note shows it (noteOf in model.ts)."""
+    return f"Asks: {it['asks']['text']}" if it.get("asks") else ""
 
 
 def summary(it, short=SHORT, desk=None):

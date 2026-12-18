@@ -109,6 +109,13 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
           {watchLine(c.watch)}
         </p>
       )}
+      {s.asks && (
+        // the session's own words: shown as written, never as Markdown or a link
+        <p data-asks className="m-0 mt-1 text-[13px] whitespace-pre-wrap text-status-warning [overflow-wrap:anywhere]">
+          <span className="font-medium">Its session asks</span>
+          {s.asks.at ? ` (${when(s.asks.at)})` : ""}: {s.asks.text}
+        </p>
+      )}
       {s.result && ["done", "dropped", "active"].includes(st) && (
         <p data-result className="m-0 mt-2 text-[13px] whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
           {s.result}
