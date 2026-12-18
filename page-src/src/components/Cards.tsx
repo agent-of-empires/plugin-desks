@@ -364,7 +364,8 @@ function Reply({ c, r, e, off, set, grouped }: {
   const edited = e.body !== undefined && e.body.trim() !== r.body;
   const long = text.split("\n").length > 3 || text.length > 240;
   const name = [replyName(r), replyWhere(r)].filter(Boolean).join(": ");
-  const where = grouped && r.line ? `line ${r.line}` : replyWhere(r);
+  // under its file's name only the line is new, and a comment on the whole file needs no place
+  const where = grouped && r.path ? (r.line ? `line ${r.line}` : "") : replyWhere(r);
   const edit = () => {
     if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) {
       openSheet({
