@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, groupedPayload, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
   ALL,
+  askedAbout,
+  replyGroups,
+  updatesOf,
   answerParams,
   buttonsOf,
   choose,
@@ -774,5 +777,42 @@ describe("the page's tabs", () => {
     const { tabs } = headerTabs(on("d55", list(rows)));
     expect([tabs.length, tabs[1].title.length, tabs[48].id, tabs[49].id]).toEqual([50, 80, "d55", "manage"]);
     expect(headerTabs(on("d3", list(rows))).tabs.map((t) => t.id).slice(1, 49)).toEqual(rows.slice(0, 48).map((r) => r.id));
+  });
+});
+
+describe("a question about a card", () => {
+  const at = (m: number) => `2026-12-18T10:0${m}:00Z`;
+  it("stays in the updates with its answer right under it, also once the card is recorded", () => {
+    const it_ = {
+      key: "w1",
+      history: [{ n: 1, answer: { button: "Merge" }, reports: [{ at: at(5), text: "Merged." }] }],
+      feed: [
+        { at: at(1), by: "you" as const, text: "Did CI run?", card: 1, ask: true },
+        { at: at(2), by: "orch" as const, text: "Rebasing first.", card: 2 },
+        { at: at(3), by: "orch" as const, text: "Yes, green.", card: 1, re: at(1) },
+        { at: at(4), by: "you" as const, text: "Merge", card: 1 },
+        { at: at(5), by: "orch" as const, text: "Merged.", card: 1 },
+      ],
+    };
+    expect(updatesOf(it_).map((e) => e.text)).toEqual(["Did CI run?", "Yes, green.", "Rebasing first."]);
+  });
+});
+
+describe("what a question is about", () => {
+  it("the open card, else the item's last card, else the item", () => {
+    const history = [{ n: 1 }, { n: 3 }, { n: 2 }];
+    expect(askedAbout({ key: "w1", card: { n: 4 }, history })).toBe(4);
+    expect(askedAbout({ key: "w1", history })).toBe(3);
+    expect(askedAbout({ key: "w1" })).toBeUndefined();
+  });
+});
+
+describe("drafted parts by file", () => {
+  const part = (i: number, path?: string, kind?: "review" | "inline") => ({ i, pr: 1, body: "b", ...(path ? { path } : {}), ...(kind ? { kind } : {}) });
+  it("groups from two files on: the review text first, each file as it first comes, the rest last", () => {
+    const one = [part(1, "a.rs"), part(2), part(3, "a.rs")];
+    expect(replyGroups(one)).toEqual([{ name: null, parts: one }]);
+    const g = replyGroups([part(0, undefined, "review"), part(1, "b.rs", "inline"), part(2, "a.rs", "inline"), part(3, "b.rs", "inline"), part(4)]);
+    expect(g.map((x) => [x.name, x.parts.map((r) => r.i)])).toEqual([[null, [0]], ["b.rs", [1, 3]], ["a.rs", [2]], ["Conversation", [4]]]);
   });
 });

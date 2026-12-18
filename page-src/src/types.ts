@@ -53,6 +53,8 @@ export interface CardReply {
   path?: string;
   line?: number;
   body: string;
+  /** the comment it answers, as the desk read it */
+  quote?: { by: string; text: string };
 }
 
 /** The maintainer's change to one drafted reply: a new text, or skip it. */
@@ -99,6 +101,10 @@ export interface FeedEntry {
   text: string;
   /** the card a report is about */
   card?: number;
+  /** a question the maintainer asked on the page */
+  ask?: boolean;
+  /** the orchestrator's answer to the question asked at this time */
+  re?: string;
 }
 
 /** One closed card. */

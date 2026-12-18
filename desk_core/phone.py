@@ -1,6 +1,7 @@
 """Notifications about new cards, on the desks whose switch is on: aoe's ui.notify, with "push" for the phone (an aoe
 before plugin API 51 ignores it and shows the message on the dashboard only). One for each card, and when many come,
-one that says how many wait. The desks share a phone and aoe's cap of 10 in 10 minutes, so they share this too."""
+one that says how many wait; and the orchestrator's answer to a question asked on the page. The desks share a phone
+and aoe's cap of 10 in 10 minutes, so they share this too."""
 import html
 import re
 import time
@@ -14,6 +15,7 @@ GATHER = 60  # seconds the next ones wait for each other
 APART = 120  # seconds between two that count: with FEW at most 8 in WINDOW, under aoe's cap
 TITLE_MAX, BODY_MAX = 90, 140  # about two lines of body on a phone
 NAMED, NAME_MAX = 2, 50  # the new cards a counting one names
+ANSWERS = 2  # answers told within WINDOW: with the cards' 8 at most, 10, aoe's cap
 
 CODE = re.compile(r"^\s*(```|~~~).*?(^\s*\1|\Z)", re.S | re.M)
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -51,12 +53,29 @@ class Phone:
         self.cards = {}  # (desk, item) -> (its card's number, when it came), not told yet
         self.sent = deque()  # when a card last got a notification of its own
         self.counted = -APART  # when the last one that counts went
+        self.answered = deque()  # when an answer was last told
         self.unable = False  # the last reply came from an aoe that can't reach a phone
 
     def card(self, w, it):
         self.cards.pop((w.desk.id, it["key"]), None)
         self.cards[(w.desk.id, it["key"])] = (it["card"]["n"], time.monotonic())
         self.host.soon("__phone__")
+
+    def answer(self, w, it, text):
+        """The orchestrator answered a question asked on the page: told at once, as they wait for it. Past ANSWERS in
+        WINDOW it is on the page only."""
+        if not w.store.data["notify"]:
+            return
+        now = time.monotonic()
+        while self.answered and now - self.answered[0] >= WINDOW:
+            self.answered.popleft()
+        if len(self.answered) >= ANSWERS:
+            log(f"no notification for an answer: {ANSWERS} went in the last 10 minutes")
+            return
+        self.answered.append(now)
+        to = slots.link_to(w.desk, it["key"])
+        title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Answer: "))
+        self.send("Answer: " + title, slots.at_word(plain(text), BODY_MAX), to, f"answer:{to}")
 
     def untold(self):
         """The new cards that still wait, on the desks whose switch is on: [(worker, item)]."""

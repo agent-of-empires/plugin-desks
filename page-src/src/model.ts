@@ -210,6 +210,11 @@ export function updatesOf(it: Item): FeedEntry[] {
     const h = e.card ? arr(it.history).find((x) => x.n === e.card) : undefined;
     return !!h && (e.by === "you" ? !!h.answer : arr(h.reports).some((r) => r.at === e.at));
   };
+  if (it.feed?.some((e) => e?.ask)) {
+    // a question and its answer stay in the updates, the answer right under the question
+    const all = arr(it.feed).filter((e) => e && e.text && (e.ask || e.re || !recorded(e)));
+    return all.flatMap((e) => (e.re && all.some((q) => q.ask && q.at === e.re) ? [] : [e, ...all.filter((a) => e.ask && a.re === e.at)]));
+  }
   return arr(it.feed).filter((e) => e && e.text && !recorded(e));
 }
 
@@ -235,6 +240,20 @@ export function replyEdits(it: Item, edits: ReplyDrafts): { list: ReplyEdit[] } 
     }
   }
   return { list };
+}
+
+/** The drafted parts in groups by file once they are about two files or more: the review text first,
+ *  then each file as it first comes, then the rest under "Conversation". One group (name null) else. */
+export function replyGroups(rs: CardReply[]): { name: string | null; parts: CardReply[] }[] {
+  const files = [...new Set(rs.map((r) => r.path).filter((p): p is string => !!p))];
+  if (files.length < 2) return [{ name: null, parts: rs }];
+  const top = rs.filter((r) => r.kind === "review");
+  const rest = rs.filter((r) => r.kind !== "review" && !r.path);
+  return [
+    ...(top.length ? [{ name: null, parts: top }] : []),
+    ...files.map((f) => ({ name: f, parts: rs.filter((r) => r.path === f && r.kind !== "review") })),
+    ...(rest.length ? [{ name: "Conversation", parts: rest }] : []),
+  ];
 }
 
 /** What a drafted text is called: a reply, or a part of a review. */
@@ -926,6 +945,10 @@ export function homeOf(p: Payload | null): HomeData {
     line,
   };
 }
+
+/** The card a question asked now is about: the open one, else the last one the item had (none: the item). */
+export const askedAbout = (it: Item): number | undefined =>
+  it.card?.n ?? arr(it.history).reduce<number | undefined>((n, h) => (n === undefined || h.n > n ? h.n : n), undefined);
 
 /** The worker's message for a key (a refusal), or the page's own. */
 export const msgOf = (s: { msgs: Record<string, string>; payload: Payload | null }, key: string) =>

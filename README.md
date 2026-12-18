@@ -76,7 +76,8 @@ and starts a new orchestrator session with the desk's memory.
 **Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
 for that desk. Each new card then sends a notification with the item's title and the card's question, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
-are gathered for a minute or two into one that says how many wait. aoe shows the message on the dashboard as well, and
+are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
+about a card is told at once, up to two in 10 minutes. aoe shows the message on the dashboard as well, and
 sends nothing to the phone while you use aoe. The phone first needs
 [aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/), and aoe plugin API 51; with an older
 aoe only the dashboard shows the message.
@@ -106,8 +107,13 @@ flowchart LR
 card): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
 desk's state), so "this one" works. Asking about something else? Set the switch above the card
 from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
-it goes back to *This card* when you open another. A phone has no switch, and its button is **Ask**, under the card. If you leave text unsent in its input box, the desk's own
+it goes back to *This card* when you open another. A phone has no switch; the terminal button under the card opens it. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
+
+**Ask about a card.** *Ask about this card* (under the card on a desktop, **Ask** in the bar under it on a phone) sends a
+question about that card, or about the item's last card when none is open, without answering it. The orchestrator
+answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
+answer is told on your phone too.
 
 **Split view.** On a wide screen, Open orchestrator shows its session in a pane below or beside the cards,
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. On another desk

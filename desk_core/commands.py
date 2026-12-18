@@ -341,6 +341,9 @@ def update_item(w, p):
     at = w.iso_now()
     item = w.item(p)
     n = None
+    feed = item.setdefault("feed", [])
+    # the first line about a card after a question asked on the page answers it, and stays with it
+    asked = next((x for x in reversed(feed) if x.get("by") == "orch" or x.get("ask")), None)
     if p.get("card") is not None:
         n = num_of(p["card"], "card")
         rec = next((h for h in item.get("history") or [] if h.get("n") == n), None)
@@ -348,10 +351,14 @@ def update_item(w, p):
             rec = item["card"]  # still open: its record takes the reports when it closes
         if rec is None:
             raise CommandError(f"card: {item['key']} has no card {n}")
-        rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
-    add_feed(item.setdefault("feed", []), {"at": at, "by": "orch", "text": text, **({"card": n} if n else {})})
+        if not (asked and asked.get("ask") and asked.get("card") == n):
+            rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
+    answers = asked["at"] if asked and asked.get("ask") and asked.get("card") == n else None
+    add_feed(feed, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
-    return {"ok": True, "key": item["key"], "feed": len(item["feed"])}
+    if answers:
+        w.host.phone.answer(w, item, text)
+    return {"ok": True, "key": item["key"], "feed": len(item["feed"]), **({"answered": asked["text"]} if answers else {})}
 
 
 # ---- cards -----------------------------------------------------------------------------------

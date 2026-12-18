@@ -48,7 +48,11 @@ SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "erro
                "starting": "Starting"}
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "folds.set", "layout.set"}
+# a question from the page: how long, and how the orchestrator answers it (the event carries it)
+ASK_MAX = 1000
+ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
+             "anything to decide is a new card")
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -473,7 +477,7 @@ class Worker:
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
-        elif method in ("focus", "answer", "undo"):
+        elif method in ("focus", "answer", "undo", "ask"):
             getattr(self, method)(params)
 
     def start(self):
@@ -773,6 +777,30 @@ class Worker:
                 it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a}
                 it.update({"state": "answered", "updatedAt": stamp()})
                 self.event({"type": "answer", "key": key, "card": it["card"]["n"]})
+        self.save()
+        self.push()
+
+    def ask(self, params):
+        """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
+        no answer: the card stays open, and the reply comes on the feed (update_item)."""
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        text = str(params.get("text") or "").strip()
+        n = params.get("card")
+        if params.get("origin") != "dashboard":
+            self.msg(f"ask:{key}", not_signed_in(params, "Questions go"))
+        elif not it:
+            self.msg(f"ask:{key}", "That item is gone.")
+        elif not text or len(text) > ASK_MAX:
+            self.msg(f"ask:{key}", f"Write the question in 1 to {ASK_MAX} characters.")
+        elif n is not None and n != (it.get("card") or {}).get("n") and not any(h.get("n") == n for h in it.get("history") or []):
+            self.msg(f"ask:{key}", "Nothing sent: the card changed since you opened it; read it again.")
+        else:
+            at = iso(now())
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text, "ask": True, **({"card": n} if n else {})})
+            it["lastFeed"] = at
+            self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text,
+                        "reply": ASK_REPLY}, urgent=True)
         self.save()
         self.push()
 

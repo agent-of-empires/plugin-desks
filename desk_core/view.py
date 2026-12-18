@@ -188,11 +188,13 @@ def answer_rows(a):
 
 def recorded(x, h):
     """Whether a closed card's record already shows this line of the feed (updatesOf in model.ts)."""
+    if x.get("ask") or x.get("re"):  # a question and its answer stay in the updates
+        return False
     return bool(h) and (bool(h.get("answer")) if x.get("by") == "you" else any(r.get("at") == x.get("at") for r in h.get("reports") or []))
 
 
 def update(x):
-    you = "You: " if x.get("by") == "you" else ""
+    you = "You asked: " if x.get("ask") else "You: " if x.get("by") == "you" else ""
     return [{"text": f"{when(x.get('at'))} {you}{r['text']}".strip()} if i == 0 else r for i, r in enumerate(text_rows(x["text"]))]
 
 

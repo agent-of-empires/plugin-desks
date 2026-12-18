@@ -101,3 +101,55 @@ class Viewing(Case):
                 self.assertNotIn("viewing", run("state"))
                 self.assertEqual(w.store.data["orch"]["events"], [])
                 self.assertEqual([m for m, _ in calls if m == "sessions.message.send"], [])
+
+
+class Questions(Case):
+    """A question about a card from the page: on the item's feed, to the orchestrator at once, and no answer."""
+
+    def ask(self, key, **kw):
+        self.w.msgs.pop(f"ask:{key}", None)
+        self.w.ask({"key": key, "origin": "dashboard", **kw})
+        return self.w.msgs.get(f"ask:{key}", ("",))[0]
+
+    def test_a_question_goes_to_the_orchestrator_and_its_answer_stays_with_it(self):
+        from desk_core.orchestrator import MAX_EVENTS
+        from desk_core.view import recorded
+        key = self.run_("card.put", title="Add a thing", body="Merge it?", buttons=["Merge", "Hold"], **CONTEXT)["key"]
+        self.read()
+        self.assertEqual(self.ask(key, card=1, text="  Did CI run on the fork?  "), "")
+        it = self.item(key)
+        q = it["feed"][-1]
+        self.assertEqual((q["by"], q["text"], q["card"], q["ask"]), ("you", "Did CI run on the fork?", 1, True))
+        self.assertEqual((it["state"], it["card"]["n"], it.get("answer")), ("open", 1, None))
+        ev = self.w.store.data["orch"]["events"][-1]
+        self.assertTrue(ev.get("now"), "it wakes the orchestrator at once")
+        for i in range(MAX_EVENTS + 5):  # never dropped to make room
+            self.w.orch.event({"type": "changed", "n": i}, wake=False)
+        (got,) = [e for e in self.read()["events"] if e["type"] == "question"]
+        self.assertEqual((got["key"], got["card"], got["text"]), (key, 1, "Did CI run on the fork?"))
+        self.assertIn("item.update", got["reply"])
+        self.assertIn("not an answer", got["reply"])
+
+        self.run_("item.update", key=key, card=1, text="Yes, green on abc123.")
+        self.run_("item.update", key=key, card=1, text="Rebased on main.")
+        a, b = it["feed"][-2:]
+        self.assertEqual((a.get("re"), b.get("re")), (q["at"], None), "only the first line after it answers it")
+        self.assertEqual([r["text"] for r in it["card"]["reports"]], ["Rebased on main."])
+        self.assertEqual(self.answer(key, button="Merge"), "")
+        self.read()
+        (h,) = it["history"]
+        self.assertFalse(any(recorded(x, h) for x in (q, a)), "the question and its answer stay in Updates")
+        self.assertTrue(recorded(b, h))
+
+    def test_what_is_refused(self):
+        key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
+        self.w.store.data["orch"]["events"] = []
+        for kw, why in (({"text": "?", "origin": "token"}, "signed-in"), ({"text": " "}, "1 to 1000"),
+                        ({"text": "x" * 1001}, "1 to 1000"), ({"text": "?", "card": 2}, "card changed")):
+            with self.subTest(why=why):
+                self.w.msgs.pop(f"ask:{key}", None)
+                self.w.ask({"key": key, "origin": "dashboard", "card": 1, **kw})
+                self.assertIn(why, self.w.msgs[f"ask:{key}"][0])
+        self.assertEqual(self.w.store.data["orch"]["events"], [])
+        self.assertFalse(self.item(key).get("feed"))
+        self.assertIn("ask", PAGE_ACTIONS)

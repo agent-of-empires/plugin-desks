@@ -213,6 +213,10 @@ review round is one card; the body may then be empty. `review: true` (with `sess
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
 24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
+others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
+payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
+and edits one after Edit. The
 verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
 item.
@@ -249,14 +253,20 @@ field or a wrong type is refused with its name and the fields the command takes,
 changes; `card.put` is checked whole, the session's files it shows included, before it changes the
 item. What is cut or left out is in the reply's `warnings`.
 
-**Feeds.** The page takes no messages: the maintainer types to the orchestrator in its session.
+**Feeds.** The maintainer types to the orchestrator in its session; the page takes questions only.
+The page action `ask {key, card?, text}` (at most 1000 characters, origin guard as `answer`) puts the question on
+the item's feed (`ask: true`) and gives the orchestrator an urgent `question` event `{key, title, card?, text, reply}`,
+kept like an answer; `reply` says how to answer. It is no answer: the card and the item's state stay as they were.
+The orchestrator's next `item.update` about that card (with no `card`, about the item) answers it: its feed line gets
+`re` (the question's `at`), it goes on no card record, so the question and its answer stay together in Updates, and
+the reply has `answered` (the question). The page asks about the open card, else the item's last card.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, card?}`, newest last, the last 30 kept.
+text, card?, ask?, re?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
@@ -385,7 +395,9 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
-`phone.py`, one for all the desks, which decides between a notification for the card and one that counts.
+`phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
+`item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
+minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
 ## What a desk declares
 

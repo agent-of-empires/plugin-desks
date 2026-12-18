@@ -4,7 +4,7 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
@@ -15,21 +15,23 @@ import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
+import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, titleOf } from "./model";
+import { ALL, arr, askedAbout, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, refOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
-/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, the desk's
- *  orchestrator, and the one before and after. */
+/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question
+ *  about the card, the desk's orchestrator, and the one before and after. */
 function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const orch = d.s.payload?.orch?.session;
+  const it = d.sel.entry?.item;
   // a failed open is said over the bar, in full: beside the button it would crowd the bar
   const err = orch ? d.s.msgs[`open:${orch}`] : undefined;
   const step = (by: 1 | -1, label: string, Icon: LucideIcon) => (
@@ -52,10 +54,31 @@ function CardBar({ d }: { d: Desk }) {
         <span className="mr-auto font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums">
           {at >= 0 ? `${at + 1} of ${q.length}` : ""}
         </span>
-        {orch && (
-          <Button small aria-label="Open orchestrator" onClick={() => d.openSession(orch)}>
+        {orch && it && (
+          <Button
+            small
+            aria-label="Ask about this card"
+            disabled={d.ro}
+            onClick={() =>
+              openSheet({
+                asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
+                done: "Send",
+                box: { maxLength: 1000, placeholder: "Your question" },
+                put: (text) => {
+                  const full = d.full(it.key) || it;
+                  if (text.trim()) void d.ask(it.key, askedAbout(full), text.trim());
+                  return true;
+                },
+              })
+            }
+          >
             <MessageSquare size={14} aria-hidden />
             Ask
+          </Button>
+        )}
+        {orch && (
+          <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={() => d.openSession(orch)}>
+            <SquareTerminal size={15} aria-hidden />
           </Button>
         )}
         {at >= 0 && step(-1, "Previous card", ChevronLeft)}
@@ -104,9 +127,10 @@ export default function App({ store }: { store: DeskStore }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       // Ctrl/Cmd+Enter, from the reply box or anywhere on the card, presses the filled button:
-      // whatever the card recommends, never a fixed Approve
+      // whatever the card recommends, never a fixed Approve; in a question about the card it sends the question
       if (
         e.key === "Enter" &&
+        !t?.closest?.("[data-ask-about]") &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&

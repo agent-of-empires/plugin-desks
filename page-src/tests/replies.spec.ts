@@ -1,8 +1,8 @@
 // A review round's drafted replies on one card, on a desktop and a phone: each reply with its
-// place and link, editable and skippable; Post all sends only what changed; an emptied reply
+// place and the comment it answers, to read, then edit or skip; Post all sends only what changed; an emptied reply
 // is refused on the page; the record of an earlier round shows its count.
 import { expect, test } from "@playwright/test";
-import { actions, card, loaded, open } from "./harness";
+import { actions, card, editReply, loaded, open } from "./harness";
 
 const SIZES = [
   { name: "desktop", width: 1440, height: 844 },
@@ -22,12 +22,16 @@ for (const size of SIZES) {
       "PR #6858 · comment on the PR",
       "PR #6858 · comment on the PR",
     ]);
-    await expect(list.locator("[data-reply-item='1'] a")).toHaveAttribute("href", "https://github.com/acme/widgets/pull/6858#discussion_r555");
-    await expect(list.locator("[data-reply-body='3']")).toHaveValue("Rebased on main; CI is green.");
-    await list.locator("[data-reply-body='2']").fill("Good catch. The TTL is a setting now.");
+    // the link to what a reply answers: a desktop's, a phone shows the quote alone
+    if (size.name === "phone") await expect(list.locator("[data-reply-item='1'] a")).toHaveCount(0);
+    else await expect(list.locator("[data-reply-item='1'] a")).toHaveAttribute("href", "https://github.com/acme/widgets/pull/6858#discussion_r555");
+    await expect(list.locator("[data-reply-quote='1']")).toContainText("carol");
+    await expect(list.getByRole("textbox")).toHaveCount(0);
+    await expect(list.locator("[data-reply-text='3']")).toHaveText("Rebased on main; CI is green.");
+    await editReply(frame, list, 2, "Good catch. The TTL is a setting now.");
     await expect(list.locator("[data-reply-item='2']")).toContainText("Edited");
     await list.locator("[data-reply-skip='3']").check();
-    await expect(list.locator("[data-reply-body='3']")).toBeDisabled();
+    await expect(list.locator("[data-reply-edit='3']")).toHaveCount(0);
     await expect(list.getByRole("heading")).toHaveText("3 drafted replies · 2 changed");
     const w = await frame.locator("body").evaluate(() => document.scrollingElement!.scrollWidth);
     expect(w, "no sideways scroll").toBeLessThanOrEqual(size.width);
@@ -42,12 +46,12 @@ for (const size of SIZES) {
     const { frame } = await open(page, o);
     const main = await loaded(frame);
     const list = main.getByRole("region", { name: "Drafted replies" });
-    await list.locator("[data-reply-body='1']").fill("   ");
+    await editReply(frame, list, 1, "   ");
     await expect(main.getByRole("button", { name: "Post all" })).toBeDisabled();
     await expect(main.locator("[data-replies-left]")).toHaveText("Reply 1 is empty: write it, or skip it.");
-    await list.locator("[data-reply-body='1']").fill("Something else.");
+    await editReply(frame, list, 1, "Something else.");
     await list.locator("[data-reply-reset='1']").click();
-    await expect(list.locator("[data-reply-body='1']")).toHaveValue("Fixed in abc1234: the cache now keys on the profile.");
+    await expect(list.locator("[data-reply-text='1']")).toHaveText("Fixed in abc1234: the cache now keys on the profile.");
     await main.getByRole("button", { name: "Post all" }).click();
     await expect.poll(() => actions(page, "answer")).toEqual([{ key: "w20", card: 4, button: "Post all" }]);
   });

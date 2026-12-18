@@ -49,6 +49,8 @@ export interface DeskStore {
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
+  /** ask the orchestrator about the item and its card; the answer comes on the item's feed */
+  ask(key: string, card: number | undefined, text: string): Promise<boolean>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -397,6 +399,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
       await send(key, "undo", { key }, "undo");
+    },
+    async ask(key, card, text) {
+      const k = `ask:${key}`;
+      if (!summary(key) || isReadOnly(state)) return false;
+      dispatch({ type: "msg", key: k, text: null });
+      try {
+        await act("ask", { key, ...(card ? { card } : {}), text });
+        return true;
+      } catch (e) {
+        dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
+        return false;
+      }
     },
     async retryOrch() {
       const key = "retry";
