@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.3...v0.4.0) (2026-12-18)
+
+
+### Features
+
+* answer cards, undo and ask from the terminal view ([#60](https://github.com/agent-of-empires/plugin-desks/issues/60)) ([15de786](https://github.com/agent-of-empires/plugin-desks/commit/15de786efee5b733a817729383f8e97251e9ef0e))
+* open Manage desks from All only, and say something nice when nothing waits ([#58](https://github.com/agent-of-empires/plugin-desks/issues/58)) ([71445e3](https://github.com/agent-of-empires/plugin-desks/commit/71445e3ddfa01d96af3d9b1ceaeaaeebf5a647cb))
+* run the desks from the terminal view ([#61](https://github.com/agent-of-empires/plugin-desks/issues/61)) ([f56faa9](https://github.com/agent-of-empires/plugin-desks/commit/f56faa9bb2f89ecaf2c1118e53f00c7a2271d713))
+
 ## [0.3.3](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.2...v0.3.3) (2026-12-18)
 
 
