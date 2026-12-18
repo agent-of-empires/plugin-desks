@@ -210,6 +210,11 @@ export function updatesOf(it: Item): FeedEntry[] {
     const h = e.card ? arr(it.history).find((x) => x.n === e.card) : undefined;
     return !!h && (e.by === "you" ? !!h.answer : arr(h.reports).some((r) => r.at === e.at));
   };
+  if (it.feed?.some((e) => e?.ask)) {
+    // a question and its answer stay in the updates, the answer right under the question
+    const all = arr(it.feed).filter((e) => e && e.text && (e.ask || e.re || !recorded(e)));
+    return all.flatMap((e) => (e.re && all.some((q) => q.ask && q.at === e.re) ? [] : [e, ...all.filter((a) => e.ask && a.re === e.at)]));
+  }
   return arr(it.feed).filter((e) => e && e.text && !recorded(e));
 }
 

@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { createPortal, flushSync } from "react-dom";
 import { Button, FIELD, Note } from "./ui";
 
+import { setOpener, type Open } from "../sheet";
+
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"])';
 
@@ -22,7 +24,7 @@ function write(el: Field, text: string) {
  *  top of the page, clear of the keyboard, so neither the page nor iOS moves anything to show what is typed. Done puts
  *  the text in the field. A mouse and the Tab key type in the field itself. */
 export function TextSheet() {
-  const [field, setField] = useState<{ el: Field; asks: string } | null>(null);
+  const [field, setField] = useState<Open | null>(null);
   const [gone, setGone] = useState(false);
   const [height, setHeight] = useState(room);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -39,18 +41,36 @@ export function TextSheet() {
     const press = (e: MouseEvent) => {
       if (under(e)) e.preventDefault();
     };
-    const tap = (e: MouseEvent) => {
-      const el = under(e);
-      if (!el || el.matches(":disabled")) return;
-      e.preventDefault();
+    const open = (o: Open) => {
       // drawn and focused inside the tap, or iOS opens no keyboard
       flushSync(() => {
         setGone(false);
         setHeight(room());
-        setField({ el, asks: asks(el) });
+        setField(o);
       });
       box.current!.focus({ preventScroll: true });
-      box.current!.setSelectionRange(el.value.length, el.value.length);
+      box.current!.setSelectionRange(o.value.length, o.value.length);
+    };
+    setOpener(open);
+    const tap = (e: MouseEvent) => {
+      const el = under(e);
+      if (!el || el.matches(":disabled")) return;
+      e.preventDefault();
+      const was = asks(el);
+      const line = el.tagName === "INPUT";
+      open({
+        asks: was,
+        value: el.value,
+        line,
+        done: "Done",
+        box: { maxLength: el.maxLength, placeholder: el.placeholder, numeric: el.type === "number" },
+        // the card may have changed while the sheet was open
+        put: (text) => {
+          if (!el.isConnected || asks(el) !== was) return false;
+          if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
+          return true;
+        },
+      });
     };
     addEventListener("pointerdown", point, true);
     addEventListener("mousedown", press, true);
@@ -59,6 +79,7 @@ export function TextSheet() {
       removeEventListener("pointerdown", point, true);
       removeEventListener("mousedown", press, true);
       removeEventListener("click", tap, true);
+      setOpener(null);
     };
   }, []);
 
@@ -80,16 +101,9 @@ export function TextSheet() {
   }, [field]);
 
   if (!field) return null;
-  const { el } = field;
-  const line = el.tagName === "INPUT";
+  const { line, box: was = {} } = field;
   const close = () => setField(null);
-  const done = () => {
-    const text = box.current!.value;
-    // the card may have changed while the sheet was open
-    if (!el.isConnected || asks(el) !== field.asks) return setGone(true);
-    if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
-    close();
-  };
+  const done = () => (field.put(box.current!.value) ? close() : setGone(true));
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") close();
@@ -109,7 +123,7 @@ export function TextSheet() {
       >
         <Button onClick={close}>Cancel</Button>
         <Button main className="col-start-3" onClick={done}>
-          Done
+          {field.done}
         </Button>
         <div className="col-span-3 row-start-2 min-w-0 px-1 landscape:col-span-1 landscape:col-start-2 landscape:row-start-1">
           <p className={clsx("m-0 text-sm font-medium text-text-primary", gone ? "hidden" : "line-clamp-3 landscape:line-clamp-2")}>{field.asks}</p>
@@ -117,10 +131,10 @@ export function TextSheet() {
         </div>
         <textarea
           ref={box}
-          defaultValue={el.value}
-          maxLength={el.maxLength < 0 ? undefined : el.maxLength}
-          placeholder={el.placeholder}
-          inputMode={el.type === "number" ? "numeric" : undefined}
+          defaultValue={field.value}
+          maxLength={was.maxLength === undefined || was.maxLength < 0 ? undefined : was.maxLength}
+          placeholder={was.placeholder}
+          inputMode={was.numeric ? "numeric" : undefined}
           enterKeyHint={line ? "done" : undefined}
           aria-label={field.asks}
           className={clsx(FIELD, "col-span-3 h-full min-h-0! touch-pan-y resize-none! overscroll-contain")}

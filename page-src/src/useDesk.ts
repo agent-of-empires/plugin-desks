@@ -26,6 +26,7 @@ export function useDesk(store: DeskStore) {
     changeDesks: store.changeDesks,
     answer: store.answer,
     undo: store.undo,
+    ask: store.ask,
     openSession: store.openSession,
     setPaused: store.setPaused,
     setCap: store.setCap,

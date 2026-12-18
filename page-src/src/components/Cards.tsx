@@ -664,6 +664,7 @@ export function CardView({ d, s }: { d: Desk; s: Item }) {
           {asks && <Ask d={d} c={F} />}
           {sent && <Sent d={d} s={s} c={c} />}
           {msg && <Msg className="mt-2">{msg}</Msg>}
+          {msgOf(d.s, `ask:${s.key}`) && <Msg className="mt-2">{msgOf(d.s, `ask:${s.key}`)}</Msg>}
           {F && <Updates d={d} c={F} />}
           {F && <History d={d} c={F} />}
         </article>

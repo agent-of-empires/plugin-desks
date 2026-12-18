@@ -1,5 +1,6 @@
-// What the orchestrator reported on the item, oldest first and read-only: the maintainer talks to
-// it in its own session. Messages typed on the page before it had no box still show.
+// What the orchestrator reported on the item, oldest first: the maintainer talks to it in its own session, or asks
+// about the card from the page, and each question shows with its answer. Messages typed on the page before it had
+// no box still show.
 import clsx from "clsx";
 import { updatesOf, when } from "../model";
 import type { FeedEntry, Item } from "../types";
@@ -9,12 +10,12 @@ import { Chip, Fold } from "./ui";
 
 const SHOWN = 3;
 
-function Line({ e }: { e: FeedEntry }) {
+function Line({ e, waits }: { e: FeedEntry; waits?: boolean }) {
   const you = e.by === "you";
   return (
-    <li data-feed={e.by} className="min-w-0 text-[13px]">
+    <li data-feed={e.by} data-ask={e.ask || undefined} data-re={e.re || undefined} className={clsx("min-w-0 text-[13px]", e.re && "ml-3")}>
       <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs">
-        <span className="font-medium text-text-primary">{you ? "You" : "Orchestrator"}</span>
+        <span className="font-medium text-text-primary">{e.ask ? "You asked" : you ? "You" : e.re ? "Orchestrator, answering" : "Orchestrator"}</span>
         <time dateTime={e.at} className="text-text-muted tabular-nums">
           {when(e.at)}
         </time>
@@ -27,6 +28,11 @@ function Line({ e }: { e: FeedEntry }) {
       <div className={clsx("mt-0.5 min-w-0 text-text-primary select-text [overflow-wrap:anywhere]", you && "border-l-2 border-accent-500/60 pl-2")}>
         {you ? <p className="m-0 whitespace-pre-wrap">{e.text}</p> : <Markdown text={e.text} />}
       </div>
+      {waits && (
+        <p data-waits className="m-0 mt-1 ml-3 text-xs text-text-secondary">
+          Waiting for the orchestrator&apos;s answer. The card stays open.
+        </p>
+      )}
     </li>
   );
 }
@@ -40,7 +46,7 @@ export function Updates({ d, c }: { d: Desk; c: Item }) {
   const list = (x: FeedEntry[]) => (
     <ol className="m-0 list-none space-y-2.5 p-0">
       {x.map((e, i) => (
-        <Line key={i} e={e} />
+        <Line key={i} e={e} waits={e.ask && !all.some((a) => a.re === e.at)} />
       ))}
     </ol>
   );

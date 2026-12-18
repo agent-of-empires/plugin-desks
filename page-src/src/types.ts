@@ -99,6 +99,10 @@ export interface FeedEntry {
   text: string;
   /** the card a report is about */
   card?: number;
+  /** a question the maintainer asked on the page */
+  ask?: boolean;
+  /** the orchestrator's answer to the question asked at this time */
+  re?: string;
 }
 
 /** One closed card. */

@@ -69,6 +69,8 @@ JSON
 - A recording on a card now plays as a video with its sound, its first 3 minutes; before, it was 30 seconds with no sound, and an older aoe still shows that. A file can still have at most 25 MB: three minutes a browser recorded at 1920 by 1080 can be more, so have the session cut them or record smaller. Cards put before this keep what they have; put one again to change it.""", None),
     (18, """\
 - The suggested stages are three now: "working" while a session is on it, "waiting" while it waits on someone or something other than the maintainer, "queued" while it waits for a free session slot. An open card shows an item in Needs you, and "parked": true in Parked, whatever its stage. Unless the desk instructions name other stages, move your items to these and put the specifics in their note.""", ("build", "review")),
+    (19, """\
+- The maintainer can ask about an item from the page. It comes as a "question" event (key, card, text) and wakes you at once. It is no answer: the card stays open. Answer it on the item's feed with {P}.item.update {{"key", "card", "text"}}; anything for them to decide is a new card.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
