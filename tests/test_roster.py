@@ -106,12 +106,16 @@ class FirstStart(Roster):
         old = self.root.parent / OLD_PLUGIN_ID
         (old / "build").mkdir(parents=True)
         shutil.copy(FIX / "build-store-v1.json", old / "build" / "desk.json")
+        design = {"n": 1, "title": "Docs desk", "state": "failed", "try": 1, "notes": [], "desk": "docs"}
+        (old / "designs.json").write_text(json.dumps({"v": 1, "next": 2, "titles": 2, "designs": [design]}))
         self.host.start()
         self.assertEqual((self.on(), self.root.exists()), ([], False))
         self.assertIn(f"move that folder to {self.root}", self.shown()["wait"])
+        self.assertIn("move that folder", self.do("design.start", note="a docs desk")["msg"])
         old.rename(self.root)
         self.host.handle("__tick__", {})
         self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["build", "notes"]))
+        self.assertEqual(self.host.designer.designs, [design])  # read once moved, so a save keeps them
 
     def test_only_a_signed_in_click_changes_the_set(self):
         self.host.start()

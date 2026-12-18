@@ -90,6 +90,7 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.settled = True  # False: aoe has not said yet whether this is a new install, so nothing starts
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
+        self.moving = False  # the data was under the old id at start, so its designs are read once it is moved
         self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
@@ -128,8 +129,11 @@ class Host:
         """The desks of this install. One from before registry.json has both starters; a new one has none until
         the maintainer chooses."""
         if self.unmoved():
-            self.settled, self.registry = False, {}
+            self.settled, self.registry, self.moving = False, {}, True
             return
+        if self.moving:
+            self.moving = False
+            self.designing("load")
         ids = roster.read(self.root)
         if ids is None:
             try:
@@ -206,6 +210,8 @@ class Host:
         """A click on a desk being designed (designer.py)."""
         if params.get("origin") != "dashboard":
             return self.say(not_signed_in(params, "Design a desk"))
+        if self.unmoved():
+            return self.say(self.wait_text())
         n, go = params.get("n"), None
         try:
             if method == "design.start":
@@ -736,7 +742,7 @@ class Host:
             log(self.wait_text())
         else:
             self.root.mkdir(parents=True, exist_ok=True)
-        self.designing("load")
+            self.designing("load")
         self.read_roster()
         self.apply()
 

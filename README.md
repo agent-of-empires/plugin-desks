@@ -427,7 +427,8 @@ requires the file.
   `DESK_DATA_DIR` overrides it. An install from before the rename has it under `dev.njbrake.desks/`:
   disable that plugin, move the folder to `agent-of-empires.desks/`, and archive each orchestrator session, whose
   folder was inside it (a new one takes over with its memory). Until the folder is moved, the new id
-  writes nothing and its page says where the data is.
+  writes nothing and its page says where the data is. The plugin's settings in aoe (the session caps and the
+  Orchestrator session) stay with the old id: under the new one they are at their defaults until you set them again.
 
 ## Development
 
