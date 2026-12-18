@@ -279,7 +279,8 @@ shape every desk's orchestrator session; blank keeps the default.
 | `orchestrator_mode` (advanced) | `auto`, Claude Code's mode that judges each action. |
 | `orchestrator_dir` | Each desk's own folder under `plugin-data`, so Claude asks to trust it once. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository a desk works in. Every desk's orchestrator starts there. |
 
-A saved change starts a new orchestrator session when it is next Idle.
+A saved change that a session is started with replaces the orchestrator's session when it is next Idle. Choosing a default
+yourself, such as `claude` where nothing was set, changes nothing.
 
 ## The desk instructions
 

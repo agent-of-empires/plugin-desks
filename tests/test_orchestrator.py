@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from desks.build import DESK
 from desk_core import commands
 from desk_core import orchestrator as O
-from desk_core.config import Config
+from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import Store
 from desk_core.worker import Worker
@@ -195,6 +195,22 @@ class Create(Desk):
         self.w.projects_read = False
         self.w.orch.ensure()
         self.assertEqual(self.spawned, [])
+
+    def test_only_settings_that_start_another_session_replace_it(self):
+        home = self.w.orch.home
+        claude = {"orchestrator_agent": "claude", "orchestrator_mode": "auto", "orchestrator_model": " ", "orchestrator_dir": home}
+        same = [({}, claude), (None, claude), (claude, {}), (None, {}), ({}, {"orchestrator_mode": "bypassPermissions"}),
+                ({"orchestrator_agent": "codex"}, {"orchestrator_agent": "codex", "orchestrator_mode": "plan"})]
+        other = [({}, {"orchestrator_agent": "codex"}), (None, {"orchestrator_model": "opus"}), ({}, {"orchestrator_mode": "plan"}),
+                 ({}, {"orchestrator_dir": "/harness"}), ({"orchestrator_model": "opus"}, claude)]
+        for want, pairs in (("O1", same), ("O2", other)):
+            for old, new in pairs:
+                with self.subTest(old=old, new=new):
+                    self.o.update({"session": "O1", "settings": old and orch_settings(old)})  # None: from before the settings
+                    self.create, self.w.orch.host_status = (0, "ID: O2", ""), "Idle"
+                    self.w.settings = new
+                    self.w.orch.ensure()
+                    self.assertEqual(self.o["session"], want)
 
     def test_a_create_in_flight_is_not_doubled(self):
         pending = []
