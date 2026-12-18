@@ -292,7 +292,8 @@ class WorkerContract(unittest.TestCase):
                                               "session": "sess-1", "stage": "building"}, "h-q")
         self.assertTrue(put["ok"], put)
         host.seen(lambda m: m.get("method") == "ui.notify" and m["params"] == {
-            "title": "Add a thing", "body": "One file or two?", "link": {"page": "desks", "value": "build.w1"}, "push": {"tag": "build.w1"}})
+            "title": "Add a thing", "body": "One file or two?", "link": {"page": "desks", "value": "build.w1"}, "push": {"tag": "build.w1"},
+            "toast": False})
         self.page(host, lambda p: p["items"][0]["stage"] == "building" and p["items"][0]["state"] == "open")
         self.idle(host, "orch-1")
         mark = len(host.lines)
