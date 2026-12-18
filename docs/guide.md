@@ -46,12 +46,12 @@ something (below), as do the keys `1` to `9` in the order of the desks. On a pho
 to the previous and the next card.
 
 The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. The icon after the tabs
-is **Manage desks**, where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
+up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. **Add or
+manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-The status at the top of a desk's cards opens its menu: Ask the orchestrator, Pause, Instructions,
-Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
+The status at the top of a desk's cards opens its menu: Ask the orchestrator, Pause, Instructions
+and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section counts what needs you across the desks that are on,

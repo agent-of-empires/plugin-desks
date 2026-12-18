@@ -81,7 +81,8 @@ test("a draft its session rewrites while it is read: the one read stays, and onl
   await expect(go).toBeDisabled();
   // away and back it is still the one read
   await frame.getByRole("tab", { name: /^Build desk/ }).click();
-  await frame.getByRole("button", { name: /^Manage desks/ }).click();
+  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await frame.getByRole("button", { name: "Add or manage desks" }).click();
   await expect(go).toBeDisabled();
   await shot(page, "design-changed-1440");
   await card.getByRole("button", { name: "Show the new draft" }).click();
@@ -152,9 +153,10 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
 });
 
 for (const width of [390, 1440])
-  test(`${width} px: Manage desks says in the tab bar that a draft waits, and opens it`, async ({ page }) => {
+  test(`${width} px: All says that a draft waits, and opens it`, async ({ page }) => {
     const { frame } = await open(page, { width, height: 844, desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
-    await frame.getByRole("button", { name: "Manage desks, 1 being designed needs you" }).click();
+    await frame.getByRole("tab", { name: "All desks, 8 need you" }).click();
+    await frame.getByRole("button", { name: /Read the draft of the Release desk/ }).click();
     await expect(frame.locator('[data-design="1"]')).toContainText(DRAFT.about);
   });
 

@@ -154,7 +154,7 @@ for (const { name, ...size } of [SIZES[0], SIZES[2]])
     const { frame } = await open(page, { ...size, ...desks(5) });
     const panel = await menu(frame);
     await expect(panel.getByRole("toolbar").getByRole("button")).toHaveText([
-      "Ask the orchestrator", "Pause", "Instructions", "Turn off", "Manage desks",
+      "Ask the orchestrator", "Pause", "Instructions", "Turn off",
     ]);
     await shot(page, `desk-menu-${size.width}`);
     await panel.getByRole("button", { name: "Pause" }).click();
@@ -163,17 +163,34 @@ for (const { name, ...size } of [SIZES[0], SIZES[2]])
     await expect(frame.getByRole("main", { name: "Instructions" })).toBeVisible();
     await tabs(frame).nth(1).click(); // back to the cards
     await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
-    await (await menu(frame)).getByRole("button", { name: "Manage desks" }).click();
-    await expect(frame.getByRole("main", { name: "Manage desks" })).toBeVisible();
-    await shot(page, `manage-${size.width}`);
   });
 
-test("phone: Manage desks is behind +N too", async ({ page }) => {
-  const { frame } = await open(page, { ...SIZES[0], ...desks(12) });
-  await frame.locator("[data-more]").click();
-  await frame.getByRole("dialog", { name: "More desks" }).getByRole("button", { name: "Manage desks" }).click();
-  await title(frame, "Manage desks");
-});
+for (const { name, ...size } of [SIZES[0], SIZES[2]])
+  test(`${name}: Manage desks opens from All only, and leads back there`, async ({ page }) => {
+    const meta = [...META, ...Array.from({ length: 30 }, (_, i) => ({ id: `d${i}`, title: `Desk ${i}`, icon: "tag" }))];
+    const { frame, errors } = await open(page, { ...size, meta, on: ["build"] });
+    const manage = frame.getByRole("button", { name: /manage desks/i });
+    const panel = await menu(frame);
+    await expect(panel.getByRole("button", { name: "Turn off" })).toBeVisible();
+    await expect(manage).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await frame.locator("[data-more]").click();
+    const more = frame.getByRole("dialog", { name: "More desks" });
+    await expect(more.getByRole("button")).toHaveCount(await more.getByRole("listitem").count());
+    await expect(manage).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    for (const back of [frame.getByRole("button", { name: "All desks", exact: true }), tabs(frame).first()]) {
+      await tabs(frame).first().click();
+      await manage.click();
+      await title(frame, "Manage desks");
+      await expect(frame.getByRole("main", { name: "Manage desks" }).getByRole("heading", { name: "Manage desks" })).toBeVisible();
+      await expect(frame.getByRole("tab", { selected: true })).toHaveAccessibleName(/^All desks/);
+      await shot(page, `manage-${size.width}`);
+      await back.click();
+      await title(frame, "All desks");
+    }
+    expect(errors).toEqual([]);
+  });
 
 test("more desks than the list holds: the rest a part at a time", async ({ page }) => {
   const meta = [META[0], ...Array.from({ length: 60 }, (_, i) => ({ id: `d${i}`, title: `Desk ${i}`, icon: "tag" }))];

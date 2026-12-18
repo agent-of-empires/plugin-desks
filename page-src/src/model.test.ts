@@ -747,12 +747,27 @@ describe("a card opened from All on a wide frame", () => {
   });
 });
 
+describe("the line for when nothing waits", () => {
+  const frame = (need: number) => ({ v: 1, desks: { rows: [{ id: "a", title: "A" }, { id: "b", title: "B" }], from: 0, total: 2, cards: need, need } });
+  const entry = (s: DeskState, need: number) => reducer(s, { type: "entry", body: frame(need), err: "", now: 1000 });
+  it("changes once each time nothing waits any more, not with every reading", () => {
+    const seen: number[] = [];
+    let s: DeskState = { ...initialState, quiet: 7 };
+    for (const need of [2, 0, 0, 0, 1, 1, 0, 0]) seen.push((s = entry(s, need)).quiet);
+    expect(seen).toEqual([7, 8, 8, 8, 8, 8, 9, 9]);
+    expect(entry(initialState, 0).quiet).toBe(1);
+    // neither going to a desk and back nor a failed read does
+    s = reducer(reducer(reducer(s, { type: "desk", id: "a" }), { type: "error", err: "x" }), { type: "desk", id: ALL });
+    expect(entry(s, 0).quiet).toBe(9);
+  });
+});
+
 describe("the page's tabs", () => {
   const list = (rows: DeskRow[], more = {}) => ({ rows, from: 0, total: rows.length, cards: 3, need: 4, ...more });
   const on = (desk: string, desks: DeskList): DeskState => ({ ...initialState, desk, desks });
   const two: DeskRow[] = [{ id: "build", title: "Build desk", icon: "hammer", need: 3 }, { id: "docs", title: "Docs desk", state: "stopped" }];
 
-  it("All with what waits, a desk each with its count and mark, and Manage desks", () => {
+  it("All with what waits, and a desk each with its count and mark; Manage desks is part of All", () => {
     const paused: DeskRow = { id: "x", title: "Review desk", state: "paused", need: 3 };
     expect(tabsOf(on("docs", list([...two, paused]))).tabs[3].label).toBe("Review desk, 3 need you, Paused");
     expect(headerTabs(on("docs", list(two)))).toEqual({
@@ -761,9 +776,9 @@ describe("the page's tabs", () => {
         { id: "all", title: "All", icon: "layout-grid", count: 4, label: "All desks, 4 need you" },
         { id: "build", title: "Build desk", icon: "hammer", count: 3, label: "Build desk, 3 need you" },
         { id: "docs", title: "Docs desk", icon: undefined, count: 0, mark: { icon: "octagon-alert", tone: "warning" }, label: "Docs desk, Stopped" },
-        { id: "manage", title: "Manage desks", icon: "settings-2", iconOnly: true },
       ],
     });
+    expect(headerTabs(on(MANAGE, list(two))).selected).toBe(ALL);
   });
 
   it("one desk is a heading, and none leaves aoe's title", () => {
@@ -775,8 +790,8 @@ describe("the page's tabs", () => {
   it("stays within aoe's 50 tabs and 80 characters, the open desk always among them", () => {
     const rows = Array.from({ length: 60 }, (_, i) => ({ id: `d${i}`, title: "x".repeat(i ? 10 : 90) }));
     const { tabs } = headerTabs(on("d55", list(rows)));
-    expect([tabs.length, tabs[1].title.length, tabs[48].id, tabs[49].id]).toEqual([50, 80, "d55", "manage"]);
-    expect(headerTabs(on("d3", list(rows))).tabs.map((t) => t.id).slice(1, 49)).toEqual(rows.slice(0, 48).map((r) => r.id));
+    expect([tabs.length, tabs[1].title.length, tabs[48].id, tabs[49].id]).toEqual([50, 80, "d47", "d55"]);
+    expect(headerTabs(on("d3", list(rows))).tabs.map((t) => t.id).slice(1)).toEqual(rows.slice(0, 49).map((r) => r.id));
   });
 });
 

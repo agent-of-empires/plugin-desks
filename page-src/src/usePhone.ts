@@ -45,7 +45,5 @@ export function useColumns() {
   const three = useMedia("(width >= 1680px)");
   return three ? 3 : two ? 2 : 1;
 }
-/** A frame with no room for Manage desks beside the tabs. */
-export const useNarrow = () => useMedia("(width < 640px)");
 /** The system asks for less motion: a video shows its still frame until it is played. */
 export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)");

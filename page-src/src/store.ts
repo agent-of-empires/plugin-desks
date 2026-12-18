@@ -20,6 +20,7 @@ import {
   type GroupName,
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
+import { QUIET_LINES } from "./quietLines";
 import type { Context, Frame, Item, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -84,7 +85,8 @@ export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
 export const fullItem = (s: DeskState, key: string): Item | null => fullOf(s, key);
 
 export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
-  let state: DeskState = { ...initialState, wide: isWide() };
+  // the frame has no storage, so the lines for when nothing waits start anywhere
+  let state: DeskState = { ...initialState, wide: isWide(), quiet: Math.floor(Math.random() * QUIET_LINES.length) };
   // the last focus sent: a key (with " aside"), "" for none (Home), null before the first
   let focusSent: string | null = null;
   // each desk's orchestrator session the split pane shows or was last given

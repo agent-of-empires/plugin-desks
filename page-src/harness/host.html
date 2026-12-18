@@ -220,7 +220,7 @@ function drawTabs({ tabs, selected }) {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(t.id === selected));
       b.setAttribute("aria-label", t.label || t.title);
-      b.textContent = `${t.iconOnly ? "⚙" : t.title}${t.count ? ` ${t.count}` : ""}`;
+      b.textContent = `${t.title}${t.count ? ` ${t.count}` : ""}`;
       b.onclick = () => {
         for (const x of bar.children) x.setAttribute("aria-selected", String(x === b));
         push("tab", { id: t.id });

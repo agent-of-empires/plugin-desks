@@ -3,7 +3,7 @@
 import {
   BookOpen, Bug, CalendarDays, Database, FileText, FlaskConical, GitPullRequest, Globe, Hammer, Inbox, LayoutGrid, Megaphone,
   MessageSquare, Package, Palette, Rocket, Search, Shield, Tag, Users, Wrench, type LucideIcon, CircleAlert, CircleDashed,
-  OctagonAlert, Pause, Power, Settings2, TriangleAlert,
+  OctagonAlert, Pause, Power, TriangleAlert,
 } from "lucide-react";
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -13,10 +13,10 @@ export const ICONS: Record<string, LucideIcon> = {
   hammer: Hammer, "git-pull-request": GitPullRequest, "layout-grid": LayoutGrid,
 };
 
-/** What a tab shows besides a desk's own icon: what the desk is in, and Manage desks. */
+/** What a tab shows besides a desk's own icon: what the desk is in. */
 const MARKS: Record<string, LucideIcon> = {
   "circle-alert": CircleAlert, "circle-dashed": CircleDashed, "octagon-alert": OctagonAlert, pause: Pause, power: Power,
-  "triangle-alert": TriangleAlert, "settings-2": Settings2,
+  "triangle-alert": TriangleAlert,
 };
 export const markOf = (name: string): LucideIcon => MARKS[name] || LayoutGrid;
 

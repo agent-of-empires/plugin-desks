@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { ChevronLeft, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { arr, MANAGE } from "../model";
+import { ALL, arr, MANAGE } from "../model";
 import { clearForm, formOf } from "../newDesk";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
@@ -212,11 +212,18 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
       ) : (
         <div className="mx-auto max-w-2xl space-y-6 px-5 py-6 max-sm:px-3 max-sm:py-4">
           <header className="grid justify-items-start gap-1">
-            {desks?.total === 1 && (
+            {desks?.total === 1 ? (
               <Button small className="mb-2" disabled={d.ro && !d.s.bodies[desks.rows[0].id]} onClick={() => d.openDesk(desks.rows[0].id)}>
                 <ChevronLeft size={15} aria-hidden />
                 {desks.rows[0].title}
               </Button>
+            ) : (
+              !!desks?.total && (
+                <Button small className="mb-2" onClick={() => d.openDesk(ALL)}>
+                  <ChevronLeft size={15} aria-hidden />
+                  All desks
+                </Button>
+              )
             )}
             <h2 className="m-0 text-base font-semibold text-text-primary">{first ? "Choose your desks" : "Manage desks"}</h2>
             <p className="m-0 max-w-prose">

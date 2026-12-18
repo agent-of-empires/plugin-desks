@@ -480,7 +480,7 @@ rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back i
 and `#` written as `~`; `manage` is Manage desks.
 
 **The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
-`header.tabs {tabs: [{id, title, icon?, count?, mark?, label?, iconOnly?}], selected}`, again after each `context` and when
+`header.tabs {tabs: [{id, title, icon?, count?, mark?, label?}], selected}`, again after each `context` and when
 they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
 
 ### The terminal
