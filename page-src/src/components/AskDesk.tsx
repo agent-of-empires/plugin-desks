@@ -1,0 +1,70 @@
+// A question to a desk's orchestrator that is about no card: its answer comes back as a card on that desk (worker.py,
+// ask_desk). On a desktop a box under the button, on a phone the text sheet. Each has a way to the session itself.
+import clsx from "clsx";
+import type { ReactNode } from "react";
+import { ASK_MAX, askOf } from "../model";
+import type { Desk } from "../useDesk";
+import { OpenSession } from "./OpenSession";
+import { Button, FIELD } from "./ui";
+
+const COMES = "The answer comes back as a card on this desk.";
+
+/** The box itself, while it is open. */
+export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; close: () => void; className?: string }) {
+  const { name, orch, text, waits } = askOf(d.s, desk);
+  const key = `askdesk:${desk}`;
+  const sending = !!d.s.busy[key];
+  const type = (t: string) => d.dispatch({ type: "typed", desk, text: t });
+  const send = async () => {
+    if (text.trim() && !sending && (await d.askDesk(desk, text.trim()))) close();
+  };
+  return (
+    <div data-ask-about data-ask-desk={desk} className={clsx("grid gap-2", className)}>
+      <textarea
+        autoFocus
+        value={text}
+        maxLength={ASK_MAX}
+        rows={2}
+        onChange={(e) => type(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void send();
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            close();
+          }
+        }}
+        aria-label={`Your question to the ${name}`}
+        placeholder={`A question for the ${name}`}
+        className={clsx(FIELD, "min-h-12 font-[inherit]")}
+      />
+      <span className="flex flex-wrap items-center gap-2">
+        <Button small main disabled={!text.trim() || sending} onClick={() => void send()}>
+          Send question
+        </Button>
+        <Button small onClick={close}>
+          Cancel
+        </Button>
+        {orch && (
+          <OpenSession d={d} id={orch} className="ml-auto" buttonClass="border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!">
+            Open session
+          </OpenSession>
+        )}
+      </span>
+      <p className="m-0 text-xs text-text-secondary">{waits ? `${COMES} ${waits}` : COMES}</p>
+    </div>
+  );
+}
+
+/** What became of the last question to the desk: sent, or why not. */
+export function AskSaid({ d, desk, className }: { d: Desk; desk: string; className?: string }) {
+  const { refused, sent } = askOf(d.s, desk);
+  if (!refused && !sent) return null;
+  const line = (role: "alert" | "status", tone: string, text: ReactNode) => (
+    <p role={role} className={clsx("m-0 text-xs", tone, className)}>
+      {text}
+    </p>
+  );
+  return refused ? line("alert", "text-status-error-text", refused) : line("status", "text-text-secondary", `Sent. ${COMES}`);
+}

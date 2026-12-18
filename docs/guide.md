@@ -41,8 +41,8 @@ waiting first, after any desk that is stopped or not set up; then the desks, eac
 the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
 and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
 what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
-brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk opens its orchestrator,
-as do the keys `1` to `9` in the order of the desks. On a phone the bar under the card leads back, and
+brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk asks its orchestrator
+something (below), as do the keys `1` to `9` in the order of the desks. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
 The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
@@ -50,7 +50,7 @@ up. When the names don't fit, the other desks are icons, and the ones left over 
 is **Manage desks**, where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions,
+The status at the top of a desk's cards opens its menu: Ask the orchestrator, Pause, Instructions,
 Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
@@ -105,22 +105,28 @@ flowchart LR
   W -- cards, feeds --> P
 ```
 
-**Talk to the orchestrator.** Type to it in its own session (Open orchestrator above the
-card): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
+**Talk to the orchestrator.** Type to it in its own session (*Open session* in the box that asks the orchestrator,
+below): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
 desk's state), so "this one" works. Asking about something else? Set the switch above the card
 from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
-it goes back to *This card* when you open another. A phone has no switch; the terminal button under the card opens it. If you leave text unsent in its input box, the desk's own
+it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
+
+**Ask the orchestrator.** *Ask* on a desk of All, *Ask the orchestrator* above a card or in the desk's menu, and the button
+beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
+once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
+has a small *Open session* for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
+is not set up yet opens the session instead: its orchestrator asks you there first.
 
 **Ask about a card.** *Ask about this card* (under the card on a desktop, **Ask** in the bar under it on a phone) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
-**Split view.** On a wide screen, Open orchestrator shows its session in a pane below or beside the cards,
+**Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. On another desk
-it stays too, until you click *Show the Review orchestrator*. If the page's header has a *Split view* button (aoe 1.29.0),
-turn that on first: with it off, Open orchestrator opens the session in place of the desk. A card's *Open session* opens the work session in a new
+it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
+turn that on first: with it off, the session opens in place of the desk. A card's *Open session* opens the work session in a new
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
 cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
 

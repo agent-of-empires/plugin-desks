@@ -19,6 +19,7 @@ export type Write = { t: number; at: string; method: string; path: string; body:
 export type Item = {
   key: string;
   title?: string;
+  about?: string;
   num?: number;
   issue?: number;
   stage?: string;
@@ -29,7 +30,7 @@ export type Item = {
   pr?: number;
   card?: { n: number; body?: string; buttons?: { label: string }[]; questions?: { header: string }[] } | null;
   answer?: Record<string, unknown> | null;
-  feed?: { by: "you" | "orch"; text: string; card?: number }[];
+  feed?: { by: "you" | "orch"; text: string; card?: number; ask?: boolean; answered?: number }[];
   history?: { n: number; closed: string; session?: string; answer?: { button?: string; text?: string }; reports?: { text: string }[] }[];
 };
 

@@ -8,6 +8,8 @@ export type Open = {
   done: string;
   box?: { maxLength?: number; placeholder?: string; numeric?: boolean };
   put: (text: string) => boolean;
+  /** another way to the same end, beside the words */
+  link?: { label: string; go: () => void };
 };
 
 let opener: ((o: Open) => void) | null = null;

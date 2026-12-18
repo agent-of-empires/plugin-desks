@@ -265,13 +265,17 @@ kept like an answer; `reply` says how to answer. It is no answer: the card and t
 The orchestrator's next `item.update` about that card (with no `card`, about the item) answers it: its feed line gets
 `re` (the question's `at`), it goes on no card record, so the question and its answer stay together in Updates, and
 the reply has `answered` (the question). The page asks about the open card, else the item's last card.
+With no `key` the question is asked of the desk (`ask {text}`, refused while the desk is not set up): the worker makes an item
+for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
+feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
+`card.put`, whose number goes on the feed line as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, card?, ask?, re?}`, newest last, the last 30 kept.
+text, card?, ask?, re?, answered?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
@@ -381,7 +385,7 @@ push or turn the address beside it. An item's own links follow the same rule: in
 "PR #80", anywhere else the host or the full repository and number.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-Open orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
+*Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
 A work session opens with `newTab: true` from a card, and in place on a phone. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator

@@ -53,6 +53,10 @@ DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo",
 ASK_MAX = 1000
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
              "anything to decide is a new card")
+# one asked of the desk: it is an item of its own, at this stage until the orchestrator moves it
+ASKED, ASK_TITLE = "asked", 80
+ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
+                  'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
 PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
@@ -824,8 +828,11 @@ class Worker:
 
     def ask(self, params):
         """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
-        no answer: the card stays open, and the reply comes on the feed (update_item)."""
-        key = str(params.get("key") or "")
+        no answer: the card stays open, and the reply comes on the feed (update_item). With no key it is asked of the
+        desk: an item of its own, so that it shows at once, and the reply is its card (put_card)."""
+        if params.get("key") is None:
+            return self.ask_desk(params)
+        key = str(params["key"])
         it = self.store.items.get(key)
         text = str(params.get("text") or "").strip()
         n = params.get("card")
@@ -843,6 +850,26 @@ class Worker:
             it["lastFeed"] = at
             self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text,
                         "reply": ASK_REPLY}, urgent=True)
+        self.save()
+        self.push()
+
+    def ask_desk(self, params):
+        self.msgs.pop("ask:", None)
+        text = str(params.get("text") or "").strip()
+        if params.get("origin") != "dashboard":
+            self.msg("ask:", not_signed_in(params, "Questions go"))
+        elif self.setting_up():
+            self.msg("ask:", "The desk is not set up yet: its orchestrator asks you first, in its session.")
+        elif not text or len(text) > ASK_MAX:
+            self.msg("ask:", f"Write the question in 1 to {ASK_MAX} characters.")
+        else:
+            it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": text,
+                                          "origin": "You asked on the Desks page", "stage": ASKED})
+            at = iso(now())
+            it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True}], "lastFeed": at})
+            self.store.items[it["key"]] = it
+            self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, "reply": ASK_DESK_REPLY},
+                       urgent=True)
         self.save()
         self.push()
 

@@ -46,7 +46,7 @@ export function Updates({ d, c }: { d: Desk; c: Item }) {
   const list = (x: FeedEntry[]) => (
     <ol className="m-0 list-none space-y-2.5 p-0">
       {x.map((e, i) => (
-        <Line key={i} e={e} waits={e.ask && !all.some((a) => a.re === e.at)} open={!!e.card && e.card === c.card?.n} />
+        <Line key={i} e={e} waits={e.ask && !e.answered && !all.some((a) => a.re === e.at)} open={!!e.card && e.card === c.card?.n} />
       ))}
     </ol>
   );

@@ -126,7 +126,21 @@ export function TextSheet() {
           {field.done}
         </Button>
         <div className="col-span-3 row-start-2 min-w-0 px-1 landscape:col-span-1 landscape:col-start-2 landscape:row-start-1">
-          <p className={clsx("m-0 text-sm font-medium text-text-primary", gone ? "hidden" : "line-clamp-3 landscape:line-clamp-2")}>{field.asks}</p>
+          <div className={clsx("items-center gap-2", gone ? "hidden" : "flex")}>
+            <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary landscape:line-clamp-2">{field.asks}</p>
+            {field.link && (
+              <Button
+                small
+                className="border-transparent! bg-transparent! text-text-secondary!"
+                onClick={() => {
+                  close();
+                  field.link!.go();
+                }}
+              >
+                {field.link.label}
+              </Button>
+            )}
+          </div>
           {gone && <Note className="text-status-error-text">This field is no longer on the page. Copy your text, then press Cancel.</Note>}
         </div>
         <textarea

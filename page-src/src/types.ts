@@ -103,6 +103,8 @@ export interface FeedEntry {
   card?: number;
   /** a question the maintainer asked on the page */
   ask?: boolean;
+  /** a question asked of the desk: the card that answered it */
+  answered?: number;
   /** the orchestrator's answer to the question asked at this time */
   re?: string;
 }

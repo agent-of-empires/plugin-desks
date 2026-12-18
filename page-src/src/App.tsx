@@ -4,8 +4,9 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, MessagesSquare, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { AskSaid } from "./components/AskDesk";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
@@ -18,10 +19,11 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, askedAbout, deskRow, deskTitle, HOME, inAll, MANAGE, orchToOpen, placeIn, queueOf, refOf, titleOf } from "./model";
+import { ALL, arr, askedAbout, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
+import { useAsk } from "./useAsk";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
@@ -31,6 +33,7 @@ function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const orch = d.s.payload?.orch?.session;
+  const desk = useAsk(d, d.s.desk, "card");
   const it = d.sel.entry?.item;
   // a failed open is said over the bar, in full: beside the button it would crowd the bar
   const err = orch ? d.s.msgs[`open:${orch}`] : undefined;
@@ -76,9 +79,14 @@ function CardBar({ d }: { d: Desk }) {
             Ask
           </Button>
         )}
-        {orch && (
-          <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={() => d.openSession(orch)}>
-            <SquareTerminal size={15} aria-hidden />
+        {desk.sheet && (
+          <Button
+            small
+            aria-label={desk.asks ? `Ask the ${desk.name}` : "Open orchestrator"}
+            title={desk.asks ? `Ask the ${desk.name}` : "Open orchestrator"}
+            onClick={desk.sheet}
+          >
+            {desk.asks ? <MessagesSquare size={15} aria-hidden /> : <SquareTerminal size={15} aria-hidden />}
           </Button>
         )}
         {at >= 0 && step(-1, "Previous card", ChevronLeft)}
@@ -145,13 +153,16 @@ export default function App({ store }: { store: DeskStore }) {
         }
         return;
       }
-      // 1 to 9 open a desk's orchestrator from All, in the order it lists the desks; also from its tab, just clicked
+      // 1 to 9 ask a desk's orchestrator from All, in the order it lists the desks; also from its tab, just clicked
       if (/^[1-9]$/.test(e.key) && (store.get().desk === ALL || inAll(store.get()))) {
         if (isPhone() || e.repeat || t?.matches?.("textarea,input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
-        const orch = orchToOpen(store.get(), arr(store.get().desks?.rows)[+e.key - 1]?.id);
-        if (!orch) return;
+        const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
+        if (!id) return;
+        const { asks, orch } = askOf(store.get(), id);
+        if (!asks && !orch) return;
         e.preventDefault();
-        store.openSession(orch);
+        if (asks) dispatch.current({ type: "asking", at: { desk: id, at: "list" } });
+        else store.openSession(orch!);
         return;
       }
       if (
@@ -214,6 +225,7 @@ export default function App({ store }: { store: DeskStore }) {
         </p>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         {!all && banner}
+        {!all && <AskSaid d={d} desk={desk} className="flex-none px-4 pb-1.5" />}
         <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-2 stack:flex-col phone:px-0 phone:pb-0">
           {!desk ? (
             <Note className="p-3">Loading…</Note>

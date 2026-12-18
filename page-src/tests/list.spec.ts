@@ -2,7 +2,7 @@
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, menu, open, opened } from "./harness";
+import { actions, card, loaded, menu, open, opened, toSession } from "./harness";
 
 const shot = (page: Page, name: string) =>
   process.env.SCREENSHOTS ? page.screenshot({ path: `../screenshots/${name}.png` }) : undefined;
@@ -98,7 +98,7 @@ test("the home: what needs you, what was sent, what is in progress, what ended",
 
 test("an empty desk: the home says how work comes in", async ({ page }) => {
   const { frame } = await open(page, { payload: "empty" });
-  await expect(frame.getByRole("main", { name: "Desk home" }).locator("[data-empty]")).toContainText("Open the orchestrator and ask it for new work");
+  await expect(frame.getByRole("main", { name: "Desk home" }).locator("[data-empty]")).toContainText("Ask the orchestrator for new work");
 });
 
 test("set up: the orchestrator's session opens from the home", async ({ page }) => {
@@ -123,7 +123,8 @@ test("the status details, and the orchestrator's session", async ({ page }) => {
   await frame.getByRole("button", { name: /Desk status: Orchestrator thinking/ }).click();
   await expect(frame.getByRole("dialog", { name: "Desk status" })).toContainText("Session 2");
   await page.keyboard.press("Escape");
-  await frame.getByRole("button", { name: "Open orchestrator" }).click();
+  await (await menu(frame)).getByRole("button", { name: "Ask the orchestrator" }).click();
+  await toSession(frame).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
