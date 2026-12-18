@@ -199,8 +199,12 @@ aoe add --scratch --tool desks -t Desks -l
 The row *Desks* reads Waiting while something needs you. It shows the same list and cards as the page, to read: you answer
 on the page. `↑↓` select, `Enter` opens what is selected (a card, a folded group, a link, a session), `Esc` goes back, `n` goes to the next card that
 waits and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on, the card stands beside the list.
+A click does what `Enter` does on what is under it, also on the keys in the last line, and the wheel scrolls the side under the pointer.
+An answer in a card opens the card on the page, where you pick it.
 
 - In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
+- To select text, hold `Shift` while you drag. On a phone a tap is a click, and *Type in terminal* opens the keyboard.
+- It has the colours of aoe's theme, read when it starts: after a change of theme, restart its session.
 - It has no key to quit. If it stops, its row shows Error; `Enter` starts it again.
 - After an update of the plugin it starts its new version by itself.
 - Without a browser where you sit, as over SSH, it shows the address instead of opening it.

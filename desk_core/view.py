@@ -2,10 +2,11 @@
 card whole. Read only: it changes no state, and not which card is open on the page. Every word, group and order is
 decided here; the program draws what it gets and knows no desk.
 
-{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, live?, open?}]}]}. `head` is the
+{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, more?, live?, open?}]}]}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those. `style` is title, head, dim, code or warn. `open` is what Enter does: {desk, key} a card, {url} an address, {page} a place on the dashboard, {session,
-profile?} an aoe session. `fold`: the rows start hidden."""
+on the dashboard. `sub` is what a card that waits asks, only on those. `style` is title, head, dim, code, warn or answer
+(one to pick, on the page). `more`: the row goes with the one above. `open` is what Enter does: {desk, key} a card, {url} an address, {page} a place
+on the dashboard, {session, profile?} an aoe session. `fold`: the rows start hidden."""
 from datetime import datetime
 
 from . import slots, state
@@ -143,15 +144,16 @@ def ask(it, c, answer, page):
     """What the card says and asks, its drafted replies and its pictures."""
     first = [{"text": "The PR has new commits since this card.", "style": "warn"}] if c.get("outdated") else []
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
+    pick = {"open": page, "style": "answer"}  # the terminal only reads: the page is where it is picked
     for i, q in enumerate(c.get("questions") or [], 1):
         mark = "[ ]" if q.get("multi") else "( )"
         rows = []
         for o in [*best_first(q["options"]), {"label": "Other"}]:
-            rows.append({"text": f"{mark} {o['label']}{' (recommended)' if o.get('rec') else ''}", "indent": 2})
-            rows += [{**r, "style": "dim", "indent": 6 + r.get("indent", 0)} for r in text_rows(o.get("text"))]
+            rows.append({"text": f"{mark} {o['label']}{' (recommended)' if o.get('rec') else ''}", "indent": 2, **pick})
+            rows += [{**r, "style": "dim", "indent": 6 + r.get("indent", 0), "more": True} for r in text_rows(o.get("text"))]
         out.append({"title": f"{i}. {q['header']}: {q['text']}", "note": "pick any" if q.get("multi") else "", "rows": rows})
     out.append({"title": "Drafts", "rows": [r for d in c.get("replies") or [] for r in draft(it, d)]})
-    buttons = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}"} for b in best_first(c.get("buttons") or [])]
+    buttons = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}", **pick} for b in best_first(c.get("buttons") or [])]
     if answer:
         buttons += [{"text": "You answered:", "style": "head"}, *answer_rows(answer)]
     out.append({"rows": [*buttons, {"text": "Undo it on the Desks page" if answer else "Answer it on the Desks page", "open": page}]})
