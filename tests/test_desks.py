@@ -656,7 +656,7 @@ class OnePage(Desks):
     def under_way(self, did, n, **more):
         items = self.host.workers[did].store.items
         for i in range(n):
-            items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": "active", "stage": "build", "note": f"Note {i}", **more}
+            items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": "active", "stage": "working", "note": f"Note {i}", **more}
 
     def test_the_overview_has_a_line_for_each_item_in_progress_and_what_is_done_today(self):
         self.host.start()
@@ -669,8 +669,8 @@ class OnePage(Desks):
             w.store.items[key] = {"key": key, "title": f"Ended {key}", "state": st, "closedAt": at}
         w.push()
         self.assertEqual(self.entry()["progress"]["build"], {
-            "rows": [{"key": "w0", "title": "Item 0", "note": "Note 0", "stage": "Build"},
-                     {"key": "w1", "title": "Item 1", "note": "Note 1", "stage": "Build", "live": True}],
+            "rows": [{"key": "w0", "title": "Item 0", "note": "Note 0", "stage": "Working"},
+                     {"key": "w1", "title": "Item 1", "note": "Note 1", "stage": "Working", "live": True}],
             "done": {"n": 1, "titles": ["Ended d1"]}})
         self.choose("notes")  # a desk that is off has no lines
         self.assertNotIn("build", self.entry()["progress"])
