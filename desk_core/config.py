@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 PLUGIN_ID = "agent-of-empires.desks"  # the one plugin that holds every desk
-OLD_PLUGIN_ID = "dev.njbrake.desks"  # its id until the rename; its data folder is moved by hand (README)
+OLD_PLUGIN_ID = "dev.njbrake.desks"  # its id until the rename; its data folder is moved by hand (docs/guide.md)
 INSTRUCTIONS_MAX = 32 * 1024  # bytes of UTF-8; the page refuses to save more, and so does the worker
 
 AGENT = "claude"
