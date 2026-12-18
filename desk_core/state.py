@@ -68,7 +68,7 @@ def group_of(it, desk=None):
         return "done"
     if st == "answered":  # an answer not read yet stays in view, and its Undo with it
         return "wait"
-    if it.get("parked"):
+    if it.get("parked") or str(it.get("stage") or "").lower() == "parked":  # an orchestrator may park it by its stage
         return "park"
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
 

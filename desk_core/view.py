@@ -36,9 +36,11 @@ def view(host, params):
     return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]]}
 
 
-def ref(it):
-    """As the page names it (refOf in model.ts)."""
-    return f"{str(it.get('repo') or '').split('/')[-1]}#{it['num']}" if it.get("num") else it["key"]
+def named(it):
+    """The item's issue or PR as the page names it (refOf in model.ts) and its title. Its key is an internal id, shown
+    only for an item with neither."""
+    ref = f"{str(it.get('repo') or '').split('/')[-1]}#{it['num']}" if it.get("num") else ""
+    return " ".join(x for x in (ref, it.get("title")) if x) or it["key"]
 
 
 def when(iso):
@@ -62,7 +64,7 @@ def listed(host):
             which = f"{w.desk.title.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
             for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-                line = {"text": f"{ref(it)} {it.get('title') or ''}".strip(), "open": {"desk": did, "key": it["key"]}}
+                line = {"text": named(it), "open": {"desk": did, "key": it["key"]}}
                 g = state.group_of(it, w.desk)
                 if g == "need":
                     rows.append({**line, "sub": asks.get((did, it["key"])) or ""})
@@ -94,7 +96,7 @@ def card(w, it, href):
     stage = next((s[1] for s in w.desk.stages if s[0] == str(it.get("stage") or "").lower()), it.get("stage"))
     word = {"answered": "Sent", "dropped": "Dropped"}.get(it.get("state"), state.GROUPS[f["group"]])
     facts = [w.desk.title, stage, word if word != stage else None, f"Card {c['n']}" if c.get("n") else None, it.get("author")]
-    top = [{"text": f"{ref(it)} {it.get('title') or ''}".strip(), "style": "title"},
+    top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if f.get("watch"):
         top.append(watch_row(f["watch"]))
