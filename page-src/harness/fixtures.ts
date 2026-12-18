@@ -3,7 +3,7 @@
 // the Playwright harness and Vitest.
 import type { DeskSchema, Item, Media, Orch, Payload } from "../src/types";
 
-export const PLUGIN = "dev.njbrake.desks";
+export const PLUGIN = "agent-of-empires.desks";
 export const R = "acme/widgets";
 const URL = `https://github.com/${R}`;
 

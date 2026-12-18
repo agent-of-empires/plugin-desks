@@ -1,4 +1,4 @@
-# plugin-desks (`dev.njbrake.desks`)
+# plugin-desks (`agent-of-empires.desks`)
 
 An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
 GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
@@ -170,15 +170,15 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.29.0 or later
-(plugin API 43, the manifest's `api_version`, for Split view), a container
+`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.30.0 or later,
+whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
 cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
 API 45 on; with an older aoe, links are text to copy.
 
 **An update that asks for another permission needs your approval**; until you give it, the version you have keeps
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
-`aoe plugin update dev.njbrake.desks`. The version in which links open asks for `browser_open`. Notifications about
+`aoe plugin update agent-of-empires.desks`. The version in which links open asks for `browser_open`. Notifications about
 new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
 and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
 
@@ -188,7 +188,8 @@ repositories to work in, how sessions start and on which harness, how many may r
 waits for your answer and what does not, and how posted text should read; then it proposes the
 desk instructions and saves them once you agree.
 
-To install a checkout instead, run `tools/stage.sh` and `aoe plugin install ./dist`: it copies
+To install a checkout instead, run `tools/stage.sh` and `aoe plugin install --dev ./dist` (a reserved id
+installs from a folder only as a dev plugin, which keeps `aoe serve --remote` from starting): it copies
 the manifest, `desks/`, `desk_core/`, `desk_terminal/`, the built page and the build script. The checkout
 itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
 
@@ -229,14 +230,14 @@ An answer in a card opens the card on the page, where you pick it.
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/dev.njbrake.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
 `desks.view`, which gives the terminal its list and cards, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
 JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 
 ```sh
-{ aoe plugin call dev.njbrake.desks build.item.update --params "$(cat)"; } <<'JSON'
+{ aoe plugin call agent-of-empires.desks build.item.update --params "$(cat)"; } <<'JSON'
 {"key": "w1", "text": "CI is green; it's ready."}
 JSON
 ```
@@ -422,8 +423,11 @@ requires the file.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
-- **Data** lives under `~/.agent-of-empires/plugin-data/dev.njbrake.desks/`, a folder per desk;
-  `DESK_DATA_DIR` overrides it.
+- **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
+  `DESK_DATA_DIR` overrides it. An install from before the rename has it under `dev.njbrake.desks/`:
+  disable that plugin, move the folder to `agent-of-empires.desks/`, and archive each orchestrator session, whose
+  folder was inside it (a new one takes over with its memory). Until the folder is moved, the new id
+  writes nothing and its page says where the data is.
 
 ## Development
 
@@ -443,7 +447,7 @@ npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBU
 [docs/framework.md](docs/framework.md) is the seam between them. `desk_terminal/` is the terminal program.
 `scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
 `.aoe-build/bin/desks-worker` and `desk-terminal`. Worker diagnostics go to stderr, each line naming its desk
-(`aoe plugin logs dev.njbrake.desks`).
+(`aoe plugin logs agent-of-empires.desks`).
 
 Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps
 `aoe-plugin.toml`, `desks/__init__.py` and `page-src/package.json` and writes

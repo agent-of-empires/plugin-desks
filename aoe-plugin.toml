@@ -1,4 +1,4 @@
-id = "dev.njbrake.desks"
+id = "agent-of-empires.desks"
 name = "Desks"
 version = "0.1.0"
 api_version = 43
@@ -48,7 +48,7 @@ platforms = ["linux", "macos"]
 tool = "desks"
 display_name = "Desks"
 provider_versions = [">=0.1.0"]
-command = "sh -c 'for d in \"$XDG_CONFIG_HOME/agent-of-empires\" \"$HOME/.config/agent-of-empires\" \"$HOME/.agent-of-empires\"; do p=$d/plugins/dev.njbrake.desks/.aoe-build/bin/desk-terminal; [ -x \"$p\" ] && exec \"$p\"; done; echo The Desks plugin is not installed; exit 1'"
+command = "sh -c 'for d in \"$XDG_CONFIG_HOME/agent-of-empires\" \"$HOME/.config/agent-of-empires\" \"$HOME/.agent-of-empires\"; do p=$d/plugins/agent-of-empires.desks/.aoe-build/bin/desk-terminal; [ -x \"$p\" ] && exec \"$p\"; done; echo The Desks plugin is not installed; exit 1'"
 
 [agent_integrations.launch]
 host_only = true
@@ -62,7 +62,7 @@ status = "waiting"
 regex = "(?m)^[1-9][0-9]* needs? you"
 
 # The orchestrator's commands, run from its shell with `aoe [-p <profile>] plugin call
-# dev.njbrake.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk:
+# agent-of-empires.desks <name> --params '<json>'` (desk_core/commands.py), the same for every desk:
 # desk.<command> with the desk's id in its params ("desk": "build"). The first is for the page (its bridge's
 # `request`): 2 MB of a card's picture a call.
 [[provider_calls]]

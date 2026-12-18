@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import definition, roster, slots, state, view
 from .commands import CORE
-from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
+from .config import OLD_PLUGIN_ID, PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
@@ -127,6 +127,9 @@ class Host:
     def read_roster(self):
         """The desks of this install. One from before registry.json has both starters; a new one has none until
         the maintainer chooses."""
+        if self.unmoved():
+            self.settled, self.registry = False, {}
+            return
         ids = roster.read(self.root)
         if ids is None:
             try:
@@ -142,6 +145,19 @@ class Host:
                 self.save_roster()
         self.registry = {did: self.templates.get(did) or definition.blank(did) for did in ids}
         self.read_definitions(ids)
+
+    def unmoved(self):
+        """The data under the old id, while there is none under this one. Nothing is written until it is moved,
+        so that a move by hand does not land inside a fresh folder."""
+        old = self.root.parent / OLD_PLUGIN_ID
+        return old if old.is_dir() and not self.root.exists() else None
+
+    def wait_text(self):
+        old = self.unmoved()
+        if old:
+            return (f"Your desks are in {old}, the folder of this plugin's old id. Disable the old plugin, then move "
+                    f"that folder to {self.root}; the desks start within a minute.")
+        return "aoe has not said yet whether desks were set up here before. It is asked again every minute."
 
     def new_install(self):
         """No starter has data here, and neither setting from before definitions was ever saved."""
@@ -716,7 +732,10 @@ class Host:
         if self.fixed:
             self.each(lambda w: w.start(), "start")
             return
-        self.root.mkdir(parents=True, exist_ok=True)
+        if self.unmoved():
+            log(self.wait_text())
+        else:
+            self.root.mkdir(parents=True, exist_ok=True)
         self.designing("load")
         self.read_roster()
         self.apply()
@@ -857,8 +876,7 @@ class Host:
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
-                **({} if self.settled else {"wait": "aoe has not said yet whether desks were set up here before. It is asked "
-                                                    "again every minute."}),
+                **({} if self.settled else {"wait": self.wait_text()}),
                 **(self.designing("public") or {}),
                 **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
         return {**body, **(self.designing("full", limit - state.size(body) - 100) or {})}

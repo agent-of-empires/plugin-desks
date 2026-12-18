@@ -76,7 +76,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
 
   test(`${size.name}: a desk held back names the file, and a long path wraps`, async ({ page }) => {
     const why =
-      "/home/someone/.agent-of-empires/plugin-data/dev.njbrake.desks/build/definition.json can't be used: it can't be read " +
+      "/home/someone/.agent-of-empires/plugin-data/agent-of-empires.desks/build/definition.json can't be used: it can't be read " +
       "(Expecting ',' delimiter: line 1 column 15 (char 14)). It is left as it is, and the desk's data is kept.";
     const { frame } = await open(page, { width: size.width, height: size.height, on: ["review"], held: { build: { why, turnOn: false } } });
     const off = frame.getByRole("main", { name: "Desk off" });

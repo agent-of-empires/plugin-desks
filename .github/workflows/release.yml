@@ -7,8 +7,8 @@ name: Release
 # field, and attaches a source archive and its sha256 to that release.
 #
 # `aoe plugin install gh:agent-of-empires/plugin-desks` installs the git
-# tree of the release tag as it is (a community plugin, id dev.njbrake.desks,
-# not pinned in the featured index), so that tree has to be complete: the built
+# tree of the release tag as it is (id agent-of-empires.desks, a reserved id that
+# installs only once aoe's featured index pins that tree), so it has to be complete: the built
 # page/desk.html is committed, nothing in it is a symlink, and the version fields
 # agree with the tag.
 #

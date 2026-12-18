@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from .text import clean
 
-PLUGIN = "dev.njbrake.desks"
+PLUGIN = "agent-of-empires.desks"
 
 
 class Failed(Exception):
