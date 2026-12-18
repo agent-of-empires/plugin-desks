@@ -348,6 +348,12 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
 
 /** One drafted part: what it answers, quoted; its text to read, a few lines until More; Edit to change it, in the
  *  text sheet on a touch screen, here with a mouse. */
+// A box that closes on blur waits while a pointer is pressed: closing at once moves what is under it, and the click
+// it began would land elsewhere.
+let pressed = false;
+addEventListener("pointerdown", () => (pressed = true), true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => (pressed = false), true);
+
 function Reply({ c, r, e, off, set, grouped }: {
   c: Item;
   r: CardReply;
@@ -433,7 +439,7 @@ function Reply({ c, r, e, off, set, grouped }: {
           maxLength={replyMax(r)}
           disabled={off}
           onChange={(ev) => set(r, { body: ev.target.value })}
-          onBlur={() => setEditing(false)}
+          onBlur={() => (pressed ? addEventListener("click", () => setEditing(false), { once: true }) : setEditing(false))}
           aria-label={name}
           data-reply-body={r.i}
           className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", r.kind && "field-sizing-content max-h-[60vh]")}
