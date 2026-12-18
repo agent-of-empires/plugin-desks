@@ -223,13 +223,13 @@ class Answer(unittest.TestCase):
         self.click("[ Send the answer ]")
         self.type("y")
         self.assertIn("Sending…", "\n".join(self.draw()))
-        self.app.sent(TO, self.sent(), "")
+        self.app.sent({"act": "send", **TO}, self.sent(), "")
         self.assertFalse(self.app.unsent())
         self.look(answered=True)
         self.click("[ Undo ]")
         self.type("y")
         self.assertEqual(self.sent(), {"method": "undo", **TO, "at": "12:00"})
-        self.app.sent(TO, {"method": "undo"}, "")
+        self.app.sent({"act": "undo", **TO}, {"method": "undo"}, "")
         self.assertIn("(•) One", "\n".join(self.look()))
 
     def test_a_question_keeps_its_words_until_it_has_gone(self):
@@ -310,6 +310,118 @@ class Answer(unittest.TestCase):
         last = " ".join(self.draw(32, 22)[-3:])
         for key in ("↑↓", "Enter", "Esc", "n next", "a ask", "b browser"):
             self.assertIn(key, last)
+
+
+class Places(unittest.TestCase):
+    """What is no card: a desk, its instructions, Manage desks."""
+    setUp, draw, type, click, sent = Answer.setUp, Answer.draw, Answer.type, Answer.click, Answer.sent
+    look = Answer.look
+
+    def at(self, desk, key, rows):
+        self.app.took(None, {**LIST, "sections": [{"title": "Build desk", "open": {"desk": "build", "key": "desk"}, "rows": LIST["sections"][0]["rows"]},
+                                                  *LIST["sections"][1:]]}, None, "")
+        self.app.go({"desk": desk, "key": key})
+        self.app.took((desk, key), self.app.list, {"ok": True, "head": "1 needs you", "page": "/desks", "sections": [{"rows": rows}]}, "")
+        return self.draw()
+
+    def test_an_action_says_what_it_does_and_goes_after_a_yes(self):
+        do = {"act": "do", "desk": "build", "key": "desk", "method": "desk.pause", "title": "Pause the Build desk?", "say": ["Your answers wait."], "params": {"paused": True}}
+        self.at("build", "desk", [{"text": "[ Pause ]", "open": do}])
+        shown = "\n".join(self.click("[ Pause ]"))
+        for x in ("Pause the Build desk?", "Your answers wait.", "y yes"):
+            self.assertIn(x, shown)
+        self.assertEqual(self.app.out, [])
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "desk.pause", "desk": "build", "paused": True})
+        self.app.sent(do, {"method": "desk.pause"}, "", note="")
+        self.assertEqual(self.app.note, "Done.")
+
+    def test_a_form_goes_with_its_words_and_is_empty_after(self):
+        to = {"desk": "manage", "key": "manage"}
+        do = {"act": "do", **to, "method": "desk.add", "title": "Design it?", "say": [], "fields": {"name": "name", "icon": "icon"}}
+        self.at("manage", "manage", [{"text": "Name", "open": {"act": "field", **to, "name": "name", "title": "Name", "max": 40, "hint": ""}},
+                                     {"text": "tag", "open": {"act": "set", **to, "name": "icon", "value": "tag"}},
+                                     {"text": "bug", "open": {"act": "set", **to, "name": "icon", "value": "bug"}}, {"text": "[ Design ]", "open": do}])
+        self.click("Name")
+        self.type("Release desk")
+        self.type("\x1b")
+        self.click("tag")
+        self.click("bug")
+        shown = "\n".join(self.draw())
+        self.assertIn("Name: Release desk", shown)
+        self.assertIn("(•) bug", shown)
+        self.assertIn("( ) tag", shown)
+        self.assertEqual(self.app.unsent(), ["manage"])
+        self.click("[ Design ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "desk.add", "desk": "manage", "name": "Release desk", "icon": "bug"})
+        self.app.sent(do, {"method": "desk.add"}, "Nothing added.")
+        self.assertEqual((self.app.note, self.app.unsent()), ("Nothing added.", ["manage"]))
+        sent = {"method": "desk.add", "name": "Release desk", "icon": "bug"}
+        self.click("Name")
+        self.type("s")
+        self.type("\x1b")
+        self.app.sent(do, sent, "")  # written while it went: it stays
+        self.assertEqual(self.app.draft(do).fields, {"name": "Release desks"})
+        self.app.sent(do, {**sent, "name": "Release desks"}, "")
+        self.assertEqual(self.app.unsent(), [])
+
+    def test_esc_goes_back_the_way_it_came_and_the_worker_hears_which_card_is_open(self):
+        self.assertEqual(self.app.quiet, [{"method": "focus", "desk": "build", "key": "w1"}])
+        self.type("\x1b")
+        self.at("build", "desk", [{"text": "w1 A title", "open": TO}, {"text": "Instructions", "open": {"desk": "build", "key": "instructions"}}])
+        self.assertEqual(self.app.quiet[1:], [{"method": "focus", "desk": "build", "key": None}])  # a desk is no card
+        self.click("w1 A title")
+        self.assertIn("‹ Back ", "\n".join(self.draw()))
+        self.assertEqual(self.app.quiet[2:], [{"method": "focus", "desk": "build", "key": "w1"}])
+        self.type("\x1b")
+        self.assertEqual((self.app.open, self.app.reading), (("build", "desk"), True))
+        self.type("\x1b")
+        self.assertFalse(self.app.reading)
+
+    def test_a_place_that_is_gone_is_left(self):
+        do = {"act": "do", "desk": "build", "key": "desk", "method": "desk.remove", "title": "Remove?", "say": []}
+        self.at("build", "desk", [{"text": "[ Remove ]", "open": do}])
+        self.app.go(TO)
+        self.app.sent(do, {"method": "desk.remove"}, "")
+        self.assertEqual((self.app.open, self.app.reading), (("build", "w1"), True))  # left already
+        self.app.go({"desk": "build", "key": "desk"})
+        self.app.sent(do, {"method": "desk.remove"}, "")
+        self.assertFalse(self.app.reading)
+
+    def test_next_and_previous_order_and_width(self):
+        two = {"title": "Build desk", "rows": [{"text": f"w{i} A title", "sub": "?", "note": "3h", "open": {"desk": "build", "key": f"w{i}"}} for i in (1, 2, 3)]}
+        self.app.took(None, {**LIST, "sections": [two]}, None, "")
+        for key, want in (("n", "w2"), ("n", "w3"), ("n", "w1"), ("p", "w3"), ("p", "w2")):
+            self.type(key)
+            self.assertEqual(self.app.open, ("build", want))
+        self.type("\x1b")
+        self.assertTrue(any(x.rstrip().endswith("3h") for x in self.draw()))
+        self.type("o")
+        self.assertEqual(self.app.order, "time")
+        self.type("o")
+        self.assertIsNone(self.app.order)
+        self.draw(160, 50)
+        before = self.app.split
+        self.app.press("more")
+        self.draw(160, 50)
+        self.assertEqual(self.app.split, before + 4)
+        for _ in range(60):
+            self.app.press("less")
+        for x in self.draw(100, 50):
+            self.assertLessEqual(cells(x), 100)
+        self.assertEqual(self.app.split, 40)
+
+    def test_a_group_opens_as_the_desk_keeps_it_and_a_change_is_told(self):
+        group = {"title": "Queued", "note": "1", "fold": True, "group": {"name": "queued", "desks": ["build"], "open": True}, "rows": [{"text": "w9 Later", "open": {"desk": "build", "key": "w9"}}]}
+        self.type("\x1b")
+        self.app.quiet.clear()
+        self.app.took(None, {**LIST, "sections": [group]}, None, "")
+        self.assertIn("w9 Later", "\n".join(self.draw()))
+        self.assertNotIn("w9 Later", "\n".join(self.click("Queued")))
+        self.assertEqual(self.app.quiet, [{"method": "folds.set", "desk": "build", "folded": {"queued": True}}])
+        self.app.took(None, {**LIST, "sections": [{**group, "group": {**group["group"], "desks": ["notes"]}}]}, None, "")
+        self.assertIn("w9 Later", "\n".join(self.draw()))  # another desk's is as that desk keeps it
 
 
 class Field(unittest.TestCase):
@@ -434,6 +546,10 @@ class Real(contract.Started):
     def views(self):
         return sum(1 for name, _ in self.calls if name == "desks.view")
 
+    def acts(self):
+        """What was sent, but for which card is open."""
+        return [p for name, p in self.calls if name == "desks.act" and p["method"] != "focus"]
+
     def yes(self, then):
         """y, by itself, until it counts."""
         for _ in range(20):
@@ -452,13 +568,38 @@ class Real(contract.Started):
         self.assertTrue(out["ok"], out)
         return out
 
-    def test_a_card_is_answered_undone_and_answered_again_and_questions_go(self):
+    def set_up(self):
         tmp = tempfile.TemporaryDirectory(dir="/tmp")  # a socket's path is short
         self.addCleanup(tmp.cleanup)
         self.short = tmp.name
         _, self.host, self.data = self.start()
         self.said(self.host, lambda m: "not set up yet" in m)
         self.cmd("instructions.put", text="## Sessions\n- Keep at most 3 work sessions at a time.", why="Set up")
+
+    def test_a_change_is_approved_and_a_desk_paused_removed_and_brought_back(self):
+        self.set_up()
+        self.cmd("instructions.put", text="## Sessions\n- Keep at most 4 work sessions at a time.", why="One more")
+        self.serve(f"{self.short}/s")
+        self.program(80, 40)
+        self.click("A change to the desk instructions waits")
+        self.shows("+- Keep at most 4 work")
+        self.click("[ Approve ]")
+        self.shows("Put this change in use?", "One more")
+        self.yes("Approved. The orchestrator hears of it now.")
+        self.assertIn("at most 4", Path(self.cmd("brief")["file"]).read_text())
+        self.keys("\x1b")
+        self.click("Build desk")
+        self.click("[ Pause ]")
+        self.yes("[ Resume ]")
+        self.click("[ Remove the desk ]")
+        self.shows("Remove the Build desk?")
+        self.yes("Done.")
+        self.click("Add, remove or design a desk")
+        self.click("[ Bring back the Build desk")
+        self.yes("Build desk: Paused")
+
+    def test_a_card_is_answered_undone_and_answered_again_and_questions_go(self):
+        self.set_up()
         self.cmd("item.put", title="Add a thing", repo=contract.REPO, issue=17, about="Grace wants a thing.", origin="Your message", now="Not started.")
         question = [{"header": "Scope", "question": "One file or two?", "options": [{"label": "One"}, {"label": "Two"}], "rec": "One"}]
         self.cmd("card.put", key="w1", body="Which way?", questions=question)
@@ -483,11 +624,10 @@ class Real(contract.Started):
         self.shows("Send this answer? widgets#17", "Scope: Two", "y send")
         self.keys("\x1b[200~y\x1b[201~")
         self.looks(1)
-        self.assertNotIn("desks.act", [name for name, _ in self.calls])
+        self.assertEqual(self.acts(), [])
         self.yes("[ Undo ]")
         self.shows("You answered in the terminal:", "Scope: Two", "First line")
-        self.assertEqual([p for name, p in self.calls if name == "desks.act"],
-                         [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"}])
+        self.assertEqual(self.acts(), [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"}])
         self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "answered")
 
         # back, and then another card under the confirm

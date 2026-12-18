@@ -7,6 +7,7 @@ class Draft:
         self.card = None  # the number of the card the picks are for
         self.reply, self.question, self.sent = "", "", False
         self.old = []  # words for a card that is gone
+        self.fields = {}  # name -> words for what a row sends
         self.clear()
 
     def clear(self):
@@ -116,6 +117,11 @@ def filled(view, draft):
                 text = f"{mark(do['q'] in d.on, do)} {text}" + (f": {one_line(d.other[do['q']])}" if d.other.get(do["q"]) else "")
             elif act == "skip":
                 text = f"{mark(do['i'] in d.skips, {'multi': True})} {text}"
+            elif act == "set":
+                text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
+            elif act == "field":
+                words = one_line(d.fields.get(do["name"], ""))
+                text += f": {words}" if words else ""
             elif act in ("reply", "ask"):
                 words = one_line(d.reply if act == "reply" else d.question)
                 text += f": {words}" if words else ""

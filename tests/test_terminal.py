@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import pty
+import queue
 import re
 import select
 import signal
@@ -10,6 +11,7 @@ import stat
 import subprocess
 import tempfile
 import termios
+import threading
 import time
 import tomllib
 import unittest
@@ -17,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_terminal import aoe
-from desk_terminal.__main__ import App, keys
+from desk_terminal.__main__ import REFUSALS, App, Feed, keys
 from desk_terminal.screen import PLAIN, Pane, contrast, lines, look, nearest, painted
 from desk_terminal.text import cells, clean, wrap
 from tests.test_worker_contract import ROOT, build_plugin
@@ -95,6 +97,9 @@ class Screen(unittest.TestCase):
         self.app.took(None, {**LIST, "sections": [{"title": "New", "rows": [card("w0")]}, *LIST["sections"]]}, None, "")
         self.draw(160, 50)
         self.assertEqual(self.app.open, ("build", "w2"))
+
+    def test_a_fold_is_shut_until_it_is_opened(self):
+        self.assertEqual([x["text"] for x in lines({"sections": [{"title": "History", "fold": True, "rows": [{"text": "x"}]}]}, 40)], ["▸ History"])
 
     def test_keys_open_folds_links_sessions_and_the_page(self):
         self.draw()
@@ -353,6 +358,39 @@ class Aoe(unittest.TestCase):
             self.assertEqual([c.args for c in run.call_args_list[-2:]],
                              [("tmux", "set-window-option", "-t", "=aoe_plan_abcdef12:", "window-size", "latest"),
                               (os.environ.get("AOE_BIN") or "aoe", "-p", "work", "session", "attach", "abcdef123456")])
+
+
+class Whisper(unittest.TestCase):
+    """What the worker is told with nobody waiting for it."""
+
+    def test_the_latest_of_each_is_said_again_until_it_is_taken(self):
+        lost, taken, gone = ({"method": "focus", "desk": d, "key": k} for d, k in (("a", "w1"), ("a", "w2"), ("b", "w3")))
+        folds = [{"method": "folds.set", "desk": "a", "folded": {g: True}} for g in ("queued", "done")]
+        said, heard, feed = queue.SimpleQueue(), [], Feed(lambda: None)
+
+        def act(p):
+            heard.append(p)
+            said.put(p)
+            if p is lost or p is folds[0] and heard.count(p) < 3:
+                raise aoe.Failed("no answer")
+            return "That desk is gone." * (p is gone), ""
+
+        def until(p, n):
+            while heard.count(p) < n:
+                said.get(timeout=20)
+        with mock.patch.object(aoe, "act", act), mock.patch("desk_terminal.__main__.EVERY", 0.001):
+            threading.Thread(target=feed.whisper, daemon=True).start()
+            for p in (lost, *folds, gone):
+                feed.quiet.put(p)
+            until(lost, 2)
+            feed.quiet.put(taken)
+            until(taken, 1)
+            before = heard.count(lost)
+            until(gone, REFUSALS + 1)
+            end = {"method": "focus", "desk": "c", "key": None}
+            feed.quiet.put(end)
+            until(end, 1)
+        self.assertEqual([heard.count(p) for p in (lost, taken, *folds, gone)], [before, 1, 3, 1, REFUSALS + 1])
 
 
 class Started(unittest.TestCase):

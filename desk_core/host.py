@@ -30,7 +30,7 @@ from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
 from .store import data_dir
-from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, TERMINAL, StateLock, Worker, not_signed_in
+from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
@@ -186,7 +186,7 @@ class Host:
         """The page's Start on the desks the maintainer chose: each starter begins with no data, turned on."""
         want, forms = params.get("starters"), params.get("forms") or []
         ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             return self.say(not_signed_in(params, "Choose desks"))
         if not self.settled or not (ids or forms):
             return self.say("Nothing added: choose a desk that is not there yet.")
@@ -210,7 +210,7 @@ class Host:
 
     def design(self, method, params):
         """A click on a desk being designed (designer.py)."""
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             return self.say(not_signed_in(params, "Design a desk"))
         if self.unmoved():
             return self.say(self.wait_text())
@@ -220,10 +220,12 @@ class Host:
                 self.designer.edit(params.get("desk"), params.get("note"))
             elif method == "design.show":
                 self.designer.open = self.designer.find(n)["n"]
+            elif method != "design.approve" and "rev" in params and params["rev"] != self.designer.find(n).get("rev"):
+                raise No("The draft changed since you opened it: read it again.")
             elif method == "design.change":
                 self.designer.change(n, params.get("text"))
             elif method == "design.approve":
-                go = self.approved(*self.designer.approve(n, params.get("rev")))
+                go = self.approved(*self.designer.approve(n, params.get("rev"), params["origin"] == TERMINAL))
                 self.designer.drop(n)
             else:
                 getattr(self.designer, method[7:])(n)
@@ -271,7 +273,7 @@ class Host:
         """The desk goes: its orchestrator session is archived, its folder is kept under removed/. Sessions its
         orchestrator started go on as they are."""
         did = params.get("desk")
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             return self.say(not_signed_in(params, "Remove a desk"))
         if did not in self.registry:
             return self.say("Nothing removed: that desk is gone already.")
@@ -311,7 +313,7 @@ class Host:
         """A removed desk is back as it was, on or off, with a new orchestrator session."""
         name = params.get("folder")
         did = roster.desk_id(name)
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             return self.say(not_signed_in(params, "Bring a desk back"))
         if did in self.registry:
             return self.say(f"Not brought back: the {self.registry[did].title} has its place. Remove that one first.")
@@ -381,7 +383,7 @@ class Host:
             log(f"desk.set: no desk {did!r}, or no enabled true or false")
             return
         why = None
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             why = not_signed_in(params, "Turn a desk on or off")
         else:
             try:
@@ -562,24 +564,31 @@ class Host:
 
     def act(self, params):
         """What the maintainer sends in the terminal {method, desk, and what the page sends}: the same action as a click
-        on the page, and its refusal as the reply."""
+        on the page, with its refusal, or what it says when done, as the reply."""
         p = params if isinstance(params, dict) else {}
         method, did = p.get("method"), p.get("desk")
         if not (isinstance(method, str) and isinstance(did, str) and method in view.ACTS):
             return {"ok": False, "error": "Nothing sent: the desks do not know this. Restart the Desks session."}
-        w = self.workers.get(did)
-        if not w:
+        if method in view.AT_WORK and did not in self.workers and not (method == "desk.pause" and did == "*"):
             desk = self.registry.get(did)
             return {"ok": False, "error": off_reason(desk, self.held.get(did)) if desk else "Nothing sent: that desk is gone."}
-        said = dict(w.msgs)
+        if method == "desk.set" and did not in self.registry:
+            return {"ok": False, "error": "Nothing sent: that desk is gone."}
+        before = self.told(did)
         try:
-            with as_desk(did):
-                w.handle(method, {**p, "origin": TERMINAL})
+            self.handle(method, {**view.typed(p), "origin": TERMINAL})
         except Exception as e:  # it may have been taken before that: no refusal
             log(f"{method} failed: {type(e).__name__}: {e}")
             return {"ok": False, "lost": True, "error": f"the desk failed on it ({type(e).__name__})"}
-        why = next((m[0] for k, m in w.msgs.items() if said.get(k) is not m), None)
-        return {"ok": False, "error": why} if why else {"ok": True}
+        new = next((text for m, text in self.told(did) if text and not any(m is x for x, _ in before)), None)
+        if new and not new.startswith(DONE):
+            return {"ok": False, "error": new}
+        return {"ok": True, **({"note": new} if new else {})}
+
+    def told(self, did):
+        """What a page is told now of a click on the desk: each message, and its words."""
+        w, off = self.workers.get(did), self.refused.get(did, {})
+        return [*((m, m[0]) for m in (w.msgs.values() if w else ())), (self.said, self.said.get("msg")), (off, off.get("msg"))]
 
     def run(self):
         self.threaded, self.main_thread = True, threading.get_ident()
@@ -809,12 +818,13 @@ class Host:
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {})}
 
-    def waiting(self):
+    def waiting(self, whole=False):
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
-        without the question when they are many, so that none is missing while other desks' bodies do not fit."""
+        without the question when they are many, so that none is missing while other desks' bodies do not fit.
+        whole: all of them as they are, for the terminal view, which has no such limit."""
         rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
         rows.sort(key=lambda r: r.get("at") or "~")
-        if state.size(rows) <= WAITING_BYTES:
+        if whole or state.size(rows) <= WAITING_BYTES:
             return rows
         out, room = [], WAITING_BYTES
         for r in rows:

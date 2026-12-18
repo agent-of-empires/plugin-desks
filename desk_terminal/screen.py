@@ -55,9 +55,14 @@ def painted(rows, style):
     return [base + x.replace("\x1b[0m", base) for x in rows]
 
 
-def lines(view, width, folds=frozenset(), compact=False):
+def folding(do):
+    """Which fold it is: a group of the desks is one for each choice of desks."""
+    return do["fold"], *do.get("desks", ())
+
+
+def lines(view, width, folds=None, compact=False):
     """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected, and every line of that thing has its `id`.
-    compact: a line a row, cut to fit. folds: the folded sections that are open."""
+    compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here."""
     out, seen, width, owner = [], {}, width - 2, None
 
     def add(text, style, do=None, indent=0, more=False):
@@ -75,20 +80,27 @@ def lines(view, width, folds=frozenset(), compact=False):
         title, note, rows = clean(s.get("title")), clean(s.get("note")), s.get("rows") or []
         if out:
             out.append({"text": "", "style": None})
-        fold = {"fold": title} if s.get("fold") else None
+        group = s.get("group") or {}
+        fold = {"fold": title, **({"group": group["name"], "desks": group["desks"]} if group else {})} if s.get("fold") else None
+        shut = fold and not (folds or {}).get(folding(fold), group.get("open", False))
         if title:
-            title = f"{'▾' if title in folds else '▸'} {title}" if fold else title
+            title = f"{'▸' if shut else '▾'} {title}" if fold else title
             gap = width - cells(title) - cells(note)
             if note and (gap > 0 or compact):
                 title = f"{pad(title, width - cells(note) - 1)} {note}"
             elif note:
                 title = f"{title} ({note})"
-            add(title, "head", fold)
-        if fold and fold["fold"] not in folds:
+            add(title, "head", fold or s.get("open"))
+        if shut:
             continue
         for r in rows:
             do, text = r.get("open"), clean(r.get("text"))
             live = "● " if r.get("live") else ""
+            end = clean(r.get("note"))
+            if end:
+                room = width - min(int(r.get("indent") or 0), width // 4)
+                text = f"{pad(live + text, room - cells(end) - 1)} {end}" if compact else f"{text} ({end})"
+                live = "" if compact else live
             add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do,
                 int(r.get("indent") or 0), bool(r.get("more")))
             if r.get("sub"):

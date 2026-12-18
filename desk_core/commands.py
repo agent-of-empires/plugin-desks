@@ -676,7 +676,7 @@ def instructions_put(w, p):
                            "approve: send it in smaller steps, the next after they approve one")
     replaced = w.propose_rules(entry["text"], entry["why"])
     return {"ok": True, "proposed": w.store.data["proposed"]["id"],
-            "note": ("not in use yet: it takes effect when the maintainer approves it on the page's Instructions view"
+            "note": ("not in use yet: it takes effect when the maintainer approves it, on the page's Instructions view or in the terminal view"
                      + (", in place of the change that waited there" if replaced else "")
                      + ". Tell them here what you changed and why; a rules_changed event says when they approved it")}
 

@@ -189,14 +189,14 @@ class Designer:
         self.archive(x)
         self.save()
 
-    def approve(self, n, rev):
-        """(the desk's id, its definition), and the design is over."""
+    def approve(self, n, rev, whole=False):
+        """(the desk's id, its definition), and the design is over. whole: it was read where nothing is cut, in the terminal view."""
         x = self.find(n)
         if x["state"] != "ready" or not x.get("draft"):
             raise No("There is no draft to approve now.")
         if rev != x["rev"]:
             raise No("The draft changed since you opened it: read it again.")
-        if self.whole.get(n) == (rev, False):
+        if not whole and self.whole.get(n) == (rev, False):
             raise No("The draft is too long to show whole here, and you approve what you read. Ask the designer for a shorter one.")
         try:
             did, data = self.made(x, x["draft"])
