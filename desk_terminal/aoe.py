@@ -5,6 +5,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import tomllib
 from urllib.parse import urlsplit
 
 from .text import clean
@@ -45,6 +47,21 @@ def view(desk=None, key=None):
     if not isinstance(got, dict) or not got.get("ok"):
         raise Failed(clean(got.get("error") if isinstance(got, dict) else "") or "the answer could not be read")
     return got
+
+
+def theme():
+    """The colours of aoe's theme by name, and whether it wants the nearest of 256. None when aoe does not say: the terminal's own do."""
+    def setting(key):
+        m = re.match(rf'{re.escape(key)} = "(.*)"', aoe("settings", "explain", key))
+        return m[1] if m else ""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "theme.toml")  # without -o, aoe adds a theme to the maintainer's
+            aoe("theme", "export", setting("theme.name") or "zinc", "-o", path)
+            with open(path, "rb") as f:
+                return tomllib.load(f), setting("theme.color_mode") == "palette"
+    except (Failed, OSError, ValueError):
+        return {}, False
 
 
 def page_url(path):

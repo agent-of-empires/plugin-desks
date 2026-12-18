@@ -11,7 +11,7 @@ import tty
 from pathlib import Path
 
 from . import aoe
-from .screen import REACH, SPLIT, Pane, frame, lines
+from .screen import PLAIN, REACH, SPLIT, Pane, frame, ink, keybar, lines, look, painted, titled
 from .text import clean
 
 EVERY = 3.0  # seconds between two looks
@@ -20,10 +20,21 @@ START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
         "n": "next"}
+MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1006l\x1b[?1000l"  # clicks and the wheel, as \x1b[<button;column;row and M or m
+WHEEL = {64: -3, 65: 3}
 
 
 def keys(data):
-    return [KEYS[k] for k in re.findall(r"\x1b[\[O][0-9;]*[A-Za-z~]|\x1b|.", data, re.S) if k in KEYS]
+    """The keys, a click or turn of the wheel as (button, column, row, pressed) from 0, and the start of one that is still to come."""
+    held = re.search(r"\x1b\[(<[0-9;]*)?$", data)
+    rest = held[0] if held else ""
+    out = []
+    for m in re.finditer(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;]*[A-Za-z~]|\x1b|.", data[:len(data) - len(rest)], re.S):
+        if m[1]:
+            out.append((int(m[1]), int(m[2]) - 1, int(m[3]) - 1, m[4] == "M"))
+        elif m[0] in KEYS:
+            out.append(KEYS[m[0]])
+    return out, rest
 
 
 class App:
@@ -34,6 +45,7 @@ class App:
         self.reading = False  # the keys go to the card
         self.trouble, self.note, self.folds = "", "", set()
         self.left, self.right = Pane(), Pane(REACH)
+        self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach}
 
     def took(self, want, view, card, error):
@@ -47,9 +59,13 @@ class App:
     def draw(self, cols, rows):
         wide = cols >= SPLIT
         card = self.cards.get(self.open)
+        listed = max(40, cols * 2 // 5) if wide else cols
+        self.split = listed if wide else None
 
         def build(height):
-            listed = max(40, cols * 2 // 5) if wide else cols
+            named = height > 2  # the line with the sides' names
+            height -= named
+            self.body = int(named), height
             if wide or not self.reading:
                 self.left.show(lines(self.list or {}, listed, self.folds, compact=True), height)
                 if wide:
@@ -58,16 +74,64 @@ class App:
                 view = self.cards.get(self.open) or {"sections": [{"rows": [{"text": "Reading…" if self.open else "", "style": "dim"}]}]}
                 self.right.show(lines(view, cols - listed - 3 if wide else cols, self.folds), height)
             if not wide:
-                return (self.right if self.reading else self.left).drawn(cols)
-            return [f"{a} \x1b[2m│\x1b[0m {b}" for a, b in zip(self.left.drawn(listed, not self.reading),
-                                                              self.right.drawn(cols - listed - 3, self.reading))]
+                top = [titled("‹ Back to the list" if self.reading else "Desks", cols, self.style, True)] * named
+                return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style)]
+            sides = [([titled(name, width, self.style, on)] * named) + pane.drawn(width, self.style, on) for name, width, pane, on in
+                     (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
+            return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
+
+        def keys():
+            more = (self.right if self.reading else self.left).more()
+            row, self.spots = keybar([*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "open", "enter"),
+                                      *[("Esc", "back", "back"), ("n", "next card", "next")] * self.reading, ("b", "browser", "browser")],
+                                     cols, self.style)
+            return row
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
         trouble = self.trouble or ("" if self.list else "Reading the desks…")
-        hint = "↑↓ move  Enter open  Esc back  n next card  b browser" if self.reading else "↑↓ select  Enter open  b browser"
-        out = frame(cols, rows, head, trouble, self.note, hint, build)
-        if (self.right if self.reading else self.left).more():
-            out = frame(cols, rows, head, trouble, self.note, f"↓ more  {hint}", build)
+        out, top = frame(cols, rows, head, trouble, self.note, self.style, build, keys)
+        named, height = self.body
+        self.body = top + named, min(height, max(0, len(out) - 1 - top - named))
+        self.foot = len(out) - 1
         return out
+
+    def hit(self, x, y):
+        """What stands at a cell: a key's name, or the side (is it the card?) and the id of the thing there."""
+        top, height = self.body
+        if y == self.foot:
+            return next((press for (a, b), press in self.spots.items() if a <= x < b), None)
+        right = self.reading if self.split is None else x > self.split
+        if y == top - 1 and self.split is None and self.reading:
+            return "back"
+        pane = self.right if right else self.left
+        at = pane.top + y - top
+        if top - 1 <= y < top + height:
+            return right, pane.lines[at].get("id") if y >= top and at < len(pane.lines) else None
+        return None
+
+    def mouse(self, button, x, y, pressed):
+        """A click counts when the button comes up on the cell and the thing it went down on: a fresh look can have moved the rows."""
+        if button in WHEEL:
+            (self.right if (self.reading if self.split is None else x > self.split) else self.left).scroll(WHEEL[button])
+        elif button == 0 and pressed:
+            self.held = x, y, self.hit(x, y)
+        elif button == 0:
+            held, self.held = self.held, None
+            got = self.hit(x, y)
+            if got and held == (x, y, got):
+                self.click(got)
+
+    def click(self, got):
+        if isinstance(got, str):
+            return self.press(got)
+        right, name = got
+        if self.reading and not right:
+            self.press("back")
+        self.note, self.reading = "", right
+        pane = self.right if right else self.left
+        at = next((i for i, x in enumerate(pane.lines) if name and x.get("id") == name), None)
+        if at is not None:
+            pane.cur = at
+            self.go(pane.lines[at].get("do") or {})
 
     def follow(self):
         """Side by side, the card beside the list is the selected one."""
@@ -126,7 +190,7 @@ class Feed(threading.Thread):
 
     def __init__(self, poke):
         super().__init__(daemon=True)
-        self.poke, self.want, self.due, self.got = poke, None, threading.Event(), queue.SimpleQueue()
+        self.poke, self.want, self.due, self.got, self.style = poke, None, threading.Event(), queue.SimpleQueue(), PLAIN
 
     def ask(self, want):
         if want != self.want:
@@ -134,6 +198,7 @@ class Feed(threading.Thread):
             self.due.set()
 
     def run(self):
+        self.style = look(*aoe.theme())
         while True:
             self.due.clear()
             want, view, card, error = self.want, None, None, ""
@@ -166,11 +231,11 @@ def loop(app, ours):
     signal.signal(signal.SIGWINCH, poke)
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(0))
-    feed, last = Feed(poke), None
+    feed, last, rest = Feed(poke), None, ""
     feed.start()
     while True:
-        size = os.get_terminal_size()
-        out = app.draw(*size)
+        size, app.style = os.get_terminal_size(), feed.style
+        out = painted(app.draw(*size), app.style)
         feed.ask(app.open)
         if (size, out) != last:
             last = size, out
@@ -187,8 +252,9 @@ def loop(app, ours):
             data = os.read(0, 1024)
             if not data:
                 sys.exit(0)
-            for k in keys(data.decode(errors="replace")):
-                app.press(k)
+            got, rest = keys(rest + data.decode(errors="replace"))
+            for k in got:
+                app.press(k) if isinstance(k, str) else app.mouse(*k)
 
 
 def main():
@@ -196,11 +262,11 @@ def main():
         sys.exit("desk-terminal needs a terminal: start it as a session in aoe")
     old = termios.tcgetattr(0)
     tty.setraw(0)
-    sys.stdout.write("\x1b[?1049h\x1b[?25l")
+    sys.stdout.write("\x1b[?1049h\x1b[?25l" + MOUSE_ON)
     try:
         loop(App(), version())
     finally:
-        sys.stdout.write("\x1b[?1049l\x1b[?25h")
+        sys.stdout.write(MOUSE_OFF + "\x1b[0m\x1b[?1049l\x1b[?25h")
         sys.stdout.flush()
         termios.tcsetattr(0, termios.TCSADRAIN, old)
     os.execv(START, [str(START)])

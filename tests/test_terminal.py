@@ -18,11 +18,13 @@ from unittest import mock
 
 from desk_terminal import aoe
 from desk_terminal.__main__ import App, keys
-from desk_terminal.screen import Pane, lines
+from desk_terminal.screen import PLAIN, Pane, contrast, lines, look, nearest, painted
 from desk_terminal.text import cells, clean, wrap
 from tests.test_worker_contract import ROOT, build_plugin
 
 SGR = re.compile(r"\x1b\[[0-9;]*m")
+THEME = {"background": "#1f1f1f", "text": "#e5e5e5", "accent": "#f59e0b", "title": "#fbbf24", "terminal_active": "#0d9488", "branch": "#0d9488",
+         "waiting": "#fbbf24", "dimmed": "#8f8f8f", "error": "#ef4444", "running": "#22c55e", "appearance": "dark", "syntax": {}}
 HOSTILE = "a\x1b[2J\x1b]0;title\x07\x1bPx\x1b\\\x9b5mb\u202ec\r\nd\x00\u200b"
 
 
@@ -36,6 +38,7 @@ LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},
+    {"rows": [{"text": "[ Merge ]", "style": "answer", "open": {"page": "/desks?link=build.w1"}}, {"text": "now", "more": True, "style": "dim"}]},
     {"title": "Sessions", "rows": [{"text": "w1: plan", "open": {"session": "abc", "profile": "work"}}]}]}
 
 
@@ -113,7 +116,7 @@ class Screen(unittest.TestCase):
             self.draw()
             self.app.press("down")
             self.draw()
-        self.assertEqual(self.did, [("page", "/desks?link=build.w1"), ("url", "https://x.y/1"), ("session", "abc", "work")])
+        self.assertEqual(self.did, [("page", "/desks?link=build.w1"), ("url", "https://x.y/1"), ("page", "/desks?link=build.w1")])
 
     def test_a_lost_worker_shows_a_line_and_keeps_what_was_read(self):
         self.app.took(None, None, None, "no local daemon is running")
@@ -135,7 +138,98 @@ class Screen(unittest.TestCase):
         self.assertEqual(self.app.right.top, 0)
 
     def test_keys_in_one_read_are_told_apart(self):
-        self.assertEqual(keys("\x1b[B\x1bOA\x1b[1;5Zjq\x03\r\x1b"), ["down", "up", "down", "enter", "back"])
+        self.assertEqual(keys("\x1b[B\x1bOA\x1b[1;5Zjq\x03\r\x1b"), (["down", "up", "down", "enter", "back"], ""))
+        self.assertEqual(keys("j\x1b[<0;12;3M\x1b[<0;12;3m\x1b[<65;1;1Mk"), (["down", (0, 11, 2, True), (0, 11, 2, False), (65, 0, 0, True), "up"], ""))
+        report = "\x1b[<0;12;3M"
+        for cut in range(2, len(report)):
+            got, rest = keys("j" + report[:cut])
+            self.assertEqual((got, keys(rest + report[cut:])), (["down"], ([(0, 11, 2, True)], "")), cut)
+
+    def at(self, text, cols=80, rows=24, start=0):
+        """The cell where a text stands on the screen."""
+        for y, x in enumerate(self.draw(cols, rows)):
+            if text in x[start:]:
+                return cells(x[:x.index(text, start)]), y
+        self.fail(f"{text} is not shown")
+
+    def click(self, text, cols=80, rows=24, start=0):
+        x, y = self.at(text, cols, rows, start)
+        self.app.mouse(0, x, y, True)
+        self.app.mouse(0, x, y, False)
+        return self.draw(cols, rows)
+
+    def test_a_click_does_what_enter_does_there(self):
+        for cols in (80, 160):
+            with self.subTest(cols):
+                self.setUp()
+                self.click("w2 ", cols)
+                self.assertEqual((self.app.open, self.app.reading), (("build", "w2"), True))
+                self.click("Esc back", cols)
+                self.assertFalse(self.app.reading)
+                self.click("Merge it?", cols)  # what it asks belongs to the item
+                self.assertEqual((self.app.open, self.app.reading), (("build", "w1"), True))
+                self.app.took(("build", "w1"), LIST, CARD, "")
+                right = 65 if cols == 160 else 0
+                for text in ("https://x.y/1", "[ Merge ]", "now", "w1: plan", "b browser"):
+                    self.click(text, cols, start=right * (text != "b browser"))
+                self.assertEqual(self.did, [("url", "https://x.y/1"), ("page", "/desks?link=build.w1"), ("page", "/desks?link=build.w1"),
+                                            ("session", "abc", "work"), ("page", "/desks?link=build.w1")])
+                self.click("Back to the list" if cols == 80 else "Desks", cols)
+                self.assertFalse(self.app.reading)
+                self.assertIn("w3 Later", "\n".join(self.click("Parked", cols)))
+                self.assertNotIn("w3 Later", "\n".join(self.click("Parked", cols)))
+
+    def test_empty_space_on_a_side_moves_the_keys_there(self):
+        self.draw(160, 50)
+        for x, reading in ((100, True), (5, False)):
+            self.app.mouse(0, x, 40, True)
+            self.app.mouse(0, x, 40, False)
+            self.assertEqual((self.app.reading, self.did), (reading, []))
+
+    def test_only_a_left_press_and_release_on_the_same_thing_is_a_click(self):
+        x, y = self.at("w1 A title")
+        for events in ([(0, x, y, True), (0, x + 5, y, False)], [(0, x, y, False)], [(2, x, y, True), (2, x, y, False)],
+                       [(0, x, 0, True), (0, x, 0, False)], [(0, 500, 500, True), (0, 500, 500, False)]):
+            for e in events:
+                self.app.mouse(*e)
+            self.assertFalse(self.app.reading, events)
+        self.app.mouse(0, x, y, True)
+        self.app.took(None, {**LIST, "sections": [{"title": "Build desk", "rows": [card("w0"), *LIST["sections"][0]["rows"]]}]}, None, "")
+        self.draw()
+        self.app.mouse(0, x, y, False)  # w0 stands there now
+        self.assertFalse(self.app.reading)
+
+    def test_the_wheel_scrolls_the_side_under_the_pointer_and_clicks_land_after_it(self):
+        self.draw(160, 10)
+        self.app.took(("build", "w1"), LIST, CARD, "")
+        self.draw(160, 10)
+        self.app.mouse(65, 100, 5, True)
+        self.draw(160, 10)
+        self.assertEqual((self.app.left.top, self.app.right.top, self.app.reading), (0, 3, False))
+        self.app.mouse(65, 100, 5, True)
+        self.click("https://x.y/1", 160, 10)
+        self.assertEqual(self.did, [("url", "https://x.y/1")])
+
+    def test_the_whole_selected_thing_is_filled_and_keeps_an_edge_when_the_keys_leave(self):
+        def marked(how):
+            return [SGR.sub("", x) for x in self.app.draw(160, 50) if x.startswith(how)]
+        self.app.style = look(THEME)
+        fill, edge = f"\x1b[{self.app.style['fill']}m", f"\x1b[{self.app.style['rule']}m▌"
+        self.assertEqual([("A title" in x, "Merge it?" in x) for x in marked(fill)], [(True, False), (False, True)])
+        self.assertEqual(marked(edge), [])
+        self.open()
+        self.assertEqual(marked(fill), [])
+        self.assertEqual([x[:13].rstrip() for x in marked(edge)], ["▌ w1 A title", "▌     Merge i"])
+
+    def test_a_smaller_window_keeps_the_selection_in_view_and_the_wheel_need_not(self):
+        pane, new = Pane(), lines({"sections": [{"rows": [card(f"w{i}") for i in range(20)]}]}, 40)
+        pane.show(new, 40)
+        pane.cur = 30
+        pane.show(new, 10)
+        self.assertEqual(pane.target(), {"desk": "build", "key": "w15"})
+        pane.scroll(-20)
+        pane.show(new, 10)
+        self.assertEqual((pane.top, pane.target()), (2, None))
 
     def test_a_card_scrolls_where_nothing_is_near(self):
         pane = Pane(3)
@@ -147,7 +241,44 @@ class Screen(unittest.TestCase):
         self.assertEqual(pane.target(), {"url": "u"})
 
 
+class Theme(unittest.TestCase):
+    def test_a_theme_colours_the_screen_and_its_ground(self):
+        got = look(THEME)
+        self.assertEqual((got["fill"], got["base"]), ("1;38;2;0;0;0;48;2;245;158;11", "38;2;229;229;229;48;2;31;31;31"))
+        self.assertIn(";38;2;255;255;255;", look({**THEME, "accent": "#000080"})["fill"])
+        self.assertEqual(look(THEME, True)["fill"], "1;38;5;16;48;5;214")
+        self.assertEqual(painted(["a\x1b[1mb\x1b[0mc"], got), [f"\x1b[0;{got['base']}ma\x1b[1mb\x1b[0;{got['base']}mc"])
+        self.assertEqual(painted(["a"], PLAIN), ["\x1b[0ma"])
+        self.assertEqual([nearest(c) for c in ((0, 0, 0), (255, 255, 255), (31, 31, 31))], [16, 231, 234])
+
+    def test_the_selected_words_can_be_read_on_any_accent(self):
+        for c in ((r, g, b) for r in range(0, 256, 51) for g in range(0, 256, 51) for b in range(0, 256, 51)):
+            self.assertGreater(max(contrast(c, (0, 0, 0)), contrast(c, (255, 255, 255))), 4.5)
+
+    def test_without_a_whole_theme_the_terminal_s_own_colours_stay(self):
+        for theme in ({}, {**THEME, "accent": "\x1b[2J"}, {**THEME, "text": 3}, {k: v for k, v in THEME.items() if k != "error"}):
+            self.assertIs(look(theme), PLAIN)
+
+
 class Aoe(unittest.TestCase):
+    def test_the_theme_is_read_and_nothing_is_added_to_the_maintainer_s(self):
+        asked = []
+
+        def run(*argv):
+            asked.append(argv[1:])
+            if argv[2] == "explain":
+                return {"theme.name": 'theme.name = "light"\n  source: user', "theme.color_mode": 'theme.color_mode = "palette"'}[argv[3]]
+            Path(argv[5]).write_text('accent = "#c96442"\n')
+        with mock.patch.object(aoe, "run", run):
+            self.assertEqual(aoe.theme(), ({"accent": "#c96442"}, True))
+        self.assertEqual(asked[1][:4], ("theme", "export", "light", "-o"))
+        self.assertFalse(Path(asked[1][4]).exists())
+        for out in ("", 'theme.name = ""'):  # no file comes of it
+            self.ran(out=out)
+            self.assertEqual(aoe.theme(), ({}, False))
+        self.ran(2, err="unknown command")
+        self.assertEqual(aoe.theme(), ({}, False))
+
     def ran(self, code=0, out="", err=""):
         p = mock.patch.object(aoe.subprocess, "run", return_value=subprocess.CompletedProcess([], code, out, err))
         self.addCleanup(p.stop)
@@ -242,7 +373,7 @@ class Started(unittest.TestCase):
                 try:
                     out = self.until(fd, b"w1 A title")
                     os.killpg(pid, signal.SIGTERM)
-                    self.until(fd, b"\x1b[?1049l")  # the terminal is given back
+                    self.assertIn(b"\x1b[?1000l", self.until(fd, b"\x1b[?1049l"))  # the terminal is given back, and its mouse
                 finally:
                     with contextlib.suppress(ProcessLookupError):
                         os.killpg(pid, signal.SIGKILL)

@@ -466,6 +466,10 @@ shape). The call changes nothing, and not which card is open on the page.
 
 - **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own
   `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.
+- **Clicks are keys.** It turns the terminal's mouse reports on, which aoe then passes on from its preview and the dashboard, and off
+  again when it ends. A click counts when the button comes up on the thing it went down on.
+- **Its colours are aoe's**: `aoe settings explain theme.name` and `aoe theme export`, on the theme's own background, so that they can be read on any
+  terminal. Without them the terminal's own colours stay.
 - **The first line is the count** (`slots.need_text`). The manifest's `waiting` rule reads it from the screen, so the two change together.
 - **No text controls the terminal.** `desk_terminal/text.py` drops escape sequences, controls and characters that turn the direction
   from all it draws. Only `http` and `https` addresses open, and each is a row of its own that shows it.

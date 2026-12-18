@@ -1,34 +1,83 @@
 """The screen as text: a view's lines at a width, a pane that scrolls over them, and the frame around one or two panes."""
 import json
+import re
 
 from .text import cells, clean, fit, pad, wrap
 
 SPLIT = 100  # columns from which the list and the card stand side by side
-STYLE = {"title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33", "link": "36"}
+# without aoe's theme: the terminal's own colours. fill: the selected thing; rule: the line over the side the keys go to
+PLAIN = {"base": "", "fill": "1;7", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
+         "link": "4;36", "note": "36", "trouble": "31", "calm": "32"}
 REACH = 3  # lines a step in a card may skip to the next thing to open, before it scrolls instead
 
 
-def lines(view, width, folds=frozenset(), compact=False):
-    """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected. compact: a line a row, cut to fit.
-    folds: the folded sections that are open."""
-    out, seen, width = [], {}, width - 2
+def look(theme, few=False):
+    """The styles in the colours of aoe's theme; few: as the nearest of the terminal's 256. On the theme's own background, so that
+    its text can be read on any terminal."""
+    need = ("background", "text", "accent", "title", "terminal_active", "branch", "waiting", "dimmed", "error", "running")
+    c = {k: tuple(int(theme[k][i:i + 2], 16) for i in (1, 3, 5)) for k in need if re.fullmatch("#[0-9a-fA-F]{6}", str(theme.get(k)))}
+    if len(c) < len(need):
+        return PLAIN
+    c["ink"] = max((0, 0, 0), (255, 255, 255), key=lambda x: contrast(x, c["accent"]))
 
-    def add(text, style, do=None, indent=0):
+    def code(name, at=38):
+        return f"{at};5;{nearest(c[name])}" if few else f"{at};2;" + ";".join(map(str, c[name]))
+    return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "rule": "1;" + code("accent"),
+            "off": code("dimmed"), "name": "1;" + code("title"), "title": "1", "head": "1;" + code("terminal_active"), "dim": code("dimmed"),
+            "code": code("branch"), "warn": code("waiting"), "link": "4;" + code("branch"), "note": code("branch"), "trouble": code("error"),
+            "calm": code("running")}
+
+
+def contrast(a, b):
+    def light(c):
+        return sum(w * (x / 3294.6 if x <= 10 else ((x / 255 + .055) / 1.055) ** 2.4) for w, x in zip((.2126, .7152, .0722), c)) + .05
+    return max(light(a), light(b)) / min(light(a), light(b))
+
+
+def nearest(c):
+    """The colour's place among the 256: in the cube of six steps, or on the greys."""
+    steps = (0, 95, 135, 175, 215, 255)
+    cube = [min(range(6), key=lambda i: abs(steps[i] - x)) for x in c]
+    grey = min(range(24), key=lambda i: abs(8 + 10 * i - sum(c) / 3))
+
+    def far(got):
+        return sum((x - y) ** 2 for x, y in zip(got, c))
+    return 232 + grey if far([8 + 10 * grey] * 3) < far([steps[i] for i in cube]) else 16 + 36 * cube[0] + 6 * cube[1] + cube[2]
+
+
+def ink(style, s):
+    return f"\x1b[{style}m{s}\x1b[0m" if style else s
+
+
+def painted(rows, style):
+    """The rows on the theme's background, to the end of each."""
+    base = f"\x1b[0;{style['base']}m" if style["base"] else "\x1b[0m"
+    return [base + x.replace("\x1b[0m", base) for x in rows]
+
+
+def lines(view, width, folds=frozenset(), compact=False):
+    """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected, and every line of that thing has its `id`.
+    compact: a line a row, cut to fit. folds: the folded sections that are open."""
+    out, seen, width, owner = [], {}, width - 2, None
+
+    def add(text, style, do=None, indent=0, more=False):
+        nonlocal owner
         name = do and json.dumps(do, sort_keys=True)
         if do:
             seen[name] = seen.get(name, 0) + 1
             name = f"{name}.{seen[name]}"
+        owner = name if do else owner if more else None
         indent = min(indent, width // 4)
         room = width - indent
         for i, x in enumerate([fit(text, room)] if compact else wrap(text, room)):
-            out.append({"text": " " * indent + x, "style": style, **({"do": do, "id": name} if do and i == 0 else {})})
+            out.append({"text": " " * indent + x, "style": style, **({"id": owner} if owner else {}), **({"do": do} if do and i == 0 else {})})
     for s in view.get("sections") or []:
         title, note, rows = clean(s.get("title")), clean(s.get("note")), s.get("rows") or []
         if out:
             out.append({"text": "", "style": None})
         fold = {"fold": title} if s.get("fold") else None
         if title:
-            title = f"{'-' if title in folds else '+'} {title}" if fold else title
+            title = f"{'▾' if title in folds else '▸'} {title}" if fold else title
             gap = width - cells(title) - cells(note)
             if note and (gap > 0 or compact):
                 title = f"{pad(title, width - cells(note) - 1)} {note}"
@@ -40,9 +89,10 @@ def lines(view, width, folds=frozenset(), compact=False):
         for r in rows:
             do, text = r.get("open"), clean(r.get("text"))
             live = "● " if r.get("live") else ""
-            add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do, int(r.get("indent") or 0))
+            add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do,
+                int(r.get("indent") or 0), bool(r.get("more")))
             if r.get("sub"):
-                add(clean(r["sub"]), "warn", indent=4)
+                add(clean(r["sub"]), "warn", indent=4, more=True)
     return out
 
 
@@ -55,6 +105,7 @@ class Pane:
     def show(self, new, height):
         """New lines: the selection stays on the same thing, or where it was."""
         old = self.lines[self.cur].get("id") if self.cur is not None and self.cur < len(self.lines) else None
+        shown = self.target()
         self.lines, self.height = new, max(1, height)
         at = next((i for i, x in enumerate(new) if old and x.get("id") == old), None)
         if at is None and (self.cur is not None or self.reach is None):
@@ -62,7 +113,7 @@ class Pane:
             at = min(can, key=lambda i: abs(i - (self.cur or 0))) if can else None
         moved, self.cur = at != self.cur, at
         self.scroll(0)
-        if moved:
+        if moved or shown and not self.target():  # a smaller window must not hide it; the wheel may
             self.reveal()
 
     def scroll(self, by):
@@ -89,26 +140,53 @@ class Pane:
         visible = self.cur is not None and self.top <= self.cur < self.top + self.height
         return self.lines[self.cur].get("do") if visible else None
 
-    def drawn(self, width, active=True):
-        """The window's rows, each `width` cells wide, with their styles."""
-        out = []
+    def drawn(self, width, style, active=True):
+        """The window's rows, each `width` cells wide, with their styles: the selected thing filled while the keys come here, with an edge while not."""
+        out, name = [], self.lines[self.cur].get("id") if self.cur is not None and self.cur < len(self.lines) else None
         for i in range(self.top, self.top + self.height):
             x = self.lines[i] if i < len(self.lines) else {"text": "", "style": None}
-            on = i == self.cur and x.get("do")
-            codes = [c for c in (STYLE.get(x["style"]), "7" if on and active else None) if c]
-            s = pad(("▸ " if on else "  ") + x["text"], width)
-            out.append(f"\x1b[{';'.join(codes)}m{s}\x1b[0m" if codes else s)
+            on = name and x.get("id") == name
+            if on and active:
+                out.append(ink(style["fill"], pad(("▸ " if i == self.cur else "  ") + x["text"], width)))
+                continue
+            code, text = style.get(x["style"]), fit(x["text"], width - 2)
+            if on and i == self.cur:
+                code = f"{code};1" if code else "1"
+            words = text.lstrip()
+            out.append((ink(style["rule"], "▌") + " " if on else "  ") + text[:len(text) - len(words)] + ink(code if words else "", words)
+                       + " " * (width - 2 - cells(text)))
         return out
 
     def more(self):
         return self.top + self.height < len(self.lines)
 
 
-def frame(cols, rows, head, trouble, note, keys, build):
-    """The whole screen: the count, what is wrong, build(height)'s rows, a note and the keys."""
-    top = [f"\x1b[{'1;33' if head[:1].isdigit() else '32'}m{fit(head, cols)}\x1b[0m"]
-    top += [f"\x1b[31m{x}\x1b[0m" for x in (wrap(trouble, cols)[:3] if trouble else [])]
-    foot = [f"\x1b[36m{x}\x1b[0m" for x in (wrap(note, cols)[:5] if note else [])] + [f"\x1b[2m{fit(keys, cols)}\x1b[0m"]
-    body = build(max(1, rows - len(top) - len(foot)))
-    out = [*top, *body, *foot]
-    return out if len(out) <= rows else [*out[:max(0, rows - 1)], out[-1]][:rows]
+def titled(name, width, style, active):
+    """A side's name on a line, which stands out while the keys go there."""
+    bar, line, word = ("━", style["rule"], style["name"]) if active else ("─", style["off"], style["off"])
+    name = fit(name, max(0, width - 4))
+    return f"{ink(line, bar)} {ink(word, name)} {ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
+
+
+def keybar(hints, cols, style):
+    """The keys that fit, and where each stands: (row, {(from, to): what a click on it presses})."""
+    out, at, spots = [], 0, {}
+    for key, word, press in hints:
+        n = cells(f"{key} {word}")
+        if at + n > cols:
+            break
+        out.append(f"{ink(style['name'], key)} {ink(style['dim'], word)}")
+        if press:
+            spots[at, at + n] = press
+        at += n + 2
+    return "  ".join(out), spots
+
+
+def frame(cols, rows, head, trouble, note, style, build, keys):
+    """The whole screen: the count, what is wrong, build(height)'s rows, a note and keys()'s row; and where the second begins."""
+    top = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
+    top += [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:3] if trouble else [])]
+    # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
+    foot = [ink(style["note"], x) for x in ([*wrap(note, cols)[:5], ""] if note else [])]
+    out = [*top, *build(max(1, rows - len(top) - len(foot) - 1)), *foot, keys()]
+    return out if len(out) <= rows else [*out[:max(0, rows - 1)], out[-1]][:rows], len(top)
