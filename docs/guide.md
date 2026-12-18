@@ -216,7 +216,8 @@ The row *Desks* reads Waiting while something needs you. It shows the same list 
 on the page. `↑↓` select, `Enter` opens what is selected (a card, a folded group, a link, a session), `Esc` goes back, `n` goes to the next card that
 waits and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on, the card stands beside the list.
 A click does what `Enter` does on what is under it, also on the keys in the last line, and the wheel scrolls the side under the pointer.
-An answer in a card opens the card on the page, where you pick it.
+An answer in a card opens the card on the page, where you pick it. With no browser to open, such as over SSH, the last lines show the
+address: click it there.
 
 - In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
 - To select text, hold `Shift` while you drag. On a phone a tap is a click, and *Type in terminal* opens the keyboard.
@@ -279,7 +280,8 @@ shape every desk's orchestrator session; blank keeps the default.
 | `orchestrator_mode` (advanced) | `auto`, Claude Code's mode that judges each action. |
 | `orchestrator_dir` | Each desk's own folder under `plugin-data`, so Claude asks to trust it once. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository a desk works in. Every desk's orchestrator starts there. |
 
-A saved change starts a new orchestrator session when it is next Idle.
+A saved change that a session is started with replaces the orchestrator's session when it is next Idle. Choosing a default
+yourself, such as `claude` where nothing was set, changes nothing.
 
 ## The desk instructions
 

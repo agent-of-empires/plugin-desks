@@ -184,11 +184,23 @@ def keybar(hints, cols, style):
     return "  ".join(out), spots
 
 
+def linked(note, cols):
+    """A note's rows, with each piece of the address at its end a link to the whole: a terminal can't put a wrapped one together."""
+    out, m = wrap(note, cols), re.search(r"https?://[!-~]+$", note)
+    left = len(m[0]) if m else 0
+    for i in range(len(out) - 1, -1, -1):
+        n = min(left, len(out[i]))
+        left -= n
+        if n:
+            out[i] = f"{out[i][:-n]}\x1b]8;;{m[0]}\x1b\\{out[i][-n:]}\x1b]8;;\x1b\\"
+    return out
+
+
 def frame(cols, rows, head, trouble, note, style, build, keys):
     """The whole screen: the count, what is wrong, build(height)'s rows, a note and keys()'s row; and where the second begins."""
     top = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
     top += [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:3] if trouble else [])]
     # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
-    foot = [ink(style["note"], x) for x in ([*wrap(note, cols)[:5], ""] if note else [])]
+    foot = [ink(style["note"], x) for x in ([*linked(note, cols)[:5], ""] if note else [])]
     out = [*top, *build(max(1, rows - len(top) - len(foot) - 1)), *foot, keys()]
     return out if len(out) <= rows else [*out[:max(0, rows - 1)], out[-1]][:rows], len(top)

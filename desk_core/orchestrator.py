@@ -395,6 +395,11 @@ class Orchestrator:
         s = self.session_settings()
         return add_argv(self.cfg, s, s.get("dir") or self.home, self.session_name(), self.desk.group)
 
+    def runs(self, s):
+        """What a session with these settings is started with: a default left blank equals the same one chosen."""
+        s = s or {}
+        return add_argv(self.cfg, s, s.get("dir") or self.home, "", "")
+
     def session_name(self):
         # aoe refuses a title an earlier session still holds, even one in its trash
         t = self.title()
@@ -406,7 +411,7 @@ class Orchestrator:
         if self.paused() or self.st.get("blocked") or self.creating:
             return
         if self.st["session"]:
-            if self.st.get("settings") != self.session_settings() and self.host_status in ("Idle", "Stopped"):
+            if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
                             "The maintainer changed the orchestrator's session settings")
             else:

@@ -181,6 +181,8 @@ class App:
                 self.note = self.act["session"](do["session"], do.get("profile"))
             else:
                 self.note = next((self.act[k](do[k]) for k in ("url", "page") if k in do), "")
+                if do.get("answer"):
+                    self.note = f"Answers are given on the Desks page, not here. {self.note}"
         except aoe.Failed as e:
             self.note = f"That did not work: {e}"
 
