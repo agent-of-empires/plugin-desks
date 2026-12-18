@@ -177,13 +177,16 @@ class Questions(Case):
         self.assertIn("not set up", self.ask_desk("?"))
         self.assertEqual((dict(self.w.store.items), self.w.store.data["orch"]["events"]), ({}, []))
         del self.w.setting_up
-        self.assertEqual(self.ask_desk("?"), "", "the refusal before it is gone")
+        self.assertEqual(self.ask_desk("?", key=""), "", "the refusal before it is gone; an empty key asks the desk")
+        self.assertEqual(len(self.w.store.items), 1)
 
-    def test_a_card_leaves_a_question_about_a_card_to_the_feed(self):
+    def test_a_card_leaves_a_question_about_an_item_or_its_card_to_the_feed(self):
         key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
-        self.assertEqual(self.ask(key, card=1, text="Why?"), "")
-        self.run_("card.put", key=key, body="c", buttons=["Go"])
-        self.assertNotIn("answered", self.item(key)["feed"][0])
+        bare = self.run_("item.put", title="u", **CONTEXT)["key"]  # no card yet: the question names none
+        for k, n in ((key, 1), (bare, None)):
+            self.assertEqual(self.ask(k, **({"card": n} if n else {}), text="Why?"), "")
+            self.run_("card.put", key=k, body="c", buttons=["Go"])
+            self.assertNotIn("answered", self.item(k)["feed"][0], k)
 
     def test_what_is_refused(self):
         key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]

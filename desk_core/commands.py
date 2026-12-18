@@ -428,7 +428,7 @@ def put_card(w, p):
     c["at"] = w.iso_now()
     item.update({"card": c, "state": "open", "result": None, "updatedAt": w.stamp()})
     for x in item.get("feed") or []:  # a question asked of the desk is answered by its item's card
-        if x.get("ask") and not x.get("card"):
+        if x.get("ask") and x.get("of") == "desk":
             x.setdefault("answered", c["n"])
     w.store.items[item["key"]] = item
     w.keep_media(item, looked)

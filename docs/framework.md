@@ -268,14 +268,14 @@ the reply has `answered` (the question). The page asks about the open card, else
 With no `key` the question is asked of the desk (`ask {text}`, refused while the desk is not set up): the worker makes an item
 for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
-`card.put`, whose number goes on the feed line as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
+`card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, card?, ask?, re?, answered?}`, newest last, the last 30 kept.
+text, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
