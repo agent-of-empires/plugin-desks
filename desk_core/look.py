@@ -55,4 +55,4 @@ def due(w):
 def line(r):
     title = " ".join(str(r.get("title") or "").split())
     return {"num": r.get("number"), "what": "pr" if r.get("pull_request") else "issue", "state": r.get("state"),
-            "title": title[:100], "by": (r.get("user") or {}).get("login") or ""}
+            "untrusted": {"title": title[:100], "by": (r.get("user") or {}).get("login") or ""}}

@@ -190,6 +190,12 @@ class Settings(unittest.TestCase):
         self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
                                     "--tool", "claude", "--extra-args", "--permission-mode plan --model opus", "-l"])
 
+    def test_a_mode_that_skips_permission_checks_starts_in_auto(self):
+        from desk_core.orchestrator import add_argv
+        for mode, want in (("plan", "plan"), ("bypassPermissions", "auto")):
+            argv = add_argv(self.w.cfg, {"mode": mode}, "/h", "T", "G")
+            self.assertEqual(argv[argv.index("--extra-args") + 1], f"--permission-mode {want}")
+
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):
         self.w.read_settings()
         self.w.orch.refresh()

@@ -331,19 +331,27 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   await expect.poll(refreshes, { timeout: TURN_MS }).toBe(before + 1);
 });
 
-test("instructions: the orchestrator's command saves them, and the page shows them after a reload", async ({ page }) => {
+test("instructions: the orchestrator's command proposes them, the page approves, and shows them after a reload", async ({ page }) => {
   const line = `E2E line ${Date.now()}`;
-  const text = `${review().instructions}\n- ${line}\n`;
+  const was = review().instructions;
+  const text = `${was}\n- ${line}\n`;
   const before = writes().length;
-  expect(deskCall("review.instructions.put", { text, why: "e2e" }).ok).toBe(true);
-  await expect.poll(() => review().instructions).toBe(text);
+  const put = deskCall("review.instructions.put", { text, why: "e2e" });
+  expect(put.ok && put.proposed).toBeTruthy();
+  expect(review().instructions).toBe(was);
   const { frame } = await openDesk(page, "instructions", "review");
   const doc = frame.getByRole("article", { name: "Desk instructions" });
+  const prop = frame.getByRole("region", { name: "Proposed change" });
+  await expect(prop).toContainText(line);
+  await shot(page, "review-instructions-proposed");
+  await prop.getByRole("button", { name: "Approve" }).click();
+  await expect.poll(() => review().instructions).toBe(text);
+  await expect(prop).toHaveCount(0);
   await expect(doc).toContainText(line);
   // its History shows the change, with no notice of it; the text before it can be read
   await frame.getByRole("button", { name: "History" }).click();
   const hist = frame.getByRole("complementary", { name: "History" });
-  await hist.getByRole("button", { name: /e2e/ }).first().click();
+  await hist.getByRole("button", { name: /Approved: e2e/ }).first().click();
   await expect(hist.getByLabel("Change")).toContainText(line);
   await hist.getByRole("button", { name: "Show the text before" }).click();
   await expect(doc).toContainText("Not in use.");

@@ -42,6 +42,7 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
+        "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
         "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
         "notify": False,  # whether the maintainer wants a notification for each new card
         "listFolds": {},
@@ -50,12 +51,16 @@ def empty():
 
 
 def write_json(path, data):
-    """A JSON file, whole or not at all: a temporary file beside it, then a rename."""
+    write_text(path, json.dumps(data, indent=1, sort_keys=True))
+
+
+def write_text(path, text):
+    """A file only its owner reads, whole or not at all: a temporary file beside it, then a rename."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".desk.", suffix=".json", dir=path.parent)
+    fd, tmp = tempfile.mkstemp(prefix=".desk.", suffix=path.suffix, dir=path.parent)
     try:
         with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o600)

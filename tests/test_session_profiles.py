@@ -1,5 +1,7 @@
 """Sessions the orchestrator started its own way: in any aoe profile, with any harness, and
 several on one item. The desk reads each through its recorded profile and aoe's status."""
+from pathlib import Path
+
 import desk_core.worker as W
 from desk_core.errors import CommandError
 from tests.base import Case, answers, ask
@@ -7,6 +9,23 @@ from tests.base import Case, answers, ask
 
 QS = [ask("Keep", "Keep it?", "Yes", "No")]
 PLAN_Q = ask("Plan", "Approve the plan?", "Approve plan", "Send back", rec="Approve plan")
+
+
+class Starts(Case):
+    def test_a_suggested_start_never_skips_permissions_and_claude_runs_in_auto(self):
+        key = self.work_item()
+        for tool, auto in ((None, True), ("claude", True), ("codex", False)):
+            plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing", **({"tool": tool} if tool else {}))
+            line = plan["plan"]["suggestion"]["aoe add"]
+            self.assertNotIn("-y", line.split())
+            self.assertEqual("--extra-args '--permission-mode auto'" in line, auto, line)
+
+    def test_a_brief_is_its_owners_only_and_goes_when_its_item_ends(self):
+        plan, _ = self.started()
+        path = Path(plan["plan"]["brief"])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.run_("item.end", key="w1", **{"as": "done", "why": "Merged."})
+        self.assertFalse(path.exists())
 
 
 class OtherProfile(Case):

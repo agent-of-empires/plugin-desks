@@ -11,7 +11,7 @@ How the Build desk works: it takes an idea or an issue to a merged pull request,
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
 2. Which issues should it pick up without being asked (a label, issues assigned to them, none: only what they ask for)?
-3. How do they want work sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`, whatever aoe offers), its permission flags and the model, and whether a second session on another harness should review a change. For agent-of-empires offer: profile aoe, sandboxed, yolo, Opus 5.5 to build.
+3. How do they want work sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`, whatever aoe offers), its permission flags and the model, and whether a second session on another harness should review a change. Offer: sandboxed, in the harness's auto mode (Claude: `--extra-args '--permission-mode auto'`), never a mode that skips permission prompts.
 4. Which harnesses do they have credits on, and how should work spread across them? You may check each harness's remaining usage with its CLI before choosing.
 5. How many work sessions at a time? It is a setting, 3 unless they change it: "Build desk: sessions at a time" in the plugin's settings in aoe. Only they can change it. A sandboxed session is a container that holds several GB until it is purged.
 6. What are this machine's limits: memory, free disk (and the container disk, if sessions are sandboxed), and does CI run on it too? How many heavy builds (a full compile or test suite) may run at once, and who watches the machine's health?

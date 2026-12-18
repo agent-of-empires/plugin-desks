@@ -107,6 +107,22 @@ class View(Desks):
         self.put("item.end", key=self.key, **{"as": "dropped", "why": "Not needed."})
         self.assertIn("Dropped", texts(self.view(desk="build", key=self.key)["sections"])[1])
 
+    def test_a_proposed_change_to_the_instructions_shows_with_its_diff_and_where_to_approve_it(self):
+        self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
+        row = {"text": view.PROPOSED, "style": "warn", "open": {"desk": "build", "key": "instructions"}}
+        self.assertIn(row, self.view()["sections"][0]["rows"])
+        before = copy.deepcopy(self.w.store.data)
+        out = self.view(desk="build", key="instructions")
+        self.assertEqual(out["page"], "/plugins/dev.njbrake.desks/desks?link=build.instructions")
+        self.assertEqual(texts(out["sections"])[0], view.PROPOSED)
+        self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][1]["rows"])
+        self.assertTrue(texts(out["sections"])[2].startswith("No force pushes. A desk command sent it"))
+        self.assertIn({"text": "Approve or discard it on the Desks page", "open": {"page": out["page"]}}, out["sections"][-1]["rows"])
+        self.assertEqual(self.w.store.data, before)
+        self.w.store.data["proposed"] = None
+        self.assertNotIn(row, self.view()["sections"][0]["rows"])
+        self.assertEqual(texts(self.view(desk="build", key="instructions")["sections"])[0], "No change to the desk instructions waits.")
+
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}
         for x, want in (({"ci": "failure"}, True), ({"conflict": True}, True), ({"changes": 1}, True), ({"changes": 0, "ci": "success"}, False),

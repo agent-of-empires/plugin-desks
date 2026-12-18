@@ -7,7 +7,7 @@ from .text import cells, clean, fit, pad, wrap
 SPLIT = 100  # columns from which the list and the card stand side by side
 # without aoe's theme: the terminal's own colours. fill: the selected thing; rule: the line over the side the keys go to
 PLAIN = {"base": "", "fill": "1;7", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
-         "link": "4;36", "note": "36", "trouble": "31", "calm": "32"}
+         "link": "4;36", "note": "36", "trouble": "31", "calm": "32", "add": "32", "del": "31"}
 REACH = 3  # lines a step in a card may skip to the next thing to open, before it scrolls instead
 
 
@@ -25,7 +25,7 @@ def look(theme, few=False):
     return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "rule": "1;" + code("accent"),
             "off": code("dimmed"), "name": "1;" + code("title"), "title": "1", "head": "1;" + code("terminal_active"), "dim": code("dimmed"),
             "code": code("branch"), "warn": code("waiting"), "link": "4;" + code("branch"), "note": code("branch"), "trouble": code("error"),
-            "calm": code("running")}
+            "calm": code("running"), "add": code("running"), "del": code("error")}
 
 
 def contrast(a, b):

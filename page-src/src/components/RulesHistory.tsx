@@ -8,6 +8,7 @@ import type { Desk } from "../useDesk";
 import { Button, Chip, Note } from "./ui";
 
 const WHAT: Record<string, string> = {
+  approved: "Approved",
   edit: "Edited by hand",
   reset: "Reset to defaults",
 };
@@ -83,7 +84,7 @@ function Version({ d, v, current, open }: { d: Desk; v: RulesVersion; current: b
   );
 }
 
-function Diff({ text }: { text: string }) {
+export function Diff({ text }: { text: string }) {
   if (!text.trim()) return <Note>No change to the text.</Note>;
   return (
     <pre aria-label="Change" className="m-0 max-h-72 overflow-auto rounded-md border border-surface-700 bg-surface-950 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">

@@ -302,7 +302,7 @@ advanced = true
 [[settings]]
 key = "orchestrator_mode"
 label = "Orchestrator session: mode"
-description = "Claude's permission mode. Blank: auto, which judges each action. If the orchestrator stops on a prompt, the desk shows that it waits; open its session to answer."
+description = "Claude's permission mode. Blank: auto, which judges each action; bypassPermissions also runs as auto. If the orchestrator stops on a prompt, the desk shows that it waits; open its session to answer."
 type = "dynamic_select"
 option_source = "acp.modes"
 depends_on = ["orchestrator_agent"]

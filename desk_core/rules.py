@@ -9,9 +9,14 @@ DIFF_MAX = 8 * 1024  # a diff's bytes in the page payload and in an event turn
 
 
 def diff(old, new):
-    """A unified diff of the two texts, line by line, without the file header."""
-    lines = difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=1)
-    return "\n".join(l for l in lines if not l.startswith(("---", "+++")))
+    """A unified diff of the two texts, line by line, without its two header lines: a line that reads "++ x" is
+    added as "+++ x", and must show."""
+    return "\n".join(list(difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=1))[2:])
+
+
+def whole(d):
+    """Whether the diff shows uncut. A proposed change is approved only on a diff shown whole."""
+    return len(d.encode()) <= DIFF_MAX
 
 
 def clip_diff(d):
