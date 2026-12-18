@@ -183,6 +183,8 @@ export interface Item {
    *  In progress */
   parked?: boolean;
   note?: string;
+  /** the line its session wrote last on why it stopped (a NEED-, PLAN-, DONE- or QUESTION line), until it works again */
+  asks?: { text: string; session: string; at?: string };
   result?: string;
   updatedAt?: string;
   session?: string;

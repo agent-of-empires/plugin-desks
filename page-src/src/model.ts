@@ -51,6 +51,9 @@ const manageOf = (body: unknown): ManageBody | null => ((body as ManageBody | nu
 export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
+/** An item's note in a list: what its session said it stopped for, else the desk's note (asks_note in state.py). */
+export const noteOf = (it: Item) => (it.asks ? `Asks: ${it.asks.text}` : it.note || "");
+
 export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
   return isNaN(d.getTime()) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

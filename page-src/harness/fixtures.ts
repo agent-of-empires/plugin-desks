@@ -389,7 +389,7 @@ for (const it of Object.values(FULL)) {
 export const ORDER = ["w1", "w2", "w3", "w6", "w7", "w4", "w5", "w8", "w9", "w10", "w11", "w12"];
 /** The desk with an HTML body and its context (w17) and a hostile one (w18). */
 export const HTML_ORDER = ["w17", "w18", ...ORDER];
-const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "group", "parked", "note", "result", "updatedAt", "session",
+const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "group", "parked", "note", "asks", "result", "updatedAt", "session",
   "closedAt", "sessionGone", "lastFeed"] as const;
 
 /** An item's summary. */

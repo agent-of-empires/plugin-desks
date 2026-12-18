@@ -2,9 +2,9 @@
 card whole. Read only: it changes no state, and not which card is open on the page. Every word, group and order is
 decided here; the program draws what it gets and knows no desk.
 
-{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, more?, live?, open?}]}]}. `head` is the
+{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, aside?, more?, live?, open?}]}]}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those. `style` is title, head, dim, code, warn, add, del or answer
+on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add, del or answer
 (one to pick, on the page). `more`: the row goes with the one above. `open` is what Enter does: {desk, key} a card, or with the
 key "instructions" a change to the desk's instructions that waits; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session. `fold`: the rows start hidden. A waiting change is approved only on the page: a key here is a key any
@@ -12,6 +12,7 @@ agent can type through tmux."""
 from datetime import datetime
 
 from . import rules, slots, state
+from .state import asks_note
 from .card import part, picked
 from .plain import raw, web
 from .plain import rows as text_rows
@@ -74,7 +75,7 @@ def listed(host):
             which = f"{w.desk.title.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
             for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-                line = {"text": named(it), "open": {"desk": did, "key": it["key"]}}
+                line = {"text": named(it), "open": {"desk": did, "key": it["key"]}, **({"aside": asks_note(it)} if it.get("asks") else {})}
                 g = state.group_of(it, w.desk)
                 if g == "need":
                     rows.append({**line, "sub": asks.get((did, it["key"])) or ""})
@@ -134,6 +135,8 @@ def card(w, it, href):
     facts = [w.desk.title, stage, word if word != stage else None, f"Card {c['n']}" if c.get("n") else None, it.get("author")]
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
+    if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
+        top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
     if f.get("watch"):
         top.append(watch_row(f["watch"]))
     top += [{"text": u, "open": {"url": u}} for u in (f.get("url"), f.get("prUrl")) if web(u)]
