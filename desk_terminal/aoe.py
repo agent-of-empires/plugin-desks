@@ -1,11 +1,15 @@
 """What the program asks of aoe, through its command line. Nothing here returns an access token."""
+import errno
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from urllib.parse import urlsplit
 
@@ -18,6 +22,10 @@ class Failed(Exception):
     """A line for the maintainer."""
 
 
+class TooLong(Failed):
+    """More than a command line takes: nothing was started."""
+
+
 def run(*argv):
     try:
         # a look every few seconds must not start the Daemon again that someone stopped
@@ -25,7 +33,9 @@ def run(*argv):
                            env={**os.environ, "AOE_NO_AUTOSTART": "1"})
     except FileNotFoundError:
         raise Failed(f"{argv[0]} was not found") from None
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as e:
+        if getattr(e, "errno", None) == errno.E2BIG:
+            raise TooLong("that is too long") from None
         raise Failed(f"{os.path.basename(argv[0])} did not answer") from None
     if p.returncode:
         lines = [x for x in (p.stderr or p.stdout).splitlines() if x.strip()]
@@ -38,15 +48,46 @@ def aoe(*args):
     return run(os.environ.get("AOE_BIN") or "aoe", *args)
 
 
-def view(desk=None, key=None):
-    out = aoe("plugin", "call", PLUGIN, "desks.view", "--params", json.dumps({"desk": desk, "key": key} if key else {}))
+def called(name, params):
+    out = aoe("plugin", "call", PLUGIN, name, "--params", json.dumps(params, ensure_ascii=False))
     try:
         got = json.loads(out)
     except ValueError:
-        raise Failed("the answer could not be read") from None
-    if not isinstance(got, dict) or not got.get("ok"):
-        raise Failed(clean(got.get("error") if isinstance(got, dict) else "") or "the answer could not be read")
+        got = None
+    if not isinstance(got, dict):
+        raise Failed("the answer could not be read")
     return got
+
+
+def view(desk=None, key=None):
+    got = called("desks.view", {"desk": desk, "key": key} if key else {})
+    if not got.get("ok"):
+        raise Failed(clean(got.get("error")) or "the answer could not be read")
+    return got
+
+
+def signed(params):
+    """The call as the worker takes it (desk_core/seal.py). The key stays here: ps shows a command line to everyone on the machine."""
+    folder = os.environ.get("DESK_DATA_DIR") or os.path.expanduser(f"~/.agent-of-empires/plugin-data/{PLUGIN}")
+    with open(os.path.join(folder, "terminal.key"), encoding="ascii") as f:
+        key = f.read()
+    call = json.dumps({"params": params, "at": time.time(), "once": secrets.token_hex(8)}, ensure_ascii=False)
+    return {"call": call, "sign": hmac.new(key.encode(), call.encode(), "sha256").hexdigest()}
+
+
+def act(params):
+    """What the maintainer sends (Host.act): "" once the worker has it, else why it refused. Failed: nobody knows."""
+    try:
+        params = signed(params)
+    except (OSError, ValueError):
+        return "Nothing sent: the terminal view's key can't be read. Try again in a few seconds."
+    try:
+        got = called("desks.act", params)
+    except TooLong:
+        return "Nothing sent: this is too long for the terminal view. Shorten it, or send it on the page."
+    if got.get("lost"):
+        raise Failed(clean(got.get("error")))
+    return "" if got.get("ok") else clean(got.get("error")) or "The desk refused it."
 
 
 def theme():

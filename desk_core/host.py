@@ -28,8 +28,9 @@ from .phone import Phone
 from .pieces import Pieces, number
 from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
+from .seal import REFUSED, Seal
 from .store import data_dir
-from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, StateLock, Worker, not_signed_in
+from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, TERMINAL, StateLock, Worker, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 OFF_WORDS = {"false", "0", "off", "no"}
@@ -104,6 +105,7 @@ class Host:
         self.gh = gh or Gh()
         self.gh.waiting = self.lock.released
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
+        self.seal = Seal(self.root)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
@@ -524,7 +526,15 @@ class Host:
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
             with self.lock:
+                if not self.unmoved():
+                    self.seal.ready()
                 return view.view(self, params)
+        if name == "desks.act":
+            if self.threaded and not self.started.wait(7):
+                return {"ok": False, "error": "Nothing sent: the desks are still starting."}
+            with self.lock:
+                p = self.seal.opened(params)
+                return {"ok": False, "error": REFUSED} if p is None else self.act(p)
         prefix, _, cmd = name.partition(".")
         if cmd not in CORE or not (prefix == definition.SHARED or prefix in self.by_prefix):
             raise LookupError(name)
@@ -549,6 +559,27 @@ class Host:
             return {"ok": False, "error": off_reason(desk, self.held.get(desk.id))}
         with as_desk(desk.id):
             return w.provider_call(method, params)
+
+    def act(self, params):
+        """What the maintainer sends in the terminal {method, desk, and what the page sends}: the same action as a click
+        on the page, and its refusal as the reply."""
+        p = params if isinstance(params, dict) else {}
+        method, did = p.get("method"), p.get("desk")
+        if not (isinstance(method, str) and isinstance(did, str) and method in view.ACTS):
+            return {"ok": False, "error": "Nothing sent: the desks do not know this. Restart the Desks session."}
+        w = self.workers.get(did)
+        if not w:
+            desk = self.registry.get(did)
+            return {"ok": False, "error": off_reason(desk, self.held.get(did)) if desk else "Nothing sent: that desk is gone."}
+        said = dict(w.msgs)
+        try:
+            with as_desk(did):
+                w.handle(method, {**p, "origin": TERMINAL})
+        except Exception as e:  # it may have been taken before that: no refusal
+            log(f"{method} failed: {type(e).__name__}: {e}")
+            return {"ok": False, "lost": True, "error": f"the desk failed on it ({type(e).__name__})"}
+        why = next((m[0] for k, m in w.msgs.items() if said.get(k) is not m), None)
+        return {"ok": False, "error": why} if why else {"ok": True}
 
     def run(self):
         self.threaded, self.main_thread = True, threading.get_ident()
@@ -742,6 +773,7 @@ class Host:
             log(self.wait_text())
         else:
             self.root.mkdir(parents=True, exist_ok=True)
+            self.seal.ready()
             self.designing("load")
         self.read_roster()
         self.apply()

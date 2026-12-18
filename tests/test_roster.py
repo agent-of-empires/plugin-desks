@@ -37,7 +37,7 @@ class FirstStart(Roster):
     def test_a_new_install_starts_nothing_and_asks_which_desks(self):
         self.host.start()
         self.assertEqual((self.on(), self.spawned, self.ran), ([], [], []))
-        self.assertEqual(list(self.root.iterdir()), [])  # nothing is decided for them
+        self.assertEqual([p.name for p in self.root.iterdir()], ["terminal.key"])  # nothing is decided for them
         page = self.shown()
         self.assertEqual((page["manage"], [s["id"] for s in page["starters"]], page["desks"]["total"]), (True, ["build", "notes"], 0))
         (row,) = self.home_pane()["blocks"]

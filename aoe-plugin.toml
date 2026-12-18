@@ -75,6 +75,12 @@ max_bytes = 3145728
 name = "desks.view"
 timeout_ms = 10000
 
+# what the maintainer sends in the terminal: an answer, an Undo, a question. aoe does not say who makes the call, so
+# the worker takes only one the terminal view signed (desk_core/seal.py; docs/guide.md, "Who can answer")
+[[provider_calls]]
+name = "desks.act"
+timeout_ms = 15000
+
 [[provider_calls]]
 name = "desk.brief"
 timeout_ms = 10000

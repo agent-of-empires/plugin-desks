@@ -38,7 +38,7 @@ LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},
-    {"rows": [{"text": "[ Merge ]", "style": "answer", "open": {"page": "/desks?link=build.w1", "answer": True}}, {"text": "now", "more": True, "style": "dim"}]},
+    {"rows": [{"text": "[ Merge ]", "open": {"page": "/desks?link=build.w1"}}, {"text": "now", "more": True, "style": "dim"}]},
     {"title": "Sessions", "rows": [{"text": "w1: plan", "open": {"session": "abc", "profile": "work"}}]}]}
 
 
@@ -138,12 +138,23 @@ class Screen(unittest.TestCase):
         self.assertEqual(self.app.right.top, 0)
 
     def test_keys_in_one_read_are_told_apart(self):
-        self.assertEqual(keys("\x1b[B\x1bOA\x1b[1;5Zjq\x03\r\x1b"), (["down", "up", "down", "enter", "back"], ""))
-        self.assertEqual(keys("j\x1b[<0;12;3M\x1b[<0;12;3m\x1b[<65;1;1Mk"), (["down", (0, 11, 2, True), (0, 11, 2, False), (65, 0, 0, True), "up"], ""))
-        report = "\x1b[<0;12;3M"
-        for cut in range(2, len(report)):
-            got, rest = keys("j" + report[:cut])
-            self.assertEqual((got, keys(rest + report[cut:])), (["down"], ([(0, 11, 2, True)], "")), cut)
+        self.assertEqual(keys("\x1b[B\x1bOA\x1b[1;5Zjq\x03\r"), (["\x1b[B", "\x1bOA", "\x1b[1;5Z", "j", "q", "\x03", "\r"], ""))
+        self.assertEqual(keys("j\x1b[<0;12;3M\x1b[<0;12;3m\x1b[<65;1;1Mk"), (["j", (0, 11, 2, True), (0, 11, 2, False), (65, 0, 0, True), "k"], ""))
+        for whole, want in (("\x1b[<0;12;3M", (0, 11, 2, True)), ("\x1b[200~a\ry\x1b[Bn\x1b[201~", ("paste", "a\ry\x1b[Bn")), ("\x1b[6~", "\x1b[6~"), ("\x1bOA", "\x1bOA")):
+            for cut in range(1, len(whole)):
+                got, rest = keys("j" + whole[:cut])
+                self.assertEqual((got, keys(rest + whole[cut:])), (["j"], ([want], "")), (whole, cut))
+        for whole, body in (("\x1b[200~a\x1b[200~b\x1b[201~", "a\x1b[200~b"), ("\x1b[200~1\x1b[201~\x1b[200~a\x1b[200~\x1b[201~", "a\x1b[200~")):
+            for cut in range(1, len(whole)):  # what is pasted may hold the start of a paste: no letter of it is a key
+                got, rest = keys(whole[:cut])
+                self.assertEqual((got + keys(rest + whole[cut:])[0])[-1:], [("paste", body)], (whole, cut))
+                self.assertFalse([x for x in got if x[0] != "paste"], (whole, cut))
+
+    def test_an_esc_alone_is_the_key_once_nothing_follows(self):
+        self.assertEqual(keys("j\x1b"), (["j"], "\x1b"))
+        self.assertEqual(keys("\x1b", over=True), (["\x1b"], ""))
+        self.assertEqual(keys("\x1b[200~cut off", over=True), ([("paste", "cut off")], ""))
+        self.assertEqual(keys("\x1b[<0;1", over=True), ([], ""))
 
     def at(self, text, cols=80, rows=24, start=0):
         """The cell where a text stands on the screen."""
@@ -178,15 +189,6 @@ class Screen(unittest.TestCase):
                 self.assertFalse(self.app.reading)
                 self.assertIn("w3 Later", "\n".join(self.click("Parked", cols)))
                 self.assertNotIn("w3 Later", "\n".join(self.click("Parked", cols)))
-
-    def test_enter_and_a_click_on_an_answer_say_where_it_is_given(self):
-        self.draw()
-        self.open()
-        for do in (lambda: self.click("[ Merge ]", rows=50), lambda: self.app.press("enter")):
-            do()
-            self.assertEqual(self.app.note, "Answers are given on the Desks page, not here. page done")
-        self.click("b browser", rows=50)
-        self.assertEqual(self.app.note, "page done")
 
     def test_each_piece_of_a_wrapped_address_links_to_the_whole(self):
         url = "http://127.0.0.1:8080/plugins/agent-of-empires.desks/desks?link=build.w1"

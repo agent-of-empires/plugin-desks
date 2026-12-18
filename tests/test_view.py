@@ -1,13 +1,17 @@
 """desks.view, what the terminal program shows: the list, a card whole, and a card's Markdown as plain rows."""
 import copy
+import json
+import os
 import time
+from unittest import mock
 
-from desk_core import plain, view
+from desk_core import plain, seal, state, store, view
 from desk_core.state import GROUPS, group_of
+from desk_terminal import aoe
 from desk_terminal.screen import lines
 from desks.build import DESK
 from tests.base import CONTEXT, Case, ask
-from tests.helpers import REPO
+from tests.helpers import REPO, by_terminal
 from tests.test_desks import Desks
 
 
@@ -27,7 +31,7 @@ class Groups(Case):
         self.assertEqual(group_of({"state": "active", "stage": "waiting"}), "wait")
 
 
-class View(Desks):
+class Shown(Desks):
     def setUp(self):
         super().setUp()
         self.host.start()
@@ -45,6 +49,8 @@ class View(Desks):
         self.assertTrue(out["ok"], out)
         return out
 
+
+class View(Shown):
     def test_the_list_has_each_desk_its_cards_and_the_groups(self):
         out = self.view()
         self.assertEqual(out["head"], "1 needs you")
@@ -77,11 +83,13 @@ class View(Desks):
         self.assertEqual(texts(s)[:2], ["Two windows", "Build desk · new · Needs you · Card 2"])
         self.assertIn({"text": "https://github.com/acme/widgets/pull/1", "indent": 2, "open": {"url": "https://github.com/acme/widgets/pull/1"}},
                       [r for x in s for r in x["rows"]])
-        self.assertEqual(texts(s, "1. Scope: One file or two?"), ["( ) Two (recommended)", "( ) One", "( ) Other"])
-        self.assertEqual(texts(s, "2. Tests: Which tests?"), ["[ ] Unit", "[ ] e2e", "[ ] Other"])
-        self.assertIn("Answer on the Desks page: b opens it, or shows its address", texts(s))
-        picks = [r for x in s for r in x["rows"] if r.get("style") == "answer"]  # they are picked on the page
-        self.assertEqual((len(picks), [r["open"] for r in picks]), (6, [{"page": out["page"], "answer": True}] * 6))
+        self.assertEqual(texts(s, "1. Scope: One file or two?"), ["Two (recommended)", "One", "Other"])
+        self.assertEqual(texts(s, "2. Tests: Which tests?"), ["Unit", "e2e", "Other"])
+        self.assertEqual([(r["open"]["q"], r["open"].get("label"), r["open"].get("multi")) for x in s for r in x["rows"]
+                          if (r.get("open") or {}).get("act") in ("pick", "other")],
+                         [("q1", "Two", None), ("q1", "One", None), ("q1", None, None), ("q2", "Unit", True), ("q2", "e2e", True), ("q2", None, True)])
+        self.assertEqual(texts(s, "Your answer"), ["Your reply", "[ Send the answer ]"])
+        self.assertEqual(out["form"]["questions"][0], {"id": "q1", "header": "Scope", "labels": ["Two", "One"]})
         self.assertTrue(texts(s, "Updates")[0].endswith("Found the cause."))
         self.assertIn("replaced by the next card", texts(s, "Earlier cards")[0])
 
@@ -96,12 +104,16 @@ class View(Desks):
         self.assertIn("The PR has new commits since this card.", texts(sections))
         self.assertEqual(texts(sections, "Drafts"), [
             "Reply 1 · PR #9 · review thread · a.py:3", f"What it answers: https://github.com/{REPO}/pull/9#discussion_r77",
-            "**Done** <!-- seen -->", "[a](mailto:b)", "Reply 2 · PR #9 · comment on the PR", "No."])
+            "**Done** <!-- seen -->", "[a](mailto:b)", "Edit reply 1", "Skip reply 1", "Reply 2 · PR #9 · comment on the PR", "No.",
+            "Edit reply 2", "Skip reply 2"])
+        self.assertEqual(texts(sections, "Your answer"), ["Your reply", "[ Start ]", "[ Not now ]", "[ Send the reply alone ]"])
         self.assertEqual(texts(sections, "Pictures and video"), ["after.png · After"])
         it.update(state="answered", answer={"n": 1, "at": "2026-12-10T12:00:00Z", "button": "Start", "text": "Keep it small.\n" + "word " * 100 + "END"})
         got = texts(self.view(desk="build", key=self.key)["sections"])
         i = got.index("You answered:")
-        self.assertEqual(got[i + 1:], ["Start", "Your words: Keep it small.", "word " * 100 + "END", "Undo it on the Desks page"])
+        self.assertEqual(got[i + 1:i + 6], ["Start", "Your words: Keep it small.", "word " * 100 + "END", "The orchestrator has not read it yet.", "[ Undo ]"])
+        acts = {(r.get("open") or {}).get("act") for x in self.view(desk="build", key=self.key)["sections"] for r in x["rows"]}
+        self.assertEqual((acts, "form" in self.view(desk="build", key=self.key)), ({None, "undo", "ask"}, False))
         self.assertEqual(self.view()["head"], "Nothing needs you")
         self.w.take_answer(it)
         self.assertIn("word " * 100 + "END", texts(self.view(desk="build", key=self.key)["sections"], "Earlier cards"))
@@ -144,6 +156,189 @@ class View(Desks):
         self.assertEqual([r["text"] for r in view.answer_rows(a)], ["Reply: Yes", "Your words: but only after CI is green"])
 
 
+class Act(Shown):
+    """desks.act: what the maintainer sends in the terminal, checked and stored as what comes from the page."""
+
+    def act(self, method="answer", **p):
+        out = by_terminal(self.host, {"method": method, "desk": "build", **p})
+        return out.get("error") or out
+
+    def test_an_answer_is_kept_with_where_it_came_from_and_undone(self):
+        it = self.w.store.items[self.key]
+        self.assertEqual(self.act(key=self.key, card=1, button="Start", text="Small", origin="dashboard"), {"ok": True})
+        self.assertEqual({k: it["answer"][k] for k in ("button", "text", "from")}, {"button": "Start", "text": "Small", "from": "terminal"})
+        self.assertIn("You answered in the terminal:", texts(self.view(desk="build", key=self.key)["sections"]))
+        self.assertIn("answered this card already", self.act(key=self.key, card=1, button="Start"))
+        self.assertEqual(self.act("undo", key=self.key), {"ok": True})
+        self.assertIsNone(it["answer"])
+        self.assertIn("Too late to undo", self.act("undo", key=self.key))
+        self.assertEqual(self.act(key=self.key, card=1, text="No"), {"ok": True})
+        self.w.take_answer(it)
+        self.assertEqual(it["history"][-1]["answer"]["from"], "terminal")
+        self.assertEqual(state.record(it["history"][-1])["answer"]["from"], "terminal")
+        self.assertIn("You answered in the terminal:", texts(self.view(desk="build", key=self.key)["sections"], "Earlier cards"))
+
+    def test_an_undo_takes_back_only_the_answer_it_showed(self):
+        it = self.w.store.items[self.key]
+        self.act(key=self.key, card=1, text="No")
+        do = next(r["open"] for s in self.view(desk="build", key=self.key)["sections"] for r in s["rows"] if r["text"] == "[ Undo ]")
+        self.w.take_answer(it)
+        self.put("card.put", key=self.key, body="And now?", buttons=["Yes"])
+        self.act(key=self.key, card=2, button="Yes")
+        it["answer"]["at"] = "2099-01-01T00:00:00Z"  # the two would be the same second here
+        self.assertIn("a newer answer", self.act("undo", key=self.key, at=do["at"]))
+        self.assertEqual(it["answer"]["button"], "Yes")
+        self.assertEqual(self.act("undo", key=self.key, at=it["answer"]["at"]), {"ok": True})
+
+    def test_one_that_fails_on_the_way_may_have_been_taken(self):
+        for method, p in (("ask", {"text": "What is next?"}), ("answer", {"key": self.key, "card": 1, "text": "No"})):
+            with mock.patch.object(self.w, "save", side_effect=OSError("disk full")):
+                out = by_terminal(self.host, {"method": method, "desk": "build", **p})
+            self.assertEqual((out["ok"], out["lost"]), (False, True))
+            with mock.patch.object(aoe, "signed"), mock.patch.object(aoe, "called", return_value=out), self.assertRaisesRegex(aoe.Failed, "failed on it"):
+                aoe.act({})
+        self.assertIn("What is next?", [x["title"] for x in self.w.store.items.values()])
+
+    def test_the_page_s_answer_says_nothing_of_the_terminal(self):
+        self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": "dashboard"})
+        self.assertNotIn("from", self.w.store.items[self.key]["answer"])
+
+    def test_what_the_page_refuses_is_refused_in_the_same_words(self):
+        for p in ({"card": 2, "button": "Start"}, {"card": 1, "button": "Merge"}, {"card": 1}, {"card": 1, "replies": [{"i": 7, "skip": True}]}):
+            with self.subTest(p):
+                why = self.act(key=self.key, **p)
+                self.w.msgs.clear()
+                self.w.handle("answer", {"key": self.key, "origin": "dashboard", **p})
+                self.assertEqual(why, self.w.msgs[self.key][0])
+                self.assertEqual(self.act(key=self.key, **p), why)  # and again, though the words are the same
+        self.assertIsNone(self.w.store.items[self.key].get("answer"))
+        self.assertEqual(self.act(key="w99", card=1, text="x"), "That card is gone.")
+
+    def test_questions_to_the_card_and_to_the_desk(self):
+        self.assertEqual(self.act("ask", key=self.key, card=1, text="Why two?"), {"ok": True})
+        it = self.w.store.items[self.key]
+        self.assertEqual((it["feed"][-1]["text"], it["feed"][-1]["card"], it["state"]), ("Why two?", 1, "open"))
+        self.assertEqual(self.act("ask", text="What is next?"), {"ok": True})
+        new = next(x for x in self.w.store.items.values() if x["title"] == "What is next?")
+        self.assertIn("From: You asked in the terminal", texts(self.view(desk="build", key=new["key"])["sections"], "About"))
+        self.assertIn("1 to 1000", self.act("ask", text="x" * 1001))
+
+    def test_only_those_three_on_a_desk_that_runs(self):
+        before = copy.deepcopy(self.w.store.data)
+        for p in ({"method": "desk.pause", "paused": True}, {"method": "orch.retry"}, {"method": "__tick__"}, {"method": ["answer"]}, {"desk": 3}, {"desk": "nope"}):
+            self.assertIn("Nothing sent", self.act(**{"method": "ask", "text": "x", **p}), p)
+        self.assertFalse(by_terminal(self.host, None)["ok"])
+        self.assertEqual(self.w.store.data, before)
+        self.host.handle("desk.set", {"desk": "notes", "enabled": False, "origin": "dashboard"})
+        self.assertIn("off", self.act("ask", desk="notes", text="x"))
+
+    def test_any_other_origin_is_still_refused(self):
+        for origin in ("token", "socket", None):
+            self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": origin})
+        self.assertIsNone(self.w.store.items[self.key].get("answer"))
+        self.w.handle("desk.pause", {"paused": True, "origin": "terminal"})
+        self.assertFalse(self.w.paused())
+
+    def test_each_desk_that_is_set_up_can_be_asked(self):
+        (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]
+        asks = [r["open"] for r in s["rows"] if r["open"].get("act") == "ask"]
+        self.assertEqual([a["desk"] for a in asks if a["desk"] == "build"], ["build"])
+        self.w.handle("desk.pause", {"paused": True, "origin": "dashboard"})
+        (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]
+        self.assertIn("paused: your question waits", next(r["open"]["hint"] for r in s["rows"] if r["open"].get("desk") == "build"))
+
+
+class Signed(Shown):
+    """desks.act takes only what the terminal view signed: the dashboard's access link alone can make the call too."""
+    def setUp(self):
+        super().setUp()
+        self.file = self.host.root / "terminal.key"
+        self.call = {"method": "answer", "desk": "build", "key": self.key, "card": 1, "button": "Start"}
+
+    def signed(self, **p):
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root)):
+            return aoe.signed({**self.call, **p})
+
+    def refused(self, params):
+        self.assertEqual(self.host.provider_call("provider.desks.act", params), {"ok": False, "error": seal.REFUSED})
+        self.assertIsNone(self.w.store.items[self.key].get("answer"))
+
+    def test_a_call_with_no_signature_or_a_wrong_one_is_refused(self):
+        good = self.signed()
+        for p in (None, [], "x", self.call, {**self.call, "key": self.file.read_text()}, {"call": good["call"]}, {**good, "sign": ""}, {**good, "sign": None},
+                  {**good, "sign": "é\ud800"}, {**good, "sign": "0" * 64}, {**good, "call": good["call"].replace("Start", "Not now")}, {**good, "call": {}},
+                  {**good, "call": "\ud800"}):
+            with self.subTest(p):
+                self.refused(p)
+        self.assertTrue(self.host.provider_call("provider.desks.act", good)["ok"])
+
+    def test_a_signature_is_good_once_and_for_a_minute(self):
+        good = self.signed()
+        self.assertTrue(self.host.provider_call("provider.desks.act", good)["ok"])
+        self.assertTrue(by_terminal(self.host, {"method": "undo", "desk": "build", "key": self.key})["ok"])
+        self.refused(good)
+        late = self.signed()
+        for shift in (61, -61):
+            with mock.patch.object(seal.time, "time", return_value=time.time() + shift):
+                self.refused(late)
+        self.assertTrue(self.host.provider_call("provider.desks.act", late)["ok"])
+
+    def test_the_key_is_the_user_s_alone_and_new_with_each_worker_or_when_its_file_is_gone(self):
+        first = self.file.read_text()
+        self.assertEqual((len(first), self.file.stat().st_mode & 0o777), (64, 0o600))
+        self.view()
+        self.assertEqual(self.file.read_text(), first)
+        old = self.signed()
+        self.file.unlink()
+        self.view()
+        second = self.file.read_text()
+        self.file.chmod(0o644)
+        self.view()
+        third = self.file.read_text()
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.host.seal = seal.Seal(self.host.root)
+        self.refused(self.signed())  # the file is of the worker before
+        self.view()
+        self.assertEqual(len({first, second, third, self.file.read_text()}), 4)
+        self.refused(old)
+
+    def test_the_key_shows_nowhere(self):
+        with mock.patch("sys.stderr") as err:
+            self.file.unlink()
+            self.view()
+            key, good = self.file.read_text(), self.signed()
+            out = [good, *(self.host.provider_call("provider.desks.act", p) for p in (good, good, self.call))]
+            out += [self.view(), self.view(desk="build", key=self.key)]
+        self.assertNotIn(key, json.dumps(out) + str(err.mock_calls) + json.dumps(self.calls, default=str))
+        for f in self.host.root.rglob("*"):
+            if f.is_file() and f != self.file:
+                self.assertNotIn(key.encode(), f.read_bytes(), f)
+
+    def test_a_key_that_can_not_be_written_sends_nothing(self):
+        old = self.signed()
+        self.file.unlink()
+        with mock.patch.object(seal, "write_text", side_effect=OSError("no space")):
+            self.view()
+        self.refused(old)
+
+    def test_worker_and_program_look_in_the_same_folder(self):
+        env = {k: v for k, v in os.environ.items() if k != "DESK_DATA_DIR"}
+        with mock.patch.dict(os.environ, {**env, "HOME": self.tmp.name}, clear=True):
+            new = seal.Seal(store.data_dir(aoe.PLUGIN))
+            new.ready()
+            self.assertEqual(new.opened(aoe.signed(self.call)), self.call)
+
+    def test_the_program_sends_nothing_without_the_key(self):
+        self.file.unlink()
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root)), mock.patch.object(aoe, "run") as run:
+            self.assertIn("Nothing sent", "".join(aoe.act(self.call)))
+        run.assert_not_called()
+
+    def test_what_no_command_line_takes_is_refused_and_not_lost(self):
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root), AOE_BIN="true"):
+            self.assertIn("too long", "".join(aoe.act({**self.call, "text": "x" * 4_000_000})))
+
+
 class Plain(Case):
     def test_markdown_and_html_as_rows(self):
         for text, want in (
@@ -174,4 +369,4 @@ class Plain(Case):
             self.assertLess(time.perf_counter() - start, 0.5, text)
 
 
-del Desks  # its own tests run in test_desks
+del Desks, Shown  # its own tests run in test_desks

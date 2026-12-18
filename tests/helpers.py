@@ -1,12 +1,15 @@
 """Shared test fixtures: a fake GitHub (no network, no gh) and object builders."""
 import base64
 import json
+import os
 import random
 import struct
 import zlib
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from desk_core.config import Config
+from desk_terminal import aoe
 
 REPO = "acme/widgets"
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
@@ -46,6 +49,12 @@ class FakeGh:
 
     def get_cached(self, path, etag=None):  # the GitHub watch's reads: nothing there
         return 200, self.get(path), None
+
+
+def by_terminal(host, params):
+    """What the terminal view sends, signed as it does."""
+    with mock.patch.dict(os.environ, DESK_DATA_DIR=str(host.root)):
+        return host.provider_call("provider.desks.act", aoe.signed(params))
 
 
 def cfg(**kw):

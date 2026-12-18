@@ -79,6 +79,8 @@ def stamp():
     return _last_stamp
 
 
+TERMINAL = "terminal"  # the origin of what comes from desk_terminal/
+
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
 
@@ -94,6 +96,11 @@ def not_signed_in(params, what):
            "token": LINK_ONLY, "socket": "it came from a program on this machine, not from the dashboard"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
+
+
+def by_hand(params):
+    """Whether the maintainer sent it: from a signed-in dashboard, or in the terminal (Host.act)."""
+    return params.get("origin") in ("dashboard", TERMINAL)
 
 
 class StateLock:
@@ -807,7 +814,7 @@ class Worker:
         and the orchestrator woken. Code reads no meaning into it."""
         key = str(params.get("key") or "")
         it = self.store.items.get(key)
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg(key, not_signed_in(params, "Answers go"))
         elif not it or not it.get("card"):
             self.msg(key, "That card is gone.")
@@ -820,7 +827,8 @@ class Worker:
             if why:
                 self.msg(key, why)
             else:
-                it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a}
+                it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a,
+                                **({"from": TERMINAL} if params["origin"] == TERMINAL else {})}
                 it.update({"state": "answered", "updatedAt": stamp()})
                 self.event({"type": "answer", "key": key, "card": it["card"]["n"]})
         self.save()
@@ -836,7 +844,7 @@ class Worker:
         it = self.store.items.get(key)
         text = str(params.get("text") or "").strip()
         n = params.get("card")
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg(f"ask:{key}", not_signed_in(params, "Questions go"))
         elif not it:
             self.msg(f"ask:{key}", "That item is gone.")
@@ -856,7 +864,7 @@ class Worker:
     def ask_desk(self, params):
         self.msgs.pop("ask:", None)
         text = str(params.get("text") or "").strip()
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg("ask:", not_signed_in(params, "Questions go"))
         elif self.setting_up():
             self.msg("ask:", "The desk is not set up yet: its orchestrator asks you first, in its session.")
@@ -864,7 +872,8 @@ class Worker:
             self.msg("ask:", f"Write the question in 1 to {ASK_MAX} characters.")
         else:
             it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": text,
-                                          "origin": "You asked on the Desks page", "stage": ASKED})
+                                          "origin": "You asked " + ("in the terminal" if params["origin"] == TERMINAL else "on the Desks page"),
+                                          "stage": ASKED})
             at = iso(now())
             it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True, "of": "desk"}], "lastFeed": at})
             self.store.items[it["key"]] = it
@@ -876,10 +885,12 @@ class Worker:
     def undo(self, params):
         key = str(params.get("key") or "")
         it = self.store.items.get(key)
-        if params.get("origin") != "dashboard":
+        if not by_hand(params):
             self.msg(key, not_signed_in(params, "Undo"))
         elif not it or not it.get("answer"):
             self.msg(key, "Too late to undo: the orchestrator has read it." if it else "That item is gone.")
+        elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
+            self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
             n = it["answer"]["n"]
             o = self.store.data["orch"]

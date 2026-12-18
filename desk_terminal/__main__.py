@@ -1,4 +1,5 @@
-"""The loop: keys, resizes and fresh views. A thread asks aoe, so that a slow answer never holds up a key."""
+"""The loop: keys, resizes and fresh views. Threads ask and tell aoe, so that a slow answer never holds up a key."""
+import codecs
 import os
 import queue
 import re
@@ -7,45 +8,64 @@ import signal
 import sys
 import termios
 import threading
+import time
 import tty
 from pathlib import Path
 
 from . import aoe
+from .box import Confirm, Editor
+from .draft import Draft, filled, rows
 from .screen import PLAIN, REACH, SPLIT, Pane, frame, ink, keybar, lines, look, painted, titled
 from .text import clean
 
 EVERY = 3.0  # seconds between two looks
+ESCAPED = 0.05  # seconds after which an Esc is the key, not the start of one over a slow line
+PASTED = 10.0  # and after which a paste without an end is over
+CALM = 0.4  # seconds a confirm has stood, and no key came, before `y` counts: pasted or buffered text never confirms
 ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
-        "n": "next"}
+        "n": "next", "a": "ask", "y": "yes"}
 MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1006l\x1b[?1000l"  # clicks and the wheel, as \x1b[<button;column;row and M or m
+PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"  # a paste comes between \x1b[200~ and \x1b[201~
+TOKEN = re.compile(r"\x1b\[200~(?P<paste>.*?)\x1b\[201~|\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;]*[A-Za-z~]|\x1b[^\x1b\[O]|\x1b|.", re.S)
 WHEEL = {64: -3, 65: 3}
 
 
-def keys(data):
-    """The keys, a click or turn of the wheel as (button, column, row, pressed) from 0, and the start of one that is still to come."""
-    held = re.search(r"\x1b\[(<[0-9;]*)?$", data)
-    rest = held[0] if held else ""
+def keys(data, over=False):
+    """What was typed, as it came: a key, ("paste", text), or a click or turn of the wheel as (button, column, row, pressed) from 0; and the
+    start of one that is still to come. over: nothing more comes."""
+    start = data.find("\x1b[200~", data.rfind("\x1b[201~") + 1)  # the first paste without an end: what is in it may look like another
+    held = re.search(r"\x1b(?:\[(?:<?[0-9;]*)|O)?$", data)
+    rest = data[start:] if start >= 0 else held[0] if held else ""
     out = []
-    for m in re.finditer(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;]*[A-Za-z~]|\x1b|.", data[:len(data) - len(rest)], re.S):
-        if m[1]:
-            out.append((int(m[1]), int(m[2]) - 1, int(m[3]) - 1, m[4] == "M"))
-        elif m[0] in KEYS:
-            out.append(KEYS[m[0]])
+    for m in TOKEN.finditer(data[:len(data) - len(rest)]):
+        if m["paste"] is not None:
+            out.append(("paste", m["paste"]))
+        elif m[2]:
+            out.append((int(m[2]), int(m[3]) - 1, int(m[4]) - 1, m[5] == "M"))
+        else:
+            out.append(m[0])
+    if rest and over:
+        out += [("paste", rest[6:])] if rest.startswith("\x1b[200~") else ["\x1b"] if rest == "\x1b" else []
+        rest = ""
     return out, rest
 
 
 class App:
     """What is on the screen and what a key does to it."""
 
-    def __init__(self, act=None):
+    def __init__(self, act=None, clock=time.monotonic):
         self.list, self.cards, self.open = None, {}, None  # views; (desk, key) of the card shown
         self.reading = False  # the keys go to the card
         self.trouble, self.note, self.folds = "", "", set()
         self.left, self.right = Pane(), Pane(REACH)
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
+        self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
+        self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
+        self.went = None  # the answer's draft as it was sent
+        self.clock, self.last = clock, 0.0
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach}
 
     def took(self, want, view, card, error):
@@ -55,6 +75,38 @@ class App:
             self.list = view
         if card:
             self.cards[want] = card
+            form = card.get("form")
+            self.draft({"desk": want[0], "key": want[1]}).see(form)
+            box = self.box
+            if isinstance(box, Confirm) and box.params["method"] == "answer" and (box.do["desk"], box.do["key"]) == want \
+                    and (form or {}).get("card") != box.params["card"]:
+                self.box, self.note = None, "Not sent: the card has changed. Read it again."
+
+    def draft(self, do):
+        return self.drafts.setdefault((do["desk"], do.get("key")) if "desk" in do else self.open, Draft())
+
+    def waiting(self):
+        """The cards that wait for an answer, in the list's order."""
+        return [r["open"] for s in (self.list or {}).get("sections") or [] for r in s["rows"] if "sub" in r]
+
+    def unsent(self):
+        """Whose words an update of the program would lose: an answer counts while its card waits."""
+        cards = {(x["desk"], x["key"]) for x in self.waiting()}
+        return [key or desk for (desk, key), d in self.drafts.items() if d.question.strip() or (desk, key) in cards and d.unsent()]
+
+    def sent(self, do, params, error, lost=False):
+        """What became of it."""
+        self.sending = None
+        draft = self.draft(do)
+        if error:
+            self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
+        elif params["method"] == "ask":
+            draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
+            self.note = f"Sent. {clean(do.get('hint'))}"
+        elif params["method"] == "answer":
+            draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
+        else:
+            draft.sent, self.note = False, "Taken back."
 
     def draw(self, cols, rows):
         wide = cols >= SPLIT
@@ -67,12 +119,12 @@ class App:
             height -= named
             self.body = int(named), height
             if wide or not self.reading:
-                self.left.show(lines(self.list or {}, listed, self.folds, compact=True), height)
+                self.left.show(lines(filled(self.list or {}, self.draft), listed, self.folds, compact=True), height)
                 if wide:
                     self.follow()
             if wide or self.reading:
                 view = self.cards.get(self.open) or {"sections": [{"rows": [{"text": "Reading…" if self.open else "", "style": "dim"}]}]}
-                self.right.show(lines(view, cols - listed - 3 if wide else cols, self.folds), height)
+                self.right.show(lines(filled(view, self.draft), cols - listed - 3 if wide else cols, self.folds), height)
             if not wide:
                 top = [titled("‹ Back to the list" if self.reading else "Desks", cols, self.style, True)] * named
                 return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style)]
@@ -80,25 +132,32 @@ class App:
                      (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
-        def keys():
+        def hints():
+            if isinstance(self.box, Editor):
+                return [*[("Ctrl+S", "continue", "send")] * (self.box.do["act"] in ("ask", "reply")), ("Esc", "done", "back"), ("Enter", "new line", None)]
+            if self.box:
+                return [("y", "take it back" if self.box.do["act"] == "undo" else "send", "yes"), ("Esc", "not yet", "back"),
+                        *[("↑↓", "more to read", None)] * self.box.pane.more()]
             more = (self.right if self.reading else self.left).more()
-            row, self.spots = keybar([*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "open", "enter"),
-                                      *[("Esc", "back", "back"), ("n", "next card", "next")] * self.reading, ("b", "browser", "browser")],
-                                     cols, self.style)
-            return row
+            return [*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "choose" if self.reading else "open", "enter"),
+                    *[("Esc", "back", "back"), ("n", "next card", "next")] * self.reading, ("a", "ask", "ask"), ("b", "browser", "browser")]
+        box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box else []
+        bar, self.spots = keybar(hints(), cols, self.style, 3 if rows >= 16 else 1)
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
-        trouble = self.trouble or ("" if self.list else "Reading the desks…")
-        out, top = frame(cols, rows, head, trouble, self.note, self.style, build, keys)
+        trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
+            f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
+            if self.late and self.unsent() else "")
+        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else self.note, self.style, build, box, bar)
         named, height = self.body
-        self.body = top + named, min(height, max(0, len(out) - 1 - top - named))
-        self.foot = len(out) - 1
+        self.foot = len(out) - min(len(bar), len(out))
+        self.body = top + named, min(height, max(0, self.foot - top - named))
         return out
 
     def hit(self, x, y):
         """What stands at a cell: a key's name, or the side (is it the card?) and the id of the thing there."""
         top, height = self.body
-        if y == self.foot:
-            return next((press for (a, b), press in self.spots.items() if a <= x < b), None)
+        if y >= self.foot:
+            return next((press for (row, a, b), press in self.spots.items() if row == y - self.foot and a <= x < b), None)
         right = self.reading if self.split is None else x > self.split
         if y == top - 1 and self.split is None and self.reading:
             return "back"
@@ -117,12 +176,12 @@ class App:
         elif button == 0:
             held, self.held = self.held, None
             got = self.hit(x, y)
-            if got and held == (x, y, got):
+            if got and held == (x, y, got) and (isinstance(got, str) or not self.box):
                 self.click(got)
 
     def click(self, got):
         if isinstance(got, str):
-            return self.press(got)
+            return self.press(got, self.clock())
         right, name = got
         if self.reading and not right:
             self.press("back")
@@ -136,7 +195,7 @@ class App:
     def follow(self):
         """Side by side, the card beside the list is the selected one."""
         do = self.left.target() or {}
-        if "key" in do and not self.reading:
+        if "key" in do and "act" not in do and not self.reading:
             self.show(do)
 
     def show(self, do):
@@ -144,10 +203,43 @@ class App:
             self.open = (do["desk"], do["key"])
             self.right = Pane(REACH)
 
-    def press(self, key):
+    def typed(self, got):
+        """What one read brought."""
+        at, before = self.clock(), self.last
+        self.last = at
+        for x in got:
+            if isinstance(x, tuple) and x[0] == "paste":
+                if isinstance(self.box, Editor):
+                    self.box.insert(x[1])
+                else:
+                    self.note = "Pasted text goes into a field: open one first, as your reply or a question."
+            elif isinstance(x, tuple):
+                self.mouse(*x)
+            elif isinstance(self.box, Editor):
+                self.write(x)
+            else:
+                for k in (x if len(x) == 2 else [x]):  # Esc and a key, or Alt and one
+                    if k in KEYS:
+                        self.press(KEYS[k], at if len(got) == 1 and at - before >= CALM else None)
+
+    def write(self, raw):
+        if raw == "\x1b":
+            self.press("back")
+        elif raw == "\x13":
+            self.press("send")
+        elif raw in ("\x1b[5~", "\x1b[6~"):  # the card behind, to look at while writing
+            (self.right if self.reading else self.left).scroll(3 if raw == "\x1b[6~" else -3)
+        else:
+            self.note = ""
+            self.box.key(raw)
+
+    def press(self, key, calm=None):
+        """calm: when it came, if it can be no part of pasted text."""
         self.note = ""
         pane = self.right if self.reading else self.left
-        if key in ("up", "down"):
+        if self.box:
+            self.boxed(key, calm)
+        elif key in ("up", "down"):
             pane.move(1 if key == "down" else -1)
         elif key in ("pgup", "pgdn"):
             pane.scroll((pane.height - 1) * (1 if key == "pgdn" else -1))
@@ -160,10 +252,111 @@ class App:
             self.go({"page": view["page"]} if view and view.get("page") else {})
         elif key == "enter":
             self.go(pane.target() or {})
+        elif key == "ask":
+            self.ask()
+
+    def boxed(self, key, calm):
+        box = self.box
+        if isinstance(box, Editor):
+            if key in ("back", "send"):
+                self.keep()
+            if key == "send" and box.do["act"] in ("ask", "reply"):
+                self.confirm(box.do)
+        elif key == "back":
+            self.box = None
+        elif key in ("up", "down", "pgup", "pgdn"):
+            box.pane.scroll((1 if key in ("up", "down") else 5) * (1 if key in ("down", "pgdn") else -1))
+        elif key == "yes" and not (calm and calm - box.since >= CALM):
+            self.note = "Once more: y counts when it comes by itself, a moment after this opened."
+        elif key == "yes" and not self.sending:
+            self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
+            self.out.append((box.do, box.params))
+
+    def keep(self):
+        """The field's words into the draft."""
+        box, self.box = self.box, None
+        do, text = box.do, box.text
+        draft = self.draft(do)
+        if do["act"] == "ask":
+            draft.question = text
+            return
+        draft.sent = False
+        if do["act"] == "reply":
+            draft.reply = text
+        elif do["card"] != draft.card:
+            draft.old += [text] * bool(text.strip())
+            self.note = "The card has changed. Your words are kept under your reply."
+        elif do["act"] == "other":
+            draft.own(do, text)
+        else:
+            draft.edit(do["i"], text, self.drafted(do))
+
+    def drafted(self, do):
+        form = (self.cards.get((do["desk"], do["key"])) or {}).get("form") or {}
+        return next(("\n".join(map(clean, d["body"].split("\n"))) for d in form.get("drafts") or [] if d["i"] == do["i"]), "")
+
+    def ask(self):
+        """The question that stands in the card, or for the desk of the selected row."""
+        view = self.cards.get(self.open) if self.reading else self.list
+        asks = [r["open"] for s in (view or {}).get("sections") or [] for r in s["rows"] if (r.get("open") or {}).get("act") == "ask"]
+        desk = (self.left.target() or {}).get("desk")
+        mine = asks if self.reading or len(asks) == 1 else [do for do in asks if do["desk"] == desk]
+        if mine:
+            self.go(mine[0])
+        elif asks:
+            self.left.cur = next(i for i, x in enumerate(self.left.lines) if x.get("do") == asks[0])
+            self.left.reveal()
+            self.note = "Choose the desk to ask."
+        else:
+            self.note = "No desk can be asked now: open its session."
+
+    def confirm(self, do):
+        draft, form = self.draft(do), (self.cards.get((do["desk"], do.get("key"))) or {}).get("form")
+        to = {k: do[k] for k in ("desk", "key") if k in do}
+        if do["act"] == "undo":
+            self.box = Confirm(do, [{"text": "The orchestrator has not read it. You can change it and send it again."}],
+                               {"method": "undo", **to, "at": do["at"]}, self.clock())
+        elif do["act"] == "ask":
+            if not draft.question.strip():
+                self.note = "Write the question first."
+                return
+            params = {"method": "ask", **to, **({"card": do["card"]} if "card" in do else {}), "text": draft.question}
+            self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
+        elif form:
+            do = {**do, "title": do.get("send") or do["title"]}
+            params = {**draft.answer(form, do.get("button")), **to}
+            if params.keys() <= {"method", "card", "desk", "key"}:
+                self.note = "Choose an answer or write a reply first."
+                return
+            self.box = Confirm(do, draft.said(form, params), params, self.clock())
+        else:
+            self.note = "This card takes no answer now."
+
+    def choose(self, do):
+        """A part of the answer, or a question."""
+        act, draft = do["act"], self.draft(do)
+        if act not in ("ask", "undo"):
+            draft.sent = False
+        if act == "old":
+            draft.reply = "\n\n".join(x for x in (draft.reply, draft.old.pop(do["i"])) if x.strip())
+            do = {**do, "act": "reply"}
+            act = "reply"
+        if act == "pick":
+            draft.pick(do)
+        elif act == "skip":
+            draft.skips ^= {do["i"]}
+        elif act == "unedit":
+            draft.edits.pop(do["i"], None)
+        elif act in ("send", "undo"):
+            self.confirm(do)
+        else:
+            text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""),
+                    "edit": lambda: draft.edits.get(do["i"]) or self.drafted(do)}[act]()
+            self.box = Editor(do if act == "ask" else {**do, "card": draft.card}, text)
 
     def next(self):
         """The next card that waits, after the open one."""
-        wait = [r["open"] for s in (self.list or {}).get("sections") or [] for r in s["rows"] if "sub" in r]
+        wait = self.waiting()
         at = next((i for i, d in enumerate(wait) if (d["desk"], d["key"]) == self.open), -1)
         if wait:
             self.go(wait[(at + 1) % len(wait)])
@@ -172,7 +365,9 @@ class App:
 
     def go(self, do):
         try:
-            if "fold" in do:
+            if "act" in do:
+                self.choose(do)
+            elif "fold" in do:
                 self.folds ^= {do["fold"]}
             elif "key" in do:
                 self.show(do)
@@ -181,8 +376,6 @@ class App:
                 self.note = self.act["session"](do["session"], do.get("profile"))
             else:
                 self.note = next((self.act[k](do[k]) for k in ("url", "page") if k in do), "")
-                if do.get("answer"):
-                    self.note = f"Answers are given on the Desks page, not here. {self.note}"
         except aoe.Failed as e:
             self.note = f"That did not work: {e}"
 
@@ -192,12 +385,25 @@ class Feed(threading.Thread):
 
     def __init__(self, poke):
         super().__init__(daemon=True)
-        self.poke, self.want, self.due, self.got, self.style = poke, None, threading.Event(), queue.SimpleQueue(), PLAIN
+        self.poke, self.want, self.due, self.got, self.told, self.style = poke, None, threading.Event(), queue.SimpleQueue(), queue.SimpleQueue(), PLAIN
 
     def ask(self, want):
         if want != self.want:
             self.want = want
             self.due.set()
+
+    def send(self, do, params):
+        """Beside the looks: it can take a while."""
+        def go():
+            error, lost = "", False
+            try:
+                error = aoe.act(params)
+            except aoe.Failed as e:
+                error, lost = str(e), True
+            self.told.put((do, params, error, lost))
+            self.due.set()
+            self.poke()
+        threading.Thread(target=go, daemon=True).start()
 
     def run(self):
         self.style = look(*aoe.theme())
@@ -233,7 +439,7 @@ def loop(app, ours):
     signal.signal(signal.SIGWINCH, poke)
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: sys.exit(0))
-    feed, last, rest = Feed(poke), None, ""
+    feed, last, rest, decoded = Feed(poke), None, "", codecs.getincrementaldecoder("utf-8")("replace")
     feed.start()
     while True:
         size, app.style = os.get_terminal_size(), feed.style
@@ -243,20 +449,27 @@ def loop(app, ours):
             last = size, out
             sys.stdout.write("\x1b[?2026h\x1b[H" + "\r\n".join(x + "\x1b[K" for x in out) + "\x1b[J\x1b[?2026l")
             sys.stdout.flush()
-        ready = select.select([0, r], [], [])[0]
+        while app.out:
+            feed.send(*app.out.pop(0))
+        ready = select.select([0, r], [], [], (PASTED if rest.startswith("\x1b[200~") else ESCAPED) if rest else None)[0]
         if r in ready:
             os.read(r, 4096)
             while not feed.got.empty():
                 app.took(*feed.got.get())
-            if version() not in (None, ours) and START.is_file():
+            while not feed.told.empty():
+                app.sent(*feed.told.get())
+            app.late = version() not in (None, ours) and START.is_file()
+            if app.late and not (app.box or app.sending or app.unsent()):
                 return  # an update: start its program
         if 0 in ready:
-            data = os.read(0, 1024)
+            data = os.read(0, 65536)
             if not data:
                 sys.exit(0)
-            got, rest = keys(rest + data.decode(errors="replace"))
-            for k in got:
-                app.press(k) if isinstance(k, str) else app.mouse(*k)
+            got, rest = keys(rest + decoded.decode(data))
+            app.typed(got)
+        elif not ready:
+            got, rest = keys(rest, over=True)
+            app.typed(got)
 
 
 def main():
@@ -264,11 +477,11 @@ def main():
         sys.exit("desk-terminal needs a terminal: start it as a session in aoe")
     old = termios.tcgetattr(0)
     tty.setraw(0)
-    sys.stdout.write("\x1b[?1049h\x1b[?25l" + MOUSE_ON)
+    sys.stdout.write("\x1b[?1049h\x1b[?25l" + MOUSE_ON + PASTE_ON)
     try:
         loop(App(), version())
     finally:
-        sys.stdout.write(MOUSE_OFF + "\x1b[0m\x1b[?1049l\x1b[?25h")
+        sys.stdout.write(PASTE_OFF + MOUSE_OFF + "\x1b[0m\x1b[?1049l\x1b[?25h")
         sys.stdout.flush()
         termios.tcsetattr(0, termios.TCSADRAIN, old)
     os.execv(START, [str(START)])
