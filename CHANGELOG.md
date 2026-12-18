@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.2.0...v0.3.0) (2026-12-18)
+
+
+### Features
+
+* ask a desk's orchestrator from All and from its page ([#50](https://github.com/agent-of-empires/plugin-desks/issues/50)) ([4a4e31c](https://github.com/agent-of-empires/plugin-desks/commit/4a4e31ca09d2d2b1a3702ced9821d81a172ceb29))
+
 ## [0.2.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.1.0...v0.2.0) (2026-12-18)
 
 
