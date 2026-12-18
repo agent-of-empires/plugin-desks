@@ -30,7 +30,9 @@ def launcher(python: str, module: str = "desks") -> str:
         'ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1\n'
         "# Only the plugin's own modules: none from the folder it starts in, which can be anyone's checkout.\n"
         'PYTHONPATH="$ROOT"\n'
-        "export PYTHONPATH\n"
+        "# aoe hashes this folder, and skips a featured plugin whose files changed.\n"
+        "PYTHONDONTWRITEBYTECODE=1\n"
+        "export PYTHONPATH PYTHONDONTWRITEBYTECODE\n"
         f'exec {sh_quote(python)} -P -s -m {module} "$@"\n'
     )
 
