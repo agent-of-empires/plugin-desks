@@ -81,6 +81,8 @@ JSON
 - This plugin's id is {id} now, not dev.njbrake.desks, which no longer answers: run each command as aoe {p}plugin call {id} {P}.<name>. {P}.brief writes your brief under the new id's data folder.""", None),
     (23, """\
 - The maintainer can also ask you something from the page that is about no card. It comes as a "question" event with an item of its own, at stage "asked". Answer it with {P}.card.put on that key: the answer first, in plain words, with buttons ["Got it"], or the choices when it needs a decision. Look things up first if you must, but start no session and change nothing for it before they answer that card. A reply on it is the next question: answer with the next card. On "Got it", end the item as done.""", None),
+    (24, """\
+- On a question asked of you from the page: "Got it" with words is a reply, so answer with the next card. If the answer starts work, set the item's stage with {P}.item.put and carry on as with any item.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

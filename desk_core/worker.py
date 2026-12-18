@@ -830,7 +830,7 @@ class Worker:
         """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
         no answer: the card stays open, and the reply comes on the feed (update_item). With no key it is asked of the
         desk: an item of its own, so that it shows at once, and the reply is its card (put_card)."""
-        if params.get("key") is None:
+        if not params.get("key"):
             return self.ask_desk(params)
         key = str(params["key"])
         it = self.store.items.get(key)
@@ -866,7 +866,7 @@ class Worker:
             it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": text,
                                           "origin": "You asked on the Desks page", "stage": ASKED})
             at = iso(now())
-            it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True}], "lastFeed": at})
+            it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True, "of": "desk"}], "lastFeed": at})
             self.store.items[it["key"]] = it
             self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, "reply": ASK_DESK_REPLY},
                        urgent=True)
