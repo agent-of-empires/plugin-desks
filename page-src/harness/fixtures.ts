@@ -266,8 +266,10 @@ export const FULL: Record<string, Item> = {
       n: 4, body: "The session drafted **3 replies** to the review on #6858. Post them all, or edit or skip any first.",
       buttons: [{ label: "Post all", rec: true }, { label: "Hold" }],
       replies: [
-        { i: 1, pr: 6858, inReplyTo: 555, path: "src/index.rs", line: 42, body: "Fixed in abc1234: the cache now keys on the profile." },
-        { i: 2, pr: 6858, commentUrl: `${URL}/pull/6858#issuecomment-9`, body: "Good catch. The TTL is now a setting, default 15 minutes." },
+        { i: 1, pr: 6858, inReplyTo: 555, path: "src/index.rs", line: 42, body: "Fixed in abc1234: the cache now keys on the profile.",
+          quote: { by: "carol", text: "This key has no profile in it, so two profiles read one cache." } },
+        { i: 2, pr: 6858, commentUrl: `${URL}/pull/6858#issuecomment-9`, body: "Good catch. The TTL is now a setting, default 15 minutes.",
+          quote: { by: "dave", text: "Why 15 minutes? Can it be set?" } },
         { i: 3, pr: 6858, body: "Rebased on main; CI is green." },
       ],
     },

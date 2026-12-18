@@ -662,6 +662,32 @@ describe("Split view", () => {
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "orch-2" });
   });
 
+  it("drafted comments: read first with what they answer, grouped by file, edited after Edit, skipped a file at a time", async () => {
+    const t = await openCard("w34", payloadFor("review"));
+    const list = main().getByRole("region", { name: "Drafted review" });
+    expect([...list.querySelectorAll("[data-reply-group]")].map((g) => g.getAttribute("data-reply-group"))).toEqual([
+      "src/plugins/index.rs",
+      "docs/plugins.md",
+    ]);
+    expect(within(list).queryByRole("textbox")).toBeNull();
+    await t.user.click(within(list).getByRole("button", { name: "Edit Comment 3: docs/plugins.md" }));
+    const box = within(list).getByRole("textbox", { name: "Comment 3: docs/plugins.md" });
+    await t.user.clear(box);
+    await t.user.type(box, "Say the cache lives 15 minutes.");
+    await t.user.click(within(within(list).getByRole("region", { name: "src/plugins/index.rs" })).getByRole("checkbox", { name: "Skip all" }));
+    expect(list.querySelector("[data-reply-item='1']")!.getAttribute("data-skipped")).toBe("true");
+    expect(list.querySelector("[data-reply-item='2']")!.getAttribute("data-skipped")).toBe("true");
+    await t.user.click(main().getByRole("button", { name: "Comment" }));
+    expect(sent(t.calls, "answer")).toMatchObject([{ key: "w34", button: "Comment", replies: [{ i: 1, skip: true }, { i: 2, skip: true }, { i: 3, body: "Say the cache lives 15 minutes." }] }]);
+  });
+
+  it("a drafted reply shows the comment it answers", async () => {
+    await openCard("w20", payloadFor("replies"));
+    const q = main().getByRole("region", { name: "Drafted replies" }).querySelector("[data-reply-quote='1']")!;
+    expect(q.textContent).toContain("carol");
+    expect(q.textContent).toContain("two profiles read one cache");
+  });
+
   it("the phone bar's Ask sends a question about the card from a sheet, and answers nothing", async () => {
     const t = await openCard("w1");
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;

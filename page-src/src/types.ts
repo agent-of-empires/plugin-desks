@@ -53,6 +53,8 @@ export interface CardReply {
   path?: string;
   line?: number;
   body: string;
+  /** the comment it answers, as the desk read it */
+  quote?: { by: string; text: string };
 }
 
 /** The maintainer's change to one drafted reply: a new text, or skip it. */

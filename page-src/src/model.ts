@@ -242,6 +242,20 @@ export function replyEdits(it: Item, edits: ReplyDrafts): { list: ReplyEdit[] } 
   return { list };
 }
 
+/** The drafted parts in groups by file once they are about two files or more: the review text first,
+ *  then each file as it first comes, then the rest under "Conversation". One group (name null) else. */
+export function replyGroups(rs: CardReply[]): { name: string | null; parts: CardReply[] }[] {
+  const files = [...new Set(rs.map((r) => r.path).filter((p): p is string => !!p))];
+  if (files.length < 2) return [{ name: null, parts: rs }];
+  const top = rs.filter((r) => r.kind === "review");
+  const rest = rs.filter((r) => r.kind !== "review" && !r.path);
+  return [
+    ...(top.length ? [{ name: null, parts: top }] : []),
+    ...files.map((f) => ({ name: f, parts: rs.filter((r) => r.path === f && r.kind !== "review") })),
+    ...(rest.length ? [{ name: "Conversation", parts: rest }] : []),
+  ];
+}
+
 /** What a drafted text is called: a reply, or a part of a review. */
 export const replyName = (r: CardReply) =>
   r.kind === "review" ? "Review text" : r.kind === "inline" ? `Comment ${r.i}` : `Reply ${r.i}`;

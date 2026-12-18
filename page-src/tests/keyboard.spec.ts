@@ -14,7 +14,6 @@ const CAP = { v: 1, items: [], focus: null, orch: { status: "idle" }, sessions: 
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
   { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: loaded },
-  { on: "a card's drafted replies", fields: [/^Reply 1: /], opts: { link: "w20", payload: "replies" }, to: loaded },
   {
     on: "a new desk's form", fields: ["Name", "What it does for you", /^Repositories/],
     opts: { desk: "manage", desks: { starters: STARTERS } },
@@ -63,8 +62,9 @@ test("the walk below has every text field of the page", () => {
     .filter((f) => /(?<!\.test|TextSheet)\.tsx$/.test(f))
     .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea)\b[\s\S]*?\/>|contentEditable/g) || [])
     .filter((tag) => !/type=("checkbox"|"radio"|\{type\})/.test(tag));
-  // + the question box under a card, on a desktop only (a phone asks from the card bar, in the sheet: ask.spec.ts)
-  expect(inSource, "a text field was added or removed: change PLACES").toHaveLength(PLACES.flatMap((p) => p.fields).length + 1);
+  // + the question box under a card, on a desktop only (a phone asks from the card bar, in the sheet: ask.spec.ts),
+  // and a drafted reply's box: a phone edits it in the sheet from its Edit button (below)
+  expect(inSource, "a text field was added or removed: change PLACES").toHaveLength(PLACES.flatMap((p) => p.fields).length + 2);
 });
 
 for (const { on, fields, opts, to } of PLACES)
@@ -103,6 +103,21 @@ for (const { on, fields, opts, to } of PLACES)
     }
     expect(errors).toEqual([]);
   });
+
+test("a drafted reply: Edit opens the sheet over the keyboard with its text, and Done puts the text back", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...PHONE, link: "w20", payload: "replies" });
+  const list = (await loaded(frame)).getByRole("region", { name: "Drafted replies" });
+  await tap(page, list.locator("[data-reply-edit='1']"));
+  const box = sheet(frame).getByRole("textbox");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Fixed in abc1234: the cache now keys on the profile.");
+  await clear(frame, UPRIGHT, "Reply 1");
+  await box.fill("Fixed in abc1234.");
+  await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+  await expect(sheet(frame)).toHaveCount(0);
+  await expect(list.locator("[data-reply-text='1']")).toHaveText("Fixed in abc1234.");
+  expect(errors).toEqual([]);
+});
 
 for (const reads of ["at focus", "after a frame"] as const)
   for (const lock of [true, false])

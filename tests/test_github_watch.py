@@ -456,6 +456,26 @@ class Watch(Watched):
         self.assertEqual(watch.phrase([{"by": "robin", "state": "APPROVED"}]), "")
 
 
+class Quotes(Watched):
+    def test_a_drafted_reply_quotes_the_comment_it_answers_until_the_page_needs_the_room(self):
+        self.poll()  # the baseline reads comment 5: old, no news, but it can be answered
+        self.gh.routes[f"{P}/pulls/12/comments?per_page=100&sort=created&direction=desc"] = [
+            comment(7, "alice", "my own reply", in_reply_to_id=5), comment(6, "carol", "Why a cache? " * 40, path="a.py", line=3),
+            comment(5, "carol", "old")]
+        self.poll()
+        self.poll()  # all 304s now: what was read stays
+        self.write_file("replies", [{"pr": 12, "in_reply_to": 5, "body": "Fixed."}, {"pr": 12, "comment": 6, "body": "It saves reads."},
+                                    {"pr": 12, "comment": 7, "body": "Mine."}])
+        self.assertTrue(self.run_("card.put", key="w1", body="Post these?", buttons=["Post all"], replies=True, session="S1").get("ok"))
+        rs = build(self.w.store.data, "w1")["focus"]["card"]["replies"]
+        self.assertEqual(rs[0]["quote"], {"by": "carol", "text": "old"})
+        self.assertEqual((rs[1]["quote"]["by"], len(rs[1]["quote"]["text"])), ("carol", watch.SAID_TEXT))
+        self.assertNotIn("quote", rs[2], "nobody quotes the maintainer to themselves")
+        small = build(self.w.store.data, "w1", limit=len(json.dumps(build(self.w.store.data, "w1"))) - 100)
+        self.assertFalse(any("quote" in r for r in small["focus"]["card"]["replies"]))
+        self.assertNotIn("cut", small["focus"]["card"])
+
+
 class Upgrade(Case):
     """A store 4d2ae318 wrote (its own worker over two watched PRs, last read at 12:15 on 2026-12-15): #12
     has 160 comments in its window, of which it read 100, and the maintainer's own changes request."""

@@ -213,6 +213,10 @@ review round is one card; the body may then be empty. `review: true` (with `sess
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
 24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
+others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
+payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
+and edits one after Edit. The
 verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
 item.
