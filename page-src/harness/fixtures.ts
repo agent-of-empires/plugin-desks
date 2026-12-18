@@ -534,6 +534,7 @@ export function reviewPayload(focus: string | null = null, rev = 1): Payload {
   p.focus = focus && REVIEW_FULL[focus] ? structuredClone(REVIEW_FULL[focus]) : null;
   p.desk = structuredClone(REVIEW);
   p.sessions = [];
+  p.orch = { ...p.orch, session: "orch-review" };
   return p;
 }
 

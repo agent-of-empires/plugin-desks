@@ -2,10 +2,10 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is
 // what is in progress, a box per desk, or the card picked from the column.
 import clsx from "clsx";
-import { ChevronRight, Plus, Sparkles } from "lucide-react";
+import { ChevronRight, MessageSquare, Plus, Sparkles } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
+import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, orchToOpen, refOf, selOf, titleOf } from "../model";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import type { Desk } from "../useDesk";
 import { useColumns, usePhone } from "../usePhone";
@@ -177,6 +177,42 @@ function StateWord({ r }: { r: DeskRow }) {
   return <span className={clsx("flex-none text-xs", w?.waits ? "text-status-warning" : "text-text-secondary")}>{w?.word || "Idle"}</span>;
 }
 
+/** A desk's own button (`children`) and beside it the one that opens its orchestrator, as the desk's menu does; why
+ *  that failed is under them. `at` is the desk's place in the list, which is its key (App.tsx). */
+function WithOrch({ d, r, at, children }: { d: Desk; r: DeskRow; at: number; children: ReactNode }) {
+  const phone = usePhone();
+  const orch = orchToOpen(d.s, r.id);
+  const err = orch && d.s.msgs[`open:${orch}`];
+  const key = !phone && at < 9 ? String(at + 1) : undefined;
+  const label = `Open the ${r.title.replace(/ desk$/, "")} orchestrator`;
+  return (
+    <div className="@container">
+      <div className="flex items-center">
+        {children}
+        {orch && (
+          <Button
+            small
+            data-orch={r.id}
+            aria-label={label}
+            aria-keyshortcuts={key}
+            title={key ? `${label} ( ${key} )` : label}
+            onClick={() => d.openSession(orch)}
+            className="mr-2 ml-1 tap:border-transparent tap:bg-transparent"
+          >
+            <MessageSquare size={14} aria-hidden />
+            <span className="hidden @md:inline">Orchestrator</span>
+          </Button>
+        )}
+      </div>
+      {err && (
+        <p role="alert" className="m-0 px-3 pb-2 text-xs text-status-error-text">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The phone's and the narrow frame's: one list under the other. */
 export function Overview({ d, className }: { d: Desk; className?: string }) {
   const { desks } = d.s;
@@ -191,18 +227,20 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
         {need > 0 && <Waits d={d} className={clsx(BOX, "mt-2.5")} />}
         <h3 className="mt-5 mb-1.5 px-1.5 text-xs font-medium text-text-secondary">Desks</h3>
         <ul aria-label="Desks" className={BOX}>
-          {arr(desks?.rows).map((r) => (
+          {arr(desks?.rows).map((r, at) => (
             <li key={r.id}>
-              <button type="button" data-desk={r.id} disabled={isShut(d.s, r.id)} onClick={() => d.openDesk(r.id)} className={clsx(ROW, "flex! items-center gap-2")}>
-                <DeskIcon name={r.icon} size={15} className="text-text-secondary" />
-                <b className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
-                <StateDot r={r} />
-                <StateWord r={r} />
-                <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
-                  {r.way ? `${r.way} under way${phone || !r.first ? "" : `: ${r.first}`}` : ""}
-                </span>
-                <ChevronRight size={14} aria-hidden className="flex-none text-text-muted" />
-              </button>
+              <WithOrch d={d} r={r} at={at}>
+                <button type="button" data-desk={r.id} disabled={isShut(d.s, r.id)} onClick={() => d.openDesk(r.id)} className={clsx(ROW, "flex! min-w-0 items-center gap-2")}>
+                  <DeskIcon name={r.icon} size={15} className="text-text-secondary" />
+                  <b className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
+                  <StateDot r={r} />
+                  <StateWord r={r} />
+                  <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
+                    {r.way ? `${r.way} under way${phone || !r.first ? "" : `: ${r.first}`}` : ""}
+                  </span>
+                  <ChevronRight size={14} aria-hidden className="flex-none text-text-muted" />
+                </button>
+              </WithOrch>
             </li>
           ))}
         </ul>
@@ -240,21 +278,23 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
           <>
             <h3 className={clsx(SUB, "mt-4")}>Desks</h3>
             <ul aria-label="Desks" className={FLAT_LIST}>
-              {arr(d.s.desks?.rows).map((r) => (
+              {arr(d.s.desks?.rows).map((r, at) => (
                 <li key={r.id}>
-                  <button
-                    type="button"
-                    data-desk={r.id}
-                    disabled={isShut(d.s, r.id)}
-                    onClick={() => d.openDesk(r.id)}
-                    className={clsx(FLAT, "flex! items-center gap-2 hover:bg-surface-900")}
-                  >
-                    <DeskIcon name={r.icon} size={13} className="text-text-secondary" />
-                    <b title={r.title} className="min-w-0 truncate text-[13px] font-medium text-text-primary">{r.title}</b>
-                    <StateDot r={r} />
-                    <StateWord r={r} />
-                    {!!r.way && <span className="ml-auto flex-none text-xs text-text-muted">{r.way} under way</span>}
-                  </button>
+                  <WithOrch d={d} r={r} at={at}>
+                    <button
+                      type="button"
+                      data-desk={r.id}
+                      disabled={isShut(d.s, r.id)}
+                      onClick={() => d.openDesk(r.id)}
+                      className={clsx(FLAT, "flex! min-w-0 items-center gap-2 hover:bg-surface-900")}
+                    >
+                      <DeskIcon name={r.icon} size={13} className="text-text-secondary" />
+                      <b title={r.title} className="min-w-0 truncate text-[13px] font-medium text-text-primary">{r.title}</b>
+                      <StateDot r={r} />
+                      <StateWord r={r} />
+                      {!!r.way && <span className="ml-auto flex-none text-xs text-text-muted">{r.way} under way</span>}
+                    </button>
+                  </WithOrch>
                 </li>
               ))}
             </ul>
@@ -285,7 +325,7 @@ function Progress({ d }: { d: Desk }) {
         {Array.from({ length: n }, (_, i) => (
           <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
             {rows.filter((_, at) => at % n === i).map((r) => (
-              <DeskBox key={r.id} d={d} r={r} p={progress[r.id]} />
+              <DeskBox key={r.id} d={d} r={r} at={rows.indexOf(r)} p={progress[r.id]} />
             ))}
           </div>
         ))}
@@ -295,26 +335,28 @@ function Progress({ d }: { d: Desk }) {
   );
 }
 
-function DeskBox({ d, r, p }: { d: Desk; r: DeskRow; p?: DeskProgress }) {
+function DeskBox({ d, r, at, p }: { d: Desk; r: DeskRow; at: number; p?: DeskProgress }) {
   const rows = arr(p?.rows);
   const more = (r.way || 0) - rows.length;
   const done = p?.done;
   const doneMore = done ? done.n - done.titles.length : 0;
   return (
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
-      <button
-        type="button"
-        data-desk={r.id}
-        disabled={isShut(d.s, r.id)}
-        onClick={() => d.openDesk(r.id)}
-        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
-      >
-        <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
-        <b title={r.title} className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
-        <StateDot r={r} />
-        <StateWord r={r} />
-        <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>
-      </button>
+      <WithOrch d={d} r={r} at={at}>
+        <button
+          type="button"
+          data-desk={r.id}
+          disabled={isShut(d.s, r.id)}
+          onClick={() => d.openDesk(r.id)}
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
+        >
+          <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
+          <b title={r.title} className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
+          <StateDot r={r} />
+          <StateWord r={r} />
+          <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>
+        </button>
+      </WithOrch>
       {(rows.length > 0 || more > 0) && (
         <ul aria-label="In progress" className="m-0 list-none p-0">
           {rows.map((x) => (
