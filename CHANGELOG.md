@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.2...v0.3.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* keep the page's controls clear of an iPhone's home indicator ([#56](https://github.com/agent-of-empires/plugin-desks/issues/56)) ([fad1570](https://github.com/agent-of-empires/plugin-desks/commit/fad15705d067fc3f1eb7801171c606a8196e3c89))
+
 ## [0.3.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.1...v0.3.2) (2026-12-18)
 
 
