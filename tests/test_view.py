@@ -73,7 +73,7 @@ class View(Desks):
             ask("Scope", "One file or two?", "One", "Two", rec="Two"), ask("Tests", "Which tests?", "Unit", "e2e", multi=True)])
         out = self.view(desk="build", key=self.key)
         s = out["sections"]
-        self.assertEqual(out["page"], f"/plugins/dev.njbrake.desks/desks?link=build.{self.key}")
+        self.assertEqual(out["page"], f"/plugins/agent-of-empires.desks/desks?link=build.{self.key}")
         self.assertEqual(texts(s)[:2], ["Two windows", "Build desk · new · Needs you · Card 2"])
         self.assertIn({"text": "https://github.com/acme/widgets/pull/1", "indent": 2, "open": {"url": "https://github.com/acme/widgets/pull/1"}},
                       [r for x in s for r in x["rows"]])
@@ -114,7 +114,7 @@ class View(Desks):
         self.assertIn(row, self.view()["sections"][0]["rows"])
         before = copy.deepcopy(self.w.store.data)
         out = self.view(desk="build", key="instructions")
-        self.assertEqual(out["page"], "/plugins/dev.njbrake.desks/desks?link=build.instructions")
+        self.assertEqual(out["page"], "/plugins/agent-of-empires.desks/desks?link=build.instructions")
         self.assertEqual(texts(out["sections"])[0], view.PROPOSED)
         self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][1]["rows"])
         self.assertTrue(texts(out["sections"])[2].startswith("No force pushes. A desk command sent it"))

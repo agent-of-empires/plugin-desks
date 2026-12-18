@@ -160,7 +160,7 @@ class OnAndOff(Desks):
         self.host.start()
         self.assertEqual(self.on(), [])
         (row,) = self.home_pane()["blocks"]
-        self.assertEqual((row["label"], row["href"]), ("No desk is on", "/plugins/dev.njbrake.desks/desks"))
+        self.assertEqual((row["label"], row["href"]), ("No desk is on", "/plugins/agent-of-empires.desks/desks"))
         self.assertTrue(self.page("notes")["off"])
 
     def test_a_desk_turned_off_keeps_its_data_and_gets_no_message(self):
@@ -396,7 +396,7 @@ class SideBySide(Desks):
         self.assertEqual(argv_b[argv_b.index("-t") + 1: argv_b.index("-t") + 4], ["Build orchestrator", "-g", "Build desk"])
         self.assertEqual(argv_n[argv_n.index("-t") + 1: argv_n.index("-t") + 4], ["Notes orchestrator", "-g", "Notes desk"])
         self.assertEqual(argv_b[argv_b.index("add") + 1], str(self.root / "build" / "orchestrator"))
-        self.assertIn("plugin call dev.njbrake.desks notes.brief", self.n.orch.cmd("brief"))
+        self.assertIn("plugin call agent-of-empires.desks notes.brief", self.n.orch.cmd("brief"))
         self.b.save_rules("Build rules.", "orchestrator", "edit", "")
         self.n.save_rules("Notes rules.", "orchestrator", "edit", "")
         self.settings = {"cap_build": 2, "cap_notes": 5}
@@ -444,12 +444,12 @@ class SideBySide(Desks):
         self.assertEqual(pane["title"], "Desks")
         self.assertEqual(pane["blocks"][0], {"kind": "note", "text": "2 need you", "tone": "warn"})
         desks = [(b["label"], b["value"], b["href"]) for b in pane["blocks"] if b["kind"] == "row" and not b.get("prefix")]
-        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/dev.njbrake.desks/desks?link=build"),
-                                 ("Notes desk", "1 needs you", "/plugins/dev.njbrake.desks/desks?link=notes")])
+        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/agent-of-empires.desks/desks?link=build"),
+                                 ("Notes desk", "1 needs you", "/plugins/agent-of-empires.desks/desks?link=notes")])
         rows = [b for b in pane["blocks"] if b.get("prefix")]
         self.assertEqual([(r["value"], r["href"]) for r in rows],
-                         [("Build · Start", "/plugins/dev.njbrake.desks/desks?link=build.w1"),
-                          ("Notes · Start", "/plugins/dev.njbrake.desks/desks?link=notes.w1")])
+                         [("Build · Start", "/plugins/agent-of-empires.desks/desks?link=build.w1"),
+                          ("Notes · Start", "/plugins/agent-of-empires.desks/desks?link=notes.w1")])
         pause = pane["blocks"][-1]
         self.assertEqual((pause["label"], pause["params"]), ("Pause all", {"paused": True, "desk": "*"}))
         self.host.handle("desk.pause", {**pause["params"], "origin": "dashboard"})
@@ -460,7 +460,7 @@ class SideBySide(Desks):
         self.choose("notes")
         self.put_card("notes", "A note item")
         head = self.home_pane()["blocks"][0]
-        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/dev.njbrake.desks/desks?link=notes"))
+        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/agent-of-empires.desks/desks?link=notes"))
 
 
 class OnePage(Desks):

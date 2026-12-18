@@ -359,7 +359,7 @@ class Started(unittest.TestCase):
         (agent,) = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())["agent_integrations"]
         for folder in (".config/agent-of-empires", ".agent-of-empires"):  # Linux, and a Mac
             with self.subTest(folder), tempfile.TemporaryDirectory() as tmp:
-                plugin = Path(tmp) / folder / "plugins" / "dev.njbrake.desks"
+                plugin = Path(tmp) / folder / "plugins" / "agent-of-empires.desks"
                 plugin.mkdir(parents=True)
                 build_plugin(plugin)
                 fake = Path(tmp) / "aoe"

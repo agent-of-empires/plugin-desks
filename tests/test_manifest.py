@@ -7,6 +7,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from desk_core.config import PLUGIN_ID
+
 
 ROOT = Path(__file__).resolve().parent.parent
 # aoe's plugin API docs, kept outside the repo: AOE_DOCS names the folder that holds plugin-api.md
@@ -28,9 +30,8 @@ def documented_capabilities():
 class Manifest(unittest.TestCase):
     def test_top_level_and_identity(self):
         self.assertLessEqual(set(M), TOP)
-        self.assertEqual(M["id"], "dev.njbrake.desks")
-        self.assertRegex(M["id"], r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
-        self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
+        self.assertEqual(M["id"], PLUGIN_ID)
+        self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(M["api_version"], 43)
         self.assertEqual(M["aoe_version"], ">=1.29.0, <2.0.0")  # the first release with API 43
@@ -194,7 +195,7 @@ class Manifest(unittest.TestCase):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],
                            capture_output=True, text=True, timeout=900)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OK dev.njbrake.desks", r.stdout)
+        self.assertIn("OK agent-of-empires.desks", r.stdout)
 
 
 

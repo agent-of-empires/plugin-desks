@@ -76,7 +76,7 @@ class Measuring(OnAMac):
         r = Runtime()
         self.assertEqual(self.read(r), {"freeGB": 9, "floorGB": 15, "low": True, "runtime": "Docker"})
         self.assertEqual(r.containers(), [["docker", "run", "--rm", "--network=none", "--pull=never",
-                                          "--label=dev.njbrake.desks=sandbox-disk", "--entrypoint=df", OWN, "-Pk", "/"]])
+                                          "--label=agent-of-empires.desks=sandbox-disk", "--entrypoint=df", OWN, "-Pk", "/"]])
 
     def test_the_number_is_in_the_gb_of_the_first_floor(self):
         st = mock.Mock(f_bavail=15 * 10**6, f_frsize=1000)

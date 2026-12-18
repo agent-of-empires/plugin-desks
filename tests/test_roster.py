@@ -5,6 +5,7 @@ import shutil
 from unittest import mock
 
 from desk_core import media, roster
+from desk_core.config import OLD_PLUGIN_ID
 from desk_core.rpc import HostError
 from tests.helpers import png
 from tests.test_desks import FIX, Desks
@@ -40,7 +41,7 @@ class FirstStart(Roster):
         page = self.shown()
         self.assertEqual((page["manage"], [s["id"] for s in page["starters"]], page["desks"]["total"]), (True, ["build", "notes"], 0))
         (row,) = self.home_pane()["blocks"]
-        self.assertEqual((row["label"], row["href"]), ("Choose your desks", "/plugins/dev.njbrake.desks/desks"))
+        self.assertEqual((row["label"], row["href"]), ("Choose your desks", "/plugins/agent-of-empires.desks/desks"))
         for name in ("build.state", "desk.state"):
             out = self.host.provider_call(f"provider.{name}", {"desk": "build"} if name[0] == "d" else {})
             self.assertFalse(out["ok"])
@@ -100,6 +101,21 @@ class FirstStart(Roster):
         self.host.handle("__tick__", {})
         self.assertEqual((self.on(), self.ids()), (["build"], ["build", "notes"]))
         self.assertNotIn("wait", self.page("manage"))
+
+    def test_data_under_the_old_id_waits_for_its_move_and_nothing_is_made_beside_it(self):
+        old = self.root.parent / OLD_PLUGIN_ID
+        (old / "build").mkdir(parents=True)
+        shutil.copy(FIX / "build-store-v1.json", old / "build" / "desk.json")
+        design = {"n": 1, "title": "Docs desk", "state": "failed", "try": 1, "notes": [], "desk": "docs"}
+        (old / "designs.json").write_text(json.dumps({"v": 1, "next": 2, "titles": 2, "designs": [design]}))
+        self.host.start()
+        self.assertEqual((self.on(), self.root.exists()), ([], False))
+        self.assertIn(f"move that folder to {self.root}", self.shown()["wait"])
+        self.assertIn("move that folder", self.do("design.start", note="a docs desk")["msg"])
+        old.rename(self.root)
+        self.host.handle("__tick__", {})
+        self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["build", "notes"]))
+        self.assertEqual(self.host.designer.designs, [design])  # read once moved, so a save keeps them
 
     def test_only_a_signed_in_click_changes_the_set(self):
         self.host.start()

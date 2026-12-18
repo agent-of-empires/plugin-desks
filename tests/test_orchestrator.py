@@ -90,7 +90,7 @@ class SetUp(Desk):
         self.w.orch.nudge()
         (brief,) = self.sent()
         self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
-                                "dev.njbrake.desks build.brief --params '{}' and follow it.")
+                                "agent-of-empires.desks build.brief --params '{}' and follow it.")
 
     def test_a_desk_with_instructions_gets_the_full_brief(self):
         self.w.orch.refresh()
@@ -130,7 +130,7 @@ class Create(Desk):
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
         self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
-                                "dev.njbrake.desks build.brief --params '{}' and follow it.")
+                                "agent-of-empires.desks build.brief --params '{}' and follow it.")
         self.assertTrue(self.o["briefed"])
 
     def test_another_agent_gets_no_claude_flags(self):
@@ -247,7 +247,7 @@ class Status(Desk):
         self.assertEqual(self.w.orch.public()["at"], self.o["seen"])
 
 
-EV = "Run aoe -p work plugin call dev.njbrake.desks build.events --params '{}'."
+EV = "Run aoe -p work plugin call agent-of-empires.desks build.events --params '{}'."
 
 
 class Messages(Desk):
@@ -443,7 +443,7 @@ class Commands(Desk):
             text = f.read()
         for needle in ("GitHub user alice", "pass `-p work` to every desk command", "PRs requesting alice",
                        "Alice wants short notes.", "How the Build desk works", "build.session.plan", "build.view.set",
-                       "aoe -p work plugin call dev.njbrake.desks build.events --params '{}'"):
+                       "aoe -p work plugin call agent-of-empires.desks build.events --params '{}'"):
             self.assertIn(needle, text)
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))
