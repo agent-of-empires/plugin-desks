@@ -23,7 +23,7 @@ class Form(Case):
                 cfg = {**self.w.cfg, "desk_instructions": rules}
                 yield brief_text(cfg, desk, ""), cfg, desk
             yield fill(next(t for v, t, _ in changes.CHANGES if v == 11), cfg, desk), cfg, desk
-        yield (Path(__file__).parent.parent / "README.md").read_text(), cfg, desk
+        yield (Path(__file__).parent.parent / "docs/guide.md").read_text(), cfg, desk
 
     def test_every_shown_command_runs_as_written_and_holds_any_text(self):
         shells = [s for s in ("sh", "dash", "bash", "zsh") if shutil.which(s)]

@@ -1,166 +1,44 @@
-# plugin-desks (`agent-of-empires.desks`)
+<h1 align="center">Desks</h1>
 
-An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
-GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
-instructions and its own cards on one page, where the orchestrator asks you in plain words and you answer or
-tell it what you want. The orchestrator then does the work with its own `gh`, `git` and `aoe`,
-following your `CLAUDE.md`, your skills and the desk instructions. A section on the dashboard
-overview lists what needs you across the desks. Every desk is built on one framework,
-`desk_core` (see [docs/framework.md](docs/framework.md)).
+<p align="center"><b>You answer cards. Agents do the work.</b></p>
 
-It comes with two desks, and you can design your own:
+<p align="center">
+A plugin for <a href="https://agent-of-empires.com">Agent of Empires</a> that runs your GitHub work through coding agents.<br>
+<a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="docs/framework.md">Build a desk</a> · <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-- The **Build desk** takes your ideas and GitHub issues to merged pull requests: the **Build
-  orchestrator** routes each piece of work through a **work session** that builds it on its own
-  branch.
-- The **Review desk** brings you the open PRs and issues of your repositories that need you: the
-  **Review orchestrator** starts **review sessions**, whose drafts it shows you on cards.
+https://github.com/user-attachments/assets/DESKTOP-VIDEO
 
-The desk itself writes nothing to GitHub. What needs your answer first, and how anything is
-posted, is in each desk's instructions. The starter suggests a Who acts line (the orchestrator
-posts, pushes, and merges; sessions do not) and you can edit or delete it. It also suggests:
-post only what you approved, as you approved it, and merge, close, push to anyone else's branch
-or post anything only after your answer. You change those lines like any other.
+<details>
+<summary><b>The same on a phone</b></summary>
 
-## Desks
+https://github.com/user-attachments/assets/PHONE-VIDEO
 
-**Choosing desks.** A new install starts nothing: the *Desks* page asks which desks you want. Tick
-the Build desk, the Review desk or both, fill in **Build your own**, or do all of it. There is no limit on
-the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+</details>
 
-**Build your own.** Say what the desk is called and what it does for you; repositories and an icon are
-optional. A *Desk designer* session (in the sidebar group *Desks*, run with the orchestrator session
-settings) drafts its stages, what its sessions are told, its orchestrator's rules and the questions it
-asks you first. Read the draft on the page, then start the desk, ask for a change, start over or drop it.
-Nothing runs from a draft before you approve it. **Edit** on a desk of your own drafts a change the same
-way and keeps its cards, instructions and history. The Build and Review desks have no Edit: their text comes with the plugin.
+<sub>The dashboard and the desks are real. The agents, GitHub and the acme/widgets project are stand-ins, and waits are
+cut.</sub>
 
-**The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
-Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
-waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and
-the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
-and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
-what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
-brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk opens its orchestrator,
-as do the keys `1` to `9` in the order of the desks. On a phone the bar under the card leads back, and
-to the previous and the next card.
+## How it works
 
-The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. The icon after the tabs
-is **Manage desks**, where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
-header. With one desk there are no tabs: its page is the overview.
+1. **Say what you want**, in your own words or as an issue number, to the desk's orchestrator: a long-lived agent
+   session that plans and hands out the work.
+2. **Answer its card.** It shows the plan with buttons such as *Start* and *Not now*, and room for a reply. You can ask
+   about a card before you answer it.
+3. **A work session builds it** in its own worktree and branch. Its progress shows on the same item.
+4. **The next decision is a card too**: a question, a demo with pictures, the pull request, the merge. The
+   orchestrator carries out your answer with `gh`, `git` and `aoe`.
 
-The status at the top of a desk's cards opens its menu: Open orchestrator, Pause, Instructions,
-Turn off and Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
-while you are on another. Two windows can show two desks at once.
+You answer on the dashboard, on a desktop or a phone. The cards can also be read
+[in the terminal](docs/guide.md#in-the-terminal).
 
-The dashboard overview's *Desks* section counts what needs you across the desks that are on,
-with a row per desk opening it, lists the top three with their desk, and pauses or
-resumes every orchestrator at once.
+## The desks
 
-**On and off.** **Turn off** is in the desk's menu, under its status, with a confirm step. A desk that is off starts no orchestrator and no
-sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
-session and data stay for when it is on again. The choice is kept in the desk's `definition.json`,
-next to its `desk.json`. An update from a version with the switches *Build desk on* and *Review
-desk on* in the plugin's settings takes their values over once. If a definition can't be read,
-that desk alone stops, and its page says what is wrong with which file.
-
-**Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
-commands, while their orchestrators would run on. Their data stays.
-
-**Removing a desk** asks first. Its orchestrator session is archived, and its folder moves whole to
-`removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
-follows them until you bring it back. **Bring back** restores its cards, instructions and history,
-and starts a new orchestrator session with the desk's memory.
-
-**Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
-for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
-first question (else the first one in its body, else how its body begins), at most 140 characters, and a tap opens the
-card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
-are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
-about a card is told at once, up to two in 10 minutes. They all go to every device with
-[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/) on, also while you use aoe, which shows
-no toast of its own; without such a device, nothing tells you but the desk's page and its count. This needs aoe plugin
-API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
-the toast.
-
-**What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
-orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
-session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry, its `<desk>.*` commands and
-its page state. **What the desks share**: the disk floors and the GitHub
-quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
-
-## The page
-
-```mermaid
-flowchart LR
-  You -- answers --> P[Desk page]
-  You -- new work, questions --> O
-  P -- urgent event --> W[Plugin worker<br/>store, record, limits]
-  W -- "Desk: 1 answer" --> O[Orchestrator<br/>terminal session]
-  O -- desk commands --> W
-  O -- gh, git --> GH[GitHub]
-  O -- aoe add, aoe send --> S[Sessions<br/>any profile and harness]
-  S -- result files --> W
-  W -- cards, feeds --> P
-```
-
-**Talk to the orchestrator.** Type to it in its own session (Open orchestrator above the
-card): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
-desk's state), so "this one" works. Asking about something else? Set the switch above the card
-from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
-it goes back to *This card* when you open another. A phone has no switch; the terminal button under the card opens it. If you leave text unsent in its input box, the desk's own
-messages wait and the status says so.
-
-**Ask about a card.** *Ask about this card* (under the card on a desktop, **Ask** in the bar under it on a phone) sends a
-question about that card, or about the item's last card when none is open, without answering it. The orchestrator
-answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
-answer is told on your phone too.
-
-**Split view.** On a wide screen, Open orchestrator shows its session in a pane below or beside the cards,
-and the pane keeps it whichever card you pick; close it and the desk has the whole page again. On another desk
-it stays too, until you click *Show the Review orchestrator*. If the page's header has a *Split view* button (aoe 1.29.0),
-turn that on first: with it off, Open orchestrator opens the session in place of the desk. A card's *Open session* opens the work session in a new
-browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
-cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
-
-**The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
-started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the
-button beside the status (or `[`); each desk remembers its width and whether it is hidden. When the page is
-narrower than 720 px, as it is next to a pane, the list sits above the card.
-
-**Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose
-items from before keep their `owner/repo#123` keys): a title, optional links (repository, issue, PR, branch, any URL), a stage label the
-orchestrator chooses, and its **context**: what the work is and why, where it came from, and
-what is happening now (with each session's aoe status). Its **feed** holds your answers and
-the orchestrator's reports, newest last, the last 30 kept; the card shows them read-only under
-*Updates*. An item ends as done or dropped and goes 14 days later.
-
-**Cards.** There is one kind of card, written whole by the orchestrator: the item's context, a
-body (Markdown and a short list of HTML tags, sanitized on the page), and either up to four
-questions (pick one or several, each with an Other answer), or up to four buttons it names, or
-neither. A reply box is always there. The desk attaches no meaning to any option: a button means
-what the body says it does. A task (something only you can do, such as a sign-in) is a card
-whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
-session's folder (the desk keeps a copy until the item goes, so they outlive the session), and
-one option or button may be marked as recommended.
-
-**Answers.** Submitting sends your choices and your words to the orchestrator as an urgent
-event, and into the session the card names, if any. Until the orchestrator reads it you can
-**Undo**. The orchestrator re-checks what the answer depends on (a PR's head and state, CI) before
-acting; if it moved, it asks again. It reports what it did on the item's feed, linked to the
-card.
-
-**The record.** Each closed card is kept on its item: what it showed, what you answered and
-when, when the orchestrator read it, and what it reported doing. The last 30 per item.
-
-**Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
-`dashboard`: aoe sets that for a signed-in browser session. A call over the daemon socket or with a
-token is refused. The origin says where a click came from, not that a person made it: an agent that
-can use your signed-in browser session can answer too. Serve aoe with `--auth
-passphrase` (or behind a proxy or tailnet login): under aoe's default token auth every click
-arrives as `token`, which an agent on the machine can read too, and the plugin refuses it, saying how to
-sign in. That holds for choosing, adding and removing desks as well, so a new install needs a signed-in dashboard.
+| Desk | What it does |
+|---|---|
+| **Build** | Takes your ideas and issues to merged pull requests. |
+| **Review** | Brings you the pull requests and issues that need you, each with a drafted review. Edit or skip any comment, then choose the verdict. |
+| **Your own** | Say what it is for. A designer session drafts its stages, rules and questions, and you approve the draft. |
 
 ## Install
 
@@ -168,288 +46,37 @@ sign in. That holds for choosing, adding and removing desks as well, so a new in
 aoe plugin install gh:agent-of-empires/plugin-desks
 ```
 
-A release installs from the git tree of its tag: the built page (`page/desk.html`) is
-committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.30.0 or later,
-whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
-runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
-cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
-API 45 on; with an older aoe, links are text to copy.
+You need aoe 1.30.0 or later, Python 3.11 or later, `gh` signed in on the machine that runs aoe, and a container
+runtime if sessions run in a sandbox.
 
-**An update that asks for another permission needs your approval**; until you give it, the version you have keeps
-running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
-`aoe plugin update agent-of-empires.desks`. The version in which links open asks for `browser_open`. Notifications about
-new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
-and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
+1. Serve the dashboard with a sign-in, such as `aoe serve --auth passphrase`. Desks takes answers only from a
+   signed-in browser.
+2. Open the *Desks* page and choose your desks.
+3. Click **Set up with the orchestrator**. It asks which repositories to work in, how sessions start, how many may
+   run at once and what waits for you, then writes the desk's instructions with you.
 
-Then register the projects the desks work in (any aoe project with a GitHub remote), open the
-*Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
-repositories to work in, how sessions start and on which harness, how many may run at once (a setting), what
-waits for your answer and what does not, and how posted text should read; then it proposes the
-desk instructions and saves them once you agree.
+## You set the rules
 
-To install a checkout instead, run `tools/stage.sh` and `aoe plugin install --dev ./dist` (a reserved id
-installs from a folder only as a dev plugin, which keeps `aoe serve --remote` from starting): it copies
-the manifest, `desks/`, `desk_core/`, `desk_terminal/`, the built page and the build script. The checkout
-itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
+Each desk follows instructions in plain words. The starter ones say that posting, merging, closing and pushing to
+someone else's branch wait for your answer on a card. To change them, tell the orchestrator; a change takes effect
+when you approve it on the page.
 
-**Data from before the one card kind.** A store written by an earlier version is converted once,
-when it loads: an open card of any old kind becomes the one kind with its body, its choices as
-options or buttons, and the item's context; a decision you made that was not carried out yet
-reaches the orchestrator as an answer; done items keep their history as card records.
+These are instructions to agents, not a barrier: the sessions may hold your `git` and `gh` credentials. Read
+[Trust](docs/guide.md#trust) before you point a desk at a repository you care about.
 
-## In the terminal
+## The practices behind it
 
-The desks also open as a session in aoe's terminal interface:
+Desks follows the way of working in
+[Rethinking Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/):
 
-```sh
-aoe add --scratch --tool desks -t Desks -l
-```
+- **One coordinator.** Each desk has one orchestrator, which starts the other sessions and talks to you.
+- **It proposes, you approve.** New work arrives as a card before a session starts.
+- **A plan first.** By default, anything beyond one small file gets a plan to approve.
+- **A fresh reviewer.** A second session, on another harness if you like, can review a change before you see it.
+- **A cap on parallel sessions.** It is a setting for each desk, and the desk refuses to start one more.
 
-The row *Desks* reads Waiting while something needs you. It shows the same list and cards as the page, to read: you answer
-on the page. `↑↓` select, `Enter` opens what is selected (a card, a folded group, a link, a session), `Esc` goes back, `n` goes to the next card that
-waits and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on, the card stands beside the list.
-A click does what `Enter` does on what is under it, also on the keys in the last line, and the wheel scrolls the side under the pointer.
-An answer in a card opens the card on the page, where you pick it.
+## More
 
-- In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
-- To select text, hold `Shift` while you drag. On a phone a tap is a click, and *Type in terminal* opens the keyboard.
-- It has the colours of aoe's theme, read when it starts: after a change of theme, restart its session.
-- It has no key to quit. If it stops, its row shows Error; `Enter` starts it again.
-- After an update of the plugin it starts its new version by itself.
-- Without a browser where you sit, as over SSH, it shows the address instead of opening it.
-- aoe also lists *Desks* among the agents for a new session; it is not an agent. Started in a project, it runs nothing from it.
-
-## Grants, and why
-
-| Grant | Why |
-|---|---|
-| `runtime.worker` | Run the worker. |
-| `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
-| `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
-| `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
-
-**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
-`desks.view`, which gives the terminal its list and cards, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
-JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
-
-```sh
-{ aoe plugin call agent-of-empires.desks build.item.update --params "$(cat)"; } <<'JSON'
-{"key": "w1", "text": "CI is green; it's ready."}
-JSON
-```
-
-Each desk has the same 14:
-
-| Command | What it does |
-|---|---|
-| `build.brief` | The orchestrator's brief, written to a file. |
-| `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
-| `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
-| `build.view.set` | The Needs you order and the orchestrator's memory. |
-| `build.item.put` | Make or change an item: title, links, stage, note, context. |
-| `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
-| `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
-| `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
-| `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under a disk floor or while the GitHub quota is low. |
-| `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
-| `build.instructions.put` | Save the desk instructions. |
-
-The Review desk's are the same under `review.`. `desk.<command>` is the same command for the desk its
-params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of your own has only those.
-
-## Configuring the orchestrator
-
-Four optional settings, under the *Orchestrator session* labels on the plugin's settings page,
-shape every desk's orchestrator session; blank keeps the default.
-
-| Setting | Blank means |
-|---|---|
-| `orchestrator_agent` | The `claude` agent. |
-| `orchestrator_model` (advanced) | The agent's default model. |
-| `orchestrator_mode` (advanced) | `auto`, Claude Code's mode that judges each action. |
-| `orchestrator_dir` | Each desk's own folder under `plugin-data`, so Claude asks to trust it once. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository a desk works in. Every desk's orchestrator starts there. |
-
-A saved change starts a new orchestrator session when it is next Idle.
-
-## The desk instructions
-
-Everything about how you work lives in the desk instructions, which the orchestrator writes
-with you in the onboarding interview and keeps (`build.instructions.put`). The page shows them
-read only, with **Change with the orchestrator** (it opens the session) and **History**, where
-any of the last 50 versions can be restored. The interview's instructions take effect when the orchestrator
-saves them. Every later change is a proposal: a banner says one waits, and the Instructions view shows it as a
-diff with **Approve** and **Discard**; it is not in use until you approve it. A change too long to show whole (over
-8 KB of diff) has no Approve: the orchestrator sends it in smaller steps. The terminal view shows the same
-notice and diff, and sends you to the page to approve. They hold, among what you tell it:
-
-- `## Asking first`: what waits for your answer on a card and what does not. The starter's
-  defaults include a Who acts line you can edit or delete, then: post only what you approved,
-  as you approved it; merge, close, push to someone else's branch or post anything only after
-  your answer; check the head and state before acting.
-- How sessions start (profile, sandbox, harness, model) and how work spreads across the
-  harnesses you have credits on, under `## Sessions`.
-- When a plan or a demo is needed, how PR text, reviews and replies read (the desk adds no
-  footer of its own), and how PRs merge.
-- `## Card style`: how the orchestrator writes cards.
-
-When you ask for something the desk cannot do because the plugin lacks it, the orchestrator
-says so and points you to https://github.com/agent-of-empires/plugin-desks/issues with a
-drafted issue to paste. It never posts it itself.
-
-## How the orchestrator works
-
-Each orchestrator is one long-lived terminal session that the worker creates with `aoe add`
-(terminal view, its desk's group) and types short lines into when it is Idle, or at once for an
-answer or another urgent event, unless it shows a prompt. Its brief is the
-desk's rules and commands, your instructions and its memory from the last session. The brief
-asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
-listings, long files in parts) and to read the brief once.
-
-- **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
-  since the version it was given (`build.events` `changes`), not the whole brief again. A new
-  session gets the whole brief.
-- **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
-  in aoe: it gets the full brief and the memory the last one saved.
-- **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
-  and "Desk refresh HH:MM", when it looks for new work: about every 15 minutes while issues or PRs
-  change in your projects' repositories, else every 2 hours. An answer and a
-  session's question file wake it at once. Two failed creates or
-  sessions in a row stop it until you click Retry.
-- **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
-  orchestrator starts the session its own way, as your instructions say (the aoe profile,
-  sandbox or not, the harness and its flags, the model), then attaches it with that profile,
-  sandbox and tool; the desk copies the brief into its artifact folder. The desk keeps each
-  session's profile and uses it for every later line about it (send, status, capture, purge),
-  and reads a session only through aoe's status and its result files, whatever its harness. An
-  item may have several sessions, each with its own role and tool. `session.attach` with no plan
-  takes on any live aoe session in any profile. Each result file a session writes is an event;
-  aoe's Idle alone never means it is done.
-- **Acting**: a relayed answer is what you decided. It does not say who posts, pushes, or
-  merges. Your desk instructions do. The orchestrator carries answers out as those instructions
-  say, with `gh`, `git` and `aoe`, after re-checking what each depends on, and reports on the
-  item's feed. `posted.json` is optional: when a session writes one, the desk adds its new
-  links to the item.
-- **Replies on one card**: a session writes every reply of a review round in `replies.json`;
-  the card shows each one where it goes, editable, with Skip, and Post all sends only what you
-  changed.
-- **A drafted review on one card**: a review session's text and inline comments for a PR show the
-  same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
-  refused with the limit it passed, never cut. The card is marked outdated once the PR has
-  commits after the one reviewed.
-- **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
-  quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
-  page shows a warning with Open session.
-- **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
-  requests (no quota while nothing changed) and tells the orchestrator about new reviews,
-  comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
-  wakes it at once. The card's header shows the PR's line (state, CI, what keeps it from merging,
-  reviews). CI means the latest run of each check the branch rules require.
-
-## Trust
-
-The plugin enforces nothing about who posts, pushes, or merges. A relayed answer does not say.
-Your desk instructions decide, and you can edit or delete them.
-
-**The desk commands are open to every agent on your machine.** Any program that can run `aoe plugin
-call` against your daemon can call `build.instructions.put` and propose a change to the desk instructions,
-read `build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
-does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent. That is why
-a change takes effect only when you approve it on the page; approve only one you asked the orchestrator for.
-The first instructions, saved at the end of the interview, are the exception. The History on the Instructions
-page lists each change with its time, the note sent with it and the text before it, and any of the last 50 can
-be restored.
-
-**A dashboard click is provenance, not proof.** The plugin acts on an answer, Approve or Restore only when aoe
-marks it `origin == "dashboard"`, a signed-in browser session. That says where the click came from, not that you
-made it: an agent that can drive your signed-in browser can click too.
-
-**What a session says it stopped for is its own words.** When a work session goes Idle or Waiting, the desk shows the
-newest `NEED-`, `PLAN-`, `DONE-` or `QUESTION` line from the state file in its folder, as "Asks: ..." on the item, and
-passes it to the orchestrator marked as untrusted. A session that read a hostile issue can write anything there: the
-desk never acts on it, and the orchestrator is told to check it.
-
-**Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
-PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
-are asked to follow, not a barrier: text written to mislead an agent can still do so, and the agent
-holds your credentials.
-
-The orchestrator uses `gh`, `git`, and `aoe` on your machine, as your instructions tell it to.
-A session works in its worktree. A sandbox session may still hold git and gh credentials and
-can push. The plugin does not take those credentials and does not block `git push` or `gh`.
-So a review session runs a PR's code (tests, lint, builds) only when its author is an owner, member or
-collaborator of the repository, or your Review desk instructions allow that author; it reviews any other
-PR from its diff. The setup suggests starting sessions in the harness's auto mode, never in one that skips
-permission prompts, and the orchestrator's own session never runs in `bypassPermissions` (that setting
-starts it in `auto`).
-
-GitHub text the desk passes to the orchestrator (titles, logins of changed issues and PRs, review and
-comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder
-readable by you alone and deleted when their item ends.
-
-`posted.json` is optional. When a session writes one, new links are added to the item. Nothing
-requires the file.
-
-## Limits
-
-- **Session cap**: a setting per desk, *Build desk: sessions at a time* and *Review desk: sessions at
-  a time*, 3 unless you change it; checked when a session is planned and again when it is attached.
-  Every session the desk tracks counts until it is purged, trashed ones and taken-over ones too,
-  whatever its profile or harness. A desk from before this setting keeps the number its instructions
-  named, read once at the update (its orchestrator tells you which), until you set another; a line in
-  the instructions no longer changes it.
-- **Disk and quota**: no desk starts a session below 40 GB free on aoe's volume or while fewer than
-  1,500 GitHub requests are left; the desk reads the quota every refresh.
-- **The sandboxes' own disk**: on a Mac, Docker and Podman keep containers in a virtual machine whose disk fills
-  up while the Mac still has room. No desk starts a sandboxed session below 15 GB free there. The desk
-  reads it with `df` in a container of its own, from the sandbox image aoe is set to use and without pulling
-  one; no room left even for that container counts as 0 GB. When it can't tell, sessions start as usual and
-  `build.state` says why under `sandboxDisk`, but a low reading still counts for 15 minutes unless the
-  image is gone.
-- **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
-  counts unless asked.
-- **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
-  wide. With an aoe whose pages can ask their worker (`workerRequests`), zooming in loads the original, up to 12 MB.
-  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs an
-  aoe whose pages can play video (`inlineMedia`) and an ffmpeg that writes H.264 (libx264); with either missing it is an
-  animated image with no sound, its first 30 seconds at 8 frames a second. Without ffmpeg on the machine aoe runs
-  on, a card shows pictures only. The
-  copies a desk keeps are at most 200 MB. ffmpeg (and on a Mac, `sips`) runs on the host over files a session
-  wrote: each file goes in by its first bytes, never its name, from a copy the desk made, niced and with a timeout,
-  and anything that is not a known picture or recording is not read.
-- **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
-- **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
-  neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
-- **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
-  `DESK_DATA_DIR` overrides it. An install from before the rename has it under `dev.njbrake.desks/`:
-  disable that plugin, move the folder to `agent-of-empires.desks/`, and archive each orchestrator session, whose
-  folder was inside it (a new one takes over with its memory). Until the folder is moved, the new id
-  writes nothing and its page says where the data is. The plugin's settings in aoe (the session caps and the
-  Orchestrator session) stay with the old id: under the new one they are at their defaults until you set them again.
-
-## Development
-
-```sh
-python3 -m unittest            # the core, both desks, the conversion of older stores, the
-                               # manifest, and contract tests that play the host
-cd page-src && npm ci
-npm run typecheck && npm run lint && npm run test:unit
-npm run build                  # writes ../page/desk.html; commit it with the source
-npx playwright test            # the page in a harness that frames it as the dashboard does
-npm run e2e                    # a real aoe with fake gh and agent; see CONTRIBUTING.md
-```
-
-`gh` is faked in every test (`tests/fake_gh.py` refuses writes); no test touches GitHub.
-`desk_core/` is the framework, `desks/` the list of desks and each desk's declaration
-(`desks/build/`, `desks/review/`: roles, prompts and the conversion of older stores);
-[docs/framework.md](docs/framework.md) is the seam between them. `desk_terminal/` is the terminal program.
-`scripts/write_worker_launcher.py` is the `[[runtime.build]]` step: it writes
-`.aoe-build/bin/desks-worker` and `desk-terminal`. Worker diagnostics go to stderr, each line naming its desk
-(`aoe plugin logs agent-of-empires.desks`).
-
-Releases: PR titles follow Conventional Commits; release-please keeps a release PR that bumps
-`aoe-plugin.toml`, `desks/__init__.py` and `page-src/package.json` and writes
-`CHANGELOG.md`.
+- [The guide](docs/guide.md): the page, cards, notifications, permissions, settings, trust and limits.
+- [The framework](docs/framework.md): how a desk is built.
+- [Development](docs/guide.md#development) and [Contributing](CONTRIBUTING.md).

@@ -1,6 +1,6 @@
 # Agents
 
-The checks are in the README's Development section; changing
+The checks are in the guide's [Development](docs/guide.md#development) section; changing
 the orchestrator's brief and the end to end rig are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## A change you can see covers both views
