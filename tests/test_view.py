@@ -1,13 +1,17 @@
 """desks.view, what the terminal program shows: the list, a card whole, and a card's Markdown as plain rows."""
 import copy
+import json
+import os
 import time
+from unittest import mock
 
-from desk_core import plain, state, view
+from desk_core import plain, seal, state, store, view
 from desk_core.state import GROUPS, group_of
+from desk_terminal import aoe
 from desk_terminal.screen import lines
 from desks.build import DESK
 from tests.base import CONTEXT, Case, ask
-from tests.helpers import REPO
+from tests.helpers import REPO, by_terminal
 from tests.test_desks import Desks
 
 
@@ -156,7 +160,7 @@ class Act(Shown):
     """desks.act: what the maintainer sends in the terminal, checked and stored as what comes from the page."""
 
     def act(self, method="answer", **p):
-        out = self.host.provider_call("provider.desks.act", {"method": method, "desk": "build", **p})
+        out = by_terminal(self.host, {"method": method, "desk": "build", **p})
         return out.get("error") or out
 
     def test_an_answer_is_kept_with_where_it_came_from_and_undone(self):
@@ -202,7 +206,7 @@ class Act(Shown):
         before = copy.deepcopy(self.w.store.data)
         for p in ({"method": "desk.pause", "paused": True}, {"method": "orch.retry"}, {"method": "__tick__"}, {"method": ["answer"]}, {"desk": 3}, {"desk": "nope"}):
             self.assertIn("Nothing sent", self.act(**{"method": "ask", "text": "x", **p}), p)
-        self.assertFalse(self.host.provider_call("provider.desks.act", None)["ok"])
+        self.assertFalse(by_terminal(self.host, None)["ok"])
         self.assertEqual(self.w.store.data, before)
         self.host.handle("desk.set", {"desk": "notes", "enabled": False, "origin": "dashboard"})
         self.assertIn("off", self.act("ask", desk="notes", text="x"))
@@ -221,6 +225,93 @@ class Act(Shown):
         self.w.handle("desk.pause", {"paused": True, "origin": "dashboard"})
         (s,) = [x for x in self.view()["sections"] if x["title"] == "Orchestrators"]
         self.assertIn("paused: your question waits", next(r["open"]["hint"] for r in s["rows"] if r["open"].get("desk") == "build"))
+
+
+class Signed(Shown):
+    """desks.act takes only what the terminal view signed: the dashboard's access link alone can make the call too."""
+    def setUp(self):
+        super().setUp()
+        self.file = self.host.root / "terminal.key"
+        self.call = {"method": "answer", "desk": "build", "key": self.key, "card": 1, "button": "Start"}
+
+    def signed(self, **p):
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root)):
+            return aoe.signed({**self.call, **p})
+
+    def refused(self, params):
+        self.assertEqual(self.host.provider_call("provider.desks.act", params), {"ok": False, "error": seal.REFUSED})
+        self.assertIsNone(self.w.store.items[self.key].get("answer"))
+
+    def test_a_call_with_no_signature_or_a_wrong_one_is_refused(self):
+        good = self.signed()
+        for p in (None, [], "x", self.call, {**self.call, "key": self.file.read_text()}, {"call": good["call"]}, {**good, "sign": ""}, {**good, "sign": None},
+                  {**good, "sign": "é\ud800"}, {**good, "sign": "0" * 64}, {**good, "call": good["call"].replace("Start", "Not now")}, {**good, "call": {}},
+                  {**good, "call": "\ud800"}):
+            with self.subTest(p):
+                self.refused(p)
+        self.assertTrue(self.host.provider_call("provider.desks.act", good)["ok"])
+
+    def test_a_signature_is_good_once_and_for_a_minute(self):
+        good = self.signed()
+        self.assertTrue(self.host.provider_call("provider.desks.act", good)["ok"])
+        self.assertTrue(by_terminal(self.host, {"method": "undo", "desk": "build", "key": self.key})["ok"])
+        self.refused(good)
+        late = self.signed()
+        for shift in (61, -61):
+            with mock.patch.object(seal.time, "time", return_value=time.time() + shift):
+                self.refused(late)
+        self.assertTrue(self.host.provider_call("provider.desks.act", late)["ok"])
+
+    def test_the_key_is_the_user_s_alone_and_new_with_each_worker_or_when_its_file_is_gone(self):
+        first = self.file.read_text()
+        self.assertEqual((len(first), self.file.stat().st_mode & 0o777), (64, 0o600))
+        self.view()
+        self.assertEqual(self.file.read_text(), first)
+        old = self.signed()
+        self.file.unlink()
+        self.view()
+        second = self.file.read_text()
+        self.file.chmod(0o644)
+        self.view()
+        third = self.file.read_text()
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.host.seal = seal.Seal(self.host.root)
+        self.refused(self.signed())  # the file is of the worker before
+        self.view()
+        self.assertEqual(len({first, second, third, self.file.read_text()}), 4)
+        self.refused(old)
+
+    def test_the_key_shows_nowhere(self):
+        with mock.patch("sys.stderr") as err:
+            self.file.unlink()
+            self.view()
+            key, good = self.file.read_text(), self.signed()
+            out = [good, *(self.host.provider_call("provider.desks.act", p) for p in (good, good, self.call))]
+            out += [self.view(), self.view(desk="build", key=self.key)]
+        self.assertNotIn(key, json.dumps(out) + str(err.mock_calls) + json.dumps(self.calls, default=str))
+        for f in self.host.root.rglob("*"):
+            if f.is_file() and f != self.file:
+                self.assertNotIn(key.encode(), f.read_bytes(), f)
+
+    def test_a_key_that_can_not_be_written_sends_nothing(self):
+        old = self.signed()
+        self.file.unlink()
+        with mock.patch.object(seal, "write_text", side_effect=OSError("no space")):
+            self.view()
+        self.refused(old)
+
+    def test_worker_and_program_look_in_the_same_folder(self):
+        env = {k: v for k, v in os.environ.items() if k != "DESK_DATA_DIR"}
+        with mock.patch.dict(os.environ, {**env, "HOME": self.tmp.name}, clear=True):
+            new = seal.Seal(store.data_dir(aoe.PLUGIN))
+            new.ready()
+            self.assertEqual(new.opened(aoe.signed(self.call)), self.call)
+
+    def test_the_program_sends_nothing_without_the_key(self):
+        self.file.unlink()
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root)), mock.patch.object(aoe, "run") as run:
+            self.assertIn("Nothing sent", "".join(aoe.act(self.call)))
+        run.assert_not_called()
 
 
 class Plain(Case):

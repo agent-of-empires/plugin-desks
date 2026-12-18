@@ -353,7 +353,8 @@ class Real(contract.Started):
                     c, _ = server.accept()
                     with c, c.makefile() as f:
                         name, params = json.loads(f.readline())
-                        self.calls.append((name, params))
+                        self.assertNotIn((self.data / "terminal.key").read_text(), json.dumps(params))
+                        self.calls.append((name, json.loads(params["call"])["params"] if name == "desks.act" else params))
                         with contextlib.suppress(BrokenPipeError, AssertionError):
                             c.sendall(json.dumps(self.host.command(name, params, f"t-{len(self.calls)}")).encode() + b"\n")
         threading.Thread(target=go, daemon=True).start()
@@ -366,7 +367,7 @@ class Real(contract.Started):
         if not pid:
             os.chdir(self.short)
             os.execve(self.plugin / ".aoe-build/bin/desk-terminal", ["desk-terminal"],
-                      {"HOME": self.short, "PATH": os.environ["PATH"], "AOE_BIN": str(aoe), "LANG": "C.UTF-8"})
+                      {"HOME": self.short, "DESK_DATA_DIR": str(self.data), "PATH": os.environ["PATH"], "AOE_BIN": str(aoe), "LANG": "C.UTF-8"})
         self.raw = b""
 
         def stop():
@@ -433,7 +434,7 @@ class Real(contract.Started):
         tmp = tempfile.TemporaryDirectory(dir="/tmp")  # a socket's path is short
         self.addCleanup(tmp.cleanup)
         self.short = tmp.name
-        _, self.host, _ = self.start()
+        _, self.host, self.data = self.start()
         self.said(self.host, lambda m: "not set up yet" in m)
         self.cmd("instructions.put", text="## Sessions\n- Keep at most 3 work sessions at a time.", why="Set up")
         self.cmd("item.put", title="Add a thing", repo=contract.REPO, issue=17, about="Grace wants a thing.", origin="Your message", now="Not started.")

@@ -1,11 +1,14 @@
 """What the program asks of aoe, through its command line. Nothing here returns an access token."""
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from urllib.parse import urlsplit
 
@@ -56,8 +59,21 @@ def view(desk=None, key=None):
     return got
 
 
+def signed(params):
+    """The call as the worker takes it (desk_core/seal.py). The key stays here: ps shows a command line to everyone on the machine."""
+    folder = os.environ.get("DESK_DATA_DIR") or os.path.expanduser(f"~/.agent-of-empires/plugin-data/{PLUGIN}")
+    with open(os.path.join(folder, "terminal.key"), encoding="ascii") as f:
+        key = f.read()
+    call = json.dumps({"params": params, "at": time.time(), "once": secrets.token_hex(8)}, ensure_ascii=False)
+    return {"call": call, "sign": hmac.new(key.encode(), call.encode(), "sha256").hexdigest()}
+
+
 def act(params):
     """What the maintainer sends (Host.act): "" once the worker has it, else why it refused. Failed: nobody knows."""
+    try:
+        params = signed(params)
+    except (OSError, ValueError):
+        return "Nothing sent: the terminal view's key can't be read. Try again in a few seconds."
     got = called("desks.act", params)
     return "" if got.get("ok") else clean(got.get("error")) or "The desk refused it."
 

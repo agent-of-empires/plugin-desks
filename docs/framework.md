@@ -495,7 +495,11 @@ answered with `{ok}` or `{ok: false, error}`.
   `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.
 - **One set of rules.** `desks.act` runs the worker's own `answer`, `undo` and `ask`, as a click on the page does, with the origin `terminal`: a
   card that changed, an option that is not on it or a question without an answer is refused in the same words. The answer keeps
-  `from: "terminal"`. aoe does not say who makes a provider call, so this is open to whoever can make one (guide.md, *Who can answer*).
+  `from: "terminal"`.
+- **Only the terminal view's calls count** (`desk_core/seal.py`). aoe does not say who makes a provider call, and the dashboard's access link is enough
+  to make one. So `desks.act` goes as `{call, sign}`: `call` is the JSON text of `{params, at, once}`, and `sign` its HMAC-SHA256 with the key in `terminal.key`
+  (mode 0600, new with each worker and when missing). It is good once, for 60 seconds. The key itself is never sent: `aoe plugin call` takes its
+  parameters only on the command line, which `ps` shows to every user. Who can still answer: guide.md, *Who can answer*.
 - **Nothing is sent by one key.** A choice only marks a row (`draft.py`). Sending shows what will go (`box.py`), and `y` counts when it comes alone, 0.4 seconds
   after that showed and after the key before it, so neither a paste nor buffered keys confirm. Bracketed paste is on: pasted text is text in a
   field and nothing elsewhere.

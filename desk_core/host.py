@@ -28,6 +28,7 @@ from .phone import Phone
 from .pieces import Pieces, number
 from .rpc import NAME, HostError, Transport, log
 from .sandbox_disk import SandboxDisk
+from .seal import REFUSED, Seal
 from .store import data_dir
 from .worker import DESIGN_ACTIONS, PAGE_ACTIONS, TERMINAL, StateLock, Worker, not_signed_in
 
@@ -104,6 +105,7 @@ class Host:
         self.gh = gh or Gh()
         self.gh.waiting = self.lock.released
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
+        self.seal = Seal(self.root)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
@@ -524,12 +526,15 @@ class Host:
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
             with self.lock:
+                if not self.unmoved():
+                    self.seal.ready()
                 return view.view(self, params)
         if name == "desks.act":
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "Nothing sent: the desks are still starting."}
             with self.lock:
-                return self.act(params)
+                p = self.seal.opened(params)
+                return {"ok": False, "error": REFUSED} if p is None else self.act(p)
         prefix, _, cmd = name.partition(".")
         if cmd not in CORE or not (prefix == definition.SHARED or prefix in self.by_prefix):
             raise LookupError(name)
@@ -764,6 +769,7 @@ class Host:
             log(self.wait_text())
         else:
             self.root.mkdir(parents=True, exist_ok=True)
+            self.seal.ready()
             self.designing("load")
         self.read_roster()
         self.apply()

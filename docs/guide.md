@@ -168,10 +168,13 @@ passphrase` (or behind a proxy or tailnet login): under aoe's default token auth
 arrives as `token`, which an agent on the machine can read too, and the plugin refuses it, saying how to
 sign in. That holds for choosing, adding and removing desks as well, so a new install needs a signed-in dashboard.
 
-The terminal view is the exception: it answers, takes back an answer and asks questions through the provider call `desks.act`, and
-aoe does not say who makes such a call. So anything that can run `aoe plugin call` on the machine, an agent outside a sandbox among
-them, or that has the dashboard's access link, can answer a card that way. Such an answer is marked as given in the terminal, here and in the
-card's record.
+The terminal view is the exception: it answers, takes back an answer and asks questions through the provider call `desks.act`. aoe does not say
+who makes such a call, so the view signs each one with a key from `terminal.key` in the plugin's data folder, which only your user can read and
+which is new each time the plugin starts. The worker refuses a call without a signature, and one it has seen before. So the dashboard's access link is not
+enough to make the call, and neither is a sandboxed session. Any program that runs as your user outside a sandbox, an agent among them, can read the key
+and answer that way. And whoever signs in to aoe's dashboard can type into your sessions' terminals, the *Desks* one
+among them: under aoe's default token auth that takes only the link, so set a passphrase. Such an answer is marked as given in the
+terminal, here and in the card's record.
 
 ## Install
 
@@ -251,7 +254,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
 `desks.view` and `desks.act`, which give the terminal its list and cards and take what you send there, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

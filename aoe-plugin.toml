@@ -76,7 +76,7 @@ name = "desks.view"
 timeout_ms = 10000
 
 # what the maintainer sends in the terminal: an answer, an Undo, a question. aoe does not say who makes the call, so
-# the worker takes it from anyone who can: it is recorded as "terminal" (docs/guide.md, "Who can answer")
+# the worker takes only one the terminal view signed (desk_core/seal.py; docs/guide.md, "Who can answer")
 [[provider_calls]]
 name = "desks.act"
 timeout_ms = 15000
