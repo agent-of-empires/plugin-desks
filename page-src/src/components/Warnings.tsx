@@ -81,14 +81,16 @@ export function WarningBadge({ warnings, short }: { warnings: Warning[]; short?:
         label="Warning details"
         id="warning-details"
         align="start"
-        className="w-[22rem] gap-2 p-3"
+        className="w-[22rem] p-3"
       >
-        {warnings.map((w) => (
-          <div key={w.key} data-warning={w.key.split(":")[0]}>
-            <p className="m-0 font-medium">{w.text}</p>
-            {w.detail && <p className="m-0 text-text-secondary">{w.detail}</p>}
-          </div>
-        ))}
+        <div className="scroll-box min-h-0 space-y-2">
+          {warnings.map((w) => (
+            <div key={w.key} data-warning={w.key.split(":")[0]}>
+              <p className="m-0 font-medium">{w.text}</p>
+              {w.detail && <p className="m-0 text-text-secondary">{w.detail}</p>}
+            </div>
+          ))}
+        </div>
       </Popover>
     </>
   );

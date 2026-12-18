@@ -352,7 +352,7 @@ export function Popover({
       id={id}
       role="dialog"
       aria-label={label}
-      style={{ ...(pos || { visibility: "hidden" }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px)` : undefined }}
+      style={{ ...(pos || { visibility: "hidden" }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
         "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-[13px] text-text-primary",
         className,

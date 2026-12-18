@@ -199,7 +199,7 @@ function Items({ d }: { d: Desk }) {
 export function ListPane({ d, className, style }: { d: Desk; className?: string; style?: CSSProperties }) {
   const ref = useScroll<HTMLElement>(`${d.s.desk}:list`);
   return (
-    <nav ref={ref} aria-label="Cards" style={style} className={clsx("scroll-box min-h-0 px-1 pb-2", className)}>
+    <nav ref={ref} aria-label="Cards" style={style} className={clsx("scroll-box scroll-end min-h-0 px-1 pb-2", className)}>
       <Items d={d} />
     </nav>
   );

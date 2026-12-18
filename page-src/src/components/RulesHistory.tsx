@@ -23,7 +23,7 @@ export function RulesHistory({ d, className }: { d: Desk; className?: string }) 
       {!list.length ? (
         <Note className="px-1">No changes yet. Each change is kept here, the last 50.</Note>
       ) : (
-        <ol aria-label="Versions" className="m-0 min-h-0 flex-1 list-none space-y-1 overflow-y-auto overscroll-contain p-0 scroll-box">
+        <ol aria-label="Versions" className="m-0 min-h-0 flex-1 list-none space-y-1 overflow-y-auto overscroll-contain p-0 scroll-box scroll-end">
           {list.map((v, i) => (
             <Version key={v.id} d={d} v={v} current={i === 0} open={shown === v.id} />
           ))}

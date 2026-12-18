@@ -144,6 +144,17 @@ test("warnings: Retry on a stopped orchestrator in the banner, the rest behind a
   await expect(w.getByText(/Orchestrator stopped/)).toHaveCount(0);
 });
 
+test("a phone on its side: warning details longer than the screen scroll to their last line", async ({ page }) => {
+  const { frame } = await open(page, { payload: "warnings", width: 844, height: 390, touch: true });
+  await frame.locator("[data-warning-badge]").click();
+  const details = frame.getByRole("dialog", { name: "Warning details" });
+  const last = details.locator("p").last();
+  await expect(last).not.toBeInViewport({ ratio: 1 });
+  await details.hover();
+  await page.mouse.wheel(0, 2000); // as a person does: a script can scroll what is only clipped
+  await expect(last).toBeInViewport({ ratio: 1 });
+});
+
 for (const width of [1440, 390])
   test(`at ${width} px the sandbox disk's badge is as small as the other disk's, and one badge holds both`, async ({ context }) => {
     const disk = { freeGB: 12, floorGB: 40, low: true };

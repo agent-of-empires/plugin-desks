@@ -236,7 +236,7 @@ function Shown({
           </>
         )}
       </div>
-      <div className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-[13px]">
+      <div className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 pt-2 pb-[calc(0.5rem+var(--safe-bottom))] text-[13px]">
         <span className="max-h-24 min-w-0 flex-1 overflow-auto">
           {nameOf(m)}
           {(m.note || m.why) && <span className="block text-xs text-white/75">{[m.note, m.why].filter(Boolean).join(" ")}</span>}
