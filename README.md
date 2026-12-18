@@ -8,14 +8,14 @@ A plugin for <a href="https://agent-of-empires.com">Agent of Empires</a> that ru
 </p>
 
 <p align="center">
-<img src="DESKTOP-GIF" alt="Desks on a desktop: an idea becomes a card, a session builds it, and the pull request is answered on a card" width="900">
+<img src="https://github.com/user-attachments/assets/ea8491de-ac6b-4274-b129-07325cb5a186" alt="Desks on a desktop: an idea becomes a card, a session builds it, and the pull request is answered on a card" width="900">
 </p>
 
 <details>
 <summary><b>The same on a phone</b></summary>
 
 <p align="center">
-<img src="PHONE-GIF" alt="Desks on a phone" width="300">
+<img src="https://github.com/user-attachments/assets/4f90c78c-3fff-42ed-b5e6-9981f4b4ff28" alt="Desks on a phone" width="300">
 </p>
 
 </details>
