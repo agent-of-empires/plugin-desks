@@ -7,16 +7,20 @@ A plugin for <a href="https://agent-of-empires.com">Agent of Empires</a> that ru
 <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="docs/framework.md">Build a desk</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-https://github.com/user-attachments/assets/ac0ed154-b2c8-48e3-b6ae-52c6baec3092
+<p align="center">
+<img src="https://github.com/user-attachments/assets/ea8491de-ac6b-4274-b129-07325cb5a186" alt="Desks on a desktop: an idea becomes a card, a session builds it, and the pull request is answered on a card" width="900">
+</p>
 
 <details>
 <summary><b>The same on a phone</b></summary>
 
-https://github.com/user-attachments/assets/26ee21d9-ecd4-48cb-a2e9-492553a7704a
+<p align="center">
+<img src="https://github.com/user-attachments/assets/4f90c78c-3fff-42ed-b5e6-9981f4b4ff28" alt="Desks on a phone" width="300">
+</p>
 
 </details>
 
-<sub>The dashboard and the desks are real. The agents, GitHub and the acme/widgets project are stand-ins, and waits are
+<sub>Full-quality videos: <a href="https://github.com/user-attachments/assets/ac0ed154-b2c8-48e3-b6ae-52c6baec3092">desktop</a> · <a href="https://github.com/user-attachments/assets/26ee21d9-ecd4-48cb-a2e9-492553a7704a">phone</a>. The dashboard and the desks are real. The agents, GitHub and the acme/widgets project are stand-ins, and waits are
 cut.</sub>
 
 ## How it works
