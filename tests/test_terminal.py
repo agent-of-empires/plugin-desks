@@ -38,7 +38,7 @@ LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},
-    {"rows": [{"text": "[ Merge ]", "style": "answer", "open": {"page": "/desks?link=build.w1"}}, {"text": "now", "more": True, "style": "dim"}]},
+    {"rows": [{"text": "[ Merge ]", "style": "answer", "open": {"page": "/desks?link=build.w1", "answer": True}}, {"text": "now", "more": True, "style": "dim"}]},
     {"title": "Sessions", "rows": [{"text": "w1: plan", "open": {"session": "abc", "profile": "work"}}]}]}
 
 
@@ -178,6 +178,15 @@ class Screen(unittest.TestCase):
                 self.assertFalse(self.app.reading)
                 self.assertIn("w3 Later", "\n".join(self.click("Parked", cols)))
                 self.assertNotIn("w3 Later", "\n".join(self.click("Parked", cols)))
+
+    def test_enter_and_a_click_on_an_answer_say_where_it_is_given(self):
+        self.draw()
+        self.open()
+        for do in (lambda: self.click("[ Merge ]", rows=50), lambda: self.app.press("enter")):
+            do()
+            self.assertEqual(self.app.note, "Answers are given on the Desks page, not here. page done")
+        self.click("b browser", rows=50)
+        self.assertEqual(self.app.note, "page done")
 
     def test_empty_space_on_a_side_moves_the_keys_there(self):
         self.draw(160, 50)

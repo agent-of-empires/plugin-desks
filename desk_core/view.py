@@ -182,7 +182,7 @@ def ask(it, c, answer, page):
     """What the card says and asks, its drafted replies and its pictures."""
     first = [{"text": "The PR has new commits since this card.", "style": "warn"}] if c.get("outdated") else []
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
-    pick = {"open": page, "style": "answer"}  # the terminal only reads: the page is where it is picked
+    pick = {"open": {**page, "answer": True}, "style": "answer"}  # the terminal only reads: the page is where it is picked
     for i, q in enumerate(c.get("questions") or [], 1):
         mark = "[ ]" if q.get("multi") else "( )"
         rows = []
@@ -194,7 +194,7 @@ def ask(it, c, answer, page):
     buttons = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}", **pick} for b in best_first(c.get("buttons") or [])]
     if answer:
         buttons += [{"text": "You answered:", "style": "head"}, *answer_rows(answer)]
-    out.append({"rows": [*buttons, {"text": "Undo it on the Desks page" if answer else "Answer it on the Desks page", "open": page}]})
+    out.append({"rows": [*buttons, {"text": "Undo it on the Desks page" if answer else "Answer on the Desks page: b opens it, or shows its address", "open": page}]})
     if it["card"].get("media"):
         out.append({"title": "Pictures and video", "rows": [
             {"text": " · ".join(x for x in (m["file"].rsplit("/", 1)[-1], m.get("caption")) if x), "open": page} for m in it["card"]["media"]]})

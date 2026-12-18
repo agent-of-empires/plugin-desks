@@ -79,9 +79,9 @@ class View(Desks):
                       [r for x in s for r in x["rows"]])
         self.assertEqual(texts(s, "1. Scope: One file or two?"), ["( ) Two (recommended)", "( ) One", "( ) Other"])
         self.assertEqual(texts(s, "2. Tests: Which tests?"), ["[ ] Unit", "[ ] e2e", "[ ] Other"])
-        self.assertIn("Answer it on the Desks page", texts(s))
+        self.assertIn("Answer on the Desks page: b opens it, or shows its address", texts(s))
         picks = [r for x in s for r in x["rows"] if r.get("style") == "answer"]  # they are picked on the page
-        self.assertEqual((len(picks), {r["open"]["page"] for r in picks}), (6, {out["page"]}))
+        self.assertEqual((len(picks), [r["open"] for r in picks]), (6, [{"page": out["page"], "answer": True}] * 6))
         self.assertTrue(texts(s, "Updates")[0].endswith("Found the cause."))
         self.assertIn("replaced by the next card", texts(s, "Earlier cards")[0])
 

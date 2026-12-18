@@ -94,7 +94,7 @@ def browse(url):
     opener = "open" if mac else "xdg-open"
     seen = not over_ssh() if mac else os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if not seen or not shutil.which(opener):
-        return f"No browser here. The address: {url}"
+        return f"No browser here. Click the address, or copy it: {url}"
     subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return f"Opened {url}"
 
