@@ -228,7 +228,7 @@ drafted. On a drafted review the answer also gets `review`, what became of each 
 picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, puts the
 answer on the item's feed and, after the reply, writes it into the card's session (a file in its
 folder and one line pointing there; kept in the store's `relays` until done; one that does not
-arrive is a `relay_failed` event, `{key, card, session, why}`). For a replies card it lists every reply
+arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item ended meanwhile). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
 optional.
