@@ -90,7 +90,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
           <SetUp d={d} />
         ) : nothing ? (
           <p data-empty className="m-0 px-2 text-[13px] text-text-secondary">
-            Nothing here yet. Open the orchestrator and ask it for new work.
+            Nothing here yet. Ask the orchestrator for new work.
           </p>
         ) : (
           <>

@@ -5,7 +5,8 @@
 import { expect, test } from "@playwright/test";
 import { hostSessions, openDesk, shot, tellOrchestrator, toCards, until, viewing } from "./rig";
 
-const KEY = "w2";
+const KEY = "w3"; // after the desktop run's two
+const ASKED = "w4";
 const NOTE = "After the resize fix lands.";
 
 test("phone: new work from the session, Not now with a reply, then \"this one\"", async ({ page }) => {
@@ -59,5 +60,18 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   expect(answered.history?.[0].reports, "an answer is no report on the card").toHaveLength(1);
   await expect(updates.locator("[data-re]")).toContainText('About "Why parked?"');
   await shot(page, "phone-4-asked");
+
+  // the button beside it asks the desk: an item of its own, its answer a card, opened and ended from the phone
+  await frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }).tap();
+  await expect(sheet.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("What is parked?");
+  await shot(page, "ask-3-phone-sheet");
+  await sheet.getByRole("button", { name: "Send" }).tap();
+  await until(ASKED, (it) => it.state === "open", "the answer's card");
+  await (await toCards(frame)).locator(`[data-key="${ASKED}"]`).tap();
+  await expect(frame.getByRole("main", { name: "Card" })).toContainText("You asked: What is parked?");
+  await shot(page, "ask-4-phone-card");
+  await frame.getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Got it" }).tap();
+  await until(ASKED, (it) => it.state === "done", "the question done");
   expect(errors).toEqual([]);
 });

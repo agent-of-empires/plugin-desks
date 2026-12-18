@@ -186,7 +186,13 @@ def this_one(prefix, text):
 
 
 def answer_question(ev):
-    """A question asked on the page about an item or its card: answered on the item's feed; the card stays as it is."""
+    """A question asked on the page: about an item or its card, answered on the item's feed, and the card stays as it is;
+    of the desk, answered on the card of the item it came with."""
+    if "card.put" in ev["reply"]:
+        n = desk("build.state")["sessionsCounted"]
+        desk("build.card.put", {"key": ev["key"], "buttons": ["Got it"],
+                                "body": f"**{n} work session{'' if n == 1 else 's'}** now. You asked: {ev['text'][:80]}"})
+        return
     desk("build.item.update", {"key": ev["key"], **({"card": ev["card"]} if ev.get("card") else {}),
                                "text": f"About \"{ev['text'][:80]}\": nothing has started on it yet."})
 
@@ -223,6 +229,8 @@ def carry(a):
         desk("build.item.update", {"key": key, "card": n, "text": "Parked; nothing started."
                                    + (f" Your note: {note}" if note else "")})
         desk("build.item.put", {"key": key, "stage": "parked", "now": "Parked until you bring it up."})
+    elif what == "Got it":
+        desk("build.item.end", {"key": key, "as": "done", "why": "Answered"})
     elif what == "Approve plan":
         built(key, n, it)
     elif what == "Open PR":

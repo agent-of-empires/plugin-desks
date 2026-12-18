@@ -36,7 +36,9 @@ import {
   watchLine,
   when,
 } from "../model";
+import { AskBox } from "./AskDesk";
 import type { CardReply, FormQuestion, HistoryRecord, Item } from "../types";
+import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { usePhone } from "../usePhone";
@@ -716,6 +718,7 @@ function History({ d, c }: { d: Desk; c: Item }) {
  *  seen while typing in the split pane. It sends nothing to the orchestrator. Not on a phone, where
  *  the orchestrator covers the desk and the card's bar has no room for it. */
 function About({ d }: { d: Desk }) {
+  const { act, asks, name, open } = useAsk(d, d.s.desk, "card");
   const orch = d.s.payload?.orch?.session;
   // beside what waits on All, where the progress is behind it
   const close = inAll(d.s) && (
@@ -724,44 +727,63 @@ function About({ d }: { d: Desk }) {
     </Button>
   );
   const bar = "flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden";
-  if (!orch) return close && <div className={clsx(bar, "justify-end")}>{close}</div>;
+  if (!orch && !asks) return close && <div className={clsx(bar, "justify-end")}>{close}</div>;
   const aside = d.s.aside === d.sel.key;
   const { session } = d.s.pane;
   return (
-    <div className={bar}>
-      <div
-        role="radiogroup"
-        aria-labelledby="about-label"
-        data-about-switch
-        title="Sends nothing. It sets what the orchestrator takes “this” to mean when you type to it, until you open another card."
-        className="mr-auto flex flex-wrap items-center gap-x-2.5 gap-y-1"
-      >
-        <span id="about-label">To the orchestrator, “this” is</span>
-        <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
-          {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
-            <label
-              key={label}
-              className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
-            >
-              <input
-                type="radio"
-                name="about"
-                className="sr-only"
-                checked={aside === on}
-                disabled={d.ro}
-                onChange={() => d.dispatch({ type: "aside", on })}
-              />
-              {label}
-            </label>
-          ))}
-        </span>
+    <>
+      <div className={bar}>
+        <div
+          role="radiogroup"
+          aria-labelledby="about-label"
+          data-about-switch
+          title="Sends nothing. It sets what the orchestrator takes “this” to mean when you type to it, until you open another card."
+          className="mr-auto flex flex-wrap items-center gap-x-2.5 gap-y-1"
+        >
+          <span id="about-label">To the orchestrator, “this” is</span>
+          <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
+            {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
+              <label
+                key={label}
+                className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
+              >
+                <input
+                  type="radio"
+                  name="about"
+                  className="sr-only"
+                  checked={aside === on}
+                  disabled={d.ro}
+                  onChange={() => d.dispatch({ type: "aside", on })}
+                />
+                {label}
+              </label>
+            ))}
+          </span>
+        </div>
+        {asks ? (
+          <Button small aria-label={`Ask the ${name}`} aria-expanded={open === "card"} onClick={act}>
+            <MessageSquare size={14} aria-hidden />
+            Ask the orchestrator
+          </Button>
+        ) : (
+          orch && (
+            <OpenSession d={d} id={orch}>
+              {/* the split pane shows another session, such as another desk's orchestrator */}
+              {session ? `Show the ${name}` : "Open orchestrator"}
+            </OpenSession>
+          )
+        )}
+        {close}
       </div>
-      <OpenSession d={d} id={orch}>
-        {/* the split pane shows another session, such as another desk's orchestrator */}
-        {session ? `Show the ${deskTitle(d.s.payload).replace(/ desk$/, "")} orchestrator` : "Open orchestrator"}
-      </OpenSession>
-      {close}
-    </div>
+      {open === "card" && (
+        <AskBox
+          d={d}
+          desk={d.s.desk}
+          close={() => d.dispatch({ type: "asking", at: null })}
+          className="flex-none border-b border-surface-700 px-5 py-2.5 phone:hidden"
+        />
+      )}
+    </>
   );
 }
 

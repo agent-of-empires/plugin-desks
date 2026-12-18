@@ -1,13 +1,16 @@
 // The open desk's status, with its menu.
 import clsx from "clsx";
 import {
-  ChevronDown, FileText, LoaderCircle, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
+  ChevronDown, FileText, LoaderCircle, MessageSquare, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
 import { age, deskStatus, deskTitle, draftsText, manyDesks, MANAGE, when } from "../model";
 import type { Payload } from "../types";
+import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
+import { usePhone } from "../usePhone";
+import { AskBox } from "./AskDesk";
 import { Button, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -97,6 +100,9 @@ function Notify({ d, p }: { d: Desk; p: Payload }) {
 export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const phone = usePhone();
+  const ask = useAsk(d, d.s.desk, "card", () => setAsking(true));
   const statusRef = useRef<HTMLButtonElement>(null);
   const o = p.orch;
   const paused = p.ctx?.paused || null;
@@ -117,6 +123,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
   const close = useCallback(() => {
     setOpen(false);
     setConfirm(false);
+    setAsking(false);
   }, []);
   const go = (then: () => void) => () => {
     close();
@@ -170,7 +177,9 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
           </div>
           {p.ctx?.cap !== undefined && <Cap d={d} cap={p.ctx.cap} />}
           {p.ctx?.notify !== undefined && <Notify d={d} p={p} />}
-          {confirm ? (
+          {asking ? (
+            <AskBox d={d} desk={d.s.desk} close={close} className="border-t border-surface-700 px-2 pt-2 pb-1" />
+          ) : confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">
                 Turn the {deskTitle(p)} off? The orchestrator gets no messages and can start no sessions. Its session and the desk&apos;s data
@@ -193,9 +202,9 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             </div>
           ) : (
             <div role="toolbar" aria-label="Desk controls" aria-orientation="vertical" className="border-t border-surface-700 pt-1">
-              {o?.session && d.s.pane.session !== o.session && (
-                <Item icon={SquareArrowOutUpRight} onClick={() => d.openSession(o.session!)}>
-                  Open orchestrator
+              {ask.act && (
+                <Item icon={ask.asks ? MessageSquare : SquareArrowOutUpRight} onClick={ask.asks && phone ? go(ask.act) : ask.act}>
+                  {ask.asks ? "Ask the orchestrator" : "Open orchestrator"}
                 </Item>
               )}
               <Item icon={paused ? Play : Pause} busy={!!d.s.busy.pause} disabled={off || !!d.s.busy.pause} onClick={() => d.setPaused(!paused)}

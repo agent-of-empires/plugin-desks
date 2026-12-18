@@ -51,6 +51,8 @@ export interface DeskStore {
   undo(key: string): Promise<void>;
   /** ask the orchestrator about the item and its card; the answer comes on the item's feed */
   ask(key: string, card: number | undefined, text: string): Promise<boolean>;
+  /** a question to the desk's orchestrator about no card */
+  askDesk(desk: string, text: string): Promise<boolean>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -412,6 +414,28 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       } catch (e) {
         dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
         return false;
+      }
+    },
+    async askDesk(desk, text) {
+      // beside the button that was clicked, on whichever desk's page that was
+      const on = state.desk;
+      const [k, done] = [`askdesk:${desk}`, `asked:${desk}`];
+      const said = (key: string, text: string | null) => dispatch({ type: "msg", key, text, desk: on });
+      if (state.busy[k] || isReadOnly(state)) return false;
+      dispatch({ type: "typed", desk, text });
+      said(k, null);
+      dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk: on });
+      try {
+        await act("ask", { text }, desk);
+        dispatch({ type: "typed", desk, text, sent: true });
+        said(done, "Sent");
+        setTimeout(() => said(done, null), 10_000);
+        return true;
+      } catch (e) {
+        said(k, "Could not send that: " + errText(e));
+        return false;
+      } finally {
+        dispatch({ type: "busy", key: k, busy: null, desk: on });
       }
     },
     async retryOrch() {

@@ -5,11 +5,13 @@ import clsx from "clsx";
 import { ChevronRight, MessageSquare, Plus, Sparkles } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, orchToOpen, refOf, selOf, titleOf } from "../model";
+import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
+import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
+import { AskBox, AskSaid } from "./AskDesk";
 import { DeskIcon, Pager } from "./Tabs";
 import { Button, Note } from "./ui";
 
@@ -177,30 +179,32 @@ function StateWord({ r }: { r: DeskRow }) {
   return <span className={clsx("flex-none text-xs", w?.waits ? "text-status-warning" : "text-text-secondary")}>{w?.word || "Idle"}</span>;
 }
 
-/** A desk's own button (`children`) and beside it the one that opens its orchestrator, as the desk's menu does; why
- *  that failed is under them. `at` is the desk's place in the list, which is its key (App.tsx). */
+/** A desk's own button (`children`) and beside it the one that asks its orchestrator something, with the box for it
+ *  under them. `at` is the desk's place in the list, which is its key (App.tsx). */
 function WithOrch({ d, r, at, children }: { d: Desk; r: DeskRow; at: number; children: ReactNode }) {
   const phone = usePhone();
-  const orch = orchToOpen(d.s, r.id);
-  const err = orch && d.s.msgs[`open:${orch}`];
+  const { act, asks, name, orch, open } = useAsk(d, r.id, "list");
+  const shown = asks && !phone && open === "list";
+  const err = orch && !shown && d.s.msgs[`open:${orch}`];
   const key = !phone && at < 9 ? String(at + 1) : undefined;
-  const label = `Open the ${r.title.replace(/ desk$/, "")} orchestrator`;
+  const label = `${asks ? "Ask" : "Open"} the ${name}`;
   return (
     <div className="@container">
       <div className="flex items-center">
         {children}
-        {orch && (
+        {act && (
           <Button
             small
             data-orch={r.id}
+            aria-expanded={asks && !phone ? shown : undefined}
             aria-label={label}
             aria-keyshortcuts={key}
             title={key ? `${label} ( ${key} )` : label}
-            onClick={() => d.openSession(orch)}
+            onClick={act}
             className="mr-2 ml-1 tap:border-transparent tap:bg-transparent"
           >
             <MessageSquare size={14} aria-hidden />
-            <span className="hidden @md:inline">Orchestrator</span>
+            <span className="hidden @md:inline">{asks ? "Ask" : "Orchestrator"}</span>
           </Button>
         )}
       </div>
@@ -209,6 +213,8 @@ function WithOrch({ d, r, at, children }: { d: Desk; r: DeskRow; at: number; chi
           {err}
         </p>
       )}
+      {shown && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
+      <AskSaid d={d} desk={r.id} className="px-3 pb-2" />
     </div>
   );
 }

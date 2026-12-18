@@ -417,6 +417,9 @@ export interface Pane {
   session: string | null;
 }
 
+/** Where a desk is asked: its box or row on All, or above the open card. */
+export type AskAt = "list" | "card";
+
 export interface DeskState {
   /** the desk this page shows, or ALL or MANAGE; "" until a link or the worker names one */
   desk: string;
@@ -474,6 +477,10 @@ export interface DeskState {
   /** the open card's key while what the maintainer types to the orchestrator is not about it;
    *  "" otherwise, and again once another card is open */
   aside: string;
+  /** the box open for a question to a desk, and where */
+  asking: { desk: string; at: AskAt } | null;
+  /** that question as typed, per desk; once `sent` it shows again only when the desk refused it */
+  typed: Record<string, { text: string; sent?: boolean }>;
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
@@ -515,6 +522,8 @@ export const initialState: DeskState = {
   view: "list",
   pane: { session: null },
   aside: "",
+  asking: null,
+  typed: {},
   page: "desk",
   cache: [],
 };
@@ -558,6 +567,8 @@ export type Action =
   | { type: "asked"; by: string }
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
+  | { type: "asking"; at: DeskState["asking"] }
+  | { type: "typed"; desk: string; text: string; sent?: boolean }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
   | { type: "go"; to: "prev" | "next" }
@@ -609,7 +620,7 @@ const perDesk = (s: DeskState) => Object.fromEntries(PER_DESK.map((k) => [k, s[k
 function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
   if (id === s.desk) return s;
   const kept = s.desk ? { ...s.kept, [s.desk]: perDesk(s) } : s.kept;
-  const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, fromAll: false, aside: "", armed: undefined, err: "" };
+  const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, fromAll: false, aside: "", asking: null, armed: undefined, err: "" };
   return x.bodies[id] ? { ...show(x, x.bodies[id], now), armed: undefined } : x;
 }
 
@@ -643,11 +654,43 @@ export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
 export const inAll = (s: DeskState) =>
   s.wide && s.fromAll && s.view === "card" && s.page === "desk" && s.desk !== ALL && s.desk !== MANAGE && manyDesks(s);
 
-/** A desk's orchestrator session to open from All: none while the split pane shows it, or the worker had no room for the desk. */
+const bodyOf = (s: DeskState, desk: string) => (s.bodies[desk] as Payload | undefined) ?? (desk === s.desk ? s.payload : null);
+
+/** A desk's orchestrator session to open: none while the split pane shows it, or the worker had no room for the desk. */
 export const orchToOpen = (s: DeskState, desk = "") => {
-  const id = (s.bodies[desk] as Payload | undefined)?.orch?.session;
+  const id = bodyOf(s, desk)?.orch?.session;
   return id && id !== s.pane.session ? id : undefined;
 };
+
+/** Characters a question takes (worker.py). */
+export const ASK_MAX = 1000;
+
+/** Why a question waits, by the desk's state. */
+const ASK_WAITS: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
+  paused: "The desk is paused: your question waits until you resume it.",
+  stopped: "Its orchestrator stopped: your question waits until you retry it.",
+  waits: "Its orchestrator shows a prompt in its session: your question waits until you answer that.",
+};
+
+/** A question to a desk's orchestrator from the page: whether the desk takes one, what was typed, and what came of it. */
+export function askOf(s: DeskState, desk: string) {
+  const row = arr(s.desks?.rows).find((r) => r.id === desk);
+  const body = bodyOf(s, desk);
+  const ctx = body?.ctx;
+  const refused = s.msgs[`askdesk:${desk}`] || ctx?.msgs?.["ask:"] || "";
+  const typed = s.typed[desk];
+  return {
+    name: `${(row?.title || deskTitle(body)).replace(/ desk$/, "")} orchestrator`,
+    /** its session, to open: none while the split pane shows it */
+    orch: orchToOpen(s, desk),
+    asks: !!(row || body) && !s.ctx.readOnly && !s.ctx.cityhall && !ctx?.setup && !["off", "held", "setup"].includes(row?.state || ""),
+    open: s.asking?.desk === desk ? s.asking.at : undefined,
+    waits: (row?.state && ASK_WAITS[row.state]) || "",
+    text: typed && (!typed.sent || refused) ? typed.text : "",
+    refused,
+    sent: !!s.msgs[`asked:${desk}`],
+  };
+}
 
 /** A read-only page opens the desks the worker sent along: it can't ask for another. */
 export const isShut = (s: DeskState, desk: string) => (s.ctx.readOnly || s.ctx.cityhall) && !s.bodies[desk];
@@ -758,6 +801,10 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, pane: a.pane };
     case "aside":
       return { ...s, aside: a.on ? selOf(s).key : "" };
+    case "asking":
+      return { ...s, asking: a.at };
+    case "typed":
+      return { ...s, typed: { ...s.typed, [a.desk]: { text: a.text, sent: a.sent } } };
     case "entry": {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;

@@ -3,7 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, RM, RP } from "../harness/fixtures";
-import { actions, card, DESK_META, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
+import { actions, card, DESK_META, loaded, open, opened, pageFrame, sentActions, SHOTS, toSession } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -109,15 +109,19 @@ for (const size of WIDE)
     });
 
 for (const size of [...NARROW, ...WIDE])
-  test(`${size.name}: each desk opens its orchestrator in one click, and stays on All`, async ({ page }) => {
+  test(`${size.name}: each desk is asked in one click, with a way to its session, and stays on All`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, ...desks(5), desk: null });
     const buttons = all(frame).locator("[data-orch]");
     await expect(buttons).toHaveCount(5);
     for (const name of ["Build", "Review", "Docs and translations"]) {
-      const b = all(frame).getByRole("button", { name: `Open the ${name} orchestrator` });
+      const b = all(frame).getByRole("button", { name: `Ask the ${name} orchestrator` });
       const box = (await b.boundingBox())!;
       if (size.touch) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
       await b.click();
+      await expect(frame.getByRole("textbox")).toBeFocused();
+      expect(await fits(page)).toBe(true);
+      if (name === "Review") await shot(page, `all-ask-${size.name}`);
+      await toSession(frame).click();
     }
     await expect.poll(() => opened(page)).toEqual(["orch-2", "orch-review", "orch-docs"]);
     expect(await opened(page, true)).toEqual([]);
@@ -127,11 +131,20 @@ for (const size of [...NARROW, ...WIDE])
     expect(errors).toEqual([]);
   });
 
-test("desktop: 1 to 9 open a desk's orchestrator, also beside a card, but not from its reply box", async ({ page }) => {
+test("desktop: 1 to 9 ask a desk's orchestrator, also beside a card, but not from its reply box", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...desks(12), desk: null });
   await frame.getByRole("tab", { name: /^All desks/ }).click(); // a key reaches the frame that was clicked
-  for (const k of ["2", "9", "0", "Control+1"]) await page.keyboard.press(k);
-  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4"]);
+  const box = frame.locator("[data-ask-desk]");
+  for (const [k, desk] of [["2", "review"], ["9", "d4"]]) {
+    await page.keyboard.press(k);
+    await expect(box).toHaveAttribute("data-ask-desk", desk);
+    await expect(box.getByRole("textbox")).toBeFocused();
+    await expect(box.getByRole("textbox")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+  }
+  for (const k of ["0", "Control+1"]) await page.keyboard.press(k);
+  await expect(box).toHaveCount(0);
   await frame.locator('[data-key="build:w3"]').click();
   await expect(column(frame).locator("[data-orch]")).toHaveCount(12);
   const reply = (await loaded(frame)).getByRole("textbox").last();
@@ -140,13 +153,15 @@ test("desktop: 1 to 9 open a desk's orchestrator, also beside a card, but not fr
   await expect(reply).toHaveValue("1");
   await column(frame).getByRole("heading", { level: 2 }).click();
   await page.keyboard.press("1");
-  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4", "orch-2"]);
+  await expect(column(frame).locator("[data-ask-desk]")).toHaveAttribute("data-ask-desk", "build");
   // on a desk the digits do nothing
   await frame.getByRole("tab", { name: /^Review desk/ }).click();
   await page.keyboard.press("1");
+  await expect(box).toHaveCount(0);
   await frame.getByRole("tab", { name: /^All desks/ }).click();
   await page.keyboard.press("2");
-  await expect.poll(() => opened(page)).toEqual(["orch-review", "orch-d4", "orch-2", "orch-review"]);
+  await expect(box).toHaveAttribute("data-ask-desk", "review");
+  expect(await opened(page)).toEqual([]);
 });
 
 test("nothing waits: the column says so in a line, and the progress stays", async ({ page }) => {
@@ -256,7 +271,8 @@ test("aoe's split view beside the page: the card goes on in the narrow frame, an
   await frame.locator('[data-key="build:w2"]').click();
   const main = await loaded(frame);
   await main.getByRole("textbox").last().fill("half a thought");
-  await main.getByRole("button", { name: "Open orchestrator" }).click();
+  await main.getByRole("button", { name: "Ask the Build orchestrator" }).first().click();
+  await toSession(main).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
   await title(frame, "Build desk");
   await expect(card(frame).getByRole("textbox").last()).toHaveValue("half a thought");
@@ -323,7 +339,8 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await title(frame, "Build desk");
   await bar.getByRole("button", { name: "Previous card" }).click();
   await title(frame, "Review desk");
-  await bar.getByRole("button", { name: "Open orchestrator" }).click();
+  await bar.getByRole("button", { name: "Ask the Review orchestrator" }).click();
+  await toSession(frame).click();
   await expect.poll(() => opened(page)).toHaveLength(1);
   await bar.getByRole("button", { name: "Back to all desks" }).click();
   await title(frame, "All desks");

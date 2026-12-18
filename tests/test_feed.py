@@ -141,6 +141,50 @@ class Questions(Case):
         self.assertFalse(any(recorded(x, h) for x in (q, a)), "the question and its answer stay in Updates")
         self.assertTrue(recorded(b, h))
 
+    def ask_desk(self, text, **kw):
+        self.w.handle("ask", {"text": text, "origin": "dashboard", "desk": "build", **kw})
+        return self.w.msgs.get("ask:", ("",))[0]
+
+    def test_a_question_asked_of_the_desk_is_an_item_whose_card_answers_it(self):
+        text = "Which PRs wait on CI,\nand " + "which of them do not? " * 5
+        self.assertEqual(self.ask_desk(f"  {text}"), "")
+        (it,) = self.w.store.items.values()
+        key = it["key"]
+        self.assertEqual((it["state"], it["stage"], it["about"]), ("active", "asked", text.strip()))
+        self.assertLessEqual(len(it["title"]), 80)
+        self.assertTrue(it["title"].startswith("Which PRs wait on CI, and which"))
+        self.assertEqual(self.w.under_way(), [it])
+        self.assertTrue(self.w.store.data["orch"]["events"][-1].get("now"), "it wakes the orchestrator at once")
+        self.w.save()
+        kept = Store(self.w.store.path)  # a restart
+        self.assertEqual((list(kept.items), kept.data["orch"]["events"][-1]["key"]), ([key], key))
+        (got,) = [e for e in self.read()["events"] if e["type"] == "question"]
+        self.assertEqual((got["key"], got["text"], got.get("card")), (key, text.strip(), None))
+        self.assertIn("card.put", got["reply"])
+
+        self.run_("card.put", key=key, body="None do.", buttons=["Got it"])
+        self.assertEqual((it["state"], it["feed"][0]["answered"]), ("open", 1))
+        self.assertEqual(self.answer(key, text="And tomorrow?"), "")
+        self.read()
+        self.run_("card.put", key=key, body="Ask me then.", buttons=["Got it"])
+        self.assertEqual((it["card"]["n"], it["feed"][0]["answered"]), (2, 1))
+
+    def test_a_question_of_the_desk_that_is_refused_makes_no_item(self):
+        self.assertIn("signed-in", self.ask_desk("?", origin="token"))
+        self.assertIn("1 to 1000", self.ask_desk(" "))
+        self.assertIn("1 to 1000", self.ask_desk("x" * 1001))
+        self.w.setting_up = lambda: True
+        self.assertIn("not set up", self.ask_desk("?"))
+        self.assertEqual((dict(self.w.store.items), self.w.store.data["orch"]["events"]), ({}, []))
+        del self.w.setting_up
+        self.assertEqual(self.ask_desk("?"), "", "the refusal before it is gone")
+
+    def test_a_card_leaves_a_question_about_a_card_to_the_feed(self):
+        key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
+        self.assertEqual(self.ask(key, card=1, text="Why?"), "")
+        self.run_("card.put", key=key, body="c", buttons=["Go"])
+        self.assertNotIn("answered", self.item(key)["feed"][0])
+
     def test_what_is_refused(self):
         key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
         self.w.store.data["orch"]["events"] = []
