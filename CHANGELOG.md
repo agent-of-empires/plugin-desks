@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.0...v0.3.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* answer only a question asked of the desk with its item's card ([#52](https://github.com/agent-of-empires/plugin-desks/issues/52)) ([1417276](https://github.com/agent-of-empires/plugin-desks/commit/1417276ccade5ea036ab34a17af685743e4763c9))
+
 ## [0.3.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.2.0...v0.3.0) (2026-12-18)
 
 
