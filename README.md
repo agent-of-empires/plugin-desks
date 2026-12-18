@@ -7,12 +7,12 @@ A plugin for <a href="https://agent-of-empires.com">Agent of Empires</a> that ru
 <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="docs/framework.md">Build a desk</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-https://github.com/user-attachments/assets/DESKTOP-VIDEO
+https://github.com/user-attachments/assets/caeafaae-b9c7-43e6-b1ef-320d1af33038
 
 <details>
 <summary><b>The same on a phone</b></summary>
 
-https://github.com/user-attachments/assets/PHONE-VIDEO
+https://github.com/user-attachments/assets/f44ed50d-89ad-4cbb-8893-d394e44ca2fa
 
 </details>
 
