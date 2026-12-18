@@ -5,10 +5,9 @@
 import clsx from "clsx";
 import { createElement, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { iconOf, markOf } from "../icons";
-import { ALL, DESK_WORDS, fitTabs, MANAGE, tabsOf, draftsText } from "../model";
+import { ALL, DESK_WORDS, fitTabs, MANAGE, tabsOf } from "../model";
 import type { DeskList, DeskRow, Tab } from "../types";
 import type { Desk } from "../useDesk";
-import { useNarrow } from "../usePhone";
 import { Button, Popover } from "./ui";
 
 export const DeskIcon = ({ name, size = 14, className }: { name?: string; size?: number; className?: string }) =>
@@ -85,7 +84,6 @@ function Face({ t, name, here }: { t: Tab; name: boolean; here?: boolean }) {
 export function TabBar({ d }: { d: Desk }) {
   const { s } = d;
   const { tabs, selected } = useMemo(() => tabsOf(s), [s]);
-  const narrow = useNarrow();
   if (!s.desks) return null;
   if (!tabs.length) return null; // the choice of desks has its own heading
   if (tabs.length === 1)
@@ -97,15 +95,14 @@ export function TabBar({ d }: { d: Desk }) {
     );
   return (
     <div className="flex flex-none items-center px-3 pt-2 pb-2 max-sm:px-2">
-      <Tabs d={d} list={s.desks} tabs={tabs.filter((t) => t.id !== MANAGE)} selected={selected} manage={!narrow || !!s.desks.drafts} />
+      <Tabs d={d} list={s.desks} tabs={tabs} selected={selected} />
     </div>
   );
 }
 
-function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; tabs: Tab[]; selected: string; manage: boolean }) {
+function Tabs({ d, list, tabs, selected }: { d: Desk; list: DeskList; tabs: Tab[]; selected: string }) {
   const { s } = d;
   const at = tabs.findIndex((t) => t.id === selected);
-  const drafts = list.drafts || 0;
   const bar = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -116,9 +113,8 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
   useLayoutEffect(() => {
     const measure = () => {
       const w = [...(ruler.current?.children || [])].map((x) => Math.ceil(x.getBoundingClientRect().width));
-      const n = (w.length - 2) / 2;
-      const room = (bar.current?.clientWidth || 0) - (manage ? w[w.length - 1] + GAP : 0);
-      const next = fitTabs(w.slice(0, n), w.slice(n, 2 * n), at, bar.current?.clientWidth ? Math.max(1, room) : 0, w[2 * n], GAP);
+      const n = (w.length - 1) / 2;
+      const next = fitTabs(w.slice(0, n), w.slice(n, 2 * n), at, bar.current?.clientWidth || 0, w[2 * n], GAP);
       setFit((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     measure();
@@ -126,7 +122,7 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
     const o = new ResizeObserver(measure);
     for (const el of [bar.current, ruler.current]) if (el) o.observe(el);
     return () => o.disconnect();
-  }, [widths, at, manage]);
+  }, [widths, at]);
   const shown = fit.shown.filter((i) => i < tabs.length);
   const hidden = tabs.filter((_, i) => !shown.includes(i));
   const desks = shown.filter((i) => tabs[i].id !== ALL);
@@ -144,7 +140,6 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
     if (to !== i) d.openDesk(all[to].dataset.desk!);
   };
   const close = () => setOpen(false);
-  const gear = createElement(markOf("settings-2"), { size: 14, "aria-hidden": true, className: "flex-none" });
   const item =
     "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:min-h-11";
   return (
@@ -160,10 +155,6 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
         <span className={TAB}>
           +{list.total}
           {list.cards > 0 && <Count n={list.cards} />}
-        </span>
-        <span className={TAB}>
-          {gear}
-          {drafts > 0 && <Count n={drafts} />}
         </span>
       </div>
       <div role="tablist" aria-label="Desks" onKeyDown={onKey} className="flex flex-none items-center gap-1">
@@ -207,20 +198,6 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
           {restNeed > 0 && <Count n={restNeed} />}
         </button>
       )}
-      {manage && (
-        <button
-          type="button"
-          aria-label={drafts ? draftsText(drafts) : "Manage desks"}
-          title="Manage desks: add, edit, remove or bring back"
-          aria-pressed={selected === MANAGE}
-          disabled={d.ro && selected !== MANAGE}
-          onClick={() => d.openDesk(MANAGE)}
-          className={clsx(TAB, CLICK, selected === MANAGE ? HERE : `${PLAIN} ${HOVER}`)}
-        >
-          {gear}
-          {drafts > 0 && <Count n={drafts} />}
-        </button>
-      )}
       <Popover anchor={more} open={open} onClose={close} label="More desks" id="desk-list" align="start" className="w-[20rem] p-1.5">
         <ul className="m-0 min-h-0 list-none overflow-y-auto p-0">
           {hidden.map((t) => (
@@ -245,20 +222,6 @@ function Tabs({ d, list, tabs, selected, manage }: { d: Desk; list: DeskList; ta
           ))}
         </ul>
         <Pager d={d} list={list} className="border-t border-surface-700 px-2 pt-1.5" />
-        {!manage && (
-          <button
-            type="button"
-            disabled={d.ro}
-            onClick={() => {
-              close();
-              d.openDesk(MANAGE);
-            }}
-            className={clsx(item, "border-t border-surface-700")}
-          >
-            {gear}
-            Manage desks
-          </button>
-        )}
       </Popover>
     </div>
   );

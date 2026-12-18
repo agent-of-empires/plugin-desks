@@ -427,6 +427,8 @@ export interface DeskState {
   desks: DeskList | null;
   /** the cards that wait on every desk, the longest waiting first */
   waiting: WaitingCard[];
+  /** goes up each time nothing waits any more: the overview's line for that (quietLines.ts) */
+  quiet: number;
   /** what is in progress on every desk */
   progress: Record<string, DeskProgress>;
   /** the open card was opened from the overview, so Back leads there; on a wide frame the overview stays (inAll) */
@@ -492,6 +494,7 @@ export const initialState: DeskState = {
   desk: "",
   desks: null,
   waiting: [],
+  quiet: 0,
   progress: {},
   fromAll: false,
   wide: false,
@@ -811,6 +814,7 @@ function step(s: DeskState, a: Action): DeskState {
       const was = s;
       // while a piece of a picture has their room, the desks no page shows are as they last came
       s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), err: "" };
+      if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
       if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
@@ -1061,19 +1065,17 @@ export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you`
 /** Manage desks, with the drafts to read there. */
 export const draftsText = (n: number) => `Manage desks, ${n} being designed need${n === 1 ? "s" : ""} you`;
 
-/** The page's tabs, as aoe's header takes them, and the open one: All, each desk, and Manage desks. One desk is
- *  a heading, with no All. */
+/** The page's tabs, as aoe's header takes them, and the open one: All and each desk. One desk is
+ *  a heading, with no All. Manage desks opens from All, whose tab leads back from there. */
 export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
   const { desks } = s;
   const desk = inAll(s) ? ALL : s.desk;
-  const manage: Tab = { id: MANAGE, title: "Manage desks", icon: "settings-2" };
-  if (desks?.drafts) Object.assign(manage, { count: desks.drafts, label: draftsText(desks.drafts) });
   if (!desks?.total) return { tabs: [], selected: "" };
   const part = arr(desks.rows);
   const title = s.payload?.desk?.title || s.off?.title;
   // the open desk has its tab, also when the list is so long that another part of it is here
   const rows = desk === ALL || desk === MANAGE || !title || part.some((r) => r.id === desk) ? part : [{ id: desk, title, icon: s.payload?.desk?.icon }, ...part];
-  if (desks.total === 1) return { tabs: [desk === MANAGE ? manage : { id: rows[0].id, title: rows[0].title, icon: rows[0].icon }], selected: desk };
+  if (desks.total === 1) return { tabs: [desk === MANAGE ? { id: MANAGE, title: "Manage desks" } : { id: rows[0].id, title: rows[0].title, icon: rows[0].icon }], selected: desk };
   const all: Tab = { id: ALL, title: "All", icon: "layout-grid", count: desks.need, label: `All desks, ${needText(desks.need).toLowerCase()}` };
   const of = (r: DeskRow): Tab => {
     const w = r.state && DESK_WORDS[r.state];
@@ -1086,16 +1088,16 @@ export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
       label: [r.title, r.need ? needText(r.need) : "", w?.mark ? w.word : ""].filter(Boolean).join(", "),
     };
   };
-  return { tabs: [all, ...rows.map(of), { ...manage, iconOnly: true }], selected: desk };
+  return { tabs: [all, ...rows.map(of)], selected: desk === MANAGE ? ALL : desk };
 }
 
 /** Desks beyond these are on the overview alone: aoe's header takes 50 tabs. */
-const HEADER_DESKS = 48;
+const HEADER_DESKS = 49;
 
 /** The tabs within the header's limits; the open one is always among them. */
 export function headerTabs(s: DeskState): { tabs: Tab[]; selected: string | null } {
   const { tabs, selected } = tabsOf(s);
-  const desks = tabs.filter((t) => t.id !== ALL && t.id !== MANAGE);
+  const desks = tabs.filter((t) => t.id !== ALL);
   const open = desks.findIndex((t) => t.id === selected);
   const kept = desks.length > HEADER_DESKS ? new Set([...desks.slice(0, open < HEADER_DESKS ? HEADER_DESKS : HEADER_DESKS - 1), ...(open < HEADER_DESKS ? [] : [desks[open]])]) : null;
   const cut = (t: Tab) => ({ ...t, title: t.title.slice(0, 80), ...(t.label ? { label: t.label.slice(0, 200) } : {}) });

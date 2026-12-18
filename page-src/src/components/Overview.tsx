@@ -6,6 +6,7 @@ import { ChevronRight, MessageSquare, Plus, Sparkles } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import { markOf } from "../icons";
 import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
+import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
@@ -229,7 +230,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
     <main ref={ref} aria-label="All desks" className={clsx("scroll-box scroll-end min-h-0 min-w-0 flex-1", className)}>
       <div className="mx-auto max-w-[820px] px-3 pt-4 pb-8 max-sm:px-2 max-sm:pt-2">
         <h2 className="m-0 px-1.5 text-base font-semibold text-text-primary">{needText(need)}</h2>
-        {!need && <Note className="px-1.5 pt-0.5">The desks go on by themselves.</Note>}
+        {!need && <Note className="px-1.5 pt-0.5">{quietLine(d.s.quiet)}</Note>}
         {need > 0 && <Waits d={d} className={clsx(BOX, "mt-2.5")} />}
         <h3 className="mt-5 mb-1.5 px-1.5 text-xs font-medium text-text-secondary">Desks</h3>
         <ul aria-label="Desks" className={BOX}>
@@ -279,7 +280,14 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
           Needs you{" "}
           {need > 0 && <Count n={need} />}
         </h2>
-        {need > 0 ? <Waits d={d} flat className={FLAT_LIST} /> : <Note className="px-2 py-1 text-[13px]">Nothing needs you. The desks go on by themselves.</Note>}
+        {need > 0 ? (
+          <Waits d={d} flat className={FLAT_LIST} />
+        ) : (
+          <>
+            <Note className="px-2 pt-1 text-[13px]">{needText(0)}.</Note>
+            <Note className="px-2 pt-0.5 pb-1 text-[13px]">{quietLine(d.s.quiet)}</Note>
+          </>
+        )}
         {card && (
           <>
             <h3 className={clsx(SUB, "mt-4")}>Desks</h3>

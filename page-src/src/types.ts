@@ -439,7 +439,6 @@ export interface Tab {
   mark?: { icon: string; tone: "muted" | "warning" };
   /** the tooltip and accessible name */
   label?: string;
-  iconOnly?: boolean;
 }
 
 /** The page's entry: what every open page reads, whichever desk it shows. */

@@ -3,6 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, RM, RP } from "../harness/fixtures";
+import { QUIET_LINES } from "../src/quietLines";
 import { actions, card, DESK_META, loaded, open, opened, pageFrame, sentActions, SHOTS, toSession } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
@@ -173,7 +174,8 @@ test("nothing waits: the column says so in a line, and the progress stays", asyn
     await page.waitForTimeout(1000); // its buttons take no click meant for the card before
     await card(frame).getByRole("button", { name: REVIEW_FULL[key].card!.buttons![0].label }).click();
   }
-  await expect(column(frame)).toContainText("Nothing needs you. The desks go on by themselves.");
+  await expect(column(frame)).toContainText("Nothing needs you.");
+  expect(QUIET_LINES).toContain(await column(frame).getByText("Nothing needs you.").locator("+ p").innerText());
   await expect(needs(frame)).toHaveCount(0);
   await expect(boxes(frame)).toHaveCount(2);
   await shot(page, "all-none-1440");
@@ -352,6 +354,17 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await expect(frame.getByRole("navigation", { name: "Cards" }).locator("[aria-current]")).toHaveCount(0);
 });
 
+
+test("phone, nothing waits: a line under the heading that stays while it is looked at", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, touch: true, desk: null, on: [] });
+  const line = frame.getByRole("heading", { name: "Nothing needs you" }).locator("+ p");
+  const first = await line.innerText();
+  expect(QUIET_LINES).toContain(first);
+  await page.waitForTimeout(3300); // past a poll
+  await expect(line).toHaveText(first);
+  await shot(page, "all-none-390");
+});
+
 test("a card of a desk the worker had no room for is there once the worker sent it", async ({ page }) => {
   const { frame } = await open(page, { desk: null, extra: { crowded: ["build"], openDelay: 400 } });
   await frame.locator('[data-key="build:w2"]').click();
@@ -389,7 +402,7 @@ test.describe("tabs in aoe's own header", () => {
   test("the page has no bar of its own, sends them, and follows a pick, also of the open one", async ({ page }) => {
     const { frame, errors } = await open(page, { ...desks(5), desk: null, headerTabs: true });
     await expect(frame.locator("[data-tabs]")).toHaveCount(0);
-    await expect(header(page)).toHaveText(["All 9", "Build desk 5", "Review desk 2", "Release desk", "Docs and translations desk", "Desk number 5", "⚙"]);
+    await expect(header(page)).toHaveText(["All 9", "Build desk 5", "Review desk 2", "Release desk", "Docs and translations desk", "Desk number 5"]);
     expect(await sent(page)).toHaveLength(1);
     await header(page).nth(1).click();
     await title(frame, "Build desk");
@@ -398,8 +411,12 @@ test.describe("tabs in aoe's own header", () => {
     await header(page).nth(1).click();
     await expect(frame.locator('[data-key="w1"][aria-current]')).toBeVisible();
     expect((await sent(page)).at(-1)!.selected).toBe("build");
-    await header(page).last().click();
+    await header(page).first().click();
+    await frame.getByRole("button", { name: "Add or manage desks" }).click();
     await title(frame, "Manage desks");
+    expect((await sent(page)).at(-1)!.selected).toBe("all");
+    await header(page).first().click(); // the way back
+    await title(frame, "All desks");
     await harness(page, { desks: { ...(await page.evaluate(() => (window as unknown as { __HARNESS: { desks: object } }).__HARNESS.desks)), on: ["review"] } });
     await expect(header(page).nth(1)).toHaveText("Build desk"); // off: a changed list is sent again
     expect(errors).toEqual([]);

@@ -218,9 +218,12 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
               <Item icon={Power} busy={!!d.s.busy.power} disabled={off || !!d.s.busy.power} onClick={() => setConfirm(true)}>
                 Turn off
               </Item>
-              <Item icon={Settings2} disabled={d.ro} onClick={go(() => d.openDesk(MANAGE))}>
-                Manage desks
-              </Item>
+              {/* with more desks All leads there */}
+              {!manyDesks(d.s) && (
+                <Item icon={Settings2} disabled={d.ro} onClick={go(() => d.openDesk(MANAGE))}>
+                  Manage desks
+                </Item>
+              )}
             </div>
           )}
         </div>
@@ -233,7 +236,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
 export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
   const p = d.s.payload;
   if (!p) return null;
-  // with one desk there is no tab to say that a draft waits
+  // with one desk there is no All to say that a draft waits
   const drafts = (!manyDesks(d.s) && d.s.desks?.drafts) || 0;
   return (
     <>
