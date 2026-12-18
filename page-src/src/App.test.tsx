@@ -681,6 +681,22 @@ describe("Split view", () => {
     expect(sent(t.calls, "answer")).toMatchObject([{ key: "w34", button: "Comment", replies: [{ i: 1, skip: true }, { i: 2, skip: true }, { i: 3, body: "Say the cache lives 15 minutes." }] }]);
   });
 
+  it("un-ticking Skip all brings back each part as it was: its edit, and a skip of its own", async () => {
+    const t = await openCard("w34", payloadFor("review"));
+    const list = main().getByRole("region", { name: "Drafted review" });
+    const group = within(within(list).getByRole("region", { name: "src/plugins/index.rs" }));
+    await t.user.click(group.getByRole("button", { name: /^Edit Comment 2/ }));
+    await t.user.type(group.getByRole("textbox"), " Keep it.");
+    await t.user.click(list.querySelector<HTMLInputElement>("[data-reply-skip='1']")!);
+    const all = group.getByRole("checkbox", { name: "Skip all" });
+    await t.user.click(all);
+    expect(list.querySelector("[data-reply-item='2']")!.getAttribute("data-skipped")).toBe("true");
+    await t.user.click(all);
+    expect(list.querySelector("[data-reply-item='1']")!.getAttribute("data-skipped")).toBe("true");
+    expect(list.querySelector("[data-reply-item='2']")!.getAttribute("data-skipped")).toBeNull();
+    expect(list.querySelector("[data-reply-text='2']")!.textContent).toBe("Nit: `unwrap_or_default` reads better here. Keep it.");
+  });
+
   it("a drafted reply shows the comment it answers", async () => {
     await openCard("w20", payloadFor("replies"));
     const q = main().getByRole("region", { name: "Drafted replies" }).querySelector("[data-reply-quote='1']")!;

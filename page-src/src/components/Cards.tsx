@@ -3,7 +3,7 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronRight, MessageSquare, Undo2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { webUrl } from "../links";
 import {
   answerOf,
@@ -294,6 +294,8 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
   const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
   const groups = replyGroups(rs);
+  // per group, the parts already skipped when Skip all was ticked: un-ticking it skips them still
+  const before = useRef<Record<string, number[]>>({});
   return (
     <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="grid gap-2">
       <h4 className="m-0 text-xs font-medium text-text-secondary">
@@ -321,12 +323,16 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
                   data-group-skip={g.name}
                   checked={all}
                   disabled={off}
-                  onChange={(ev) =>
+                  onChange={(ev) => {
+                    const name = g.name!;
+                    if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
+                    const kept = ev.target.checked ? [] : (before.current[name] ?? []);
                     g.parts.forEach((r) => {
                       const e = mine[r.i] || {};
+                      if (kept.includes(r.i)) return;
                       set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
-                    })
-                  }
+                    });
+                  }}
                   className="size-4 accent-brand-500"
                 />
                 Skip all
@@ -352,6 +358,7 @@ function Reply({ c, r, e, off, set, grouped }: {
 }) {
   const [editing, setEditing] = useState(false);
   const [more, setMore] = useState(false);
+  const phone = usePhone();
   const link = replyLink(c, r);
   const text = e.body ?? r.body;
   const edited = e.body !== undefined && e.body.trim() !== r.body;
@@ -381,7 +388,7 @@ function Reply({ c, r, e, off, set, grouped }: {
       <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
         <span className="font-medium text-text-primary">{replyName(r)}</span>
         {where && <span data-reply-where className="[overflow-wrap:anywhere]">{where}</span>}
-        {link && !r.quote && <ShortLink url={link} label="what it answers" />}
+        {link && !phone && <ShortLink url={link} label="what it answers" />}
         {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
         <span className="ml-auto flex items-center gap-2">
           {edited && !e.skip && (
@@ -413,14 +420,8 @@ function Reply({ c, r, e, off, set, grouped }: {
       </p>
       {r.quote && (
         <blockquote data-reply-quote={r.i} className="m-0 mt-1.5 border-l-2 border-surface-600 pl-2 text-xs text-text-secondary">
-          <span className="font-medium">{r.quote.by}</span>
-          {link ? (
-            <>
-              {" "}
-              (<ShortLink url={link} label="on GitHub" />)
-            </>
-          ) : null}
-          : <span className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.quote.text}</span>
+          <span className="font-medium">{r.quote.by}</span> wrote:
+          <span className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.quote.text}</span>
         </blockquote>
       )}
       {editing && !e.skip ? (

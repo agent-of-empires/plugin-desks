@@ -22,7 +22,9 @@ for (const size of SIZES) {
       "PR #6858 · comment on the PR",
       "PR #6858 · comment on the PR",
     ]);
-    await expect(list.locator("[data-reply-quote='1'] a")).toHaveAttribute("href", "https://github.com/acme/widgets/pull/6858#discussion_r555");
+    // the link to what a reply answers: a desktop's, a phone shows the quote alone
+    if (size.name === "phone") await expect(list.locator("[data-reply-item='1'] a")).toHaveCount(0);
+    else await expect(list.locator("[data-reply-item='1'] a")).toHaveAttribute("href", "https://github.com/acme/widgets/pull/6858#discussion_r555");
     await expect(list.locator("[data-reply-quote='1']")).toContainText("carol");
     await expect(list.getByRole("textbox")).toHaveCount(0);
     await expect(list.locator("[data-reply-text='3']")).toHaveText("Rebased on main; CI is green.");
