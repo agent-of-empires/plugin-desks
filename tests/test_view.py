@@ -114,7 +114,7 @@ class View(Desks):
         self.assertIn(row, self.view()["sections"][0]["rows"])
         before = copy.deepcopy(self.w.store.data)
         out = self.view(desk="build", key="instructions")
-        self.assertEqual(out["page"], "/plugins/dev.njbrake.desks/desks?link=build.instructions")
+        self.assertEqual(out["page"], "/plugins/agent-of-empires.desks/desks?link=build.instructions")
         self.assertEqual(texts(out["sections"])[0], view.PROPOSED)
         self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][1]["rows"])
         self.assertTrue(texts(out["sections"])[2].startswith("No force pushes. A desk command sent it"))
