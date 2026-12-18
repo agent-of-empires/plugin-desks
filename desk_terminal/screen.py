@@ -170,18 +170,21 @@ def titled(name, width, style, active):
     return f"{ink(line, bar)} {ink(word, name)} {ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
 
 
-def keybar(hints, cols, style):
-    """The keys that fit, and where each stands: (row, {(from, to): what a click on it presses})."""
-    out, at, spots = [], 0, {}
+def keybar(hints, cols, style, most=1):
+    """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses})."""
+    out, at, spots = [[]], 0, {}
     for key, word, press in hints:
         n = cells(f"{key} {word}")
         if at + n > cols:
-            break
-        out.append(f"{ink(style['name'], key)} {ink(style['dim'], word)}")
+            if not at or n > cols or len(out) == most:
+                break
+            out.append([])
+            at = 0
+        out[-1].append(f"{ink(style['name'], key)} {ink(style['dim'], word)}")
         if press:
-            spots[at, at + n] = press
+            spots[len(out) - 1, at, at + n] = press
         at += n + 2
-    return "  ".join(out), spots
+    return ["  ".join(x) for x in out], spots
 
 
 def linked(note, cols):
@@ -196,11 +199,12 @@ def linked(note, cols):
     return out
 
 
-def frame(cols, rows, head, trouble, note, style, build, keys):
-    """The whole screen: the count, what is wrong, build(height)'s rows, a note and keys()'s row; and where the second begins."""
+def frame(cols, rows, head, trouble, note, style, build, box, keys):
+    """The whole screen: the count, what is wrong, build(height)'s rows, a note, the open box and keys' rows; and where the second begins."""
     top = [ink(f"1;{style['warn']}" if head[:1].isdigit() else style["calm"], fit(head, cols))]
     top += [ink(style["trouble"], x) for x in (wrap(trouble, cols)[:3] if trouble else [])]
     # a phone's browser takes a tap beside an address as one on it, so the keys keep their distance
     foot = [ink(style["note"], x) for x in ([*linked(note, cols)[:5], ""] if note else [])]
-    out = [*top, *build(max(1, rows - len(top) - len(foot) - 1)), *foot, keys()]
-    return out if len(out) <= rows else [*out[:max(0, rows - 1)], out[-1]][:rows], len(top)
+    foot += box
+    out = [*top, *build(max(1, rows - len(top) - len(foot) - len(keys))), *foot]
+    return [*out[:max(0, rows - len(keys))], *keys][:rows], len(top)

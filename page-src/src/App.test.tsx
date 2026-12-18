@@ -595,6 +595,19 @@ describe("the card", () => {
     expect(main().queryByRole("textbox")).toBeNull();
   });
 
+  it.each([
+    ["w4", "Your answer", () => FULL.w4.answer!, "You answered in the terminal: Merge."],
+    ["w11", "History", () => FULL.w11.history![1].answer!, "You answered in the terminal: Draft: No"],
+  ])("an answer given in the terminal says so (%s)", async (key, name, given, want) => {
+    given().from = "terminal";
+    try {
+      await openCard(key);
+      expect(main().getByRole("region", { name }).textContent).toContain(want);
+    } finally {
+      delete given().from;
+    }
+  });
+
   it("no updates, no section; a refusal still shows on an item with no card", async () => {
     const p = deskPayload();
     const t = await openCard("w2", p);

@@ -38,15 +38,28 @@ def aoe(*args):
     return run(os.environ.get("AOE_BIN") or "aoe", *args)
 
 
-def view(desk=None, key=None):
-    out = aoe("plugin", "call", PLUGIN, "desks.view", "--params", json.dumps({"desk": desk, "key": key} if key else {}))
+def called(name, params):
+    out = aoe("plugin", "call", PLUGIN, name, "--params", json.dumps(params, ensure_ascii=False))
     try:
         got = json.loads(out)
     except ValueError:
-        raise Failed("the answer could not be read") from None
-    if not isinstance(got, dict) or not got.get("ok"):
-        raise Failed(clean(got.get("error") if isinstance(got, dict) else "") or "the answer could not be read")
+        got = None
+    if not isinstance(got, dict):
+        raise Failed("the answer could not be read")
     return got
+
+
+def view(desk=None, key=None):
+    got = called("desks.view", {"desk": desk, "key": key} if key else {})
+    if not got.get("ok"):
+        raise Failed(clean(got.get("error")) or "the answer could not be read")
+    return got
+
+
+def act(params):
+    """What the maintainer sends (Host.act): "" once the worker has it, else why it refused. Failed: nobody knows."""
+    got = called("desks.act", params)
+    return "" if got.get("ok") else clean(got.get("error")) or "The desk refused it."
 
 
 def theme():

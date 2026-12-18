@@ -1,27 +1,44 @@
 """What the terminal program shows (desk_terminal/), from `desks.view {desk?, key?}`: the list across the desks, or one
-card whole. Read only: it changes no state, and not which card is open on the page. Every word, group and order is
+card whole. Looking changes no state, and not which card is open on the page. Every word, group and order is
 decided here; the program draws what it gets and knows no desk.
 
-{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, aside?, more?, live?, open?}]}]}. `head` is the
+{ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add, del or answer
-(one to pick, on the page). `more`: the row goes with the one above. `open` is what Enter does: {desk, key} a card, or with the
+on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add or del.
+`more`: the row goes with the one above. `fold`: the rows start hidden. `open` is what Enter does: {desk, key} a card, or with the
 key "instructions" a change to the desk's instructions that waits; {url} an address, {page} a place on the dashboard, {session,
-profile?} an aoe session. `fold`: the rows start hidden. A waiting change is approved only on the page: a key here is a key any
-agent can type through tmux."""
+profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
+marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a confirm.
+
+  pick {q, label, multi?}    an option; its mark is the program's
+  other {q, multi?}          the question's own answer, in words
+  reply {}                   words beside the answer, or instead of one
+  edit, skip {i}             a drafted text; `part` on its rows is the same i, so that the program shows the changed one
+  send {button?}             the answer with all of that, or a button of the card
+  undo {}                    takes the answer back
+  ask {card?}                a question about the item, or with no key to the desk
+
+`form` is what the open card takes: {card: its number, questions: [{id, header, labels}], drafts: [{i, name, body}]}."""
 from datetime import datetime
 
 from . import rules, slots, state
+from .card import OTHER, REPLY_BODY_MAX, REPLY_MAX, REVIEW_TEXT_MAX, part, picked
 from .state import asks_note
-from .card import part, picked
 from .plain import raw, web
 from .plain import rows as text_rows
 from .times import ts
+from .worker import ASK_MAX
 
 STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": "Paused", "stopped": "Stopped",
           "waits": "Its session shows a prompt"}
 FOLDED = ("waiting", "queued", "park", "done")
 CI = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
+ACTS = {"answer", "undo", "ask"}  # the page's actions that the terminal has too
+OTHER_MAX = 1000
+# why a question to a desk waits (ASK_WAITS in model.ts)
+WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
+         "stopped": "Its orchestrator stopped: your question waits until you retry it.",
+         "waits": "Its orchestrator shows a prompt in its session: your question waits until you answer that."}
 INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key
 PROPOSED = "A change to the desk instructions waits for your approval"
 CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "ended": "the item ended", "set aside": "set aside"}
@@ -31,7 +48,7 @@ def view(host, params):
     p = params if isinstance(params, dict) else {}
     need = host.front()["desks"]["need"]
     w = host.workers.get(p.get("desk")) if isinstance(p.get("desk"), str) else None
-    page = slots.PAGE
+    page, more = slots.PAGE, {}
     if p.get("key") is None:
         sections = listed(host)
     elif w and p["key"] == INSTRUCTIONS:
@@ -40,9 +57,20 @@ def view(host, params):
     elif w and isinstance(p["key"], str) and p["key"] in w.store.items:
         page = slots.link(w.desk, p["key"])
         sections = card(w, w.store.items[p["key"]], page)
+        more = form(w.store.items[p["key"]])
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
-    return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]]}
+    return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]], **more}
+
+
+def form(it):
+    """What the open card takes; nothing while an answer to it waits to be read."""
+    c = it.get("card")
+    if not c or it.get("answer"):
+        return {}
+    return {"form": {"card": c["n"],
+                     "questions": [{"id": q["id"], "header": q["header"], "labels": [o["label"] for o in q["options"]]} for q in c.get("questions") or []],
+                     "drafts": [{"i": r["i"], "name": part(r), "body": r["body"]} for r in c.get("replies") or []]}}
 
 
 def named(it):
@@ -90,9 +118,18 @@ def listed(host):
             for x in drafts or [{"title": "Choose your desks on the Desks page"}]]})
     out += [{"title": label, "note": str(len(groups[g])), "rows": groups[g], **({"fold": True} if g in FOLDED else {})}
             for g, label in state.GROUPS.items() if groups[g]]
-    orch = [{"text": w.desk.orch_title, "open": session(w, sid)}
-            for w in host.workers.values() if (sid := w.store.data["orch"]["session"])]
-    return [*out, {"title": "Sessions", "rows": orch}] if orch else out
+    orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
+    return [*out, {"title": "Orchestrators", "rows": orch}] if orch else out
+
+
+def orchestrator(host, w):
+    """A desk's orchestrator: to ask, once the desk is set up, and its session."""
+    sid, title = w.store.data["orch"]["session"], w.desk.orch_title
+    if not w.setting_up():
+        yield {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": ASK_MAX, "hint": " ".join(
+            ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
+    if sid:
+        yield {"text": f"{title}: open its session", "open": session(w, sid)}
 
 
 def session(w, sid):
@@ -144,13 +181,14 @@ def card(w, it, href):
         top += text_rows(it["result"])
     out = [{"rows": top}]
     if c:
-        out += ask(it, c, f.get("answer"), page)
+        out += ask(w, it, c, page)
     elif it.get("answer"):
         out.append({"title": "You answered", "rows": answer_rows(it["answer"])})
+    out.append({"rows": [about(w, it)]})
     ctx = f.get("context") or {}
-    about = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),
-             *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) else [])]
-    out += [{"title": "Now", "rows": text_rows(ctx.get("now"))}, {"title": "About", "rows": about}]
+    why = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),
+           *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) else [])]
+    out += [{"title": "Now", "rows": text_rows(ctx.get("now"))}, {"title": "About", "rows": why}]
     out.append({"title": "Sessions", "rows": [
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else ""), "open": session(w, s["session"])}
         for s in w.item_sessions(it)]})
@@ -178,23 +216,46 @@ def stands_out(x):
     return bool(x.get("ci") == "failure" or x.get("conflict") or asks)
 
 
-def ask(it, c, answer, page):
-    """What the card says and asks, its drafted replies and its pictures."""
+def about(w, it):
+    """A question about the card, or about the item's last one when none is open (askedAbout in model.ts)."""
+    n = (it.get("card") or {}).get("n") or max((h["n"] for h in it.get("history") or [] if h.get("n")), default=None)
+    title = f"Ask about this {'card' if it.get('card') else 'item' if n is None else 'item' + chr(39) + 's last card'}"
+    return {"text": title, "open": {"act": "ask", "desk": w.desk.id, "key": it["key"], **({"card": n} if n else {}), "title": title, "max": ASK_MAX,
+                                    "hint": "The answer comes in the updates here" + ("; the card stays open." if it.get("card") and not it.get("answer") else ".")}}
+
+
+def ask(w, it, c, page):
+    """What the card says and asks, its drafted replies, what can be answered and its pictures."""
     first = [{"text": "The PR has new commits since this card.", "style": "warn"}] if c.get("outdated") else []
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
-    pick = {"open": {**page, "answer": True}, "style": "answer"}  # the terminal only reads: the page is where it is picked
+    answer = it.get("answer")
+    given = {a["id"]: a for a in (answer or {}).get("answers") or []}
+
+    def do(act, **kw):
+        return {} if answer else {"open": {"act": act, "desk": w.desk.id, "key": it["key"], **kw}}
     for i, q in enumerate(c.get("questions") or [], 1):
-        mark = "[ ]" if q.get("multi") else "( )"
+        multi, got = {"multi": True} if q.get("multi") else {}, given.get(q["id"]) or {}
         rows = []
-        for o in [*best_first(q["options"]), {"label": "Other"}]:
-            rows.append({"text": f"{mark} {o['label']}{' (recommended)' if o.get('rec') else ''}", "indent": 2, **pick})
+        for o in best_first(q["options"]):
+            name = f"{o['label']}{' (recommended)' if o.get('rec') else ''}"
+            rows.append({"text": f"{'✓' if o['label'] in got.get('picks', []) else ' '} {name}" if answer else name, "indent": 2,
+                         **do("pick", q=q["id"], label=o["label"], **multi)})
             rows += [{**r, "style": "dim", "indent": 6 + r.get("indent", 0), "more": True} for r in text_rows(o.get("text"))]
+        if not answer:
+            rows.append({"text": OTHER, "indent": 2, **do("other", q=q["id"], title=f"{q['header']}: {q['text']}", max=OTHER_MAX,
+                                                         hint="Your own answer. Empty it to take it back.", **multi)})
         out.append({"title": f"{i}. {q['header']}: {q['text']}", "note": "pick any" if q.get("multi") else "", "rows": rows})
-    out.append({"title": "Drafts", "rows": [r for d in c.get("replies") or [] for r in draft(it, d)]})
-    buttons = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}", **pick} for b in best_first(c.get("buttons") or [])]
+    out.append({"title": "Drafts", "rows": [r for d in c.get("replies") or [] for r in draft(it, d, do)]})
     if answer:
-        buttons += [{"text": "You answered:", "style": "head"}, *answer_rows(answer)]
-    out.append({"rows": [*buttons, {"text": "Undo it on the Desks page" if answer else "Answer on the Desks page: b opens it, or shows its address", "open": page}]})
+        out.append({"rows": [{"text": answered(answer), "style": "head"}, *answer_rows(answer), {"text": "The orchestrator has not read it yet.", "style": "dim"},
+                             {"text": "[ Undo ]", "open": {"act": "undo", "desk": w.desk.id, "key": it["key"], "title": f"Take your answer back? {named(it)}"}}]})
+    else:
+        sends = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}", **do("send", button=b["label"], title=f"Send this answer? {named(it)}")}
+                 for b in best_first(c.get("buttons") or [])]
+        word = "Send the answer" if c.get("questions") else "Send the reply alone" if sends else "Send the reply"
+        out.append({"title": "Your answer", "rows": [
+            {"text": "Your reply", **do("reply", title="Your reply", send=f"Send this answer? {named(it)}", max=REPLY_MAX, hint="In your own words, beside an answer or instead of one.")},
+            *sends, {"text": f"[ {word} ]", **do("send", title=f"Send this answer? {named(it)}")}]})
     if it["card"].get("media"):
         out.append({"title": "Pictures and video", "rows": [
             {"text": " · ".join(x for x in (m["file"].rsplit("/", 1)[-1], m.get("caption")) if x), "open": page} for m in it["card"]["media"]]})
@@ -205,15 +266,24 @@ def best_first(options):
     return sorted(options, key=lambda o: not o.get("rec"))
 
 
-def draft(it, d):
-    """A drafted text as it will be posted, marks and all, under what it is, where it goes and what it answers."""
+def draft(it, d, do):
+    """A drafted text as it will be posted, marks and all, under what it is, where it goes and what it answers; then what can be done with it."""
     where = [] if d.get("kind") else [f"PR #{d.get('pr')}", "review thread" if d.get("inReplyTo") else "comment on the PR"]
     if d.get("path"):
         where.append(d["path"] + (f":{d['line']}" if d.get("line") else ""))
     link = d.get("commentUrl") or (f"https://github.com/{it['repo']}/pull/{d['pr']}#discussion_r{d['inReplyTo']}"
                                    if d.get("inReplyTo") and it.get("repo") else "")
+    most = REVIEW_TEXT_MAX if d.get("kind") == "review" else REPLY_BODY_MAX
+    acts = [] if not do("edit") else [
+        {"text": f"Edit {part(d).lower()}", "indent": 2, **do("edit", i=d["i"], title=part(d), max=most, hint="It is posted as you leave it.")},
+        {"text": f"Skip {part(d).lower()}", "indent": 2, **do("skip", i=d["i"])}]
     return [{"text": " · ".join([part(d), *where]), "style": "head"},
-            *([{"text": f"What it answers: {link}", "open": {"url": link}}] if web(link) else []), *raw(d.get("body"))]
+            *([{"text": f"What it answers: {link}", "open": {"url": link}}] if web(link) else []),
+            *({**r, "part": d["i"]} for r in raw(d.get("body"))), *acts]
+
+
+def answered(a):
+    return "You answered in the terminal:" if a.get("from") else "You answered:"
 
 
 def answer_rows(a):
@@ -241,7 +311,7 @@ def record(h):
            *text_rows(h.get("body"))]
     out += [{"text": f"{q['header']}: {q['text']}"} for q in h.get("questions") or []]
     if h.get("answer"):
-        out += [{"text": "You answered:"}, *answer_rows(h["answer"])]
+        out += [{"text": answered(h["answer"])}, *answer_rows(h["answer"])]
     for r in h.get("reports") or []:
         out += update(r)
     return [*out, {"text": ""}]

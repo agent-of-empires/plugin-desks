@@ -133,7 +133,7 @@ def record(h):
         out["replies"] = len(h["replies"])
     a = h.get("answer")
     if a:
-        out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "review") if a.get(k)},
+        out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "review", "from") if a.get(k)},
                          "summary": a.get("summary") or answer_line(a)}
     if h.get("reports"):
         out["reports"] = h["reports"][-5:]

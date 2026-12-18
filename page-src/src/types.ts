@@ -92,6 +92,8 @@ export interface Answer {
   replies?: ReplyEdit[];
   /** a drafted review as they left it: "review text edited; comment 2 skipped" */
   review?: string;
+  /** given in the terminal view, not on the page */
+  from?: "terminal";
 }
 
 /** One line of an item's feed: the orchestrator's report, or an old message of the maintainer's. */
@@ -118,7 +120,7 @@ export interface HistoryRecord {
   buttons?: CardButton[];
   /** how many drafted replies it showed */
   replies?: number;
-  answer?: { at?: string; button?: string; summary?: string; text?: string; review?: string };
+  answer?: { at?: string; button?: string; summary?: string; text?: string; review?: string; from?: "terminal" };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;
   reports?: { at: string; text: string }[];

@@ -15,6 +15,6 @@ not apply.
 - The terminal: run `.aoe-build/bin/desk-terminal` in a tmux pane and capture it
   (`tmux capture-pane -e -p`).
 
-The terminal view only reads. Anything that decides (answer a card, approve a change to the
-desk instructions) stays on the signed-in page: any agent that can type into tmux can press a
-key in the terminal.
+What the maintainer can do on the page, the terminal view does too, through the worker's own
+action (`Host.act`), never with a check of its own. Nothing there goes out without a confirm.
+A change to the desk instructions is still approved on the signed-in page only.

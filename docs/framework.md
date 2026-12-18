@@ -486,12 +486,21 @@ they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses th
 ### The terminal
 
 `desk_terminal/` is a program for aoe's terminal interface: the manifest's `[[agent_integrations]]` declares it as the agent `desks`, and
-the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It only reads, with the provider call `desks.view {desk?, key?}`
+the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
 every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
-shape). The call changes nothing, and not which card is open on the page.
+shape). That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
+answered with `{ok}` or `{ok: false, error}`.
 
 - **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own
   `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.
+- **One set of rules.** `desks.act` runs the worker's own `answer`, `undo` and `ask`, as a click on the page does, with the origin `terminal`: a
+  card that changed, an option that is not on it or a question without an answer is refused in the same words. The answer keeps
+  `from: "terminal"`. aoe does not say who makes a provider call, so this is open to whoever can make one (guide.md, *Who can answer*).
+- **Nothing is sent by one key.** A choice only marks a row (`draft.py`). Sending shows what will go (`box.py`), and `y` counts when it comes alone, 0.4 seconds
+  after that showed and after the key before it, so neither a paste nor buffered keys confirm. Bracketed paste is on: pasted text is text in a
+  field and nothing elsewhere.
+- **A draft outlives the card.** A look every 3 seconds changes the rows under it, not the draft; a new card number drops the picks and keeps the words,
+  and closes a confirm for the old one.
 - **Clicks are keys.** It turns the terminal's mouse reports on, which aoe then passes on from its preview and the dashboard, and off
   again when it ends. A click counts when the button comes up on the thing it went down on.
 - **Its colours are aoe's**: `aoe settings explain theme.name` and `aoe theme export`, on the theme's own background, so that they can be read on any
@@ -501,8 +510,8 @@ shape). The call changes nothing, and not which card is open on the page.
   from all it draws. Only `http` and `https` addresses open, and each is a row of its own that shows it.
 - **No access token leaves `desk_terminal/aoe.py`**: an address from `aoe url` loses its query, and so does one in an error.
 - **It runs nothing from the folder it starts in**: the launcher has Python look only in the plugin (`-P`), as the session can be in anyone's checkout.
-- **It approves nothing.** A change to the desk instructions that waits shows under the key `instructions`, with its diff, and
-  the row to approve it opens the page: a key the program reads is a key any agent can type into its pane through tmux.
+- **A change to the desk instructions is still approved on the page only.** It shows under the key `instructions`, with its diff, and
+  the row to approve it opens the page.
 - **It starts no Daemon** (`AOE_NO_AUTOSTART`), so one that was stopped stays stopped; it shows a line and tries again.
 
 ## The Build desk

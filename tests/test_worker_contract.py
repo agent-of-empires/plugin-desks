@@ -138,7 +138,9 @@ def build_plugin(dst):
     return manifest["runtime"]["command"]
 
 
-class WorkerContract(unittest.TestCase):
+class Started(unittest.TestCase):
+    """The built plugin, its worker started as aoe starts it."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -186,13 +188,6 @@ class WorkerContract(unittest.TestCase):
         host.send({"jsonrpc": "2.0", "method": "session.status.changed",
                    "params": {"session_id": sid, "title": "x", "from": "Running", "to": "Idle", "at": ago()}})
 
-    def test_a_command_answers_while_the_first_github_read_waits(self):
-        proc, host, _ = self.start(FAKE_GH_SLOW="8")
-        t0 = datetime.now()
-        out = host.command("build.state", {}, "h-1")
-        self.assertTrue(out["ok"])
-        self.assertLess((datetime.now() - t0).total_seconds(), 5, "build.state waited for the first read")
-
     def said(self, host, pred):
         return host.wait_for("sessions.message.send", lambda p: p["session_id"] == "orch-1" and pred(p["message"]))
 
@@ -206,6 +201,15 @@ class WorkerContract(unittest.TestCase):
 
     def act(self, host, method, **params):
         host.send({"jsonrpc": "2.0", "method": method, "params": {"origin": "dashboard", **params}})
+
+
+class WorkerContract(Started):
+    def test_a_command_answers_while_the_first_github_read_waits(self):
+        proc, host, _ = self.start(FAKE_GH_SLOW="8")
+        t0 = datetime.now()
+        out = host.command("build.state", {}, "h-1")
+        self.assertTrue(out["ok"])
+        self.assertLess((datetime.now() - t0).total_seconds(), 5, "build.state waited for the first read")
 
     def test_full_cycle(self):
         proc, host, data = self.start()

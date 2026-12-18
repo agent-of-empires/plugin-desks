@@ -569,10 +569,13 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
   );
 }
 
+const saidWhere = (a?: { from?: string }) => (a?.from ? "You answered in the terminal" : "You answered");
+
 /** What the maintainer sent, while the orchestrator has not read it: and Undo. */
 function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const a = c.answer;
   const busy = d.s.busy[s.key];
+  const said = saidWhere(a);
   return (
     <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-[13px]">
       {!a ? (
@@ -581,12 +584,12 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
         <>
           {a.button && (
             <p className="m-0 font-medium text-text-primary">
-              You answered: <span data-sent-button>{a.button}</span>.
+              {said}: <span data-sent-button>{a.button}</span>.
             </p>
           )}
           {arr(a.answers).length > 0 && (
             <>
-              <p className="m-0 font-medium text-text-primary">You answered:</p>
+              <p className="m-0 font-medium text-text-primary">{said}:</p>
               <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
                 {arr(a.answers).map((x) => (
                   <li key={x.id} data-sent-answer={x.id} className="text-text-primary [overflow-wrap:anywhere]">
@@ -597,6 +600,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
               </ul>
             </>
           )}
+          {a.from && !a.button && !arr(a.answers).length && <p className="m-0 font-medium text-text-primary">{said}.</p>}
           {a.review && (
             <p data-sent-review className="m-0 mt-1 text-text-primary [overflow-wrap:anywhere]">
               Drafted review: {a.review}.
@@ -674,7 +678,7 @@ function Record({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
       )}
       {(a?.button || a?.summary) && (
         <p data-record-answer className="m-0 mt-0.5 text-text-primary [overflow-wrap:anywhere]">
-          You answered: {a.button || a.summary}
+          {saidWhere(a)}: {a.button || a.summary}
         </p>
       )}
       {a?.review && (
