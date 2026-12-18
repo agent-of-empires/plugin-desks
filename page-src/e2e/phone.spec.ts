@@ -34,8 +34,12 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   expect(parked.history?.[0].reports?.[0].text).toContain(NOTE);
   expect(hostSessions().length).toBe(sessions);
 
+  // under Parked, folded unless an earlier run opened it (the worker keeps the folds)
+  const park = (await toCards(frame)).getByRole("region", { name: "Parked" });
+  const fold = park.getByRole("button", { name: /^Parked/ });
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
   // "this one", typed in the orchestrator's session, is the item open on the page
-  await (await toCards(frame)).locator(`[data-key="${KEY}"]`).click();
+  await park.locator(`[data-key="${KEY}"]`).click();
   await viewing(KEY);
   tellOrchestrator("This one: Pick it up after 1.29.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text === "Noted: Pick it up after 1.29."), "the reply");
