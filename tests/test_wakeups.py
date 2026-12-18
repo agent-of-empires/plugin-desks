@@ -61,10 +61,9 @@ class Quiet(Awake, Case):
         self.assertIn("Desk: 2 events", self.typed()[0])
         self.assertEqual(self.types(), [("session_status", "Idle"), ("session_restored", None)])
 
-    def test_an_idle_with_no_file_waits_for_the_next_look_at_most(self):
+    def test_an_idle_with_no_file_wakes_it_at_once(self):
         self.w.session_status("S1", "Idle")
-        self.assertEqual(self.tick(6), [])
-        self.assertEqual(len(self.tick(9)), 1)
+        self.assertEqual(len(self.tick()), 1)
         self.assertEqual(self.types(), [("session_status", "Idle")])
 
     def test_a_trashed_session_wakes_it_to_purge_and_a_deleted_one_waits(self):

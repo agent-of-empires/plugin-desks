@@ -1045,8 +1045,8 @@ class Worker:
         ev = {"type": "session_status", "session": sid, "status": status, "key": s.get("key")}
         if status == "Error":
             ev["why"] = clip(str((row or {}).get("error") or (row or {}).get("reason") or "Error status"), 300)
-        # an Idle after a result file says nothing the file did not; one with no file may be a stop
-        self.event(ev, wake=True if status != "Idle" else False if s.get("wrote") else "later")
+        # an Idle after a result file says nothing the file did not; one with no file may be a stop or a question
+        self.event(ev, wake=not (status == "Idle" and s.get("wrote")))
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
