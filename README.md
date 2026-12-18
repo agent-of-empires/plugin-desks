@@ -280,7 +280,8 @@ with you in the onboarding interview and keeps (`build.instructions.put`). The p
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
 any of the last 50 versions can be restored. The interview's instructions take effect when the orchestrator
 saves them. Every later change is a proposal: a banner says one waits, and the Instructions view shows it as a
-diff with **Approve** and **Discard**; it is not in use until you approve it. They hold, among what you tell it:
+diff with **Approve** and **Discard**; it is not in use until you approve it. The terminal view shows the same
+notice and diff, and sends you to the page to approve. They hold, among what you tell it:
 
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,

@@ -1,7 +1,8 @@
 # Contributing
 
 Unit tests and the page harness are in the README's Development section. This file covers
-the orchestrator's brief and the end to end rig.
+the orchestrator's brief and the end to end rig. [AGENTS.md](AGENTS.md) has the rule for a change you can see: it
+covers the page and the terminal view, with a screenshot of each.
 
 ## Changing the orchestrator's brief
 

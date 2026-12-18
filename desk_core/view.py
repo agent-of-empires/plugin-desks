@@ -4,12 +4,14 @@ decided here; the program draws what it gets and knows no desk.
 
 {ok, head, page, sections: [{title?, note?, fold?, rows: [{text, style?, indent?, sub?, more?, live?, open?}]}]}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those. `style` is title, head, dim, code, warn or answer
-(one to pick, on the page). `more`: the row goes with the one above. `open` is what Enter does: {desk, key} a card, {url} an address, {page} a place
-on the dashboard, {session, profile?} an aoe session. `fold`: the rows start hidden."""
+on the dashboard. `sub` is what a card that waits asks, only on those. `style` is title, head, dim, code, warn, add, del or answer
+(one to pick, on the page). `more`: the row goes with the one above. `open` is what Enter does: {desk, key} a card, or with the
+key "instructions" a change to the desk's instructions that waits; {url} an address, {page} a place on the dashboard, {session,
+profile?} an aoe session. `fold`: the rows start hidden. A waiting change is approved only on the page: a key here is a key any
+agent can type through tmux."""
 from datetime import datetime
 
-from . import slots, state
+from . import rules, slots, state
 from .card import part, picked
 from .plain import raw, web
 from .plain import rows as text_rows
@@ -19,6 +21,8 @@ STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": 
           "waits": "Its session shows a prompt"}
 FOLDED = ("waiting", "queued", "park", "done")
 CI = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
+INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key
+PROPOSED = "A change to the desk instructions waits for your approval"
 CLOSED = {"replaced": "replaced by the next card", "withdrawn": "withdrawn", "ended": "the item ended", "set aside": "set aside"}
 
 
@@ -29,6 +33,9 @@ def view(host, params):
     page = slots.PAGE
     if p.get("key") is None:
         sections = listed(host)
+    elif w and p["key"] == INSTRUCTIONS:
+        page = f"{slots.PAGE}?link={w.desk.id}.{INSTRUCTIONS}"
+        sections = proposal(w, page)
     elif w and isinstance(p["key"], str) and p["key"] in w.store.items:
         page = slots.link(w.desk, p["key"])
         sections = card(w, w.store.items[p["key"]], page)
@@ -61,6 +68,8 @@ def listed(host):
     for did in host.registry:
         row, w = host.desk_row(did), host.workers.get(did)
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") else []
+        if w and w.store.data.get("proposed"):
+            rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
         if w:
             which = f"{w.desk.title.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
@@ -88,6 +97,30 @@ def listed(host):
 def session(w, sid):
     profile = w.profile_of(sid)
     return {"session": sid, **({"profile": profile} if profile else {})}
+
+
+def proposal(w, href):
+    """A change a desk command proposed, as the page's Instructions view shows it, and where to approve it."""
+    prop = w.store.data.get("proposed")
+    if not prop:
+        return [{"rows": [{"text": "No change to the desk instructions waits."},
+                          {"text": "The instructions on the Desks page", "open": {"page": href}}]}]
+    d = rules.clip_diff(rules.diff(w.instructions(), prop["text"]))
+    change = [diff_row(l) for l in d.split("\n")] if d.strip() else [{"text": "No change to the text.", "style": "dim"}]
+    return [{"rows": [{"text": PROPOSED, "style": "title"},
+                      {"text": f"{w.desk.title} · Proposed {when(prop['at'])}, not in use yet", "style": "dim"},
+                      {"text": f"{prop.get('why') or 'No reason given.'} A desk command sent it, which any agent on this machine can run: "
+                               "approve only a change you asked for."}]},
+            {"title": "Change", "rows": change},
+            {"rows": [{"text": "Approve or discard it on the Desks page", "open": {"page": href}},
+                      {"text": "Only a signed-in click on the page approves it, not a key here.", "style": "dim"}]}]
+
+
+def diff_row(line):
+    if line.startswith("@@"):
+        return {"text": "⋯", "style": "dim"}
+    style = {"+": "add", "-": "del"}.get(line[:1])
+    return {"text": line, **({"style": style} if style else {})}
 
 
 # one card ------------------------------------------------------------------------------------

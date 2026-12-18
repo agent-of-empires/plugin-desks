@@ -490,6 +490,8 @@ shape). The call changes nothing, and not which card is open on the page.
   from all it draws. Only `http` and `https` addresses open, and each is a row of its own that shows it.
 - **No access token leaves `desk_terminal/aoe.py`**: an address from `aoe url` loses its query, and so does one in an error.
 - **It runs nothing from the folder it starts in**: the launcher has Python look only in the plugin (`-P`), as the session can be in anyone's checkout.
+- **It approves nothing.** A change to the desk instructions that waits shows under the key `instructions`, with its diff, and
+  the row to approve it opens the page: a key the program reads is a key any agent can type into its pane through tmux.
 - **It starts no Daemon** (`AOE_NO_AUTOSTART`), so one that was stopped stays stopped; it shows a line and tries again.
 
 ## The Build desk
