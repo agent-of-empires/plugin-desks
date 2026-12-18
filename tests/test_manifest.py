@@ -33,9 +33,7 @@ class Manifest(unittest.TestCase):
         self.assertFalse(M["id"].startswith(("aoe.", "agent-of-empires.")))
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(M["api_version"], 43)
-        # API 43 came after the 1.28.0 release, in a main that still calls itself 1.28.0: api_version
-        # is what refuses the release, and this range lets a build of that main install the plugin
-        self.assertEqual(M["aoe_version"], ">=1.28.0, <2.0.0")
+        self.assertEqual(M["aoe_version"], ">=1.29.0, <2.0.0")  # the first release with API 43
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):

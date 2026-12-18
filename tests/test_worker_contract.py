@@ -15,6 +15,7 @@ import tomllib
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from tests.helpers import page_of
 
@@ -126,7 +127,10 @@ def build_plugin(dst):
     """Copy the plugin source and run the manifest's build steps in it."""
     for name in ("aoe-plugin.toml", "desks", "desk_core", "desk_terminal", "scripts", "page"):
         src = ROOT / name
-        (shutil.copytree if src.is_dir() else shutil.copy)(src, dst / name)
+        if src.is_dir():
+            shutil.copytree(src, dst / name, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy(src, dst / name)
     manifest = tomllib.loads((dst / "aoe-plugin.toml").read_text())
     for step in manifest["runtime"]["build"]:
         cmd = [sys.executable if step["command"][0] == "python3" else step["command"][0], *step["command"][1:]]
@@ -332,6 +336,21 @@ class WorkerContract(unittest.TestCase):
         host.wait_for("sessions.message.send")
         proc.stdin.close()
         self.assertEqual(proc.wait(timeout=20), 0)
+
+    def test_a_run_leaves_the_installed_folder_as_it_was(self):
+        """aoe skips a featured plugin whose files no longer match their hash, and Python's __pycache__ is enough."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)  # either would hide a launcher that writes
+            os.environ.pop("PYTHONPYCACHEPREFIX", None)
+            self.plugin = Path(tmp)
+            build_plugin(self.plugin)
+            before = sorted(self.plugin.rglob("*"))
+            proc, host, _ = self.start()
+            host.wait_for("sessions.message.send")
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=20), 0)
+            subprocess.run([self.plugin / ".aoe-build/bin/desk-terminal"], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+            self.assertEqual(sorted(self.plugin.rglob("*")), before)
 
 
 if __name__ == "__main__":
