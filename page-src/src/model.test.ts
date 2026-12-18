@@ -3,6 +3,7 @@ import { deskPayload, FULL, groupedPayload, parkedPayload, payloadFor, PLUGIN, r
 import {
   ALL,
   askedAbout,
+  replyGroups,
   updatesOf,
   answerParams,
   buttonsOf,
@@ -803,5 +804,15 @@ describe("what a question is about", () => {
     expect(askedAbout({ key: "w1", card: { n: 4 }, history })).toBe(4);
     expect(askedAbout({ key: "w1", history })).toBe(3);
     expect(askedAbout({ key: "w1" })).toBeUndefined();
+  });
+});
+
+describe("drafted parts by file", () => {
+  const part = (i: number, path?: string, kind?: "review" | "inline") => ({ i, pr: 1, body: "b", ...(path ? { path } : {}), ...(kind ? { kind } : {}) });
+  it("groups from two files on: the review text first, each file as it first comes, the rest last", () => {
+    const one = [part(1, "a.rs"), part(2), part(3, "a.rs")];
+    expect(replyGroups(one)).toEqual([{ name: null, parts: one }]);
+    const g = replyGroups([part(0, undefined, "review"), part(1, "b.rs", "inline"), part(2, "a.rs", "inline"), part(3, "b.rs", "inline"), part(4)]);
+    expect(g.map((x) => [x.name, x.parts.map((r) => r.i)])).toEqual([[null, [0]], ["b.rs", [1, 3]], ["a.rs", [2]], ["Conversation", [4]]]);
   });
 });

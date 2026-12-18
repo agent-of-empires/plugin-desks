@@ -7,7 +7,7 @@ import re
 import zlib
 
 from .card import summary as answer_line
-from .watch import line as watch_line
+from .watch import line as watch_line, quote
 
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
@@ -148,6 +148,8 @@ def full(it, sessions=None, desk=None):
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
                        **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
+        if c.get("replies"):
+            out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]
     if it.get("answer"):
         a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
         out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
@@ -209,6 +211,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["items"].pop(drop)
         payload["omitted"] += 1
     f = payload["focus"]
+    if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
+        f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
         shrink(f)
     if f and is_review(f.get("card") or {}) and size(payload) > limit:

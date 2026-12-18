@@ -3,7 +3,7 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronRight, MessageSquare, Undo2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { webUrl } from "../links";
 import {
   answerOf,
@@ -25,6 +25,7 @@ import {
   replyEdits,
   replyLink,
   replyMax,
+  replyGroups,
   replyName,
   replyWhere,
   stageLabel,
@@ -46,6 +47,7 @@ import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
 import { FIELD, Button, Chip, Fold, Msg, ShortLink } from "./ui";
 import { Updates } from "./Updates";
+import { openSheet } from "../sheet";
 
 /** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
 function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
@@ -291,69 +293,184 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   const review = rs.some((r) => r.kind);
   const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
   const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  const groups = replyGroups(rs);
+  // per group, the parts already skipped when Skip all was ticked: un-ticking it skips them still
+  const before = useRef<Record<string, number[]>>({});
   return (
     <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="grid gap-2">
       <h4 className="m-0 text-xs font-medium text-text-secondary">
         {review ? "Drafted review" : rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
         {changed > 0 && <span data-replies-changed> · {changed} changed</span>}
       </h4>
-      <ol className="m-0 grid list-none gap-2 p-0">
-        {rs.map((r) => {
-          const e = mine[r.i] || {};
-          const link = replyLink(c, r);
-          const edited = e.body !== undefined && e.body.trim() !== r.body;
-          return (
-            <li
-              key={r.i}
-              data-reply-item={r.i}
-              data-skipped={e.skip || undefined}
-              className={clsx("rounded-lg border px-3 py-2", e.skip ? "border-surface-700 opacity-60" : "border-surface-700 bg-surface-850")}
-            >
-              <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
-                <span className="font-medium text-text-primary">{replyName(r)}</span>
-                {replyWhere(r) && <span data-reply-where className="[overflow-wrap:anywhere]">{replyWhere(r)}</span>}
-                {link && <ShortLink url={link} label="what it answers" />}
-                {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
-                <span className="ml-auto flex items-center gap-2">
-                  {edited && !e.skip && (
-                    <button
-                      type="button"
-                      data-reply-reset={r.i}
-                      disabled={off}
-                      onClick={() => set(r, null)}
-                      className="cursor-pointer text-xs underline-offset-2 hover:text-text-primary hover:underline tap:min-h-11"
-                    >
-                      Use the draft
-                    </button>
-                  )}
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs tap:min-h-11">
-                    <input
-                      type="checkbox"
-                      data-reply-skip={r.i}
-                      checked={!!e.skip}
-                      disabled={off}
-                      onChange={(ev) => set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null)}
-                      className="size-4 accent-brand-500"
-                    />
-                    Skip
-                  </label>
-                </span>
-              </p>
-              <textarea
-                value={e.body ?? r.body}
-                rows={Math.min(8, Math.max(2, (e.body ?? r.body).split("\n").length))}
-                maxLength={replyMax(r)}
-                disabled={off || !!e.skip}
-                onChange={(ev) => set(r, { body: ev.target.value })}
-                aria-label={[replyName(r), replyWhere(r)].filter(Boolean).join(": ")}
-                data-reply-body={r.i}
-                className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", review && "field-sizing-content max-h-[60vh]")}
-              />
-            </li>
-          );
-        })}
-      </ol>
+      {groups.map((g) => {
+        const all = g.parts.every((r) => mine[r.i]?.skip);
+        const list = (
+          <ol className="m-0 grid list-none gap-2 p-0">
+            {g.parts.map((r) => (
+              <Reply key={r.i} c={c} r={r} e={mine[r.i] || {}} off={off} set={set} grouped={!!g.name} />
+            ))}
+          </ol>
+        );
+        if (!g.name) return <div key="top">{list}</div>;
+        return (
+          <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
+            <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
+              <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
+              <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
+              <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
+                <input
+                  type="checkbox"
+                  data-group-skip={g.name}
+                  checked={all}
+                  disabled={off}
+                  onChange={(ev) => {
+                    const name = g.name!;
+                    if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
+                    const kept = ev.target.checked ? [] : (before.current[name] ?? []);
+                    g.parts.forEach((r) => {
+                      const e = mine[r.i] || {};
+                      if (kept.includes(r.i)) return;
+                      set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
+                    });
+                  }}
+                  className="size-4 accent-brand-500"
+                />
+                Skip all
+              </label>
+            </p>
+            {list}
+          </section>
+        );
+      })}
     </section>
+  );
+}
+
+/** One drafted part: what it answers, quoted; its text to read, a few lines until More; Edit to change it, in the
+ *  text sheet on a touch screen, here with a mouse. */
+// A box that closes on blur waits while a pointer is pressed: closing at once moves what is under it, and the click
+// it began would land elsewhere.
+let pressed = false;
+addEventListener("pointerdown", () => (pressed = true), true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => (pressed = false), true);
+
+function Reply({ c, r, e, off, set, grouped }: {
+  c: Item;
+  r: CardReply;
+  e: { body?: string; skip?: boolean };
+  off: boolean;
+  set: (r: CardReply, v: { body?: string; skip?: boolean } | null) => void;
+  grouped: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [more, setMore] = useState(false);
+  const phone = usePhone();
+  const link = replyLink(c, r);
+  const text = e.body ?? r.body;
+  const edited = e.body !== undefined && e.body.trim() !== r.body;
+  const long = text.split("\n").length > 3 || text.length > 240;
+  const name = [replyName(r), replyWhere(r)].filter(Boolean).join(": ");
+  // under its file's name only the line is new, and a comment on the whole file needs no place
+  const where = grouped && r.path ? (r.line ? `line ${r.line}` : "") : replyWhere(r);
+  const edit = () => {
+    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) {
+      openSheet({
+        asks: `Edit ${name}`,
+        value: text,
+        done: "Done",
+        box: { maxLength: replyMax(r) },
+        put: (v) => {
+          set(r, { body: v });
+          return true;
+        },
+      });
+    } else setEditing(true);
+  };
+  return (
+    <li
+      data-reply-item={r.i}
+      data-skipped={e.skip || undefined}
+      className={clsx("rounded-lg border px-3 py-2", e.skip ? "border-surface-700 opacity-60" : "border-surface-700 bg-surface-850")}
+    >
+      <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
+        <span className="font-medium text-text-primary">{replyName(r)}</span>
+        {where && <span data-reply-where className="[overflow-wrap:anywhere]">{where}</span>}
+        {link && !phone && <ShortLink url={link} label="what it answers" />}
+        {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
+        <span className="ml-auto flex items-center gap-2">
+          {edited && !e.skip && (
+            <button
+              type="button"
+              data-reply-reset={r.i}
+              disabled={off}
+              onClick={() => {
+                set(r, null);
+                setEditing(false);
+              }}
+              className="cursor-pointer text-xs underline-offset-2 hover:text-text-primary hover:underline tap:min-h-11"
+            >
+              Use the draft
+            </button>
+          )}
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs tap:min-h-11">
+            <input
+              type="checkbox"
+              data-reply-skip={r.i}
+              checked={!!e.skip}
+              disabled={off}
+              onChange={(ev) => set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null)}
+              className="size-4 accent-brand-500"
+            />
+            Skip
+          </label>
+        </span>
+      </p>
+      {r.quote && (
+        <blockquote data-reply-quote={r.i} className="m-0 mt-1.5 border-l-2 border-surface-600 pl-2 text-xs text-text-secondary">
+          <span className="font-medium">{r.quote.by}</span> wrote:
+          <span className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.quote.text}</span>
+        </blockquote>
+      )}
+      {editing && !e.skip ? (
+        <textarea
+          autoFocus
+          value={text}
+          rows={Math.min(8, Math.max(2, text.split("\n").length))}
+          maxLength={replyMax(r)}
+          disabled={off}
+          onChange={(ev) => set(r, { body: ev.target.value })}
+          onBlur={() => (pressed ? addEventListener("click", () => setEditing(false), { once: true }) : setEditing(false))}
+          aria-label={name}
+          data-reply-body={r.i}
+          className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", r.kind && "field-sizing-content max-h-[60vh]")}
+        />
+      ) : (
+        <div className="mt-1.5">
+          <p data-reply-text={r.i} className={clsx("m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]", long && !more && "line-clamp-3")}>
+            {text || <span className="text-status-error-text">Empty: write it, or skip it.</span>}
+          </p>
+          <span className="mt-1 flex gap-3 text-xs">
+            {long && (
+              <button type="button" onClick={() => setMore(!more)} className="cursor-pointer text-text-secondary underline-offset-2 hover:underline tap:min-h-11">
+                {more ? "Less" : "More"}
+              </button>
+            )}
+            {!e.skip && (
+              <button
+                type="button"
+                data-reply-edit={r.i}
+                aria-label={`Edit ${name}`}
+                disabled={off}
+                onClick={edit}
+                className="cursor-pointer font-medium text-brand-400 underline-offset-2 hover:underline disabled:cursor-default disabled:opacity-50 tap:min-h-11"
+              >
+                Edit
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+    </li>
   );
 }
 

@@ -201,3 +201,16 @@ export async function loaded(frame: FrameLocator) {
 }
 
 export const pageFrame = (page: Page) => page.frames().find((f) => f.url().includes("desk.html"))!;
+
+/** Changes a drafted part's text as the maintainer does: Edit, then the text sheet (a phone) or the box (a mouse). */
+export async function editReply(frame: FrameLocator, list: Locator, i: number, text: string) {
+  await list.locator(`[data-reply-edit='${i}']`).click();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  if (await sheet.count()) {
+    await sheet.getByRole("textbox").fill(text);
+    await sheet.getByRole("button", { name: "Done" }).click();
+  } else {
+    await list.locator(`[data-reply-body='${i}']`).fill(text);
+    await list.locator(`[data-reply-body='${i}']`).blur();
+  }
+}

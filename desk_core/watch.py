@@ -18,7 +18,8 @@ NEW_MAX = 20  # entries in one event
 TEXT_MAX = 200
 SEEN_REVIEWERS = 20
 FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
-SHAPE = 2  # of item["watch"]; one from before is read afresh once (upgrade)
+SHAPE = 3  # of item["watch"]; one from before is read afresh once (upgrade)
+SAID_MAX, SAID_TEXT = 100, 300  # the comments a drafted reply can quote: how many are kept, and how much of each
 # what wakes the orchestrator at once rather than in the next batch
 URGENT_WHAT = {"merged", "closed"}
 
@@ -398,9 +399,12 @@ def comments(st, what, name, got, me, new):
     if not isinstance(got, list):
         return
     last = st.get(name, 0)
+    said = st.setdefault("said", {})
     for c in sorted((c for c in got if c.get("id")), key=lambda c: c["id"]):
         last = max(last, c["id"])
         by = (c.get("user") or {}).get("login") or ""
+        if by.lower() != me:  # a read returns a body once (then 304s): keep it for the card that answers it
+            said[str(c["id"])] = {"by": by, "text": clip(c.get("body"), SAID_TEXT)}
         if by.lower() == me or not is_new(st, name, c["id"], c.get("created_at")):
             continue
         new.append({"what": what, "by": by, "id": c["id"], "url": c.get("html_url") or "", "text": clip(c.get("body")),
@@ -409,6 +413,14 @@ def comments(st, what, name, got, me, new):
                     **({"line": c.get("line") or c.get("original_line")} if c.get("line") or c.get("original_line") else {}),
                     **({"inReplyTo": c["in_reply_to_id"]} if c.get("in_reply_to_id") else {})})
     st[name] = last
+    for k in sorted(said, key=int)[:-SAID_MAX]:
+        del said[k]
+
+
+def quote(it, r):
+    """What a drafted reply answers, as the watch read it: {by, text}, or None."""
+    said = (it.get("watch") or {}).get("said") or {}
+    return said.get(str(r.get("comment") or "")) or said.get(str(r.get("inReplyTo") or ""))
 
 
 def public_move(m):
