@@ -36,10 +36,9 @@ WHEEL = {64: -3, 65: 3}
 def keys(data, over=False):
     """What was typed, as it came: a key, ("paste", text), or a click or turn of the wheel as (button, column, row, pressed) from 0; and the
     start of one that is still to come. over: nothing more comes."""
-    start = data.rfind("\x1b[200~")
-    held = re.search(r"\x1b\[200~.*", data[start:], re.S) if start >= 0 and "\x1b[201~" not in data[start:] else \
-        re.search(r"\x1b(?:\[(?:<?[0-9;]*)|O)?$", data)
-    rest = held[0] if held else ""
+    start = data.find("\x1b[200~", data.rfind("\x1b[201~") + 1)  # the first paste without an end: what is in it may look like another
+    held = re.search(r"\x1b(?:\[(?:<?[0-9;]*)|O)?$", data)
+    rest = data[start:] if start >= 0 else held[0] if held else ""
     out = []
     for m in TOKEN.finditer(data[:len(data) - len(rest)]):
         if m["paste"] is not None:
@@ -65,6 +64,7 @@ class App:
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
         self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
+        self.went = None  # the answer's draft as it was sent
         self.clock, self.last = clock, 0.0
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach}
 
@@ -101,10 +101,12 @@ class App:
         if error:
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
         elif params["method"] == "ask":
-            draft.question, self.note = "", f"Sent. {clean(do.get('hint'))}"
+            draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
+            self.note = f"Sent. {clean(do.get('hint'))}"
+        elif params["method"] == "answer":
+            draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
         else:
-            draft.sent = params["method"] == "answer"
-            self.note = "Sent. n goes to the next card." if draft.sent else "Taken back."
+            draft.sent, self.note = False, "Taken back."
 
     def draw(self, cols, rows):
         wide = cols >= SPLIT
@@ -267,7 +269,7 @@ class App:
         elif key == "yes" and not (calm and calm - box.since >= CALM):
             self.note = "Once more: y counts when it comes by itself, a moment after this opened."
         elif key == "yes" and not self.sending:
-            self.box, self.sending = None, box.do
+            self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
             self.out.append((box.do, box.params))
 
     def keep(self):
@@ -312,7 +314,8 @@ class App:
         draft, form = self.draft(do), (self.cards.get((do["desk"], do.get("key"))) or {}).get("form")
         to = {k: do[k] for k in ("desk", "key") if k in do}
         if do["act"] == "undo":
-            self.box = Confirm(do, [{"text": "The orchestrator has not read it. You can change it and send it again."}], {"method": "undo", **to}, self.clock())
+            self.box = Confirm(do, [{"text": "The orchestrator has not read it. You can change it and send it again."}],
+                               {"method": "undo", **to, "at": do["at"]}, self.clock())
         elif do["act"] == "ask":
             if not draft.question.strip():
                 self.note = "Write the question first."

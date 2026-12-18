@@ -489,7 +489,7 @@ they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses th
 the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
 every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
 shape). That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
-answered with `{ok}` or `{ok: false, error}`.
+answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on the way and may have been taken.
 
 - **The worker decides, the program draws.** Every word, group, order and fold comes from `view.py`, which uses the page's own
   `state.full`; Markdown becomes plain rows in `plain.py`, but a drafted reply and the maintainer's own words show as written. The program imports nothing of the plugin.

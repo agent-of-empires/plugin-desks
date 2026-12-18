@@ -248,7 +248,8 @@ def ask(w, it, c, page):
     out.append({"title": "Drafts", "rows": [r for d in c.get("replies") or [] for r in draft(it, d, do)]})
     if answer:
         out.append({"rows": [{"text": answered(answer), "style": "head"}, *answer_rows(answer), {"text": "The orchestrator has not read it yet.", "style": "dim"},
-                             {"text": "[ Undo ]", "open": {"act": "undo", "desk": w.desk.id, "key": it["key"], "title": f"Take your answer back? {named(it)}"}}]})
+                             {"text": "[ Undo ]", "open": {"act": "undo", "desk": w.desk.id, "key": it["key"], "at": answer["at"],
+                                                           "title": f"Take your answer back? {named(it)}"}}]})
     else:
         sends = [{"text": f"[ {b['label']} ]{' (recommended)' if b.get('rec') else ''}", **do("send", button=b["label"], title=f"Send this answer? {named(it)}")}
                  for b in best_first(c.get("buttons") or [])]

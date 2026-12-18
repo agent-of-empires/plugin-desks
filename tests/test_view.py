@@ -178,6 +178,27 @@ class Act(Shown):
         self.assertEqual(state.record(it["history"][-1])["answer"]["from"], "terminal")
         self.assertIn("You answered in the terminal:", texts(self.view(desk="build", key=self.key)["sections"], "Earlier cards"))
 
+    def test_an_undo_takes_back_only_the_answer_it_showed(self):
+        it = self.w.store.items[self.key]
+        self.act(key=self.key, card=1, text="No")
+        do = next(r["open"] for s in self.view(desk="build", key=self.key)["sections"] for r in s["rows"] if r["text"] == "[ Undo ]")
+        self.w.take_answer(it)
+        self.put("card.put", key=self.key, body="And now?", buttons=["Yes"])
+        self.act(key=self.key, card=2, button="Yes")
+        it["answer"]["at"] = "2099-01-01T00:00:00Z"  # the two would be the same second here
+        self.assertIn("a newer answer", self.act("undo", key=self.key, at=do["at"]))
+        self.assertEqual(it["answer"]["button"], "Yes")
+        self.assertEqual(self.act("undo", key=self.key, at=it["answer"]["at"]), {"ok": True})
+
+    def test_one_that_fails_on_the_way_may_have_been_taken(self):
+        for method, p in (("ask", {"text": "What is next?"}), ("answer", {"key": self.key, "card": 1, "text": "No"})):
+            with mock.patch.object(self.w, "save", side_effect=OSError("disk full")):
+                out = by_terminal(self.host, {"method": method, "desk": "build", **p})
+            self.assertEqual((out["ok"], out["lost"]), (False, True))
+            with mock.patch.object(aoe, "signed"), mock.patch.object(aoe, "called", return_value=out), self.assertRaisesRegex(aoe.Failed, "failed on it"):
+                aoe.act({})
+        self.assertIn("What is next?", [x["title"] for x in self.w.store.items.values()])
+
     def test_the_page_s_answer_says_nothing_of_the_terminal(self):
         self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": "dashboard"})
         self.assertNotIn("from", self.w.store.items[self.key]["answer"])
@@ -312,6 +333,10 @@ class Signed(Shown):
         with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root)), mock.patch.object(aoe, "run") as run:
             self.assertIn("Nothing sent", "".join(aoe.act(self.call)))
         run.assert_not_called()
+
+    def test_what_no_command_line_takes_is_refused_and_not_lost(self):
+        with mock.patch.dict(os.environ, DESK_DATA_DIR=str(self.host.root), AOE_BIN="true"):
+            self.assertIn("too long", "".join(aoe.act({**self.call, "text": "x" * 4_000_000})))
 
 
 class Plain(Case):

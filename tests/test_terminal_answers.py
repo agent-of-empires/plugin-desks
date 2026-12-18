@@ -43,7 +43,7 @@ def view(n=1, answered=False):
                  {"text": "Edit reply 1", **field("edit", "Reply 1", i=1)}, {"text": "Skip reply 1", **does("skip", i=1)},
                  {"text": "Your reply", **field("reply", "Your reply", send="Send this answer?")}, {"text": "[ Send the answer ]", **does("send", title="Send this answer?")}]
     else:
-        rows += [{"text": "[ Undo ]", **does("undo", title="Take your answer back?")}]
+        rows += [{"text": "[ Undo ]", **does("undo", at="12:00", title="Take your answer back?")}]
     rows += [{"text": "Ask about this card", **field("ask", "Ask about this card", card=n)}]
     form = {"card": n, "questions": [{"id": "q1", "header": "Scope", "labels": ["One", "Two"]}, {"id": "q2", "header": "Tests", "labels": ["Unit", "e2e"]}],
             "drafts": [{"i": 1, "name": "Reply 1", "body": "Done, thanks.\nSecond line."}]}
@@ -228,7 +228,7 @@ class Answer(unittest.TestCase):
         self.look(answered=True)
         self.click("[ Undo ]")
         self.type("y")
-        self.assertEqual(self.sent(), {"method": "undo", **TO})
+        self.assertEqual(self.sent(), {"method": "undo", **TO, "at": "12:00"})
         self.app.sent(TO, {"method": "undo"}, "")
         self.assertIn("(•) One", "\n".join(self.look()))
 
@@ -241,8 +241,30 @@ class Answer(unittest.TestCase):
         self.app.sent(TO, {"method": "ask"}, "no answer", lost=True)
         self.assertIn("It may not have arrived: no answer", self.app.note)
         self.assertIn("Ask about this card: Why?", "\n".join(self.draw()))
-        self.app.sent(TO, {"method": "ask"}, "")
+        self.app.sent(TO, {"method": "ask", "text": "Why?"}, "")
         self.assertNotIn("Why?", "\n".join(self.draw()))
+
+    def test_what_is_written_while_the_last_one_goes_stays_unsent(self):
+        self.type("a")
+        self.type("Why?")
+        self.type("\x13")
+        self.type("y")
+        self.type("a")
+        self.type(" And when?")
+        self.type("\x1b")
+        self.app.sent(TO, self.sent(), "")
+        self.assertEqual(self.app.draft(TO).question, "Why? And when?")
+        self.app.draft(TO).question = ""
+        for changed in (lambda: self.click("Two"), lambda: self.look(2)):
+            self.look(1)
+            self.click("One")
+            self.click("Your reply")
+            self.type("Mine")
+            self.type("\x13")
+            self.type("y")
+            changed()
+            self.app.sent(TO, self.sent(), "")
+            self.assertEqual(self.app.unsent(), ["w1"])
 
     def test_a_asks_the_desk_of_the_selected_row(self):
         self.type("\x1b")

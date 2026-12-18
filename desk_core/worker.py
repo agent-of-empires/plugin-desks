@@ -889,6 +889,8 @@ class Worker:
             self.msg(key, not_signed_in(params, "Undo"))
         elif not it or not it.get("answer"):
             self.msg(key, "Too late to undo: the orchestrator has read it." if it else "That item is gone.")
+        elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
+            self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
             n = it["answer"]["n"]
             o = self.store.data["orch"]

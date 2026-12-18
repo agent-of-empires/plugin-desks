@@ -572,8 +572,12 @@ class Host:
             desk = self.registry.get(did)
             return {"ok": False, "error": off_reason(desk, self.held.get(did)) if desk else "Nothing sent: that desk is gone."}
         said = dict(w.msgs)
-        with as_desk(did):
-            w.handle(method, {**p, "origin": TERMINAL})
+        try:
+            with as_desk(did):
+                w.handle(method, {**p, "origin": TERMINAL})
+        except Exception as e:  # it may have been taken before that: no refusal
+            log(f"{method} failed: {type(e).__name__}: {e}")
+            return {"ok": False, "lost": True, "error": f"the desk failed on it ({type(e).__name__})"}
         why = next((m[0] for k, m in w.msgs.items() if said.get(k) is not m), None)
         return {"ok": False, "error": why} if why else {"ok": True}
 

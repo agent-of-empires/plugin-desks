@@ -144,6 +144,11 @@ class Screen(unittest.TestCase):
             for cut in range(1, len(whole)):
                 got, rest = keys("j" + whole[:cut])
                 self.assertEqual((got, keys(rest + whole[cut:])), (["j"], ([want], "")), (whole, cut))
+        for whole, body in (("\x1b[200~a\x1b[200~b\x1b[201~", "a\x1b[200~b"), ("\x1b[200~1\x1b[201~\x1b[200~a\x1b[200~\x1b[201~", "a\x1b[200~")):
+            for cut in range(1, len(whole)):  # what is pasted may hold the start of a paste: no letter of it is a key
+                got, rest = keys(whole[:cut])
+                self.assertEqual((got + keys(rest + whole[cut:])[0])[-1:], [("paste", body)], (whole, cut))
+                self.assertFalse([x for x in got if x[0] != "paste"], (whole, cut))
 
     def test_an_esc_alone_is_the_key_once_nothing_follows(self):
         self.assertEqual(keys("j\x1b"), (["j"], "\x1b"))

@@ -1,4 +1,5 @@
 """What the program asks of aoe, through its command line. Nothing here returns an access token."""
+import errno
 import hmac
 import json
 import os
@@ -21,6 +22,10 @@ class Failed(Exception):
     """A line for the maintainer."""
 
 
+class TooLong(Failed):
+    """More than a command line takes: nothing was started."""
+
+
 def run(*argv):
     try:
         # a look every few seconds must not start the Daemon again that someone stopped
@@ -28,7 +33,9 @@ def run(*argv):
                            env={**os.environ, "AOE_NO_AUTOSTART": "1"})
     except FileNotFoundError:
         raise Failed(f"{argv[0]} was not found") from None
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as e:
+        if getattr(e, "errno", None) == errno.E2BIG:
+            raise TooLong("that is too long") from None
         raise Failed(f"{os.path.basename(argv[0])} did not answer") from None
     if p.returncode:
         lines = [x for x in (p.stderr or p.stdout).splitlines() if x.strip()]
@@ -74,7 +81,12 @@ def act(params):
         params = signed(params)
     except (OSError, ValueError):
         return "Nothing sent: the terminal view's key can't be read. Try again in a few seconds."
-    got = called("desks.act", params)
+    try:
+        got = called("desks.act", params)
+    except TooLong:
+        return "Nothing sent: this is too long for the terminal view. Shorten it, or send it on the page."
+    if got.get("lost"):
+        raise Failed(clean(got.get("error")))
     return "" if got.get("ok") else clean(got.get("error")) or "The desk refused it."
 
 

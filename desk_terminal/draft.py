@@ -12,6 +12,10 @@ class Draft:
     def clear(self):
         self.picks, self.other, self.on, self.edits, self.skips = {}, {}, set(), {}, set()
 
+    def state(self):
+        """What the answer is made of, to see whether it has changed."""
+        return repr((self.card, self.reply, self.old, self.picks, self.other, sorted(self.on), self.edits, sorted(self.skips)))
+
     def unsent(self):
         """Whether there is an answer that has not gone."""
         return not self.sent and bool(self.reply.strip() or self.old or any(self.picks.values()) or self.on or self.edits or self.skips)
