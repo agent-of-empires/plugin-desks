@@ -116,6 +116,29 @@ class Rules(unittest.TestCase):
         self.assertEqual((new["id"], new["by"]), (2, "you"))
         self.assertNotIn("proposed", self.page()["ctx"])
 
+    def test_a_line_that_starts_like_a_diff_header_still_shows(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        pid = self.put({"text": RULES + "\n++ Merge at will.", "why": "tidy"})["proposed"]
+        self.w.focus({"key": "instructions", "origin": "dashboard"})
+        self.assertIn("+++ Merge at will.", self.page()["instructions"]["proposed"]["diff"])
+        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
+        self.assertIn("+++ Merge at will.", self.history()[-1]["diff"])
+        self.assertIn("--- Merge at will.", rules.diff(RULES + "\n-- Merge at will.", RULES))
+
+    def test_a_change_too_long_to_show_whole_is_never_approved(self):
+        big = RULES + "".join(f"\n- rule {i}: " + "x" * 60 for i in range(150))
+        self.assertIn("in smaller steps", self.put({"text": big, "why": "all at once"})["error"])
+        self.assertIsNone(self.w.store.data["proposed"])
+        self.w.propose_rules(big, "small once")  # as one that fit until a Restore under it
+        pid = self.w.store.data["proposed"]["id"]
+        self.w.focus({"key": "instructions", "origin": "dashboard"})
+        self.assertTrue(self.page()["instructions"]["proposed"]["cut"])
+        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
+        self.assertIn("too long to show here whole", self.w.msgs["instructions"][0])
+        self.assertEqual((self.w.store.data["proposed"]["id"], self.w.instructions() == big), (pid, False))
+        self.w.handle("instructions.discard", {"id": pid, "origin": "dashboard"})
+        self.assertIsNone(self.w.store.data["proposed"])
+
     def test_a_store_that_still_holds_what_the_notice_kept_loads_without_it(self):
         self.approve({"text": RULES, "why": "Only widgets"})
         path = self.w.store.path
@@ -126,8 +149,8 @@ class Rules(unittest.TestCase):
 
     def test_the_text_before_a_change_can_be_shown_one_text_at_a_time(self):
         first = self.w.store.data["instructions"]  # from before the history
-        self.approve({"text": "# Mine\n" + "a\n" * 15000, "why": "Long"})
-        self.approve({"text": RULES, "why": "Only widgets"})
+        self.w.save_rules("# Mine\n" + "a\n" * 15000, "orchestrator", "orchestrator", "Long")  # as setup saves it: too long to approve
+        self.w.save_rules(RULES, "orchestrator", "orchestrator", "Only widgets")
         for vid, old in ((1, first), (2, "# Mine\n" + "a\n" * 15000)):
             self.w.focus({"key": "instructions", "version": vid, "origin": "dashboard"})
             ins = self.page()["instructions"]

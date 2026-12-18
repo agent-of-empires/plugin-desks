@@ -5,7 +5,7 @@ import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PL
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { ASK_MS, createDeskStore } from "./store";
-import type { Frame, Payload } from "./types";
+import type { Frame, Payload, PayloadCtx } from "./types";
 
 type Call = { method: string; params?: Record<string, unknown> };
 
@@ -33,7 +33,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
               { id: 3, at: "2026-12-10T13:00:00Z", by: "orchestrator", kind: "orchestrator", why: "Three sessions, as asked" },
               { id: 2, at: "2026-12-10T12:00:00Z", by: "orchestrator", kind: "orchestrator", why: "First draft" },
             ],
-            ...(payload.ctx?.proposed ? { proposed: { ...payload.ctx.proposed, diff: "+- Merge at will." } } : {}),
+            ...(payload.ctx?.proposed ? { proposed: { diff: "+- Merge at will.", ...payload.ctx.proposed } } : {}),
           };
         payload.ctx = { ...payload.ctx, rev: (payload.ctx?.rev || 0) + 1 };
       }
@@ -236,6 +236,17 @@ describe("the desk", () => {
     expect(prop.getByText("+- Merge at will.")).toBeTruthy();
     await t.user.click(prop.getByRole("button", { name: "Approve" }));
     expect(sent(t.calls, "instructions.approve")).toEqual([{ id: "a1b2" }]);
+  });
+
+  it("a change too long to show whole can be discarded, not approved", async () => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx, proposed: { id: "c3", at: "2026-12-10T14:00:00Z", why: "Rewrite", cut: true } as PayloadCtx["proposed"] };
+    const t = await setup(p);
+    await t.user.click(within(screen.getByRole("region", { name: "Warnings" })).getByRole("button", { name: "Review" }));
+    await act(() => t.store.poll());
+    const prop = within(await screen.findByRole("region", { name: "Proposed change" }));
+    expect(prop.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(prop.getByRole("button", { name: "Discard" })).toBeTruthy();
   });
 
   it("Pause sends desk.pause; folds send folds.set", async () => {

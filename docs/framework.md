@@ -280,7 +280,9 @@ that a person did. The desk commands carry no caller: any agent that reaches the
 After that it stores a proposal (`proposed: {id, at, why, text}`, one at a time, a later put replacing it):
 the page's banner and Instructions view show it as a diff from the text in use, and it takes effect only on
 `instructions.approve` with its `id` (a version `by: "you"`, `kind: "approved"`, and a `rules_changed`
-event); `instructions.discard` drops it (a `rules_discarded` event). History lists each version with who
+event); `instructions.discard` drops it (a `rules_discarded` event). Approve needs the whole diff on the page: a put whose
+diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one that grew past it (after a Restore) shows cut, with `cut: true` and
+no Approve, and the worker refuses its approval. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 

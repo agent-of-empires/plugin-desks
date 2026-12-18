@@ -485,8 +485,8 @@ export interface Instructions {
   version?: { id: number; diff: string; before?: boolean } | null;
   /** `text` is the one the open version replaced, not the one in use */
   shows?: "before";
-  /** the change waiting for approval, as a diff from the text in use */
-  proposed?: Proposal & { diff: string };
+  /** the change waiting for approval, as a diff from the text in use; `cut`: too long to show whole, so it can't be approved */
+  proposed?: Proposal & { diff: string; cut?: boolean };
 }
 
 export interface RulesVersion {

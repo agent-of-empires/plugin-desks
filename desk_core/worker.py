@@ -630,6 +630,10 @@ class Worker:
         if not prop or prop["id"] != params.get("id"):
             self.msg("instructions", "Nothing changed: the change you saw is no longer the one waiting. Look at it again.")
             return self.push()
+        if approve and not rules.whole(rules.diff(self.instructions(), prop["text"])):
+            self.msg("instructions", "Not approved: the change is too long to show here whole. Discard it and have the "
+                                     "orchestrator send it in smaller steps.")
+            return self.push()
         self.store.data["proposed"] = None
         if approve:
             why = "Approved" + (f": {prop['why']}" if prop["why"] else "")
@@ -955,7 +959,8 @@ class Worker:
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
                                      "history": rules.listing(hist)}
             if prop:  # against the text in use now, which approving it replaces
-                extra["instructions"]["proposed"] = {**ctx["proposed"], "diff": rules.clip_diff(rules.diff(self.instructions(), prop["text"]))}
+                d = rules.diff(self.instructions(), prop["text"])
+                extra["instructions"]["proposed"] = {**ctx["proposed"], "diff": rules.clip_diff(d), **({} if rules.whole(d) else {"cut": True})}
             v = rules.find(hist, data.get("focusVersion"))
             if v:
                 old = rules.before(hist, v)

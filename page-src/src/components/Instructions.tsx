@@ -118,11 +118,18 @@ export function InstructionsView({
             </span>
           </p>
           <Diff text={prop.diff} />
+          {prop.cut && (
+            <p data-proposal-cut className="m-0 text-text-secondary">
+              Too long to show here whole, so it can&apos;t be approved. Discard it and have the orchestrator send it in smaller steps.
+            </p>
+          )}
           {!d.ro && (
             <div className="flex flex-wrap gap-2">
-              <Button small main disabled={busy || !s.connected} onClick={() => d.decideProposal(prop.id, true)}>
-                Approve
-              </Button>
+              {!prop.cut && (
+                <Button small main disabled={busy || !s.connected} onClick={() => d.decideProposal(prop.id, true)}>
+                  Approve
+                </Button>
+              )}
               <Button small disabled={busy || !s.connected} onClick={() => d.decideProposal(prop.id, false)}>
                 Discard
               </Button>

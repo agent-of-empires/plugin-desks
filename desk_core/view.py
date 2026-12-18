@@ -105,14 +105,16 @@ def proposal(w, href):
     if not prop:
         return [{"rows": [{"text": "No change to the desk instructions waits."},
                           {"text": "The instructions on the Desks page", "open": {"page": href}}]}]
-    d = rules.clip_diff(rules.diff(w.instructions(), prop["text"]))
-    change = [diff_row(l) for l in d.split("\n")] if d.strip() else [{"text": "No change to the text.", "style": "dim"}]
+    d = rules.diff(w.instructions(), prop["text"])
+    change = [diff_row(l) for l in rules.clip_diff(d).split("\n")] if d.strip() else [{"text": "No change to the text.", "style": "dim"}]
+    act = ("Approve or discard it on the Desks page" if rules.whole(d) else
+           "Too long to show whole, so it can't be approved: discard it on the Desks page")
     return [{"rows": [{"text": PROPOSED, "style": "title"},
                       {"text": f"{w.desk.title} · Proposed {when(prop['at'])}, not in use yet", "style": "dim"},
                       {"text": f"{prop.get('why') or 'No reason given.'} A desk command sent it, which any agent on this machine can run: "
                                "approve only a change you asked for."}]},
             {"title": "Change", "rows": change},
-            {"rows": [{"text": "Approve or discard it on the Desks page", "open": {"page": href}},
+            {"rows": [{"text": act, "open": {"page": href}},
                       {"text": "Only a signed-in click on the page approves it, not a key here.", "style": "dim"}]}]
 
 

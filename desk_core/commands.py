@@ -10,7 +10,7 @@ import secrets
 import shlex
 
 from . import card as cards
-from . import changes, fields, media, sandbox_disk
+from . import changes, fields, media, rules, sandbox_disk
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -667,6 +667,9 @@ def instructions_put(w, p):
         return {"ok": True, "version": v["id"] if v else None}
     if entry["text"] == w.instructions():
         return {"ok": True, "version": None, "note": "the same text: nothing changed"}
+    if not rules.whole(rules.diff(w.instructions(), entry["text"])):
+        raise CommandError(f"a change whose diff is over {rules.DIFF_MAX // 1024} KB can't be shown whole for the maintainer to "
+                           "approve: send it in smaller steps, the next after they approve one")
     replaced = w.propose_rules(entry["text"], entry["why"])
     return {"ok": True, "proposed": w.store.data["proposed"]["id"],
             "note": ("not in use yet: it takes effect when the maintainer approves it on the page's Instructions view"
