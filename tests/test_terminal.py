@@ -188,6 +188,18 @@ class Screen(unittest.TestCase):
         self.click("b browser", rows=50)
         self.assertEqual(self.app.note, "page done")
 
+    def test_each_piece_of_a_wrapped_address_links_to_the_whole(self):
+        url = "http://127.0.0.1:8080/plugins/agent-of-empires.desks/desks?link=build.w1"
+        for cols in (40, 80, 200):
+            with self.subTest(cols):
+                self.app.note = f"No browser here. Click the address, or copy it: {url}"
+                rows = self.app.draw(cols, 24)
+                got = re.findall(r"\x1b]8;;([^\x1b]+)\x1b\\(.*?)\x1b]8;;\x1b\\", "\n".join(rows))
+                self.assertEqual(({to for to, _ in got}, "".join(text for _, text in got)), ({url}, url))
+                self.assertEqual(len(got), {40: 2, 80: 1, 200: 1}[cols])
+        self.app.note = "Opened nothing"
+        self.assertNotIn("\x1b]8", "".join(self.app.draw(40, 24)))
+
     def test_empty_space_on_a_side_moves_the_keys_there(self):
         self.draw(160, 50)
         for x, reading in ((100, True), (5, False)):
