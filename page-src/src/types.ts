@@ -352,6 +352,14 @@ export interface PayloadCtx {
   noPhone?: boolean;
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
+  /** a change to the instructions a desk command sent, not in use until the maintainer approves it */
+  proposed?: Proposal;
+}
+
+export interface Proposal {
+  id: string;
+  at: string;
+  why: string;
 }
 
 /** What a desk's tab and its row on the overview say. */
@@ -477,6 +485,8 @@ export interface Instructions {
   version?: { id: number; diff: string; before?: boolean } | null;
   /** `text` is the one the open version replaced, not the one in use */
   shows?: "before";
+  /** the change waiting for approval, as a diff from the text in use */
+  proposed?: Proposal & { diff: string };
 }
 
 export interface RulesVersion {

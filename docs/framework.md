@@ -272,13 +272,16 @@ text, card?, ask?, re?}`, newest last, the last 30 kept.
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Turn on and Turn off are accepted only
-with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof that a
-person did. The desk commands carry no caller: any agent that reaches the daemon can run them, and
-the store says `by: "orchestrator"` for every change `instructions.put` saves.
+**The origin guard.** `answer`, `undo`, Pause, Restore, Approve, Discard, Retry, Turn on and Turn off are
+accepted only with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof
+that a person did. The desk commands carry no caller: any agent that reaches the daemon can run them.
 
-**A change to the instructions.** The Instructions page's History lists each version with who saved it,
-when and why; the page gives no notice of a new one. `focus` with `version` gets that version's diff, and
+**A change to the instructions.** `instructions.put` saves the first instructions at once (the setup).
+After that it stores a proposal (`proposed: {id, at, why, text}`, one at a time, a later put replacing it):
+the page's banner and Instructions view show it as a diff from the text in use, and it takes effect only on
+`instructions.approve` with its `id` (a version `by: "you"`, `kind: "approved"`, and a `rules_changed`
+event); `instructions.discard` drops it (a `rules_discarded` event). History lists each version with who
+saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
 **Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version

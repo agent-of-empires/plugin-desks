@@ -112,6 +112,10 @@ class Refused(Case):
         self.assertIn("a JSON object, not [1]", self.w.provider_call("provider.build.state", [1])["error"])
         self.assertTrue(self.w.provider_call("provider.build.state", None)["ok"])
 
+    def test_a_branch_that_git_would_read_as_an_option_is_refused(self):
+        for branch, ok in (("build/w1-x", True), ("-x", False), ("--upload-pack=x", False), ("/x", False)):
+            self.assertEqual(self.run_("item.put", title="A job", branch=branch).get("ok", False), ok, branch)
+
     def test_a_refused_card_changes_nothing(self):
         self.started()
         self.run_("card.put", key="w1", body="The plan?", buttons=["Yes"])

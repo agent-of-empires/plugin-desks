@@ -136,9 +136,16 @@ def poll(w, it, pic=None, pic_error=None):
                      or (x["what"] == "review" and x.get("state") == "CHANGES_REQUESTED") for x in new)
         w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
                  **({"session": it["session"]} if it.get("session") else {}),
-                 "new": new[:NEW_MAX], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
+                 "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
                 wake=wake_for(new), urgent=urgent)
         it["updatedAt"] = w.stamp()
+
+
+def fenced(x):
+    """A new thing as the orchestrator gets it: a review's or comment's body under "untrusted"."""
+    if "text" not in x or x["what"] not in ("review", "comment", "review_comment"):
+        return x
+    return {**{k: v for k, v in x.items() if k != "text"}, "untrusted": {"text": x["text"]}}
 
 
 def wake_for(new):

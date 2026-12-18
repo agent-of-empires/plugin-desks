@@ -33,6 +33,7 @@ function fakeBridge(payload: Payload, ctx: Record<string, unknown> = {}) {
               { id: 3, at: "2026-12-10T13:00:00Z", by: "orchestrator", kind: "orchestrator", why: "Three sessions, as asked" },
               { id: 2, at: "2026-12-10T12:00:00Z", by: "orchestrator", kind: "orchestrator", why: "First draft" },
             ],
+            ...(payload.ctx?.proposed ? { proposed: { ...payload.ctx.proposed, diff: "+- Merge at will." } } : {}),
           };
         payload.ctx = { ...payload.ctx, rev: (payload.ctx?.rev || 0) + 1 };
       }
@@ -222,6 +223,19 @@ describe("the desk", () => {
     expect(sent(t.calls, "focus").at(-1)).toEqual({ key: "instructions", version: 2 });
     await t.user.click(ins.getByRole("button", { name: "Back to the cards" }));
     expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+  });
+
+  it("a proposed change waits on the banner, and Approve sends its id", async () => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx, proposed: { id: "a1b2", at: "2026-12-10T14:00:00Z", why: "Merge at will" } };
+    const t = await setup(p);
+    const banner = within(screen.getByRole("region", { name: "Warnings" }));
+    await t.user.click(banner.getByRole("button", { name: "Review" }));
+    await act(() => t.store.poll());
+    const prop = within(await screen.findByRole("region", { name: "Proposed change" }));
+    expect(prop.getByText("+- Merge at will.")).toBeTruthy();
+    await t.user.click(prop.getByRole("button", { name: "Approve" }));
+    expect(sent(t.calls, "instructions.approve")).toEqual([{ id: "a1b2" }]);
   });
 
   it("Pause sends desk.pause; folds send folds.set", async () => {

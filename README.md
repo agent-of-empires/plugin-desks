@@ -74,7 +74,8 @@ follows them until you bring it back. **Bring back** restores its cards, instruc
 and starts a new orchestrator session with the desk's memory.
 
 **Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
-for that desk. Each new card then sends a notification with the item's title and the card's question, and a tap opens the
+for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
+first question (else the first one in its body, else how its body begins), at most 140 characters, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
 are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
 about a card is told at once, up to two in 10 minutes. aoe shows the message on the dashboard as well, and
@@ -277,7 +278,9 @@ A saved change starts a new orchestrator session when it is next Idle.
 Everything about how you work lives in the desk instructions, which the orchestrator writes
 with you in the onboarding interview and keeps (`build.instructions.put`). The page shows them
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
-any of the last 50 versions can be restored. A change saved by a desk command shows on the page until you open it. They hold, among what you tell it:
+any of the last 50 versions can be restored. The interview's instructions take effect when the orchestrator
+saves them. Every later change is a proposal: a banner says one waits, and the Instructions view shows it as a
+diff with **Approve** and **Discard**; it is not in use until you approve it. They hold, among what you tell it:
 
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,
@@ -348,12 +351,17 @@ The plugin enforces nothing about who posts, pushes, or merges. A relayed answer
 Your desk instructions decide, and you can edit or delete them.
 
 **The desk commands are open to every agent on your machine.** Any program that can run `aoe plugin
-call` against your daemon can call `build.instructions.put` and change the desk instructions, read
-`build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
-does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent.
-The History on the Instructions page lists each change with its time, the note sent with it and the text
-before it, and any of the last 50 can be restored. It says "a desk command", not who ran it. The page gives
-no notice of a change; the orchestrator is asked to tell you of its own.
+call` against your daemon can call `build.instructions.put` and propose a change to the desk instructions,
+read `build.events` and acknowledge them, so that the orchestrator misses an answer, or write a card. aoe
+does not tell the plugin who called, so the desk cannot tell the orchestrator from another agent. That is why
+a change takes effect only when you approve it on the page; approve only one you asked the orchestrator for.
+The first instructions, saved at the end of the interview, are the exception. The History on the Instructions
+page lists each change with its time, the note sent with it and the text before it, and any of the last 50 can
+be restored.
+
+**A dashboard click is provenance, not proof.** The plugin acts on an answer, Approve or Restore only when aoe
+marks it `origin == "dashboard"`, a signed-in browser session. That says where the click came from, not that you
+made it: an agent that can drive your signed-in browser can click too.
 
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
 PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
@@ -363,6 +371,15 @@ holds your credentials.
 The orchestrator uses `gh`, `git`, and `aoe` on your machine, as your instructions tell it to.
 A session works in its worktree. A sandbox session may still hold git and gh credentials and
 can push. The plugin does not take those credentials and does not block `git push` or `gh`.
+So a review session runs a PR's code (tests, lint, builds) only when its author is an owner, member or
+collaborator of the repository, or your Review desk instructions allow that author; it reviews any other
+PR from its diff. The setup suggests starting sessions in the harness's auto mode, never in one that skips
+permission prompts, and the orchestrator's own session never runs in `bypassPermissions` (that setting
+starts it in `auto`).
+
+GitHub text the desk passes to the orchestrator (titles, logins of changed issues and PRs, review and
+comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder
+readable by you alone and deleted when their item ends.
 
 `posted.json` is optional. When a session writes one, new links are added to the item. Nothing
 requires the file.
@@ -391,7 +408,9 @@ requires the file.
   aoe whose pages can play video (`inlineMedia`) and an ffmpeg that writes H.264 (libx264); with either missing it is an
   animated image with no sound, its first 30 seconds at 8 frames a second. Without ffmpeg on the machine aoe runs
   on, a card shows pictures only. The
-  copies a desk keeps are at most 200 MB.
+  copies a desk keeps are at most 200 MB. ffmpeg (and on a Mac, `sips`) runs on the host over files a session
+  wrote: each file goes in by its first bytes, never its name, from a copy the desk made, niced and with a timeout,
+  and anything that is not a known picture or recording is not read.
 - **Worktree isolation is an instruction**, not an enforced boundary; the sandbox is aoe's.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.

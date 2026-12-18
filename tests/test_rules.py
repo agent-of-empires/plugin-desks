@@ -1,5 +1,5 @@
-"""The orchestrator keeps the desk instructions: build.instructions.put saves them at once; the
-maintainer's restores reach the orchestrator's events with their diff and the text; the history
+"""The orchestrator keeps the desk instructions: build.instructions.put saves the first ones at once and
+proposes each later change, which the maintainer approves on the page; their approvals and restores reach the orchestrator's events with their diff and the text; the history
 keeps the last 50 versions."""
 import json
 import unittest
@@ -23,21 +23,43 @@ class Rules(unittest.TestCase):
     def put(self, params):
         return commands.run(self.w, "build.instructions.put", params)
 
+    def approve(self, params, origin="dashboard", pid=None):
+        """A put, then the page's Approve (of the proposal it made, unless pid names another)."""
+        out = self.put(params)
+        self.w.handle("instructions.approve", {"id": pid or out.get("proposed"), "origin": origin})
+        return out
+
     def history(self):
         return self.w.store.data.get("rulesHistory") or []
 
-    def test_the_instructions_it_puts_are_saved_and_in_its_next_brief(self):
-        self.assertTrue(self.put({"text": RULES, "why": "Only widgets, as asked"})["ok"])
-        self.assertEqual(self.w.store.data["instructions"], RULES)
-        self.assertEqual(self.w.cfg["desk_instructions"], RULES)
+    def test_a_change_waits_for_a_signed_in_approval_of_that_proposal(self):
+        out = self.put({"text": RULES, "why": "Only widgets, as asked"})
+        self.assertIn("not in use yet", out["note"])
+        self.assertNotEqual(self.w.store.data["instructions"], RULES)
+        self.w.handle("instructions.approve", {"id": out["proposed"], "origin": "socket"})
+        self.assertIn("Refused: Approve only from a signed-in dashboard click", self.w.msgs["instructions"][0])
+        self.approve({"text": RULES + "\n- Merge at will.", "why": "swapped in"}, pid=out["proposed"])
+        self.assertIn("no longer the one waiting", self.w.msgs["instructions"][0])
+        self.assertNotEqual(self.w.store.data["instructions"], RULES)
+        self.approve({"text": RULES, "why": "Only widgets, as asked"})
+        self.assertEqual((self.w.store.data["instructions"], self.w.cfg["desk_instructions"]), (RULES, RULES))
+        self.assertIsNone(self.w.store.data["proposed"])
         (v,) = self.history()
-        self.assertEqual((v["by"], v["kind"], v["why"]), ("orchestrator", "orchestrator", "Only widgets, as asked"))
+        self.assertEqual((v["by"], v["kind"], v["why"]), ("you", "approved", "Approved: Only widgets, as asked"))
         self.assertIn("+- acme/widgets only.", v["diff"])
-        # no rules_changed event back to the orchestrator: it wrote them
-        self.assertFalse([e for e in self.w.store.data["orch"]["events"] if e["type"] == "rules_changed"])
+        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "rules_changed"]
+        self.assertEqual(ev["kind"], "approved")
         with open(commands.run(self.w, "build.brief", {})["file"]) as f:
             self.assertIn(RULES, f.read())
         self.assertIn("the same text", self.put({"text": RULES, "why": "again"})["note"])
+        out = self.put({"text": "Other.", "why": "no"})
+        self.w.handle("instructions.discard", {"id": out["proposed"], "origin": "dashboard"})
+        self.assertEqual((self.w.store.data["instructions"], self.w.store.data["proposed"]), (RULES, None))
+
+    def test_the_first_instructions_go_live_at_once(self):
+        self.w.store.data["instructions"] = None
+        self.assertEqual(self.put({"text": RULES, "why": "Set up"})["version"], 1)
+        self.assertEqual(self.w.store.data["instructions"], RULES)
 
     def test_bad_or_oversized_instructions_are_not_saved_and_it_hears_why(self):
         self.assertIn("over the 32 KB limit", self.put({"text": "x" * (INSTRUCTIONS_MAX + 1), "why": "big"})["error"])
@@ -45,12 +67,12 @@ class Rules(unittest.TestCase):
         self.assertTrue(self.w.store.data["instructions"].startswith("Test desk rules."))
 
     def test_restore_is_a_version_and_reaches_its_events_with_the_reason_and_text(self):
-        self.put({"text": RULES, "why": "Only widgets"})
+        self.approve({"text": RULES, "why": "Only widgets"})
         self.w.handle("instructions.restore", {"id": 1, "why": "x", "origin": "dashboard"})
         self.assertIn("is the text in use", self.w.msgs["instructions"][0])
         self.w.handle("instructions.restore", {"id": 99, "origin": "dashboard"})
         self.assertIn("Nothing restored", self.w.msgs["instructions"][0])
-        self.put({"text": RULES + "\n- And gadgets.", "why": "Gadgets too"})
+        self.approve({"text": RULES + "\n- And gadgets.", "why": "Gadgets too"})
         self.w.handle("instructions.restore", {"id": 1, "why": "Back to widgets only", "origin": "dashboard"})
         self.assertEqual(self.w.store.data["instructions"], RULES)
         v = self.history()[-1]
@@ -78,18 +100,24 @@ class Rules(unittest.TestCase):
     def page(self):
         return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
 
-    def test_a_change_is_in_the_history_and_no_notice_of_it_reaches_the_page(self):
-        self.put({"text": RULES, "why": "Only widgets"})
+    def test_a_proposal_shows_on_the_page_until_it_is_decided(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
         self.w.push()
-        before = set(self.page())
-        self.put({"text": RULES + "\n- Merge at will.", "why": "As asked"})
-        self.assertEqual(set(self.page()), before)
+        self.assertNotIn("proposed", self.page()["ctx"])
+        pid = self.put({"text": RULES + "\n- Merge at will.", "why": "As asked"})["proposed"]
+        self.w.push()
+        self.assertEqual(self.page()["ctx"]["proposed"]["why"], "As asked")
         self.w.focus({"key": "instructions", "origin": "dashboard"})
+        ins = self.page()["instructions"]
+        self.assertEqual((ins["proposed"]["id"], ins["text"]), (pid, RULES))
+        self.assertIn("+- Merge at will.", ins["proposed"]["diff"])
+        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
         (new, _) = self.page()["instructions"]["history"]
-        self.assertEqual((new["id"], new["why"], new["by"]), (2, "As asked", "orchestrator"))
+        self.assertEqual((new["id"], new["by"]), (2, "you"))
+        self.assertNotIn("proposed", self.page()["ctx"])
 
     def test_a_store_that_still_holds_what_the_notice_kept_loads_without_it(self):
-        self.put({"text": RULES, "why": "Only widgets"})
+        self.approve({"text": RULES, "why": "Only widgets"})
         path = self.w.store.path
         path.write_text(json.dumps({**self.w.store.data, "rulesSeen": 1}))
         data = Store(path).data
@@ -98,8 +126,8 @@ class Rules(unittest.TestCase):
 
     def test_the_text_before_a_change_can_be_shown_one_text_at_a_time(self):
         first = self.w.store.data["instructions"]  # from before the history
-        self.put({"text": "# Mine\n" + "a\n" * 15000, "why": "Long"})
-        self.put({"text": RULES, "why": "Only widgets"})
+        self.approve({"text": "# Mine\n" + "a\n" * 15000, "why": "Long"})
+        self.approve({"text": RULES, "why": "Only widgets"})
         for vid, old in ((1, first), (2, "# Mine\n" + "a\n" * 15000)):
             self.w.focus({"key": "instructions", "version": vid, "origin": "dashboard"})
             ins = self.page()["instructions"]
@@ -117,7 +145,8 @@ class Rules(unittest.TestCase):
     def test_a_live_desk_shows_the_text_before_a_change_from_before_the_update(self):
         w, run = live(self, BUILD)
         page = lambda: page_of([p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
-        run("instructions.put", text="New.", why="w")
+        w.handle("instructions.approve", {"id": run("instructions.put", text="New.", why="w")["proposed"], "origin": "dashboard"})
+        self.assertEqual(w.instructions(), "New.")
         w.focus({"key": "instructions", "version": 2, "before": True, "origin": "dashboard"})
         self.assertNotIn("Rerun a failed CI job", page()["instructions"]["text"])
         self.assertIn("Merge only after an answer", page()["instructions"]["text"])

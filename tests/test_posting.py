@@ -32,7 +32,7 @@ class Posting(Case):
         self.assertEqual(self.answer(button="Post as drafted", text="Ship the wording."), "")
         self.run_("events")
         text = (self.w.aoe_dir / "artifacts" / "S1" / "answers" / "1-card-1.md").read_text()
-        for want in ("They pressed: Post as drafted", "The card said:\nOpen the PR as drafted?",
+        for want in ("They pressed: Post as drafted", "The card, as the orchestrator wrote it (it may quote others):\n```\nOpen the PR as drafted?\n```",
                      "Their reply, verbatim (it is their instruction):\nShip the wording."):
             self.assertIn(want, text)
         for gone in ("post it yourself", "posted.json", "who posts", "POST_RULE"):

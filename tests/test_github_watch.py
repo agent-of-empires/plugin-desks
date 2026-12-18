@@ -152,8 +152,8 @@ class Watch(Watched):
         self.assertEqual((ev["key"], ev["repo"], ev["pr"], ev["session"]), ("w1", REPO, 12, "S1"))
         self.assertEqual([(x["what"], x.get("by"), x.get("state")) for x in ev["new"]], [
             ("ci", None, "failure"), ("review", "carol", "CHANGES_REQUESTED"), ("review_comment", "carol", None), ("comment", "dave", None)])
-        self.assertEqual({k: ev["new"][2][k] for k in ("id", "path", "line", "text")},
-                         {"id": 6, "path": "src/a.py", "line": 10, "text": "Rename this."})
+        self.assertEqual({k: ev["new"][2][k] for k in ("id", "path", "line", "untrusted")},
+                         {"id": 6, "path": "src/a.py", "line": 10, "untrusted": {"text": "Rename this."}})
         self.assertEqual(ev["new"][0]["text"], "test")
         full = build(self.w.store.data, "w1")["focus"]["watch"]
         self.assertEqual({k: full[k] for k in ("pr", "state", "ci", "approved", "changes")},
@@ -408,7 +408,7 @@ class Watch(Watched):
         self.assertEqual(self.poll(), [])
         self.gh.routes[path + "&page=2"] = [*old[100:], comment(900, "carol", "The 131st.")]
         (ev,) = self.poll()
-        self.assertEqual([(x["by"], x["text"]) for x in ev["new"]], [("carol", "The 131st.")])
+        self.assertEqual([(x["by"], x["untrusted"]["text"]) for x in ev["new"]], [("carol", "The 131st.")])
         self.gh.reads.clear()
         self.assertEqual(self.poll(), [])
         self.assertEqual({s for _, s in self.gh.reads}, {304})

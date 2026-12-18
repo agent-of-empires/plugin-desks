@@ -14,6 +14,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -32,7 +33,7 @@ from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
 from .state import GROUPS, build, group_of, ordered
-from .store import HISTORY_MAX, Store
+from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
 DAY = 86400
@@ -52,7 +53,7 @@ DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo",
 ASK_MAX = 1000
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
              "anything to decide is a new card")
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -279,6 +280,8 @@ class Worker:
         if item.get("card"):
             self.close_card(item, "ended")
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
+        for slug in item.pop("briefs", None) or []:
+            (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
         for s in self.item_sessions(item):
             s.pop("restored", None)
 
@@ -345,8 +348,8 @@ class Worker:
         `aoe add` line here is only a suggestion."""
         opts = opts or {}
         path = self.store.path.parent / "briefs" / f"{slug}.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(brief)
+        write_text(path, brief)
+        item["briefs"] = [*(item.get("briefs") or []), slug]  # deleted when the item ends
         return {"key": item["key"], "project": project, "title": title, "group": self.desk.group,
                 **({"branch": branch} if branch else {}), **({"base": base} if branch and base else {}),
                 "brief": str(path),
@@ -361,9 +364,12 @@ class Worker:
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
         opts = opts or {}
         sandbox = self.sandboxed(opts)
+        tool = opts.get("tool") or opts.get("agent")
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--terminal-view", *(["--tool", opts.get("tool") or opts["agent"]] if opts.get("tool") or opts.get("agent") else []),
-               *(["-s"] if sandbox else []), "-y",
+               "-t", title, "-g", self.desk.group, "--terminal-view", *(["--tool", tool] if tool else []),
+               *(["-s"] if sandbox else []),
+               # never -y: every session runs in a mode that judges each action
+               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
@@ -463,6 +469,8 @@ class Worker:
             self.set_layout(params)
         elif method == "instructions.restore":
             self.restore_instructions(params)
+        elif method in ("instructions.approve", "instructions.discard"):
+            self.decide_proposal(params, method == "instructions.approve")
         elif method == "orch.retry":
             self.retry_orchestrator(params)
         elif method == "plugin.settings.changed":
@@ -603,6 +611,35 @@ class Worker:
             self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
                         "diff": rules.clip_diff(v["diff"])})
         return v
+
+    def propose_rules(self, text, why):
+        """A change from a desk command, which any agent on the machine can run: it waits for the page's
+        Approve. True when it replaced one that waited."""
+        data = self.store.data
+        replaced = bool(data.get("proposed"))
+        data["proposed"] = {"id": secrets.token_hex(6), "at": iso(now()), "why": why, "text": text}
+        log(f"instructions: a change proposed{': ' + why if why else ''}")
+        return replaced
+
+    def decide_proposal(self, params, approve):
+        what = "Approve" if approve else "Discard"
+        if params.get("origin") != "dashboard":
+            self.msg("instructions", not_signed_in(params, what))
+            return self.push()
+        prop = self.store.data.get("proposed")
+        if not prop or prop["id"] != params.get("id"):
+            self.msg("instructions", "Nothing changed: the change you saw is no longer the one waiting. Look at it again.")
+            return self.push()
+        self.store.data["proposed"] = None
+        if approve:
+            why = "Approved" + (f": {prop['why']}" if prop["why"] else "")
+            self.save_rules(prop["text"], "you", "approved", why)
+            self.msg("instructions", "Approved. The orchestrator hears of it now.")
+        else:
+            self.event({"type": "rules_discarded", "why": prop["why"]})
+            self.msg("instructions", "Discarded. The orchestrator hears of it now.")
+        self.save()
+        self.push()
 
     def restore_instructions(self, params):
         if params.get("origin") != "dashboard":
@@ -910,10 +947,15 @@ class Worker:
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
+        prop = data.get("proposed")
+        if prop:
+            ctx["proposed"] = {k: prop[k] for k in ("id", "at", "why")}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
                                      "history": rules.listing(hist)}
+            if prop:  # against the text in use now, which approving it replaces
+                extra["instructions"]["proposed"] = {**ctx["proposed"], "diff": rules.clip_diff(rules.diff(self.instructions(), prop["text"]))}
             v = rules.find(hist, data.get("focusVersion"))
             if v:
                 old = rules.before(hist, v)

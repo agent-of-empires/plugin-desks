@@ -1,5 +1,6 @@
 // The Instructions view: the desk instructions, read-only, in place of the cards. The
-// orchestrator keeps them: a change is asked for in its session, and it saves the change.
+// orchestrator keeps them: a change is asked for in its session, and it proposes the change,
+// which takes effect when the maintainer approves it here.
 // The worker publishes the text only while this view is shown (focus "instructions"), so the
 // rest of the time the page stays well under the 64 KiB payload cap.
 import clsx from "clsx";
@@ -8,7 +9,7 @@ import { INSTRUCTIONS, lastChange, when } from "../model";
 import type { Desk } from "../useDesk";
 import { Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
-import { RulesHistory } from "./RulesHistory";
+import { Diff, RulesHistory } from "./RulesHistory";
 import { SetUp } from "./SetUp";
 import { Button, Label, Msg, Note } from "./ui";
 
@@ -26,6 +27,8 @@ export function InstructionsView({
   const history = !!s.open["rules:history"];
   const none = !!ins && !ins.text.trim();
   const changed = ins?.shows === "before" ? ins.history?.find((v) => v.id === ins.version?.id) : undefined;
+  const prop = ins?.proposed;
+  const busy = !!s.busy[INSTRUCTIONS];
   return (
     <main
       aria-label="Instructions"
@@ -91,15 +94,41 @@ export function InstructionsView({
           )}
           <p className="m-0 min-w-0 flex-1 basis-60 text-xs text-text-secondary">
             {orch
-              ? "Ask it in its session in plain words; it saves the change, and it shows here."
+              ? "Ask it in its session in plain words; its change shows here for you to approve."
               : "The orchestrator is not running yet; this opens it once it is."}
           </p>
         </div>
       )}
       {msg && (
         <div className="flex-none px-4 pt-2 max-sm:px-3">
-          {/^Restored/.test(msg) ? <Note>{msg}</Note> : <Msg>{msg}</Msg>}
+          {/^(Restored|Approved|Discarded)/.test(msg) ? <Note>{msg}</Note> : <Msg>{msg}</Msg>}
         </div>
+      )}
+      {prop && (
+        <section
+          aria-label="Proposed change"
+          className="mx-3 mt-3 flex-none space-y-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-[13px] max-sm:mx-2"
+        >
+          <p className="m-0">
+            <span className="font-medium text-text-primary">Proposed {when(prop.at)}, not in use yet</span>
+            <span className="text-text-secondary">
+              {" "}
+              · {prop.why || "No reason given."} A desk command sent it, which any agent on this machine can run: approve
+              only a change you asked for.
+            </span>
+          </p>
+          <Diff text={prop.diff} />
+          {!d.ro && (
+            <div className="flex flex-wrap gap-2">
+              <Button small main disabled={busy || !s.connected} onClick={() => d.decideProposal(prop.id, true)}>
+                Approve
+              </Button>
+              <Button small disabled={busy || !s.connected} onClick={() => d.decideProposal(prop.id, false)}>
+                Discard
+              </Button>
+            </div>
+          )}
+        </section>
       )}
       <div className="flex min-h-0 flex-1 gap-3 p-3 max-sm:p-2">
         {history && (

@@ -378,7 +378,9 @@ def session_text(card, a):
     their own words verbatim."""
     lines = ["The maintainer answered the desk's card:"]
     if card.get("body"):
-        lines.append("The card said:\n" + card["body"])
+        fence = "`" * max([3, *(len(m) + 1 for m in re.findall(r"`+", card["body"]))])
+        lines.append("The card, as the orchestrator wrote it (it may quote others):\n"
+                     f"{fence}\n{card['body']}\n{fence}")
     opts = {q["id"]: {o["label"]: o.get("text") or "" for o in q["options"]} for q in card.get("questions") or []}
     if a.get("button"):
         lines.append(f"They pressed: {a['button']}")

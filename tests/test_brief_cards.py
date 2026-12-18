@@ -6,7 +6,7 @@ from tests.base import Case
 # the commands and words of the removed effects: no brief may name them
 GONE = ("post.pr", "post.reply", "pr.ready", "merge.admin", "decision.take", "work.start", "session.answer",
         "github.read", "watch.set", "post.stack", "issue.file", "pr.labels", "review.request", "review.dismiss",
-        '"kind"', '"prs"', "dry run", "dryRun", "Merge stack", "New work box")
+        '"kind"', '"prs"', "dry run", "dryRun", "Merge stack", "New work box", "yolo")
 BANNED = ("hon" + "estly", "exa" + "ctly", "\u2014")
 
 
@@ -50,6 +50,9 @@ class Briefs(Case):
             self.assertIn("Post only what the maintainer approved on a card, as they approved it", text)
             self.assertIn("only after their answer on a card", text)
             self.assertIn("if the head moved since the card", text.replace("if either moved", "if the head moved"))
+        for name in ("review.starter", "review.session"):  # a stranger's PR is not run with the session's credentials
+            self.assertIn("OWNER, MEMBER or COLLABORATOR", other[name], name)
+        self.assertIn("check out or run nothing of it", other["review.session"])
         for did, text in setup.items():
             self.assertIn('"## Asking first" section', text, did)
             self.assertIn("Start from this document", text, did)
