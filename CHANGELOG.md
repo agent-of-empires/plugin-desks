@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.1...v0.3.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* keep orchestrators over equal defaults, and make answers in the terminal view clear ([#54](https://github.com/agent-of-empires/plugin-desks/issues/54)) ([88ff26c](https://github.com/agent-of-empires/plugin-desks/commit/88ff26c27e869bce167b9fcbb1e05c165e64f2c9))
+
 ## [0.3.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.0...v0.3.1) (2026-12-18)
 
 
