@@ -29,7 +29,7 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
-            void send();
+            if (!e.repeat) void send();
           } else if (e.key === "Escape") {
             e.stopPropagation();
             close();

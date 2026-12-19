@@ -229,6 +229,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const act = (method: string, params: Record<string, unknown>, desk = state.desk) =>
     bridge.call("action", { method, params: { ...params, desk } });
 
+  // A browser may repeat a request whose answer was cut off, and the reader sends again what looks unsent: the worker
+  // takes an id once, so a question keeps its own until an answer came.
+  let questions = 0;
+  const asked = new Map<string, string>();
+  const question = async (params: Record<string, unknown>, desk = state.desk) => {
+    const of = JSON.stringify([desk, params]);
+    const id = asked.get(of) ?? `${me}.q${++questions}`;
+    asked.set(of, id);
+    await act("ask", { ...params, id }, desk);
+    asked.delete(of);
+  };
+
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
@@ -412,7 +424,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!summary(key) || isReadOnly(state)) return false;
       dispatch({ type: "msg", key: k, text: null });
       try {
-        await act("ask", { key, ...(card ? { card } : {}), text });
+        await question({ key, ...(card ? { card } : {}), text });
         return true;
       } catch (e) {
         dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
@@ -429,7 +441,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       said(k, null);
       dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk: on });
       try {
-        await act("ask", { text }, desk);
+        await question({ text }, desk);
         dispatch({ type: "typed", desk, text, sent: true });
         said(done, "Sent");
         setTimeout(() => said(done, null), 10_000);

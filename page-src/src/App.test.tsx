@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
@@ -60,6 +60,10 @@ const sent = (calls: Call[], m: string) =>
     .map((c) => {
       const { desk, ...rest } = c.params!.params as Record<string, unknown>;
       expect(desk).toBe("build");
+      if (m === "ask") {
+        expect(rest.id).toEqual(expect.any(String));
+        delete rest.id; // random
+      }
       return rest;
     });
 
@@ -851,6 +855,59 @@ describe("Split view", () => {
     expect(screen.queryByRole("dialog", { name: /^Ask the orchestrator/ })).toBeNull();
   });
 
+  it.each([
+    ["the desk", "Ask the Build orchestrator", /^Your question to the Build orchestrator/],
+    ["a card", "Ask about this card", /^Your question about /],
+  ])("a held Ctrl+Enter asks %s once and presses nothing on the card, also when the answer was lost", async (_, open, label) => {
+    for (const lost of [false, true]) {
+      const t = await openCard("w1");
+      const call = t.bridge.call;
+      t.bridge.call = async <T,>(method: string, params?: object) => {
+        const r = await call<T>(method, params);
+        if (lost && (params as { method?: string } | undefined)?.method === "ask") throw new Error("action refused");
+        return r;
+      };
+      await t.user.click(screen.getAllByRole("button", { name: open }).find((b) => !b.closest("[data-card-bar]"))!);
+      await t.user.type(screen.getByRole("textbox", { name: label }), "What is queued?");
+      for (let i = 0; i < 4; i++)
+        await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Enter", ctrlKey: true, repeat: i > 0 }));
+      expect(sent(t.calls, "ask")).toHaveLength(1);
+      expect(sent(t.calls, "answer")).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("a question keeps its id until an answer came, so the worker can tell a repeat; the next one has its own", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    let lost = true;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const r = await call<T>(method, params);
+      if (lost && (params as { method?: string } | undefined)?.method === "ask") throw new Error("action refused");
+      return r;
+    };
+    await act(() => t.store.askDesk("build", "What is queued?"));
+    lost = false;
+    for (let i = 0; i < 2; i++) await act(() => t.store.askDesk("build", "What is queued?"));
+    const [first, again, next] = actionsOf(t.calls, "ask").map((p) => p.id);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
+  it("a question whose answer was lost keeps its id while others are sent", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    t.bridge.call = async <T,>(method: string, params?: { params?: { text?: string } }) => {
+      const r = await call<T>(method, params);
+      if (params?.params?.text === "Lost?") throw new Error("action refused");
+      return r;
+    };
+    for (const text of ["Lost?", "Another?", "Lost?"]) await act(() => t.store.askDesk("build", text));
+    const [first, other, again] = actionsOf(t.calls, "ask").map((p) => p.id);
+    expect(again).toBe(first);
+    expect(other).not.toBe(first);
+  });
+
   it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {
     const t = await openCard("w20", payloadFor("replies"));
     const card = main().getByRole("article");
@@ -1149,7 +1206,7 @@ describe("one page for every desk", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     await t.user.click(askAll("Review")!);
     await t.user.keyboard("What waits on 2?{Control>}{Enter}{/Control}");
-    expect(actionsOf(t.calls, "ask")).toEqual([{ desk: "review", text: "What waits on 2?" }]);
+    expect(actionsOf(t.calls, "ask")).toEqual([{ desk: "review", text: "What waits on 2?", id: expect.any(String) }]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(deskBox("Review").getByRole("status").textContent).toContain("Sent.");
     expect(deskBox("Build").queryByRole("status")).toBeNull();
