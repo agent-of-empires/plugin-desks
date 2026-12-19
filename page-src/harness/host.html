@@ -143,7 +143,7 @@ function deskList() {
     const need = waiting().filter((c) => c.desk === m.id).length;
     const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
-      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(H.desks.why || {})[m.id],
+      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
     };
   });

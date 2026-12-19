@@ -377,6 +377,8 @@ export interface DeskRow {
   need?: number;
   /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
   state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
+  /** also while its state says that it stopped or waits */
+  paused?: boolean;
   /** why it stopped or could not start */
   why?: string;
   /** how many items are in progress (not waiting, queued or parked), and the title of the first */

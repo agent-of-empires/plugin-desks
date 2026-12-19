@@ -475,7 +475,10 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
               small
               aria-expanded={whole}
               aria-label={`${whole ? "Fold" : "Show"} the ${r.title}`}
-              onClick={() => setUnfolded(!whole)}
+              onClick={() => {
+                setUnfolded(!whole);
+                if (asking) d.dispatch({ type: "asking", at: null });
+              }}
               className="w-9 border-transparent! bg-transparent! px-0! tap:w-11"
             >
               {whole ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}

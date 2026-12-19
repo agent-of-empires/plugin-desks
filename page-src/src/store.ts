@@ -17,7 +17,6 @@ import {
   reducer,
   selOf,
   type Action,
-  type Busy,
   type DeskState,
   type GroupName,
 } from "./model";
@@ -458,23 +457,24 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       follow(key, () => !state.busy[key], 15_000);
     },
     async setPaused(paused, desk = state.desk) {
-      const on = state.desk;
-      const key = `pause:${desk}`;
-      if (state.busy[key] || isReadOnly(state)) return;
-      const busy = (b: Busy | null) => dispatch({ type: "busy", key, busy: b, desk: on });
-      dispatch({ type: "msg", key, text: null, desk: on });
+      const { busy, refusedAt } = pauseOf(state, desk);
+      if (busy || isReadOnly(state)) return;
       // busy until a push shows the desk paused (or running), or the worker refused: the button never offers the press
       // it just took
-      busy({ at: Date.now(), state: String(paused), action: paused ? "pause" : "resume" });
-      const { refusedAt } = pauseOf(state, desk);
+      dispatch({ type: "pause", desk, busy: true });
+      const done = () => {
+        const now = pauseOf(state, desk);
+        // an old refusal may drop out meanwhile: only a new one ends it
+        return now.paused === paused || (now.refusedAt ?? refusedAt) !== refusedAt;
+      };
+      let msg: string | undefined;
       try {
         await act("desk.pause", { paused }, desk);
-        await follow(key, () => pauseOf(state, desk).paused === paused || pauseOf(state, desk).refusedAt !== refusedAt, 15_000);
+        await follow(`pause:${desk}`, done, 15_000);
       } catch (e) {
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk: on });
-      } finally {
-        busy(null);
+        msg = "Could not send that: " + errText(e);
       }
+      dispatch({ type: "pause", desk, msg });
     },
     async setCap(n) {
       dispatch({ type: "msg", key: "cap", text: null });
