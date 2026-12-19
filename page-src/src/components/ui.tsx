@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, ChevronRight, Copy, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronUp, Copy, LoaderCircle } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -71,6 +71,55 @@ export function Button({
       )}
       {children}
     </button>
+  );
+}
+
+/** The button under a text that was cut. `what`: the text's name, where one screen has several. */
+export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what?: string; className?: string }) {
+  const label = all ? "Show less" : "Show all";
+  const Icon = all ? ChevronUp : ChevronDown;
+  return (
+    <Button small data-show-all aria-expanded={all} aria-label={what && `${label} of ${what}`} onClick={onClick} className={className}>
+      {label}
+      <Icon size={14} aria-hidden />
+    </Button>
+  );
+}
+
+/** A text of which three lines show while `on`, the last one faded, with Show all under it and `beside` next to that.
+ *  Whether lines are hidden is measured: the same text fits on a wide card and not on a phone. */
+export function CutText({ on = true, what, beside, className, children, ...rest }: ComponentProps<"p"> & { on?: boolean; what: string; beside?: ReactNode }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [all, setAll] = useState(false);
+  const [over, setOver] = useState(false);
+  const clamped = on && !all;
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (!e || !clamped) return;
+    const measure = () => setOver(e.scrollHeight > e.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(e);
+    return () => ro.disconnect();
+  }, [clamped, children]);
+  const cut = on && over;
+  return (
+    <>
+      <p
+        ref={ref}
+        {...rest}
+        className={clsx("m-0 whitespace-pre-wrap [overflow-wrap:anywhere]", clamped && "line-clamp-3", clamped && cut && "fade-last", className)}
+      >
+        {children}
+      </p>
+      {(cut || beside) && (
+        <span className="mt-2 flex gap-2">
+          {cut && <ShowAll all={all} onClick={() => setAll(!all)} what={what} />}
+          {beside}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -206,12 +255,15 @@ export function ShortLink({
  *  the open state is kept per card in the desk state. */
 export function Fold({
   open,
+  held,
   onToggle,
   label,
   chips,
   children,
 }: {
   open: boolean;
+  /** it can't be folded away now */
+  held?: boolean;
   onToggle: (open: boolean) => void;
   label: ReactNode;
   chips?: ReactNode;
@@ -226,7 +278,7 @@ export function Fold({
       }}
       className="border-t border-surface-700 first:border-t-0"
     >
-      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary onClick={held ? (e) => e.preventDefault() : undefined} className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
         {label}
         {chips && <span className="ml-1 inline-flex items-center gap-1">{chips}</span>}
@@ -352,7 +404,8 @@ export function Popover({
       id={id}
       role="dialog"
       aria-label={label}
-      style={{ ...(pos || { visibility: "hidden" }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px - var(--safe-bottom))` : undefined }}
+      // not yet placed: unseen, but a field in it can take the focus
+      style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
         "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-[13px] text-text-primary",
         className,

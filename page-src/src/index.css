@@ -110,6 +110,10 @@ html {
   --float-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -6px rgb(0 0 0 / 0.12);
   --card-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px -6px rgb(0 0 0 / 0.1);
 }
+/* The last visible line of a cut text fades out: there is more (ui.tsx). */
+@utility fade-last {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5lh), transparent);
+}
 @utility card-shadow {
   box-shadow: var(--card-shadow);
 }

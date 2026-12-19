@@ -124,10 +124,9 @@ for (const size of SIZES)
       const h = main.getByRole("region", { name: "History" });
       await expect(h.locator("[data-record]")).toHaveCount(3);
       const two = h.locator('[data-record="2"]');
-      await expect(two).toContainText("You answered: Draft: No");
-      await expect(two).toContainText("Your words: Ready for review.");
+      await expect(two.locator("[data-record-answer]")).toHaveText("Draft: No");
+      await expect(two.locator("[data-record-text]")).toHaveText("Ready for review.");
       await expect(two.locator("[data-report]")).toContainText("Opened #40.");
-      await two.getByText("The card").click();
       await expect(two.getByText("Open the PR?")).toBeVisible();
       await fits(page, frame, phone);
       expect(errors).toEqual([]);

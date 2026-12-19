@@ -84,7 +84,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const toggle = page.getByRole("button", { name: "Split view" });
   const toggled = (await toggle.count()) > 0;
   if (toggled) await toggle.click();
-  const ask = frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Ask the Build orchestrator" }).first();
+  const ask = frame.getByRole("button", { name: "Ask the Build orchestrator" });
   const session = frame.locator("[data-ask-desk]").getByRole("button", { name: "Open session" });
   await ask.click();
   await session.click();

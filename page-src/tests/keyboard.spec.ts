@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { DESK_META, DRAFT, loaded, menu, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
+import { DESK_META, DRAFT, drafts, loaded, menu, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
@@ -107,7 +107,7 @@ for (const { on, fields, opts, to } of PLACES)
 
 test("a drafted reply: Edit opens the sheet over the keyboard with its text, and Done puts the text back", async ({ page }) => {
   const { frame, errors } = await open(page, { ...PHONE, link: "w20", payload: "replies" });
-  const list = (await loaded(frame)).getByRole("region", { name: "Drafted replies" });
+  const list = await drafts(await loaded(frame));
   await tap(page, list.locator("[data-reply-edit='1']"));
   const box = sheet(frame).getByRole("textbox");
   await expect(box).toBeFocused();

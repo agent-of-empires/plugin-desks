@@ -255,6 +255,7 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   const { frame, errors } = await onCard(page, 21);
   expect(reviewItem(21)!.card).toMatchObject({ head: expect.stringMatching(/^a0021a0/) });
   const list = main(frame).getByRole("region", { name: "Drafted review" });
+  await list.locator("summary").click();
   await expect(list.locator("[data-reply-text='0']")).toHaveText(draft(21));
   await expect(list.locator("[data-reply-where]")).toHaveText(["src/cache.ts:21", "src/cache.ts:40"]);
   await list.locator("[data-reply-edit='0']").click();
@@ -273,7 +274,7 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   expect(readAnswers(key)[0]).toMatchObject({ button: "Request changes", review: left });
   expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/answers/1-card-1.md`, "utf8")).toContain("Please put a bound on the cache.");
   await onCard(page, 21);
-  await expect(main(frame).locator("[data-record-review]")).toHaveText(`Drafted review: ${left}.`);
+  await expect(main(frame).locator("[data-record-changed]")).toHaveText(`Drafted review: ${left}.`);
   await shot(page, "review-7-record");
   expect(errors).toEqual([]);
 });

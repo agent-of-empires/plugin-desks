@@ -2,14 +2,16 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, MessageSquare, Undo2, X } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+import { MessageSquare, Pencil, Undo2, X } from "lucide-react";
+import { useEffect, useState, useRef, type ComponentProps } from "react";
 import { webUrl } from "../links";
 import {
+  age,
   answerOf,
   answerParams,
   askedAbout,
   ARM_MS,
+  ASKED_SHOWN,
   arr,
   BODY_SHOWN,
   buttonsOf,
@@ -18,16 +20,19 @@ import {
   cutAtLine,
   deskTitle,
   draftKey,
+  historyLine,
   inAll,
   manyDesks,
   msgOf,
   refOf,
+  repliesLine,
   replyEdits,
   replyLink,
   replyMax,
   replyGroups,
   replyName,
   replyWhere,
+  saidOf,
   stageLabel,
   stateWord,
   titleOf,
@@ -41,13 +46,13 @@ import type { CardReply, FormQuestion, HistoryRecord, Item } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { usePhone } from "../usePhone";
+import { useHover, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, Fold, Msg, ShortLink } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll } from "./ui";
 import { Updates } from "./Updates";
 import { openSheet } from "../sheet";
 
@@ -132,26 +137,26 @@ function foldsOf(d: Desk, id: string): Folds {
   return { id, open: d.s.open, set: (key, open) => d.dispatch({ type: "toggle", key, open }) };
 }
 
-/** The orchestrator's markdown and HTML, cut at a line past BODY_SHOWN with the rest under
- *  "more", unless it has folds of its own: then it shows whole. */
-function Body({ d, k, text }: { d: Desk; k: string; text: string }) {
+/** The orchestrator's markdown and HTML, cut at a line past `most` with the rest under
+ *  Show all (of `what`), unless it has folds of its own: then it shows whole. */
+function Body({ d, k, text, most = BODY_SHOWN, what, className = "mt-3 text-sm" }: {
+  d: Desk;
+  k: string;
+  text: string;
+  most?: number;
+  what?: string;
+  className?: string;
+}) {
   if (!text.trim()) return null;
-  const [shown, rest] = hasFolds(text) ? [text, ""] : cutAtLine(text, BODY_SHOWN);
+  const [shown, rest] = hasFolds(text) ? [text, ""] : cutAtLine(text, most);
   const key = `${k}:more`;
   const more = !!d.s.open[key];
   return (
-    <div data-body className="card-brief mt-3 text-sm select-text">
-      <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
-      {rest && (
-        <button
-          type="button"
-          aria-expanded={more}
-          onClick={() => d.dispatch({ type: "toggle", key, open: !more })}
-          className="mt-1 cursor-pointer text-[13px] text-text-secondary underline-offset-2 hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11"
-        >
-          {more ? "less" : "more"}
-        </button>
-      )}
+    <div data-body={what ? undefined : true} className={clsx("card-brief select-text", className)}>
+      <div className={clsx(rest && !more && "fade-last")}>
+        <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
+      </div>
+      {rest && <ShowAll all={more} what={what} onClick={() => d.dispatch({ type: "toggle", key, open: !more })} className="mt-2" />}
     </div>
   );
 }
@@ -230,6 +235,32 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
 
 const ROLE: Record<string, string> = { work: "Work session", review: "Review session", job: "Session" };
 
+const BOX = "rounded-lg border border-surface-700 px-3";
+
+/** When it was, under the label: how long ago with the full time on hover, or the full time where nothing hovers. */
+function Ago({ at }: { at?: string }) {
+  const hover = useHover();
+  if (!when(at)) return null;
+  return (
+    <time dateTime={at} title={when(at)} className="block font-normal text-text-muted tabular-nums max-sm:ml-1.5 max-sm:inline">
+      {hover ? `${age(at)} ago` : when(at)}
+    </time>
+  );
+}
+
+/** A line of the Context or the History: its label, with when it was, and what it says. */
+function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { label?: string; at?: string }) {
+  return (
+    <div {...rest} className="flex gap-3 max-sm:flex-col max-sm:gap-0.5">
+      <dt className="w-14 flex-none pt-px text-xs font-medium text-text-secondary max-sm:w-auto">
+        {label}
+        <Ago at={at} />
+      </dt>
+      <dd className="m-0 min-w-0 flex-1 space-y-1 text-text-primary select-text [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
 /** The item's context at the top of its card: what the work is, where it came from, and what
  *  is happening now (the orchestrator's line, each session's aoe status). Open unless the
  *  maintainer folded it on this item. */
@@ -237,125 +268,113 @@ function Context({ d, c }: { d: Desk; c: Item }) {
   const x = c.context;
   if (!x || !(x.about || x.origin || x.now)) return null;
   const key = `${c.key}:context-folded`;
-  const open = !d.s.open[key];
   const sessions = arr(x.sessions);
-  const row = "flex gap-3 max-sm:flex-col max-sm:gap-0.5";
-  const dt = "w-14 flex-none pt-px text-xs font-medium text-text-secondary";
   return (
-    <section aria-label="Context" data-context className="mt-3 rounded-lg border border-surface-700 bg-surface-850 px-3">
-      <details
-        open={open}
-        onToggle={(e) => {
-          const o = e.currentTarget.open;
-          if (o !== open) d.dispatch({ type: "toggle", key, open: !o });
-        }}
-      >
-        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
-          <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
-          Context
-        </summary>
-        <dl className="m-0 grid min-w-0 gap-2.5 pb-3 text-[13px]">
+    <section aria-label="Context" data-context className={clsx(BOX, "mt-3 bg-surface-850")}>
+      <Fold open={!d.s.open[key]} onToggle={(o) => d.dispatch({ type: "toggle", key, open: !o })} label="Context">
+        <dl className="m-0 grid min-w-0 gap-2.5 text-[13px]">
           {x.about && (
-            <div data-ctx="about" className={row}>
-              <dt className={dt}>About</dt>
-              <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
-                <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
-              </dd>
-            </div>
+            <Labeled data-ctx="about" label="About">
+              <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
+            </Labeled>
           )}
           {x.origin && (
-            <div data-ctx="origin" className={row}>
-              <dt className={dt}>From</dt>
-              <dd className="m-0 min-w-0 flex-1 text-text-primary select-text">
-                <Markdown text={x.origin} />
-                {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="mt-0.5 tap:min-h-11" />}
-              </dd>
-            </div>
+            <Labeled data-ctx="origin" label="From">
+              <Markdown text={x.origin} />
+              {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="tap:min-h-11" />}
+            </Labeled>
           )}
           {(x.now || sessions.length > 0) && (
-            <div data-ctx="now" className={row}>
-              <dt className={dt}>Now</dt>
-              <dd className="m-0 min-w-0 flex-1 space-y-1 text-text-primary select-text">
-                {x.now && <Markdown text={x.now} />}
-                {sessions.map((s) => (
-                  <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
-                    {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
-                    {s.status ? `: ${s.status}` : ""}
-                  </p>
-                ))}
-              </dd>
-            </div>
+            <Labeled data-ctx="now" label="Now">
+              {x.now && <Markdown text={x.now} />}
+              {sessions.map((s) => (
+                <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
+                  {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
+                  {s.status ? `: ${s.status}` : ""}
+                </p>
+              ))}
+            </Labeled>
           )}
         </dl>
-      </details>
+      </Fold>
     </section>
   );
 }
 
-/** A review round's drafted replies, or a drafted review's text and inline comments: each one's place and
- *  link, its text in a box to edit, and Skip.
+/** A review round's drafted replies, or a drafted review's text and inline comments, folded until opened; one that is
+ *  empty (`blocked`: the answer can't go) opens them. Each has its place and link, its text to edit, and Skip.
  *  What is sent is only what changed; the rest posts as drafted. */
-function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
+function Replies({ d, c, off, blocked }: { d: Desk; c: Item; off: boolean; blocked: boolean }) {
   const dk = draftKey(c);
   const rs = arr(c.card?.replies);
   const mine = d.s.edits[dk] || {};
   const review = rs.some((r) => r.kind);
-  const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
-  const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  const key = `${dk}:replies`;
+  const opened = !!d.s.open[key];
+  const toggle = (open: boolean) => d.dispatch({ type: "toggle", key, open });
+  const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => {
+    if (!opened) toggle(true); // open only for an empty one: it stays so once that is written
+    d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  };
   const groups = replyGroups(rs);
   // per group, the parts already skipped when Skip all was ticked: un-ticking it skips them still
   const before = useRef<Record<string, number[]>>({});
   return (
-    <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="grid gap-2">
-      <h4 className="m-0 text-xs font-medium text-text-secondary">
-        {review ? "Drafted review" : rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
-        {changed > 0 && <span data-replies-changed> · {changed} changed</span>}
-      </h4>
-      {groups.map((g) => {
-        const all = g.parts.every((r) => mine[r.i]?.skip);
-        const list = (
-          <ol className="m-0 grid list-none gap-2 p-0">
-            {g.parts.map((r) => (
-              <Reply key={r.i} c={c} r={r} e={mine[r.i] || {}} off={off} set={set} grouped={!!g.name} />
-            ))}
-          </ol>
-        );
-        if (!g.name) return <div key="top">{list}</div>;
-        return (
-          <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
-            <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
-              <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
-              <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
-              <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
-                <input
-                  type="checkbox"
-                  data-group-skip={g.name}
-                  checked={all}
-                  disabled={off}
-                  onChange={(ev) => {
-                    const name = g.name!;
-                    if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
-                    const kept = ev.target.checked ? [] : (before.current[name] ?? []);
-                    g.parts.forEach((r) => {
-                      const e = mine[r.i] || {};
-                      if (kept.includes(r.i)) return;
-                      set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
-                    });
-                  }}
-                  className="size-4 accent-brand-500"
-                />
-                Skip all
-              </label>
-            </p>
-            {list}
-          </section>
-        );
-      })}
+    <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className={BOX}>
+      <Fold
+        open={opened || blocked}
+        held={blocked}
+        onToggle={toggle}
+        label={<h4 className="m-0 min-w-0 text-[13px] font-medium">{repliesLine(rs, mine)}</h4>}
+      >
+        <div className="grid gap-2">
+          {groups.map((g) => {
+            const all = g.parts.every((r) => mine[r.i]?.skip);
+            const list = (
+              <ol className="m-0 grid list-none gap-2 p-0">
+                {g.parts.map((r) => (
+                  <Reply key={r.i} c={c} r={r} e={mine[r.i] || {}} off={off} set={set} grouped={!!g.name} />
+                ))}
+              </ol>
+            );
+            if (!g.name) return <div key="top">{list}</div>;
+            return (
+              <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
+                <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
+                  <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
+                  <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
+                  <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
+                    <input
+                      type="checkbox"
+                      data-group-skip={g.name}
+                      checked={all}
+                      disabled={off}
+                      onChange={(ev) => {
+                        const name = g.name!;
+                        if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
+                        const kept = ev.target.checked ? [] : (before.current[name] ?? []);
+                        g.parts.forEach((r) => {
+                          const e = mine[r.i] || {};
+                          if (kept.includes(r.i)) return;
+                          set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
+                        });
+                      }}
+                      className="size-4 accent-brand-500"
+                    />
+                    Skip all
+                  </label>
+                </p>
+                {list}
+              </section>
+            );
+          })}
+        </div>
+      </Fold>
     </section>
   );
 }
 
-/** One drafted part: what it answers, quoted; its text to read, a few lines until More; Edit to change it, in the
+/** One drafted part: what it answers, quoted; its text to read, three lines until Show all; Edit to change it, in the
  *  text sheet on a touch screen, here with a mouse. */
 // A box that closes on blur waits while a pointer is pressed: closing at once moves what is under it, and the click
 // it began would land elsewhere.
@@ -372,7 +391,6 @@ function Reply({ c, r, e, off, set, grouped }: {
   grouped: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [more, setMore] = useState(false);
   const phone = usePhone();
   const link = replyLink(c, r);
   const text = e.body ?? r.body;
@@ -408,18 +426,17 @@ function Reply({ c, r, e, off, set, grouped }: {
         {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
         <span className="ml-auto flex items-center gap-2">
           {edited && !e.skip && (
-            <button
-              type="button"
+            <Button
+              small
               data-reply-reset={r.i}
               disabled={off}
               onClick={() => {
                 set(r, null);
                 setEditing(false);
               }}
-              className="cursor-pointer text-xs underline-offset-2 hover:text-text-primary hover:underline tap:min-h-11"
             >
               Use the draft
-            </button>
+            </Button>
           )}
           <label className="flex cursor-pointer items-center gap-1.5 text-xs tap:min-h-11">
             <input
@@ -437,7 +454,7 @@ function Reply({ c, r, e, off, set, grouped }: {
       {r.quote && (
         <blockquote data-reply-quote={r.i} className="m-0 mt-1.5 border-l-2 border-surface-600 pl-2 text-xs text-text-secondary">
           <span className="font-medium">{r.quote.by}</span> wrote:
-          <span className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.quote.text}</span>
+          <CutText what={`what ${r.quote.by} wrote`}>{r.quote.text}</CutText>
         </blockquote>
       )}
       {editing && !e.skip ? (
@@ -455,28 +472,22 @@ function Reply({ c, r, e, off, set, grouped }: {
         />
       ) : (
         <div className="mt-1.5">
-          <p data-reply-text={r.i} className={clsx("m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]", long && !more && "line-clamp-3")}>
-            {text || <span className="text-status-error-text">Empty: write it, or skip it.</span>}
-          </p>
-          <span className="mt-1 flex gap-3 text-xs">
-            {long && (
-              <button type="button" onClick={() => setMore(!more)} className="cursor-pointer text-text-secondary underline-offset-2 hover:underline tap:min-h-11">
-                {more ? "Less" : "More"}
-              </button>
-            )}
-            {!e.skip && (
-              <button
-                type="button"
-                data-reply-edit={r.i}
-                aria-label={`Edit ${name}`}
-                disabled={off}
-                onClick={edit}
-                className="cursor-pointer font-medium text-brand-400 underline-offset-2 hover:underline disabled:cursor-default disabled:opacity-50 tap:min-h-11"
-              >
-                Edit
-              </button>
-            )}
-          </span>
+          <CutText
+            on={long}
+            what={name}
+            data-reply-text={r.i}
+            className="text-[13px]"
+            beside={
+              !e.skip && (
+                <Button small data-reply-edit={r.i} aria-label={`Edit ${name}`} disabled={off} onClick={edit}>
+                  <Pencil size={13} aria-hidden />
+                  Edit
+                </Button>
+              )
+            }
+          >
+            {text.trim() ? text : <span className="text-status-error-text">Empty: write it, or skip it.</span>}
+          </CutText>
         </div>
       )}
     </li>
@@ -524,7 +535,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
           Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
         </p>
       )}
-      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} />}
+      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={!repliesOk} />}
       {qs.length > 0 && (
         <div data-form className="grid gap-5">
           {qs.map((q) => (
@@ -638,82 +649,94 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   );
 }
 
-const CLOSED: Record<string, string> = {
-  answered: "Answered",
-  replaced: "Replaced",
-  withdrawn: "Withdrawn",
-  ended: "Ended",
-  "set aside": "Set aside",
+/** Why a card closed without an answer: the word, and what it means. */
+const CLOSED: Record<string, [string, string]> = {
+  replaced: ["Replaced", "A newer card took its place."],
+  withdrawn: ["Withdrawn", "The orchestrator took it back."],
+  ended: ["Ended", "The item ended while it was open."],
+  "set aside": ["Set aside", "It was left for later."],
 };
 
-/** One closed card: its body folded, what the maintainer answered, what the orchestrator reported doing. */
-function Record({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
-  const key = `${k}:card:${h.n}`;
-  const a = h.answer;
-  const qs = arr(h.questions);
+/** One round: what a closed card asked, what the maintainer answered, and what the orchestrator reported on it. */
+function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
+  const said = h.answer && saidOf(h.answer);
+  const closed = h.closed && h.closed !== "answered" ? CLOSED[h.closed] || [h.closed, ""] : null;
   return (
-    <li data-record={h.n} className="border-t border-surface-700 pt-2 text-[13px] first:border-t-0 first:pt-0">
-      <p className="m-0 flex flex-wrap items-baseline gap-x-1.5 text-text-secondary">
-        <span className="font-medium text-text-primary">Card {h.n}</span>
-        {h.closed && <span>· {CLOSED[h.closed] || h.closed}</span>}
-        {h.replies ? <span data-record-replies>· {h.replies === 1 ? "1 reply" : `${h.replies} replies`}</span> : null}
-        {(h.closedAt || h.at) && <span className="text-xs text-text-muted">{when(h.closedAt || h.at)}</span>}
-      </p>
-      {(h.body?.trim() || qs.length > 0) && (
-        <div className="[&>details]:border-t-0">
-          <Fold open={!!d.s.open[key]} onToggle={(o) => d.dispatch({ type: "toggle", key, open: o })} label="The card">
-            {h.body?.trim() && (
-              <div className="card-brief select-text">
-                <Markdown text={h.body} folds={foldsOf(d, `${key}:body`)} />
+    <li data-record={h.n} className="border-t border-surface-700 py-3 text-[13px] first:border-t-0 first:pt-0 last:pb-0">
+      <dl className="m-0 grid min-w-0 gap-2">
+        <Labeled data-asked label="Asked" at={h.at}>
+          <span className="float-right ml-2 text-xs text-text-muted">Card {h.n}</span>
+          <Body d={d} k={`${k}:card:${h.n}`} text={h.body || ""} most={ASKED_SHOWN} what={`what card ${h.n} asked`} className="" />
+          {arr(h.questions).map((q) => (
+            <p key={q.id} className="m-0 leading-6">
+              <Chip>{q.header}</Chip>
+              {q.text}
+            </p>
+          ))}
+          {h.replies ? (
+            <p data-record-replies className="m-0 text-text-secondary">
+              With {h.replies === 1 ? "1 drafted reply" : `${h.replies} drafted replies`}.
+            </p>
+          ) : null}
+        </Labeled>
+        {said && (
+          <Labeled data-said label="You" at={h.answer!.at || h.closedAt}>
+            {(said.what || h.answer!.from) && (
+              <p data-record-answer className="m-0 font-semibold">
+                {said.what} {h.answer!.from && <Chip>in the terminal</Chip>}
+              </p>
+            )}
+            {said.changed && (
+              <p data-record-changed className="m-0 text-text-secondary">
+                {said.changed[0].toUpperCase() + said.changed.slice(1)}
+              </p>
+            )}
+            {said.text && (
+              <div data-record-text className="border-l-2 border-accent-500/60 pl-2">
+                <CutText what={`your words on card ${h.n}`}>{said.text}</CutText>
               </div>
             )}
-            {qs.map((q) => (
-              <p key={q.id} className="m-0 mt-1 text-text-primary">
-                <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">{q.header}</span>
-                {q.text}
-              </p>
-            ))}
-          </Fold>
-        </div>
-      )}
-      {(a?.button || a?.summary) && (
-        <p data-record-answer className="m-0 mt-0.5 text-text-primary [overflow-wrap:anywhere]">
-          {saidWhere(a)}: {a.button || a.summary}
-        </p>
-      )}
-      {a?.review && (
-        <p data-record-review className="m-0 mt-0.5 text-text-primary [overflow-wrap:anywhere]">
-          Drafted review: {a.review}.
-        </p>
-      )}
-      {a?.text && <p className="m-0 mt-0.5 whitespace-pre-wrap text-text-primary [overflow-wrap:anywhere]">Your words: {a.text}</p>}
-      {arr(h.reports).map((r, i) => (
-        <div key={i} data-report className="mt-1 min-w-0 text-text-secondary [overflow-wrap:anywhere]">
-          <span className="text-xs font-medium text-text-primary">Orchestrator</span>{" "}
-          <time dateTime={r.at} className="text-xs text-text-muted">
-            {when(r.at)}
-          </time>
-          <Markdown text={r.text} />
-        </div>
-      ))}
+          </Labeled>
+        )}
+        {closed && (
+          <Labeled data-closed label="Closed" at={h.closedAt}>
+            <p className="m-0 text-text-secondary">
+              <Chip>{closed[0]}</Chip>
+              {closed[1]}
+            </p>
+          </Labeled>
+        )}
+        {arr(h.reports).map((r, i) => (
+          <Labeled key={i} data-report label={i ? undefined : "Result"} at={r.at}>
+            <Markdown text={r.text} />
+          </Labeled>
+        ))}
+      </dl>
     </li>
   );
 }
 
-/** The item's closed cards, newest first. */
+/** The item's earlier cards, newest first, a round each. Folded while a card waits for an answer, and when they are
+ *  many; else the last round is the news. */
 function History({ d, c }: { d: Desk; c: Item }) {
-  const l = arr(c.history).slice().reverse();
+  const l = arr(c.history);
   if (!l.length) return null;
+  const folds = (c.state || "open") === "open" || l.length > 3;
+  // a choice for either start: a fold opened on an item at work is no reason to open it under the next card
+  const key = `${c.key}:history${folds ? "" : "-folded"}`;
   return (
-    <section aria-label="History" data-history className="mt-6 max-w-2xl">
-      <h4 className="m-0 mb-2 text-xs font-medium text-text-secondary">
-        History <span className="font-mono text-text-muted">{l.length}</span>
-      </h4>
-      <ol className="m-0 list-none space-y-2 p-0">
-        {l.map((h, i) => (
-          <Record key={`${h.n}-${i}`} d={d} k={c.key} h={h} />
-        ))}
-      </ol>
+    <section aria-label="History" data-history className={clsx(BOX, "mt-6 max-w-2xl")}>
+      <Fold
+        open={!!d.s.open[key] === folds}
+        onToggle={(o) => d.dispatch({ type: "toggle", key, open: o === folds })}
+        label={<h4 className="m-0 min-w-0 truncate text-[13px] font-medium">{historyLine(l)}</h4>}
+      >
+        <ol className="m-0 list-none p-0">
+          {l.slice().reverse().map((h, i) => (
+            <Round key={`${h.n}-${i}`} d={d} k={c.key} h={h} />
+          ))}
+        </ol>
+      </Fold>
     </section>
   );
 }
@@ -724,8 +747,9 @@ function History({ d, c }: { d: Desk; c: Item }) {
 function About({ d }: { d: Desk }) {
   const { act, asks, name, open } = useAsk(d, d.s.desk, "card");
   const orch = d.s.payload?.orch?.session;
-  // beside what waits on All, where the progress is behind it
-  const close = inAll(d.s) && (
+  // beside what waits on All, where the progress is behind it and no status shows; a desk's own page asks beside that
+  const onAll = inAll(d.s);
+  const close = onAll && (
     <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
       <X size={14} aria-hidden />
     </Button>
@@ -764,7 +788,7 @@ function About({ d }: { d: Desk }) {
             ))}
           </span>
         </div>
-        {asks ? (
+        {!onAll ? null : asks ? (
           <Button small aria-label={`Ask the ${name}`} aria-expanded={open === "card"} onClick={act}>
             <MessageSquare size={14} aria-hidden />
             Ask the orchestrator
@@ -779,7 +803,7 @@ function About({ d }: { d: Desk }) {
         )}
         {close}
       </div>
-      {open === "card" && (
+      {onAll && open === "card" && (
         <AskBox
           d={d}
           desk={d.s.desk}

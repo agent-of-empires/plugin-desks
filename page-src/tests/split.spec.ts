@@ -8,7 +8,7 @@ import { actions, card, DESK_META, loaded, open, opened, pageFrame, toSession } 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
 const pane = (page: Page) => page.getByRole("region", { name: "Session pane" }).locator("b");
-const ask = (f: FrameLocator, desk = "Build") => card(f).getByRole("button", { name: `Ask the ${desk} orchestrator` }).first();
+const ask = (f: FrameLocator, desk = "Build") => f.getByRole("button", { name: `Ask the ${desk} orchestrator` });
 const row = (f: FrameLocator, key: string) => nav(f).locator(`[data-key="${key}"]`);
 
 /** The worker's next push, with the desk's orchestrator session replaced. */
@@ -30,6 +30,7 @@ for (const [side, toggle] of [["below", false], ["beside", false], ["below", tru
     await toSession(frame).click();
     await expect(pane(page)).toHaveText(ORCH);
     await expect(toSession(frame)).toHaveCount(0);
+    await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
     for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
     await (await loaded(frame)).getByRole("button", { name: "Open session" }).click();
     await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);

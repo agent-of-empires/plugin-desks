@@ -50,7 +50,7 @@ up. When the names don't fit, the other desks are icons, and the ones left over 
 manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-The status at the top of a desk's cards opens its menu: Ask the orchestrator, Pause, Instructions
+The status at the top of a desk's cards opens its menu: Pause, Instructions
 and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
@@ -112,8 +112,8 @@ from *This card* to *Anything else*: it sends nothing, the orchestrator just see
 it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Ask the orchestrator.** *Ask* on a desk of All, *Ask the orchestrator* above a card or in the desk's menu, and the button
-beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
+**Ask the orchestrator.** *Ask* on a desk of All or beside the status on a desk's page, *Ask the orchestrator* above a card
+opened on All, and the button beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
 has a small *Open session* for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
@@ -158,7 +158,10 @@ acting; if it moved, it asks again. It reports what it did on the item's feed, l
 card.
 
 **The record.** Each closed card is kept on its item: what it showed, what you answered and
-when, when the orchestrator read it, and what it reported doing. The last 30 per item.
+when, when the orchestrator read it, and what it reported doing. The last 30 per item. The page
+shows the last 12 under **History**, newest first: what was asked, your answer, and what came of
+it. It is folded under the number of decisions and the last one while a card waits for you, or
+when there are more than three.
 
 **Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
 `dashboard`: aoe sets that for a signed-in browser session. A call over the daemon socket or with a
@@ -366,7 +369,7 @@ listings, long files in parts) and to read the brief once.
   links to the item.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
-  changed.
+  changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
 - **A drafted review on one card**: a review session's text and inline comments for a PR show the
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has

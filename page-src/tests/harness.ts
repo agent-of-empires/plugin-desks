@@ -206,6 +206,13 @@ export async function loaded(frame: FrameLocator) {
 
 export const pageFrame = (page: Page) => page.frames().find((f) => f.url().includes("desk.html"))!;
 
+/** A card's drafts, opened: they start folded. */
+export async function drafts(main: Locator, name: "Drafted replies" | "Drafted review" = "Drafted replies") {
+  const list = main.getByRole("region", { name });
+  await list.locator("summary").click();
+  return list;
+}
+
 /** Changes a drafted part's text as the maintainer does: Edit, then the text sheet (a phone) or the box (a mouse). */
 export async function editReply(frame: FrameLocator, list: Locator, i: number, text: string) {
   await list.locator(`[data-reply-edit='${i}']`).click();

@@ -4,6 +4,7 @@ import {
   ALL,
   askedAbout,
   replyGroups,
+  saidOf,
   updatesOf,
   answerParams,
   buttonsOf,
@@ -19,6 +20,7 @@ import {
   fullOf,
   groups,
   headerTabs,
+  historyLine,
   HOME,
   homeOf,
   inAll,
@@ -829,5 +831,31 @@ describe("drafted parts by file", () => {
     expect(replyGroups(one)).toEqual([{ name: null, parts: one }]);
     const g = replyGroups([part(0, undefined, "review"), part(1, "b.rs", "inline"), part(2, "a.rs", "inline"), part(3, "b.rs", "inline"), part(4)]);
     expect(g.map((x) => [x.name, x.parts.map((r) => r.i)])).toEqual([[null, [0]], ["b.rs", [1, 3]], ["a.rs", [2]], ["Conversation", [4]]]);
+  });
+});
+
+describe("the record of an answer", () => {
+  const LONG = "Wait for it. ".repeat(40).trim();
+  it.each([
+    ["a button", { button: "Merge", summary: "Merge" }, ["Merge", "", undefined]],
+    ["a button with changed replies", { button: "Post all", summary: "Post all; replies: 1 edited, 1 skipped", text: "Go." }, ["Post all", "replies: 1 edited, 1 skipped", "Go."]],
+    ["a button on a drafted review", { button: "Comment", summary: "Comment; comment 1 skipped", review: "comment 1 skipped" }, ["Comment", "Drafted review: comment 1 skipped.", undefined]],
+    ["questions on a drafted review", { summary: "Push: Yes; comment 1 skipped", review: "comment 1 skipped" }, ["Push: Yes", "Drafted review: comment 1 skipped.", undefined]],
+    ["questions", { summary: "Plan: Yes; Who: Other: me", text: "Soon." }, ["Plan: Yes; Who: Other: me", "", "Soon."]],
+    ["their own words, not twice", { summary: "Reply: Wait a day.", text: "Wait\na day." }, ["", "", "Wait\na day."]],
+    ["long words of their own, cut in the summary", { summary: `Reply: ${LONG.slice(0, 292)}…`, text: LONG }, ["", "", LONG]],
+    ["a question headed Reply, and their own words", { summary: "Reply: Post it", text: "Keep it short." }, ["Reply: Post it", "", "Keep it short."]],
+  ])("%s", (_, a, [what, changed, text]) => {
+    expect(saidOf(a)).toEqual({ what, changed, text });
+  });
+
+  it("the folded history counts the decisions and says the last one", () => {
+    const now = Date.parse("2026-12-10T14:00:00Z");
+    const at = "2026-12-10T12:00:00Z";
+    const asked = { n: 1, closed: "replaced" as const };
+    expect(historyLine([asked], now)).toBe("History · 1 earlier card");
+    expect(historyLine([{ n: 1, answer: { at, button: "Merge" } }, { ...asked, n: 2 }], now)).toBe("History · 1 decision · 2h ago: Merge");
+    expect(historyLine([{ n: 1, answer: { at, summary: "Reply: Wait.", text: "Wait." } }, { n: 2, answer: { summary: "Plan: Yes" } }], now)).toBe("History · 2 decisions · last: Plan: Yes");
+    expect(historyLine([{ n: 1, answer: { at, summary: "Reply: Wait.", text: "Wait." } }], now)).toBe("History · 1 decision · 2h ago: Wait.");
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
+import { draftKey, repliesLine } from "./model";
 import { ASK_MS, createDeskStore } from "./store";
 import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
 
@@ -597,7 +598,7 @@ describe("the card", () => {
 
   it.each([
     ["w4", "Your answer", () => FULL.w4.answer!, "You answered in the terminal: Merge."],
-    ["w11", "History", () => FULL.w11.history![1].answer!, "You answered in the terminal: Draft: No"],
+    ["w11", "History", () => FULL.w11.history![1].answer!, "Draft: No in the terminal"],
   ])("an answer given in the terminal says so (%s)", async (key, name, given, want) => {
     given().from = "terminal";
     try {
@@ -619,24 +620,24 @@ describe("the card", () => {
     expect(main().getByText("That card is gone.")).toBeTruthy();
   });
 
-  it("history: a done item's closed cards, newest first, each body folded, the answer and the reports", async () => {
+  it("history: a done item's closed cards, newest first, each with what it asked, the answer and what came of it", async () => {
     await openCard("w11");
     expect(main().getByText("Merged as 4d5e6f7.", { selector: "[data-result]" })).toBeTruthy();
     const h = main().getByRole("region", { name: "History" });
     const recs = [...h.querySelectorAll("[data-record]")];
     expect(recs.map((r) => r.getAttribute("data-record"))).toEqual(["3", "2", "1"]);
-    expect(recs[0].textContent).toContain("Card 3· Ended");
-    expect(recs[1].textContent).toContain("You answered: Draft: No");
-    expect(recs[1].textContent).toContain("Your words: Ready for review.");
-    expect(recs[1].querySelector("[data-report]")!.textContent).toContain("Opened #40.");
-    expect(recs[2].querySelector("details")!.open).toBe(false);
-    expect(recs[2].querySelector("details")!.textContent).toContain("reword the help text");
+    expect(h.querySelector("summary")!.textContent).toMatch(/^History · 2 decisions · .+ ago: Draft: No$/);
+    expect(h.querySelector("details")!.open).toBe(true); // no card waits
+    const parts = (r: Element) => [...r.querySelectorAll("dl > div")].map((x) => [x.querySelector("dt")!.firstChild!.textContent, x.querySelector("dd")!.textContent]);
+    expect(parts(recs[0])).toEqual([["Asked", "Card 3Merge #40?"], ["Closed", "EndedThe item ended while it was open."], ["Result", "Merged as 4d5e6f7."]]);
+    expect(parts(recs[1])).toEqual([["Asked", "Card 2Open the PR?DraftOpen as a draft?"], ["You", "Draft: No Ready for review."], ["Result", "Opened #40."]]);
+    expect(recs[2].textContent).toContain("reword the help text");
   });
 });
 
 describe("Split view", () => {
   const openedBy = (calls: Call[]) => calls.filter((c) => c.method === "openSession").map((c) => c.params);
-  /** the one in the strip over the card; a phone's is under it */
+  /** the one beside the status; a phone's is also under an open card */
   const askButton = () => screen.queryAllByRole("button", { name: "Ask the Build orchestrator" }).find((b) => !b.closest("[data-card-bar]"))!;
   const askBox = () => document.querySelector<HTMLElement>("[data-ask-desk]");
   const openButton = () => within(askBox()!).queryByRole("button", { name: "Open session" });
@@ -655,7 +656,7 @@ describe("Split view", () => {
     return { ...t, first, orch, pane };
   };
 
-  it("the ask box over a card opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
+  it("the ask box opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
     const t = await desk();
     await t.pane(null);
     await t.user.click(askButton());
@@ -664,10 +665,13 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
     await t.pane(t.first);
     expect(openButton()).toBeNull();
+    expect(within(main().getByRole("radiogroup").parentElement!).queryByRole("button")).toBeNull(); // one Ask on the screen
     for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
     expect(openedBy(t.calls)).toHaveLength(1);
     await t.pane(null);
     await t.user.click(row("w1"));
+    expect(askBox()).toBeNull();
+    await t.user.click(askButton());
     expect(openButton()).toBeTruthy();
   });
 
@@ -675,7 +679,9 @@ describe("Split view", () => {
     const t = await desk();
     act(() => t.push("context", { readOnly: true }));
     expect(askButton()).toBeUndefined();
-    await t.user.click(main().getAllByRole("button", { name: "Open orchestrator" })[0]);
+    const open = screen.getAllByRole("button", { name: "Open orchestrator" }).filter((b) => !b.closest("[data-card-bar]"));
+    expect(open).toHaveLength(1);
+    await t.user.click(open[0]);
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
   });
 
@@ -733,15 +739,18 @@ describe("Split view", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("the desk's menu asks in its own panel, on the home too", async () => {
+  it("the button beside the status asks in a box, on the home too, and the menu has no second one", async () => {
     const t = await setup(deskPayload());
     await t.user.click(row("home"));
-    const m = await menu(t.user);
-    await t.user.click(m.getByRole("button", { name: "Ask the orchestrator" }));
-    await t.user.type(m.getByRole("textbox"), "What is queued?{Control>}{Enter}{/Control}");
+    expect((await menu(t.user)).queryByRole("button", { name: /orchestrator/ })).toBeNull();
+    await t.user.click(askButton());
+    expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull();
+    const box = within(screen.getByRole("dialog", { name: "Ask the Build orchestrator" }));
+    await t.user.type(box.getByRole("textbox"), "What is queued?{Control>}{Enter}{/Control}");
     expect(sent(t.calls, "ask")).toEqual([{ text: "What is queued?" }]);
     expect(sent(t.calls, "answer")).toEqual([]);
-    expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull();
+    expect(askBox()).toBeNull();
+    expect(document.activeElement).toBe(askButton());
   });
 
   it("a question of the desk stops waiting once a card answered it", async () => {
@@ -797,6 +806,28 @@ describe("Split view", () => {
     expect(list.querySelector("[data-reply-item='1']")!.getAttribute("data-skipped")).toBe("true");
     expect(list.querySelector("[data-reply-item='2']")!.getAttribute("data-skipped")).toBeNull();
     expect(list.querySelector("[data-reply-text='2']")!.textContent).toBe("Nit: `unwrap_or_default` reads better here. Keep it.");
+  });
+
+  it("an empty draft opens the folded block, which stays open once it is written or skipped", async () => {
+    const t = await openCard("w20", payloadFor("replies"));
+    const block = main().getByRole("region", { name: "Drafted replies" }).querySelector("details")!;
+    const change = (value: { body?: string; skip?: boolean } | null) => act(() => t.store.dispatch({ type: "reply", key: draftKey(FULL.w20), i: 2, value }));
+    change({ body: "Edited while folded." });
+    expect(block.open).toBe(false);
+    change({ body: "" });
+    expect(block.open).toBe(true);
+    await t.user.click(block.querySelector("summary")!);
+    expect(block.open).toBe(true);
+    await t.user.click(block.querySelector<HTMLInputElement>("[data-reply-skip='2']")!);
+    expect(block.open).toBe(true);
+    expect(within(block).getByRole("heading").textContent).toBe("3 drafted replies · PR #6858 · 1 skipped");
+  });
+
+  it("the line over the drafts names the PRs they go to, or counts them", () => {
+    const to = (...prs: number[]) => prs.map((pr, i) => ({ i: i + 1, pr, body: "Done." }));
+    expect(repliesLine(to(7))).toBe("1 drafted reply · PR #7");
+    expect(repliesLine(to(7, 9, 7))).toBe("3 drafted replies · PR #7, PR #9");
+    expect(repliesLine(to(1, 2, 3, 4))).toBe("4 drafted replies · 4 PRs");
   });
 
   it("a drafted reply shows the comment it answers", async () => {

@@ -123,7 +123,7 @@ test("the status details, and the orchestrator's session", async ({ page }) => {
   await frame.getByRole("button", { name: /Desk status: Orchestrator thinking/ }).click();
   await expect(frame.getByRole("dialog", { name: "Desk status" })).toContainText("Session 2");
   await page.keyboard.press("Escape");
-  await (await menu(frame)).getByRole("button", { name: "Ask the orchestrator" }).click();
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
   await toSession(frame).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
