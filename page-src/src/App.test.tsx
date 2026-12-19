@@ -60,6 +60,10 @@ const sent = (calls: Call[], m: string) =>
     .map((c) => {
       const { desk, ...rest } = c.params!.params as Record<string, unknown>;
       expect(desk).toBe("build");
+      if (m === "ask") {
+        expect(rest.id).toEqual(expect.any(String));
+        delete rest.id; // random
+      }
       return rest;
     });
 
@@ -873,6 +877,23 @@ describe("Split view", () => {
     }
   });
 
+  it("a question keeps its id until an answer came, so the worker can tell a repeat; the next one has its own", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    let lost = true;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const r = await call<T>(method, params);
+      if (lost && (params as { method?: string } | undefined)?.method === "ask") throw new Error("action refused");
+      return r;
+    };
+    await act(() => t.store.askDesk("build", "What is queued?"));
+    lost = false;
+    for (let i = 0; i < 2; i++) await act(() => t.store.askDesk("build", "What is queued?"));
+    const [first, again, next] = actionsOf(t.calls, "ask").map((p) => p.id);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
   it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {
     const t = await openCard("w20", payloadFor("replies"));
     const card = main().getByRole("article");
@@ -1171,7 +1192,7 @@ describe("one page for every desk", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     await t.user.click(askAll("Review")!);
     await t.user.keyboard("What waits on 2?{Control>}{Enter}{/Control}");
-    expect(actionsOf(t.calls, "ask")).toEqual([{ desk: "review", text: "What waits on 2?" }]);
+    expect(actionsOf(t.calls, "ask")).toEqual([{ desk: "review", text: "What waits on 2?", id: expect.any(String) }]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(deskBox("Review").getByRole("status").textContent).toContain("Sent.");
     expect(deskBox("Build").queryByRole("status")).toBeNull();

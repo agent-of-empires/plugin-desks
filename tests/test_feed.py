@@ -169,6 +169,18 @@ class Questions(Case):
         self.run_("card.put", key=key, body="Ask me then.", buttons=["Got it"])
         self.assertEqual((it["card"]["n"], it["feed"][0]["answered"]), (2, 1))
 
+    def test_a_question_the_browser_sends_again_is_taken_once(self):
+        """Firefox repeats a request whose answer was cut off, up to ten times."""
+        self.assertIn("signed-in", self.ask_desk("What is queued?", id="a", origin="token"))
+        for _ in range(10):
+            self.assertEqual(self.ask_desk("What is queued?", id="a"), "")
+        (it,) = self.w.store.items.values()
+        self.ask_desk("What is queued?", id="b")
+        self.assertEqual(len(self.w.store.items), 2, "asked anew")
+        for _ in range(10):
+            self.w.handle("ask", {"key": it["key"], "text": "And now?", "id": "c", "origin": "dashboard", "desk": "build"})
+        self.assertEqual([x["text"] for x in it["feed"]], ["What is queued?", "And now?"])
+
     def test_a_question_of_the_desk_that_is_refused_makes_no_item(self):
         self.assertIn("signed-in", self.ask_desk("?", origin="token"))
         self.assertIn("1 to 1000", self.ask_desk(" "))

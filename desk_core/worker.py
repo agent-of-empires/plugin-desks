@@ -10,6 +10,7 @@ tracks, keeps each card's record, and pushes the page state. It writes nothing t
 The host's reader thread owns stdin (rpc.Transport). Its one job thread runs everything else in
 order, so each store has a single writer; page clicks and commands take the same lock.
 """
+import collections
 import contextlib
 import json
 import os
@@ -193,6 +194,7 @@ class Worker:
         self.last_refresh = 0.0
         self.last_sync = 0.0
         self.msgs = {}
+        self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
@@ -846,7 +848,10 @@ class Worker:
     def ask(self, params):
         """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
         no answer: the card stays open, and the reply comes on the feed (update_item). With no key it is asked of the
-        desk: an item of its own, so that it shows at once, and the reply is its card (put_card)."""
+        desk: an item of its own, so that it shows at once, and the reply is its card (put_card). A browser repeats a
+        request whose answer was cut off: a question already taken, by the page's id for it, is left alone."""
+        if params.get("id") in self.questions_taken:
+            return
         if not params.get("key"):
             return self.ask_desk(params)
         key = str(params["key"])
@@ -862,6 +867,7 @@ class Worker:
         elif n is not None and n != (it.get("card") or {}).get("n") and not any(h.get("n") == n for h in it.get("history") or []):
             self.msg(f"ask:{key}", "Nothing sent: the card changed since you opened it; read it again.")
         else:
+            self.take_question(params)
             at = iso(now())
             add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text, "ask": True, **({"card": n} if n else {})})
             it["lastFeed"] = at
@@ -869,6 +875,10 @@ class Worker:
                         "reply": ASK_REPLY}, urgent=True)
         self.save()
         self.push()
+
+    def take_question(self, params):
+        if params.get("id"):
+            self.questions_taken.append(params["id"])
 
     def ask_desk(self, params):
         self.msgs.pop("ask:", None)
@@ -880,6 +890,7 @@ class Worker:
         elif not text or len(text) > ASK_MAX:
             self.msg("ask:", f"Write the question in 1 to {ASK_MAX} characters.")
         else:
+            self.take_question(params)
             it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": text,
                                           "origin": "You asked " + ("in the terminal" if params["origin"] == TERMINAL else "on the Desks page"),
                                           "stage": ASKED})

@@ -161,6 +161,7 @@ export const actions = async (page: Page, method: string, desk = "build") =>
     .map((a) => {
       const { desk: _desk, ...rest } = a.params || {};
       void _desk;
+      if (method === "ask") delete rest.id; // random
       return rest;
     });
 
