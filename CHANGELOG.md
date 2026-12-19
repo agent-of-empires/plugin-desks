@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.7.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.6.0...v0.7.0) (2026-12-19)
+
+
+### Features
+
+* keep one compile line for all desks ([#75](https://github.com/agent-of-empires/plugin-desks/issues/75)) ([a151f15](https://github.com/agent-of-empires/plugin-desks/commit/a151f15bb2cdd67fe74c6d66678eed25887fa799))
+* keep the PR line on a card to what needs doing now ([#74](https://github.com/agent-of-empires/plugin-desks/issues/74)) ([4b9480e](https://github.com/agent-of-empires/plugin-desks/commit/4b9480e7fd19364e140f2d7ff8e5b6470572c607))
+* **page:** show a box per desk with quick actions on the phone's All page ([#67](https://github.com/agent-of-empires/plugin-desks/issues/67)) ([37ba3cd](https://github.com/agent-of-empires/plugin-desks/commit/37ba3cd846e3c7e06d3505726d0274d6e1c1c4f0))
+* record merge approvals, and wake the orchestrator when an approved PR can merge ([#71](https://github.com/agent-of-empires/plugin-desks/issues/71)) ([90a92c2](https://github.com/agent-of-empires/plugin-desks/commit/90a92c29fedd585bae3fe66f110ad6597525bb84))
+* show when work is due and what it waits for ([#73](https://github.com/agent-of-empires/plugin-desks/issues/73)) ([d0c6cf0](https://github.com/agent-of-empires/plugin-desks/commit/d0c6cf0c8fe5e605e5b710f40b4c605df8ecd9b3))
+* tell the orchestrator where an item's words contradict what the desk knows ([#72](https://github.com/agent-of-empires/plugin-desks/issues/72)) ([74a6033](https://github.com/agent-of-empires/plugin-desks/commit/74a6033aaeb1de46e9e973e09e0c0435e1116860))
+* watch every PR of an item, and keep review findings open until answered ([#70](https://github.com/agent-of-empires/plugin-desks/issues/70)) ([4687fe0](https://github.com/agent-of-empires/plugin-desks/commit/4687fe013d96b5d65b80bf1aaff9ce9c9ab74224))
+
+
+### Bug Fixes
+
+* keep a running build on the compile line until it is over ([#77](https://github.com/agent-of-empires/plugin-desks/issues/77)) ([fb567be](https://github.com/agent-of-empires/plugin-desks/commit/fb567be9bdac8c04490418e49b932f9b85bc18cf))
+* keep the orchestrator's memory whole, and see READY and SLOT lines ([#68](https://github.com/agent-of-empires/plugin-desks/issues/68)) ([69d869d](https://github.com/agent-of-empires/plugin-desks/commit/69d869da10d34e11691d06f46bf333f721f3a87d))
+* never call an approved PR ready while something on it is unread ([#76](https://github.com/agent-of-empires/plugin-desks/issues/76)) ([9350422](https://github.com/agent-of-empires/plugin-desks/commit/9350422d43e943ef6814e87805f02476f25b85d6))
+
 ## [0.6.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.5.0...v0.6.0) (2026-12-19)
 
 
