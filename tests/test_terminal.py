@@ -9,6 +9,7 @@ import select
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import termios
 import threading
@@ -269,6 +270,12 @@ class Screen(unittest.TestCase):
                 for text in ("x x x", "2 need you", "↑↓ move"):
                     self.move(*self.at(text, cols, start=65 if cols == 160 and "x" in text else 0))
                     self.assertEqual(self.lit(cols=cols), [], text)
+                    if cols == 160:  # the other side's name leads there, this one's nowhere
+                        for reading, name, want in ((True, " Desks ", True), (True, " Card ", False), (False, " Desks ", False), (False, " Card ", True)):
+                            self.app.reading = reading
+                            self.move(*self.at(name, cols))
+                            self.assertEqual([x.strip("━─ ") for x in self.lit(cols=cols)], [name.strip()] * want, (reading, name))
+                        self.app.reading = True
         self.draw()
         self.move(*self.at("Back to the list"))
         self.assertEqual([x.strip("━ ") for x in self.lit()], ["‹ Back to the list"])  # not the key that does the same
@@ -510,9 +517,9 @@ class Started(unittest.TestCase):
                 try:
                     out = self.until(fd, b"w1 A title")
                     self.assertIn(b"\x1b[?1000h\x1b[?1003h\x1b[?1006h", out)
-                    for part in (b"\x1b[<35;1;1M\x1b", b"[", b"<35;5", b";6M"):  # on w2: w1 is the selected one
+                    for part in (b"\x1b[<35;1;1M", b"\x1b", b"[", b"<35;5", b";6M"):  # on w2: w1 is the selected one
                         os.write(fd, part)
-                        time.sleep(0.1)  # longer than an Esc is waited for: a slow line
+                        time.sleep(0.07)  # longer than an Esc is waited for: a slow line
                     self.until(fd, PLAIN["soft"].encode())
                     os.killpg(pid, signal.SIGTERM)
                     self.assertIn(b"\x1b[?1006l\x1b[?1003l\x1b[?1000l", self.until(fd, b"\x1b[?1049l"))  # the terminal is given back, and its mouse
@@ -525,6 +532,27 @@ class Started(unittest.TestCase):
                 self.assertRegex(first, agent["detection"]["pane"][0]["regex"])
         for text, want in (("1 needs you", True), ("12 need you", True), ("Nothing needs you", False), ("  3 need you", False)):
             self.assertEqual(bool(re.search(agent["detection"]["pane"][0]["regex"], text)), want, text)
+
+    def test_a_begun_sequence_is_over_in_time_though_the_desks_are_looked_at_meanwhile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "aoe"
+            fake.write_text(f"#!/bin/sh\ncat <<'E'\n{json.dumps(LIST)}\nE\n")
+            fake.chmod(0o755)
+            pid, fd = pty.fork()
+            if not pid:
+                os.execve(sys.executable, [sys.executable, "-c", "import desk_terminal.__main__ as m; m.EVERY, m.PASTED = 0.05, 0.6; m.main()"],
+                          {"HOME": tmp, "PATH": os.environ["PATH"], "AOE_BIN": str(fake), "LANG": "C.UTF-8", "PYTHONPATH": str(ROOT)})
+            termios.tcsetwinsize(fd, (24, 80))
+            try:
+                self.until(fd, b"longest first")
+                os.write(fd, b"\x1b[1")
+                time.sleep(1.5)
+                os.write(fd, b"o")  # the end of a sequence, if one is still open
+                self.until(fd, b"by desk")
+            finally:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                os.close(fd)
 
 
 if __name__ == "__main__":

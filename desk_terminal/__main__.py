@@ -21,8 +21,8 @@ from .text import clean
 EVERY = 3.0  # seconds between two looks
 REFUSALS = 20  # and how often what nobody waits for is said again to one who refuses it: a desk can be off or gone
 ESCAPED = 0.05  # seconds after which an Esc is the key, not the start of one over a slow line
-REPORTED = 0.5  # and when it came right behind the mouse: then it is most likely the start of the next report
-PASTED = 10.0  # and after which a paste or any other sequence without an end is over: the rest of one must not be typed
+REPORTED = 0.5  # and after the last report of the mouse: until then it is most likely the start of the next one
+PASTED = 10.0  # and without anything typed, after which a paste or a longer sequence without an end is over: the rest of one must not be typed
 CALM = 0.4  # seconds a confirm has stood, and no key came, before `y` counts: pasted or buffered text never confirms
 ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
@@ -164,7 +164,7 @@ class App:
             if not wide:
                 top = [titled(("‹ Back" if self.trail else "‹ Back to the list") if self.reading else "Desks", cols, self.style, True, over == "title", down)] * named
                 return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style, True, on_side(self.reading), down)]
-            sides = [([titled(name, width, self.style, on)] * named) + pane.drawn(width, self.style, on, on_side(pane is self.right), down) for name, width, pane, on in
+            sides = [([titled(name, width, self.style, on, over == ("title", pane is self.right), down)] * named) + pane.drawn(width, self.style, on, on_side(pane is self.right), down) for name, width, pane, on in
                      (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
@@ -209,9 +209,11 @@ class App:
         """What a click would do something with, under the mouse, and whether the button went down on it; None while it is down elsewhere."""
         got = self.hit(*self.at) if self.at else None
         down = bool(got) and self.held == (*self.at, got)
-        if not got or self.held and not down or not isinstance(got, str) and (self.box or not got[1]):
+        if not got or self.held and not down or not isinstance(got, str) and self.box:
             return None
-        return "title" if got == "back" and self.at[1] < self.foot else got, down
+        if self.at[1] == self.body[0] - 1:
+            got = "title" if got == "back" else ("title", got[0]) if got[0] != self.reading else None  # the other side's: a click goes there
+        return (got, down) if got and (isinstance(got, str) or got[1] is not None) else None
 
     def mouse(self, button, x, y, pressed):
         """A click counts when the button comes up on the cell and the thing it went down on: a fresh look can have moved the rows."""
@@ -566,7 +568,7 @@ def loop(app, ours):
         signal.signal(s, lambda *_: sys.exit(0))
     feed, last, rest, decoded = Feed(poke), None, "", codecs.getincrementaldecoder("utf-8")("replace")
     feed.start()
-    size, out, fresh, wait = None, [], True, None
+    size, out, fresh, until, reported = None, [], True, None, -REPORTED
     while True:
         if fresh:
             size, app.style = os.get_terminal_size(), feed.style
@@ -580,7 +582,7 @@ def loop(app, ours):
             feed.send(*app.out.pop(0))
         while app.quiet:
             feed.quiet.put(app.quiet.pop(0))
-        ready = select.select([0, r], [], [], wait)[0]
+        ready = select.select([0, r], [], [], None if until is None else max(0, until - time.monotonic()))[0]
         fresh = r in ready
         if r in ready:
             os.read(r, 4096)
@@ -596,10 +598,14 @@ def loop(app, ours):
             if not data:
                 sys.exit(0)
             got, rest = keys(rest + decoded.decode(data))
-            wait = None if not rest else PASTED if rest != "\x1b" else REPORTED if got and isinstance(got[-1], tuple) else ESCAPED
+            now = time.monotonic()
+            if any(isinstance(x, tuple) and len(x) == 4 for x in got):
+                reported = now
+            # Alt and [ or O begin like a sequence too, so those wait no longer than an Esc
+            until = None if not rest else now + PASTED if len(rest) > 2 else max(now + ESCAPED, reported + REPORTED)
             fresh = app.typed(got) or fresh
         elif not ready:
-            (got, rest), wait = keys(rest, over=True), None
+            (got, rest), until = keys(rest, over=True), None
             fresh = app.typed(got)
 
 

@@ -507,10 +507,10 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
   and closes a confirm for the old one.
 - **Clicks are keys.** It turns the terminal's mouse reports on, which aoe then passes on from its preview and the dashboard, and off
   again when it ends. A click counts when the button comes up on the thing it went down on.
-- **What a click would do something with is lit under the mouse**: a row with all its lines, a choice, a key. The light is a grey between the
-  ground and the text, weaker than the fill of the selected thing, which it takes while the button is down. It goes with a key press and under a
-  field or confirm. Nothing tells the program that the mouse left, so over aoe's own list the last light stays. aoe passes moves on from its
-  preview, not from the dashboard. The screen is drawn again only when another thing is under the mouse.
+- **What a click would do something with is lit under the mouse**: a row with all its lines, a choice, a key, the other side's name. The
+  light is a grey between the ground and the text, weaker than the fill of the selected thing, which it takes while the button is down. It
+  goes with a key press and under a field or confirm. Nothing tells the program that the mouse left, so over aoe's own list the last light
+  stays. aoe passes moves on from its preview, not from the dashboard. The screen is drawn again only when another thing is under the mouse.
 - **Its colours are aoe's**: `aoe settings explain theme.name` and `aoe theme export`, on the theme's own background, so that they can be read on any
   terminal. Without them the terminal's own colours stay.
 - **The first line is the count** (`slots.need_text`). The manifest's `waiting` rule reads it from the screen, so the two change together.
