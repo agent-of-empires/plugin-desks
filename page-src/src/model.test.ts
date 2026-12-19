@@ -835,6 +835,7 @@ describe("drafted parts by file", () => {
 });
 
 describe("the record of an answer", () => {
+  const LONG = "Wait for it. ".repeat(40).trim();
   it.each([
     ["a button", { button: "Merge", summary: "Merge" }, ["Merge", "", undefined]],
     ["a button with changed replies", { button: "Post all", summary: "Post all; replies: 1 edited, 1 skipped", text: "Go." }, ["Post all", "replies: 1 edited, 1 skipped", "Go."]],
@@ -842,6 +843,8 @@ describe("the record of an answer", () => {
     ["questions on a drafted review", { summary: "Push: Yes; comment 1 skipped", review: "comment 1 skipped" }, ["Push: Yes", "Drafted review: comment 1 skipped.", undefined]],
     ["questions", { summary: "Plan: Yes; Who: Other: me", text: "Soon." }, ["Plan: Yes; Who: Other: me", "", "Soon."]],
     ["their own words, not twice", { summary: "Reply: Wait a day.", text: "Wait\na day." }, ["", "", "Wait\na day."]],
+    ["long words of their own, cut in the summary", { summary: `Reply: ${LONG.slice(0, 292)}…`, text: LONG }, ["", "", LONG]],
+    ["a question headed Reply, and their own words", { summary: "Reply: Post it", text: "Keep it short." }, ["Reply: Post it", "", "Keep it short."]],
   ])("%s", (_, a, [what, changed, text]) => {
     expect(saidOf(a)).toEqual({ what, changed, text });
   });

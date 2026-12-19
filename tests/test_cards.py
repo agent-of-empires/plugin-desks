@@ -94,6 +94,16 @@ class Answer(Case):
         self.assertEqual(([x["header"] for x in a["answers"]], a["answers"][0]["other"], a["text"]),
                          (["Scope"], "Three files", "Skip the tests question."))  # Tests left to the reply
 
+    def test_the_feed_keeps_the_words_beside_a_pick_under_a_question_headed_reply(self):
+        self.run_("card.put", key="w1", body="Post it?", questions=[ask("Reply", "Post the reply?", "Post it", "Hold")])
+        self.answer(**answers("Post it"), text="Keep it short.")
+        self.run_("events")
+        self.assertEqual(self.item()["feed"][-1]["text"], "Reply: Post it\n\nKeep it short.")
+        self.run_("card.put", key="w1", body="And now?")
+        self.answer(text="Wait a day.")
+        self.run_("events")
+        self.assertEqual(self.item()["feed"][-1]["text"], "Reply: Wait a day.")  # the words alone: once
+
     def test_undo_until_the_orchestrator_reads_it(self):
         self.answer(button="Not now")
         self.w.undo({"key": "w1", "origin": "socket"})

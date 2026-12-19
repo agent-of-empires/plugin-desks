@@ -221,13 +221,20 @@ export function updatesOf(it: Item): FeedEntry[] {
   return arr(it.feed).filter((e) => e && e.text && !recorded(e));
 }
 
+/** Whether a summary is the answer's own words alone, in a line and cut at 300, as the worker writes it (summary in
+ *  card.py). A question headed "Reply" starts the same. */
+function wordsAlone(line: string, text = "") {
+  const words = `Reply: ${text.trim().split(/\s+/).join(" ")}`;
+  return line === words || (line.length >= 300 && line.endsWith("…") && words.startsWith(line.slice(0, -1)));
+}
+
 /** An answer of the record in its parts: the decision, what was changed of the drafts, and their own words. */
 export function saidOf(a: NonNullable<HistoryRecord["answer"]>) {
   const line = a.summary || "";
   const left = a.review && `Drafted review: ${a.review}.`;
   // the summary is all of it in a line: the button first, the review's parts last, or the words alone
   if (a.button) return { what: a.button, changed: left || (line.startsWith(`${a.button}; `) ? line.slice(a.button.length + 2) : ""), text: a.text };
-  const what = a.text && line.startsWith("Reply: ") ? "" : a.review && line.endsWith(a.review) ? line.slice(0, -a.review.length).replace(/; $/, "") : line;
+  const what = a.text && wordsAlone(line, a.text) ? "" : a.review && line.endsWith(a.review) ? line.slice(0, -a.review.length).replace(/; $/, "") : line;
   return { what, changed: left || "", text: a.text };
 }
 

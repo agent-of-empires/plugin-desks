@@ -262,7 +262,7 @@ class Worker:
                                               "text": cards.session_text(c, a)})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
         line = cards.summary(a)
-        if a.get("text") and not line.startswith("Reply: "):
+        if a.get("text") and cards.picked(a):  # else the line is the words
             line += "\n\n" + a["text"]
         add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": clip(line, 4300), "card": a["n"]})
         it["lastFeed"] = iso(now())
