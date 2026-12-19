@@ -702,6 +702,7 @@ class Approvals(Watched):
         mine = thread(60, ("carol", "2026-12-14T09:00:00Z"), ("alice", "2026-12-14T10:00:00Z"))
         mine["comments"]["nodes"][1]["state"] = "PENDING"
         for merge, why in (({"reviewThreads": {"totalCount": 130, "nodes": [thread(60, ("alice", "2026-12-14T09:00:00Z"))]}}, "review threads the desk could not read"),
+                           ({"mergeStateStatus": "DIRTY", "mergeable": "UNKNOWN"}, "a conflict with its base branch"),
                            ({"isDraft": True, "mergeStateStatus": "BLOCKED"}, "its draft mark to go"),
                            ({"reviewThreads": {"totalCount": 1, "nodes": [mine]}}, "review findings to answer")):
             self.gh.merge = {12: merge}
@@ -757,7 +758,52 @@ class Approvals(Watched):
         once = ["ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle", "line_over_time"]
         for kind in [*once, *["session_file"] * 60]:
             self.w.event({"type": kind})
-        self.assertEqual([e["type"] for e in self.w.orch.take()["events"]][:len(once)], once)
+        self.assertEqual([e["type"] for e in self.w.store.data["orch"]["events"]][:len(once)], once)
+        for _ in range(60):
+            for kind in once:
+                self.w.event({"type": kind, "key": "w1", "pr": f"{REPO}#12", "session": "S1"})
+        self.assertEqual(sum(e["type"] in once for e in self.w.orch.take()["events"]), 2 * len(once), "one for each thing they are about")
+
+    def test_a_pr_opened_again_with_another_head_has_its_ten_minutes(self):
+        self.gh.routes[f"{P}/commits/{A}/check-runs?per_page=100"] = {}
+        self.told(), self.told()
+        for state, head in (("closed", A), ("closed", B)):
+            self.gh.routes[f"{P}/pulls/12"] = {**pr(state, head=head), "user": {"login": "alice"}}
+            self.clock += watch.CLOSED_EVERY
+            self.told()
+        self.head(B)
+        self.gh.routes[f"{P}/commits/{B}/check-runs?per_page=100"] = {}
+        self.clock += watch.CLOSED_EVERY
+        self.told()
+        self.approve(head=B)
+        self.assertEqual((self.told(), self.waits_for()), ([], ["checks, if any begin"]))
+
+    def test_an_approval_given_while_the_pictures_are_read_waits_too(self):
+        self.approve()
+        self.told()
+        graphql = self.gh.graphql
+
+        def slow(query):  # the PR's head is read after this
+            self.gh.graphql = graphql
+            self.run_("approval.put", key="w1", head=B, keep="rebased")
+            return graphql(query)
+        self.gh.graphql = slow
+        self.assertEqual((self.told(), self.waits_for()), ([], ["the desk to read that commit"]))
+
+    def test_an_approval_given_during_a_read_waits_for_the_next(self):
+        self.approve()
+        self.told()
+        cached = self.gh.get_cached
+
+        def slow(path, etag=None):  # the lock is free while GitHub answers
+            if "/comments" in path:
+                self.gh.get_cached = cached
+                self.head(B, "success")
+                self.run_("approval.put", key="w1", head=B, keep="rebased")
+            return cached(path, etag)
+        self.gh.get_cached = slow
+        self.assertEqual((self.told(), self.waits_for()), ([], ["the desk to read that commit"]))
+        self.assertEqual([(e["type"], e["head"]) for e in self.told()], [("ready_to_merge", B)])
 
     def test_what_is_no_approval_is_refused(self):
         self.head(A, "success", by="bob")
@@ -998,6 +1044,14 @@ class CiWord(unittest.TestCase):
         self.assertEqual((pics[(REPO, 12)]["ci"], pics[(REPO, 12)]["failed"], why), ("failure", ["last"], None))
         self.assertNotIn("after:", queries[0])
         self.assertIn('after:"abc"', queries[1])
+
+    def test_a_pr_one_page_of_which_fails_is_left_out(self):
+        more = {"reviewThreads": {"pageInfo": {"hasPreviousPage": True, "startCursor": "t"}, "nodes": []},
+                "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": True, "endCursor": "c"}, "nodes": []}}}}]}}
+        for second in ((None, more), (more, None)):
+            answers = [{"p0": {"pullRequest": more}}, {f"p{i}": {"pullRequest": x} for i, x in enumerate(second)}]
+            gh = mock.Mock(graphql=lambda q: answers.pop(0) if answers else {"p0": {"pullRequest": more}, "p1": {"pullRequest": more}})
+            self.assertEqual(picture.read(gh, [(REPO, 12)], {(REPO, 12)}), ({}, None))
 
     def test_review_threads_past_the_first_hundred_are_read(self):
         def page(rows, cursor):

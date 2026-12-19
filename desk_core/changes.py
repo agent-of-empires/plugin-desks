@@ -106,6 +106,8 @@ JSON
 - The compile line is a record now, one for all desks: "compileLine" in {P}.state. Every heavy build, in a sandbox or on the host, goes on it before it starts: {P}.line.put {{"key", "as": "waiting", "minutes": how long, "go": who said it may run, "base": the commit}} ("what" for a build of no item), "as": "running" when you let it start, "as": "over" when it ended. One big build runs at a time; "small": true is one that may run beside it. "place": 1 puts it first, "after": a time keeps it back.
 - A line_ask event is a session that asks for a turn: put it on the line. line_turn says one can go now, line_idle that nobody took the turn for 30 minutes, line_over_time that one should have ended: look at it, then send "over", or new "minutes". The desk starts and ends no build.
 - Put the builds that run and wait now on the line, and take the list out of your memory.""", None),
+    (32, """\
+- {P}.line.put takes two more: "session", whose build it is, and "ofDesk", another desk whose running build is over, also one that was removed. A line_ask with "onLine" is another session of an item that is on the line: put its build there as a "what" with its "session".""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

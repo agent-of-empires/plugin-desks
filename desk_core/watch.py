@@ -76,12 +76,13 @@ def tick(w):
     want = {}
     for _, repo, n, st in prs:  # what reviewers said is followed on the maintainer's own PRs
         want[repo, n] = want.get((repo, n)) or st.get("mine") is not False or st.get("me") != me
+    given = [(it.get("approvals") or {}).get(f"{repo}#{n}") for it, repo, n, _ in prs]  # one put from here on waits for the next read
     pics, why = picture.read(w.gh, list(want), {k for k, ours in want.items() if ours})
-    for it, repo, n, _ in prs:
+    for (it, repo, n, _), approval in zip(prs, given):
         if low(w):
             break
         if live(w, it, repo, n):
-            poll(w, it, repo, n, pics.get((repo, n)), why)
+            poll(w, it, repo, n, pics.get((repo, n)), why, approval)
 
 
 def live(w, it, repo, n):
@@ -114,9 +115,9 @@ def baseline(it, repo, n):
     return st
 
 
-def poll(w, it, repo, n, pic=None, pic_error=None):
+def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
     """One read of one of the item's PRs: what changed since the last read becomes one github event.
-    `pic`: its checks and merge state (picture.py), None when that read failed."""
+    `pic`: its checks and merge state (picture.py), None when that read failed. `approval`: the PR's before any of it was read."""
     pr_id = f"{repo}#{n}"
     st = baseline(it, repo, n)
     first = "state" not in st
@@ -145,9 +146,11 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         if pr is not None:
             state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
             head = (pr.get("head") or {}).get("sha") or ""
-            if state == "open" and not first and st.get("head") and head != st["head"]:
+            moved = not first and st.get("head") and head != st["head"]
+            if moved and state == "open":
                 new.append({"what": "pushed", "head": head})
-                # nothing is known of the new head yet: whatever its checks say is news
+            if moved or (state == "open" and st.get("state") == "closed"):
+                # nothing is known of the head yet: whatever its checks say is news
                 st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": "", "ciStill": ""})
             if not first and state != st.get("state"):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
@@ -211,7 +214,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         it["updatedAt"] = w.stamp()
     from .approvals import check
     # a picture of another head says nothing of this one
-    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))))
+    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))), approval)
 
 
 def fenced(x):

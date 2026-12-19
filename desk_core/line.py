@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from .due import time_of, words
 from .errors import CommandError
+from .requests import slot_ask
 from .state import ENDED, clip
 from .store import set_aside, write_json
 from .times import iso, ts
@@ -18,6 +19,8 @@ MINUTES_MAX = 24 * 60
 SHOWN = 6  # running rows, waiting rows and asks the page gets
 STATES = ("waiting", "running", "over")
 BASE = re.compile(r"[0-9a-f]{7,40}")
+TOLD_AGAIN = 30 * 60  # seconds between two line_ask events of a session
+OTHER = 'another build of the same item goes on the line as a "what" with its "session", without "key"'
 
 
 class Line:
@@ -52,6 +55,18 @@ class Line:
         desk = self.host.registry.get(did) or getattr(self.host.workers.get(did), "desk", None)
         return desk.title if desk else did
 
+    def row(self, did, key):
+        return next((r for r in self.rows if key and (r["desk"], r.get("key")) == (did, key)), None)
+
+    def holds(self, did, s):
+        """Whether a build on the line is this session's. One put there for its item before any session was known
+        becomes its."""
+        row = self.row(did, s.get("key"))
+        if row and not row.get("session"):
+            row["session"] = s["session"]
+            self.save()
+        return any(r["desk"] == did and r.get("session") == s["session"] for r in self.rows)
+
     def running(self):
         return [r for r in self.rows if r.get("started")]
 
@@ -59,10 +74,13 @@ class Line:
         return [r for r in self.rows if not r.get("started")]
 
     def stays(self, r):
-        """Not a row of a removed desk, nor a waiting one whose item ended; a desk that is off keeps its rows."""
+        """A build that runs stays until it is over, also when its desk is removed. A waiting row goes with its desk and
+        with its item; a desk that is off keeps its rows."""
+        if r.get("started"):
+            return True
         if r["desk"] not in self.host.workers:
             return r["desk"] in self.host.registry
-        return bool(r.get("started") or not r.get("key") or (self.item(r) or {"state": "done"}).get("state") not in ENDED)
+        return bool(not r.get("key") or (self.item(r) or {"state": "done"}).get("state") not in ENDED)
 
     def ready(self, r, now):
         """Whether it may go as far as it and its desk are concerned."""
@@ -81,22 +99,40 @@ class Line:
         to = p.get("as")
         if to not in STATES:
             raise CommandError(f'as: {" or ".join(STATES)}')
-        did = p.get("desk") or w.desk.id
+        did = p.get("ofDesk") or w.desk.id
         if did != w.desk.id and to != "over":
-            raise CommandError('desk: only to say that another desk\'s build is over; nothing changed')
+            raise CommandError('ofDesk: only to say that another desk\'s build is over; nothing changed')
         what = p.get("what") and words(p["what"], "what: the build in a few words")
         if not p.get("key") and not what:
             raise CommandError('send "key", or "what" for a build of no item')
+        known = self.host.workers[did].store.data["sessions"] if did in self.host.workers else {}
+        if p.get("session") and p["session"] not in known:
+            raise CommandError(f"session: {p['session']} is not one of this desk's; nothing changed")
         same = [r for r in self.rows if r["desk"] == did and (r.get("key") == p["key"] if p.get("key") else not r.get("key") and r["what"] == what)]
-        its = self.host.workers.get(did) if p.get("key") else None
-        its = [s for s in its.store.data["sessions"].values() if s.get("key") == p["key"] and s.get("slot")] if its else []
-        asks = [s for s in its if s["slot"]["ask"]]
+        had = same[0] if same else {}
+        if not p.get("key") and p.get("session") and had.get("session") not in (None, p["session"]):
+            raise CommandError(f"{what} is on the line already, for session {had['session']}: name this one in other words; nothing changed")
+        its = [s for s in known.values() if p.get("key") and s.get("key") == p["key"] and s.get("state") == "running"]
+        asks = sorted((s for s in its if (s.get("slot") or {}).get("ask")), key=lambda s: s["slot"]["ask"]["at"])
         if to == "over":
+            if did != w.desk.id and not had.get("started"):
+                raise CommandError(f"{p.get('key') or what} of {self.title(did)} does not run; only its own desk takes it off the line; nothing changed")
             if not same and not asks:
                 raise CommandError(f"{p.get('key') or what} is not on the line of {self.title(did)}")
             self.rows = [r for r in self.rows if r not in same]
+            took = [s["session"] for s in asks] if not same else [] if had.get("started") else [had.get("session")]
+            for s in known.values():  # the line moved on: an ask that waits to be told goes now
+                (s.get("slot") or {}).pop("told", None)
         else:
-            row = {**(same[0] if same else {"desk": did, "at": min([iso(now), *(s["slot"]["ask"]["at"] for s in asks)])}), **self.given(p, what)}
+            if to == "waiting" and had.get("started"):
+                raise CommandError(f"{self.name(had)} runs; send \"over\" first when it ended; {OTHER}; nothing changed")
+            row = {**(had or {"desk": did, "at": min([iso(now), *(s["slot"]["ask"]["at"] for s in asks)])}), **self.given(p, what)}
+            if p.get("session"):
+                row["session"] = p["session"]
+            elif not had and asks:  # a build is one session's: the one that asked first
+                row["session"] = asks[0]["session"]
+            # what a session asks while its build runs is for the next one
+            took = [] if had.get("started") and row.get("session") == had.get("session") else [row.get("session")]
             rest = [r for r in self.rows if r not in same]
             run, wait = [r for r in rest if r.get("started")], [r for r in rest if not r.get("started")]
             place = p.get("place")
@@ -108,13 +144,13 @@ class Line:
                 self.start(row, run, wait[:place], now)
                 self.rows = [*run, row, *wait]
             else:
-                for k in ("started", "until", "asked"):
+                for k in ("started", "until", "heard"):
                     row.pop(k, None)
                 self.rows = [*run, *wait[:place], row, *wait[place:]]
-        for s in its:
-            s["slot"]["ask"] = None
-            if to == "over":
-                s["slot"]["over"] = now.timestamp()  # the same words again ask for another turn
+        for s in (known[x] for x in took if x in known):
+            slot_ask(self.host.workers[did].session_dir(s["session"]), s)  # what it wrote until now is this ask
+            if s.get("slot"):
+                s["slot"].update({"ask": None, "had": list(s["slot"]["seen"])})
         self.settle(now)
         self.save()
         w.push()
@@ -151,7 +187,7 @@ class Line:
             raise CommandError("minutes: counted from its start, so more than it has run; nothing changed")
         if row.get("until") != iso(until):
             row["until"] = iso(until)
-            row.pop("asked", None)
+            row.pop("heard", None)
 
     # the clock --------------------------------------------------------------------------------
     def settle(self, now):
@@ -187,9 +223,12 @@ class Line:
                 r["idle"] = True
                 told |= self.tell(r, "line_idle", since=r["turn"])
         for r in self.running():
-            if (now - ts(r["until"])).total_seconds() >= OVER_AFTER and not r.get("asked"):
-                r["asked"] = True
-                told |= self.tell(r, "line_over_time", until=r["until"])
+            own = self.host.workers.get(r["desk"])
+            own = bool(own) and not own.paused()
+            heard = [d for d in r.get("heard") or [] if d in self.host.workers]
+            if (now - ts(r["until"])).total_seconds() >= OVER_AFTER and (r["desk"] not in heard if own else not heard):
+                if to := self.tell(r, "line_over_time", until=r["until"]):  # nobody to hear it now: asked again at the next tick
+                    r["heard"], told = sorted(x.desk.id for x in to), told | to
         if json.dumps(self.rows) != was:
             self.settle(now)
             for w in told:
@@ -204,14 +243,13 @@ class Line:
         w = self.host.workers.get(r["desk"])
         to = [w] if w and not w.paused() else [x for x in (self.host.workers.get(d) for d in {q["desk"] for q in self.waiting()}) if x and not x.paused()]
         for x in to:
-            x.event({"type": kind, "desk": r["desk"], **({"key": r["key"]} if r.get("key") else {}), "what": self.name(r), **more}, wake=None, urgent=True)
+            x.event({"type": kind, "desk": r["desk"], **({"key": r["key"]} if r.get("key") else {}), "what": self.name(r), **more, **({} if x is w else {"hint": f'when it ended send "as": "over" with "ofDesk": "{r["desk"]}"'})}, wake=None, urgent=True)
         return set(to)
 
     # what is shown ----------------------------------------------------------------------------
     def asks(self):
         """The sessions whose ask nobody put on the line yet."""
-        on = {(r["desk"], r.get("key")) for r in self.rows}
-        return [(did, s) for did, w in self.host.workers.items() for s in asking(w) if (did, s.get("key")) not in on]
+        return [(did, s) for did, w in self.host.workers.items() for s in asking(w) if not self.row(did, s.get("key")) and not self.holds(did, s)]
 
     def lines(self):
         """The line for the orchestrators ("compileLine" in the state command)."""
@@ -230,7 +268,7 @@ class Line:
                     **{k: r[k] for k in ("started", "until", "at", "after", "minutes", "small", "go", "turn", "idle") if r.get(k)},
                     **({"base": r["base"][:7]} if r.get("base") else {})}
         run, wait = self.running(), self.waiting()
-        asks = [{"desk": did, "from": self.title(did), "key": s.get("key"), "at": s["slot"]["ask"]["at"],
+        asks = [{"desk": did, "from": self.title(did), "session": s["session"], "key": s.get("key"), "at": s["slot"]["ask"]["at"],
                  "what": clip((self.host.workers[did].store.items.get(s.get("key") or "") or {}).get("title") or s.get("title") or s["session"], 80),
                  "text": clip(s["slot"]["ask"]["request"], 100)} for did, s in self.asks()]
         if not (run or wait or asks):

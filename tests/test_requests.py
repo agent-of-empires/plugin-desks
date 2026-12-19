@@ -54,9 +54,12 @@ class Requests(Case):
                 ("sec/state", "READY\n", "READY"), ("sec/state.txt", "I wait for a compile slot now\n", "I wait for a compile slot now"),
                 ("a/state", "READY-track-rebase\nNEED-review\n", None), ("b/state", "NEED-rust-slot\nSLOT-done\n", None), ("c/state", "DONE-rust-slot\n", None)):
             with self.subTest(rel):
+                slot = self.w.store.data["sessions"]["S1"].get("slot", {})  # as if the last one was dealt with
+                slot["ask"] = slot["told"] = None
                 self.state(rel, text)
                 self.assertEqual(self.asks(), [(hit, rel)] if hit else [])
-        self.assertEqual(self.asks(), [])
+        self.state("d/state", "SLOT-wait\n")
+        self.assertEqual((len(self.asks()), self.asks()), (1, []))
         self.assertEqual([x["key"] for x in self.run_("state")["compileLine"]["asks"]], ["w1"])
         self.assertNotIn("asks", self.run_("line.put", key="w1", **{"as": "waiting"})["compileLine"])
 
@@ -67,6 +70,15 @@ class Requests(Case):
         self.state("state.txt", "NEED-rust-slot\n")
         self.assertEqual(len(self.asks()), 1)
         self.assertIn("S9", self.w.store.data["sessions"])
+
+    def test_an_open_ask_whose_words_change_is_told_once_and_shown_as_it_is_now(self):
+        told = []
+        for i in range(5):
+            self.state("state", f"waiting for the compile slot, {i} min\n", ago=50 - i)
+            told += self.asks()
+        self.assertEqual(len(told), 1)
+        (ask,) = self.run_("state")["compileLine"]["asks"]
+        self.assertEqual(ask["untrusted"]["request"], "waiting for the compile slot, 4 min")
 
     def test_the_same_ask_counts_again_only_after_that_build_was_over(self):
         self.state("state.txt", "NEED-rust-slot\n", ago=50)
