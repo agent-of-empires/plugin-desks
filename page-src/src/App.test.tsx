@@ -135,7 +135,7 @@ describe("the desk", () => {
     const park = screen.getByRole("region", { name: "Parked" });
     expect(within(park).getByRole("button", { name: /Parked/ }).getAttribute("aria-expanded")).toBe("false");
     expect(within(screen.getByRole("region", { name: "In progress" })).queryByText(FULL.w30.title!)).toBeNull();
-    expect(main().getByText("PR #141: open · CI passing · changes requested by robin, nothing pushed since")).toBeTruthy();
+    expect(main().getByText("PR #141 · The desk: make the changes robin asked for")).toBeTruthy();
     await t.user.click(within(park).getByRole("button", { name: /Parked/ }));
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { park: false } }]);
     expect(within(park).getByText(FULL.w30.title!)).toBeTruthy();

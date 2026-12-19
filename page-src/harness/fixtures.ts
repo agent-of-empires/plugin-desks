@@ -261,7 +261,8 @@ export const FULL: Record<string, Item> = {
     key: "w20", title: "Answer the review on #6858", num: 6858, repo: R, url: `${URL}/pull/6858`, stage: "review", state: "open",
     updatedAt: "2026-12-10T13:58:30Z", session: "sess-w20",
     context: { about: "The plugin index cache PR got a review round.", origin: "PR #6858", now: "The session drafted a reply to each comment." },
-    watch: { pr: 6858, state: "open", ci: "failure", approved: 1, changes: 1, at: "2026-12-10T13:58:00Z" },
+    watch: { pr: 6858, state: "open", ci: "failure", approved: 1, changes: 1, at: "2026-12-10T13:58:00Z",
+      todo: "PR #6858 · The desk: fix CI, answer robin", more: ["PR #6858: open · CI failing · 1 approval · 1 review to answer (robin)"] },
     card: {
       n: 4, body: "The session drafted **3 replies** to the review on #6858. Post them all, or edit or skip any first.",
       buttons: [{ label: "Post all", rec: true }, { label: "Hold" }],
@@ -310,7 +311,8 @@ export const FULL: Record<string, Item> = {
     context: { about: "Theme tokens are parked, and a card is still open.", now: "Needs a decision." },
     watch: {
       pr: 141, state: "open", ci: "success", approved: 0, changes: 1, at: "2026-12-10T13:49:00Z",
-      next: "changes requested by robin, nothing pushed since",
+      todo: "PR #141 · The desk: make the changes robin asked for",
+      more: ["PR #141: open · CI passing · changes requested by robin, nothing pushed since"],
       moves: [{ by: "robin", state: "CHANGES_REQUESTED", at: "2026-12-10T12:00:00Z", commit: "aaa", headMoved: false, youPosted: false }],
     },
     card: {
@@ -325,7 +327,7 @@ export const FULL: Record<string, Item> = {
     context: { about: "A push landed after robin's review.", now: "In review." },
     watch: {
       pr: 142, state: "open", ci: "pending", approved: 0, changes: 1, at: "2026-12-10T13:54:00Z",
-      next: "pushed since robin's review",
+      todo: "PR #142: open · CI running", more: ["PR #142: open · CI running · pushed since robin's review"],
       moves: [{ by: "robin", state: "CHANGES_REQUESTED", at: "2026-12-10T11:00:00Z", commit: "bbb", headMoved: true, youPosted: false }],
     },
     feed: [], history: [],
@@ -336,7 +338,7 @@ export const FULL: Record<string, Item> = {
     stage: "review", state: "open", note: "PR open, CI green.", updatedAt: "2026-12-10T13:56:00Z", session: "sess-w33",
     prUrl: `${URL}/pull/143`,
     context: { about: "The session list forgets its sort order when aoe restarts.", origin: "Issue #120", originUrl: `${URL}/issues/120`, now: "The PR is open." },
-    watch: { pr: 143, state: "open", ci: "success", approved: 1, changes: 0, at: "2026-12-10T13:55:00Z" },
+    watch: { pr: 143, state: "open", ci: "success", approved: 1, changes: 0, at: "2026-12-10T13:55:00Z", todo: "PR #143: open", more: ["PR #143: open · CI passing · 1 approval"] },
     card: { n: 2, body: "The PR is approved and its checks pass. Merge it?", buttons: [{ label: "Merge", rec: true }, { label: "Wait" }] },
     feed: [], history: [],
   },
@@ -344,7 +346,7 @@ export const FULL: Record<string, Item> = {
     key: "w34", title: "Cache the plugin index per profile", num: 151, repo: R, url: `${URL}/pull/151`, author: "dana",
     stage: "review", state: "open", note: "Reviewed: one blocking bug.", updatedAt: "2026-12-10T13:57:00Z", session: "sess-w34",
     context: { about: "Dana's PR keeps the plugin index on disk between runs.", origin: "Opened by @dana", now: "The review is drafted." },
-    watch: { pr: 151, state: "open", ci: "success", approved: 0, changes: 0, at: "2026-12-10T13:56:00Z" },
+    watch: { pr: 151, state: "open", ci: "success", approved: 0, changes: 0, at: "2026-12-10T13:56:00Z", todo: "PR #151: open", more: ["PR #151: open · CI passing"] },
     card: {
       n: 2, body: "**Request changes.** Two profiles share one cache file, so one shows the other's plugins. The rest is sound, and its tests pass.",
       buttons: [{ label: "Request changes", rec: true }, { label: "Comment" }, { label: "Hold" }],

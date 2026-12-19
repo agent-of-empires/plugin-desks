@@ -164,8 +164,10 @@ export interface PrWatch {
   moves?: PrMove[];
   /** it conflicts with its base branch, whatever its CI says */
   conflict?: boolean;
-  /** the plain phrase for what else stands between an open PR and its merge */
-  next?: string;
+  /** the line: what needs doing now and by whom, else the PR's state (desk_core/prline.py) */
+  todo: string;
+  /** a line for each of the item's PRs with all the desk knows, when that is more than `todo` */
+  more?: string[];
   at?: string;
   /** the last read failed: why */
   error?: string;

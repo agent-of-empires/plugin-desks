@@ -44,7 +44,6 @@ import {
   replyName,
   replyWhere,
   watchAttention,
-  watchLine,
   resolveSel,
   selOf,
   stageLabel,
@@ -568,7 +567,7 @@ describe("a review round's replies on one card", () => {
 describe("the PR's line from the desk's watch", () => {
   it("stands out only while a changes request or failing CI is still ours to answer", () => {
     const asked = { by: "robin", state: "CHANGES_REQUESTED" };
-    const open = (w: object) => watchAttention({ pr: 12, state: "open", changes: 1, ...w });
+    const open = (w: object) => watchAttention({ pr: 12, state: "open", todo: "", changes: 1, ...w });
     expect(watchAttention(undefined)).toBe(false);
     expect(open({})).toBe(true);
     expect(open({ moves: [{ ...asked, headMoved: false, youPosted: false }] })).toBe(true);
@@ -577,31 +576,6 @@ describe("the PR's line from the desk's watch", () => {
     expect(open({ moves: [{ ...asked, you: true, headMoved: false, youPosted: false }] })).toBe(false);
     expect(open({ ci: "success", conflict: true, moves: [] })).toBe(true);
     expect(open({ ci: "failure", moves: [{ ...asked, headMoved: true }] })).toBe(true);
-  });
-  it("says the state, CI while open, and the reviews", () => {
-    expect(watchLine(undefined)).toBe("");
-    expect(watchLine({ pr: 12, state: "open", ci: "failure", approved: 1, changes: 2 })).toBe(
-      "PR #12: open · CI failing · 1 approval · 2 change requests",
-    );
-    expect(watchLine({ pr: 12, state: "open", ci: "none" })).toBe("PR #12: open");
-    expect(watchLine({ pr: 12, state: "open", ci: "approval" })).toBe("PR #12: open · CI awaiting approval");
-    expect(watchLine({ pr: 12, state: "open", ci: "success", conflict: true, next: "conflicts with its base branch" })).toBe(
-      "PR #12: open · CI passing · conflicts with its base branch",
-    );
-    expect(watchLine({ pr: 12, state: "merged", ci: "success", approved: 2 })).toBe("PR #12: merged · 2 approvals");
-    expect(
-      watchLine({
-        pr: 12,
-        state: "open",
-        ci: "failure",
-        approved: 1,
-        changes: 1,
-        next: "changes requested by robin, nothing pushed since",
-      }),
-    ).toBe("PR #12: open · CI failing · 1 approval · changes requested by robin, nothing pushed since");
-    expect(watchLine({ pr: 12, state: "open", changes: 1, next: "pushed since robin's review" })).toBe(
-      "PR #12: open · pushed since robin's review",
-    );
   });
 });
 

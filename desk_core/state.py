@@ -8,7 +8,8 @@ import zlib
 
 from .card import summary as answer_line
 from .due import public as due_public
-from .watch import line as watch_line, quote
+from .prline import shown as pr_line
+from .watch import quote
 
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
@@ -167,7 +168,7 @@ def full(it, sessions=None, desk=None):
         a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
         out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
                                  if a.get("replies") else {})}
-    pr = watch_line(it)
+    pr = pr_line(it)
     if pr:
         out["watch"] = pr
     out["feed"] = list(it.get("feed") or [])[-30:]
