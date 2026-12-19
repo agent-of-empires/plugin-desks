@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { goesTo, webUrl } from "../links";
+import { dueText, when } from "../model";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -332,6 +333,20 @@ export function Msg({
     </p>
   );
 }
+
+/** When something promised is due, or how late it is. */
+export const DueChip = ({ at, late }: { at: string; late?: boolean }) => (
+  <span
+    data-due={late ? "late" : "open"}
+    title={when(at)}
+    className={clsx(
+      "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-[11px] leading-none",
+      late ? "border-status-error-text/50 text-status-error-text" : "border-surface-600 text-text-secondary",
+    )}
+  >
+    {dueText(at, late)}
+  </span>
+);
 
 /** A panel that opens under the control that owns it (the desk's status and warnings), as
  *  aoe's dropdowns do: Escape or a click outside closes it and focus goes back to the control.

@@ -26,7 +26,7 @@ import re
 
 from . import places, slots, state
 from .card import OTHER, REPLY_BODY_MAX, REPLY_MAX, REVIEW_TEXT_MAX, part, picked
-from .state import asks_note
+from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
@@ -128,7 +128,7 @@ def listed(host, by_time=False):
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
-    out += folded(host.workers.values(), groups)
+    out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
     orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
     if orch:
         out.append({"title": "Orchestrators", "rows": orch})
@@ -141,15 +141,27 @@ def grouped(w, waits):
     out = {g: [] for g in state.GROUPS}
     live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": asks_note(it)} if it.get("asks") else {})}
+        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if (aside := asks_note(it) or waits_row(it)) else {})}
         g = state.group_of(it, w.desk)
         if g == "need":
             r = waits.get((w.desk.id, it["key"])) or {}
             line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
-        elif g == "wait" and it["key"] in live:
-            line["live"] = True
+        else:
+            line.update({"note": due_note(it)} if due_note(it) else {})
+            if g == "wait" and it["key"] in live:
+                line["live"] = True
         out[g].append(line)
     return out
+
+
+def due_note(it):
+    """An item's promise at the end of its row: how late it is, or its time."""
+    d = it.get("due") or {}
+    return f"{age(d['at'])} late" if d.get("late") else f"by {when(d['at'])}" if d else ""
+
+
+def waits_row(it):
+    return f"{waits_note(it)}, {age(it['waits']['since'])}" if it.get("waits") else ""
 
 
 def folded(workers, groups):
@@ -166,12 +178,19 @@ def folded(workers, groups):
     return out
 
 
+def loose(workers):
+    """The maintainer's open PRs that no item names (look.py)."""
+    prs = {(x["repo"], x["num"]): x["untrusted"]["title"] for w in workers for x in w.loose_prs()}
+    rows = [{"text": f"{repo.split('/')[-1]}#{num} {title}", "open": {"url": f"https://github.com/{repo}/pull/{num}"}} for (repo, num), title in prs.items()]
+    return [{"title": "Open PRs on no item", "note": str(len(rows)), "rows": rows}] if rows else []
+
+
 def one_desk(host, w):
     """The desk alone: what waits on it, its groups and its orchestrator."""
     waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
     rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
-    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
+    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
 
 
 def orchestrator(host, w):
@@ -195,6 +214,11 @@ def card(w, it, href):
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
         top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
+    if f.get("due"):
+        late = f"; {age(f['due']['at'])} late" if f["due"].get("late") else ""
+        top.append({"text": f"{f['due']['what']} by {when(f['due']['at'])}{late}", "style": "warn" if late else "dim"})
+    if f.get("waits"):
+        top.append({"text": f"{waits_row(it)} so far", "style": "warn" if f["waits"].get("old") else "dim"})
     if f.get("watch"):
         top.append(watch_row(f["watch"]))
     top += [{"text": u, "open": {"url": u}} for u in (f.get("url"), f.get("prUrl")) if web(u)]

@@ -1,9 +1,11 @@
 """Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many."""
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from desk_core import commands, phone
+from desk_core import commands, due, phone
 from desk_core.rpc import HostError
+from desk_core.times import iso
 from tests import test_desks
 from tests.base import CONTEXT, ask
 
@@ -171,6 +173,46 @@ class Notifications(unittest.TestCase):
         self.reply = {"seq": 2, "push": "rate_limited"}
         self.put()
         self.assertIsNone(says())
+
+    def promise(self, title, did="build"):
+        """An item whose promise is an hour late."""
+        w, now = self.host.workers[did], datetime.now(timezone.utc)
+        at = {"what": "Starts", "at": iso(now + timedelta(hours=1))}
+        out = commands.run(w, f"{did}.item.put", {"title": title, "due": at})
+        due.tick(w, now + timedelta(hours=2))
+        return out["key"]
+
+    def test_a_late_promise_is_told_once_also_after_a_restart(self):
+        key = self.promise("Benchmark the build")
+        self.after(30)
+        (one,) = self.told()
+        self.assertEqual((one["title"], one["link"]["value"]), ("Late: Benchmark the build", f"build.{key}"))
+        self.assertTrue(one["body"].startswith("Promised: Starts by "))
+        self.assertTrue(type(self.host.workers["build"].store)(self.host.workers["build"].store.path).items[key]["due"]["phoned"], "saved")
+        self.restart()
+        self.after(3600)
+        self.assertEqual(self.told(), [])
+
+    def test_several_late_ones_share_one_and_one_aoe_refuses_goes_later(self):
+        self.promise("One"), self.promise("Two")
+        self.reply = {"push": "rate_limited"}
+        self.after(30)
+        self.assertEqual(self.titles(), ["2 promises are late"])
+        self.reply = {"push": "queued"}
+        self.after(700)
+        self.assertEqual([(x["title"], x["body"]) for x in self.told()], [("2 promises are late", "One; Two")])
+
+    def test_a_switch_that_is_off_never_tells_a_late_one_and_a_paused_desk_waits(self):
+        self.promise("Off", "notes")
+        self.after(30)
+        self.switch("notes")
+        self.host.workers["build"].store.data["paused"] = "2026-12-14T00:00:00Z"
+        self.promise("Paused")
+        self.after(30)
+        self.assertEqual(self.told(), [])
+        self.host.workers["build"].store.data["paused"] = None
+        self.after(30)
+        self.assertEqual(self.titles(), ["Late: Paused"])
 
     def test_a_refusal_leaves_the_card_alone(self):
         self.reply = HostError({"code": -32000, "message": "no"})

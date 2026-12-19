@@ -182,13 +182,17 @@ export interface Item {
   stage?: string;
   state?: ItemState;
   /** the group of the list it is in */
-  group?: "need" | "wait" | "waiting" | "queued" | "park" | "done";
+  group?: "need" | "late" | "wait" | "waiting" | "queued" | "park" | "done";
   /** in the page's Parked group; an open card still shows in Needs you, an answer not read yet in
    *  In progress */
   parked?: boolean;
   note?: string;
   /** the line its session wrote last on why it stopped (a NEED-, PLAN-, DONE- or QUESTION line), until it works again */
   asks?: { text: string; session: string; at?: string };
+  /** what the orchestrator said happens by a time; `late`: it did not, and nobody said why */
+  due?: { what: string; at: string; late?: boolean };
+  /** what it waits for; `old`: longer than it should */
+  waits?: { for: string; since: string; old?: boolean };
   result?: string;
   updatedAt?: string;
   session?: string;
@@ -356,6 +360,8 @@ export interface PayloadCtx {
   notify?: boolean;
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
+  /** the maintainer's open PRs that no item names, the first of `n` */
+  loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
   /** a change to the instructions a desk command sent, not in use until the maintainer approves it */
@@ -425,6 +431,8 @@ export interface ProgressRow {
   note?: string;
   /** a session of it works */
   live?: boolean;
+  /** when its promise was due, once that is late */
+  late?: string;
 }
 
 /** A desk's box: its items in progress, as many as fit (`way` of its row has them all), and what it finished today. */

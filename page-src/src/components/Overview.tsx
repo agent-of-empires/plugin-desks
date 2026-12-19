@@ -14,7 +14,7 @@ import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
 import { DeskIcon, Pager } from "./Tabs";
-import { Button, Msg, Note } from "./ui";
+import { Button, DueChip, Msg, Note } from "./ui";
 
 /** The phone's frame round what waits: an edge in the colour of what needs the maintainer. */
 const NEEDS =
@@ -446,6 +446,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
   const whole = !folds || asking === "list" || (unfolded ?? (sent || !!refused));
   const rows = arr(p?.rows).slice(0, narrow ? PHONE_ROWS : undefined);
   const more = (r.way || 0) - rows.length;
+  const late = rows.filter((x) => x.late).length;
   const done = p?.done;
   const doneMore = done ? done.n - done.titles.length : 0;
   const open = (
@@ -461,7 +462,12 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
       <StateDot r={r} />
       <StateWord r={r} />
       {!narrow && <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>}
-      {narrow && !whole && !!r.way && <span className="ml-auto flex-none text-xs text-text-muted">{r.way} under way</span>}
+      {narrow && !whole && !!r.way && (
+        <span className="ml-auto flex-none text-xs text-text-muted">
+          {late > 0 && <b className="font-medium text-status-error-text">{late} late · </b>}
+          {r.way} under way
+        </span>
+      )}
       {narrow && !folds && <ChevronRight size={14} aria-hidden className="ml-auto flex-none text-text-muted" />}
     </button>
   );
@@ -503,6 +509,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
                   {x.live && <span className="sr-only">Its session works: </span>}
                 </span>
                 <span title={x.title} className="min-w-0 flex-1 truncate font-medium text-text-primary">{x.title}</span>
+                {x.late && <DueChip at={x.late} late />}
                 {x.stage && <span className="max-w-[35%] flex-none truncate text-xs text-text-secondary">{x.stage}</span>}
               </span>
               {x.note && <span title={x.note} className="mt-0.5 block truncate text-xs text-text-secondary">{x.note}</span>}

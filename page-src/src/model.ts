@@ -51,8 +51,10 @@ const manageOf = (body: unknown): ManageBody | null => ((body as ManageBody | nu
 export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
-/** An item's note in a list: what its session said it stopped for, else the desk's note (asks_note in state.py). */
-export const noteOf = (it: Item) => (it.asks ? `Asks: ${it.asks.text}` : it.note || "");
+/** An item's note in a list: what its session said it stopped for, else what it waits for, else the desk's note
+ *  (asks_note and waits_note in state.py). */
+export const noteOf = (it: Item) =>
+  it.asks ? `Asks: ${it.asks.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
 
 export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
@@ -71,6 +73,12 @@ export function age(iso: string | null | undefined, now = Date.now()) {
   if (isNaN(t)) return "";
   const m = Math.max(0, Math.round((now - t) / 60000));
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+}
+
+/** "by 22:00", with the day when that is not today; "3h late" once it is. */
+export function dueText(at: string, late?: boolean) {
+  if (late) return `${age(at)} late`;
+  return `by ${new Date(at).toDateString() === new Date().toDateString() ? clock(at) : when(at)}`;
 }
 
 const n = (k: number, one: string, many = one + "s") => `${k} ${k === 1 ? one : many}`;
@@ -101,9 +109,10 @@ const STATE_WORD: Record<string, string> = {
 // ---- groups --------------------------------------------------------------------------------
 
 /** "wait" is In progress: the folds a desk saved are under these names. */
-export type GroupName = "need" | "wait" | "waiting" | "queued" | "park" | "done";
+export type GroupName = "need" | "late" | "wait" | "waiting" | "queued" | "park" | "done";
 export const GROUPS: { name: GroupName; label: string }[] = [
   { name: "need", label: "Needs you" },
+  { name: "late", label: "Late" },
   { name: "wait", label: "In progress" },
   { name: "waiting", label: "Waiting" },
   { name: "queued", label: "Queued" },
@@ -161,6 +170,7 @@ export function entries(p: Payload | null, folded?: Partial<Record<GroupName, bo
 
 export interface Groups {
   need: Item[];
+  late: Item[];
   wait: Item[];
   waiting: Item[];
   queued: Item[];
@@ -171,7 +181,7 @@ export interface Groups {
 export function groups(p: Payload | null): Groups {
   const e = entries(p);
   const of = (g: GroupName) => e.filter((x) => x.group === g).map((x) => x.item);
-  return { need: of("need"), wait: of("wait"), waiting: of("waiting"), queued: of("queued"), park: of("park"), done: of("done") };
+  return { need: of("need"), late: of("late"), wait: of("wait"), waiting: of("waiting"), queued: of("queued"), park: of("park"), done: of("done") };
 }
 
 export interface Sel {
@@ -1035,6 +1045,7 @@ export interface HomeData {
   need: Item[];
   /** answered: with the orchestrator */
   sent: Item[];
+  late: Item[];
   /** no open card, by stage */
   stages: { id: string; label: string; items: Item[] }[];
   /** these three are not in the in-progress count */
@@ -1053,11 +1064,12 @@ export function homeOf(p: Payload | null): HomeData {
   const stages = subgroups(p)
     .map((sg) => ({ ...sg, items: rest.filter((it) => (it.stage || "") === sg.id) }))
     .filter((sg) => sg.items.length);
-  const parts = [sent.length ? `${sent.length} sent to the orchestrator` : "", rest.length ? `${rest.length} in progress` : ""].filter(Boolean);
+  const parts = [g.late.length ? `${g.late.length} late` : "", sent.length ? `${sent.length} sent to the orchestrator` : "", rest.length ? `${rest.length} in progress` : ""].filter(Boolean);
   const line = parts.length ? parts.join(", ").replace(/^./, (x) => x.toUpperCase()) + "." : "Nothing in progress.";
   return {
     need: g.need,
     sent,
+    late: g.late,
     stages,
     waiting: g.waiting,
     queued: g.queued,

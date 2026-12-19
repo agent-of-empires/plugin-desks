@@ -7,6 +7,7 @@ import re
 import zlib
 
 from .card import summary as answer_line
+from .due import public as due_public
 from .watch import line as watch_line, quote
 
 LIMIT = 64 * 1024
@@ -56,7 +57,7 @@ def links(it):
 
 
 # the groups of the list in their order, as the page and the terminal name them; "wait" is In progress
-GROUPS = {"need": "Needs you", "wait": "In progress", "waiting": "Waiting", "queued": "Queued", "park": "Parked", "done": "Done"}
+GROUPS = {"need": "Needs you", "late": "Late", "wait": "In progress", "waiting": "Waiting", "queued": "Queued", "park": "Parked", "done": "Done"}
 
 
 def group_of(it, desk=None):
@@ -68,6 +69,8 @@ def group_of(it, desk=None):
         return "done"
     if st == "answered":  # an answer not read yet stays in view, and its Undo with it
         return "wait"
+    if (it.get("due") or {}).get("late"):
+        return "late"
     if it.get("parked") or str(it.get("stage") or "").lower() == "parked":  # an orchestrator may park it by its stage
         return "park"
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
@@ -76,6 +79,10 @@ def group_of(it, desk=None):
 def asks_note(it):
     """What the item's session said it stopped for, as a row's note shows it (noteOf in model.ts)."""
     return f"Asks: {it['asks']['text']}" if it.get("asks") else ""
+
+
+def waits_note(it):
+    return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
 def summary(it, short=SHORT, desk=None):
@@ -89,6 +96,7 @@ def summary(it, short=SHORT, desk=None):
     for k, n in short.items():
         if k in out:
             out[k] = clip(out[k], n)
+    out.update(due_public(it))
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
     return out

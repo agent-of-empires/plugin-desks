@@ -40,11 +40,16 @@ def wrong(w, it, over, now):
     def old(at):
         return bool(at) and now - ts(at).timestamp() >= GRACE
     out = []
-    for k in ("note", "now"):
-        for ref, (state, at) in named(it.get(k), it.get("repo"), over) if it.get(k + "At") else ():
-            if at > it[k + "At"] and old(at):
+    waits = it.get("waits") or {}
+    for k, text, written in (("note", it.get("note"), it.get("noteAt")), ("now", it.get("now"), it.get("nowAt")),
+                             ("waits", waits.get("for"), waits.get("since"))):
+        for ref, (state, at) in named(text, it.get("repo"), over) if written else ():
+            if at > written and old(at):
                 out.append(f'"{k}" names {ref}, which {"" if state == "merged" else "was "}{state} after it was written')
     prs = follows(it)
+    words = {watch_of(it, r, n).get("ci") for r, n in prs if watch_of(it, r, n).get("state") == "open"}
+    if waits.get("on") == "checks" and old(waits["since"]) and words and words <= {"success", "failure", "cancelled", "none"}:
+        out.append(f'it waits for {waits["for"]}, and no check runs')
     if prs and all((r.lower(), n) in over and old(over[r.lower(), n][1]) for r, n in prs) and not it.get("card"):
         out.append("every PR of it has merged or closed, and it is still open")
     live = [s for s in w.item_sessions(it) if s.get("state") == "running" and s.get("lastStatus")]

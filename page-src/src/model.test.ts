@@ -15,6 +15,7 @@ import {
   DEFAULT_FOLDS,
   deskStatus,
   draftKey,
+  dueText,
   entries,
   fitTabs,
   fullOf,
@@ -28,6 +29,7 @@ import {
   LIST_MAX,
   LIST_MIN,
   listMax,
+  noteOf,
   linkOf,
   mediaName,
   MANAGE,
@@ -72,6 +74,18 @@ describe("groups", () => {
     expect(g.park.map((x) => x.key)).toEqual(["w30"]);
     expect(g.done.map((x) => x.key)).toEqual(["w11"]);
     expect(entries(parkedPayload(), DEFAULT_FOLDS).map((e) => e.key)).not.toContain("w30");
+  });
+
+  it("lists a late promise under Needs you, and a row says what its item waits for", () => {
+    const p = groupedPayload();
+    const now = Date.now();
+    const at = (h: number) => new Date(now + h * 3600_000).toISOString();
+    const [a, b] = p.items!.filter((it) => it.group === "wait");
+    Object.assign(a, { group: "late", due: { what: "Starts", at: at(-3), late: true } });
+    Object.assign(b, { waits: { for: "dana's review", since: at(-5) } });
+    expect(entries(p).map((e) => e.group).slice(0, 4)).toEqual(["need", "need", "late", "wait"]);
+    expect([dueText(a.due!.at, true), noteOf(b)]).toEqual(["3h late", "Waits for dana's review · 5h"]);
+    expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
   });
 
   it("lists a stage the desk marks in its own group, folded", () => {

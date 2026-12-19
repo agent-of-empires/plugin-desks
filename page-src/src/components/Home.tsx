@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { ChevronLeft, CircleCheck, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
-import { arr, deskStatus, homeOf, noteOf, refOf, titleOf } from "../model";
+import { arr, deskStatus, dueText, homeOf, noteOf, refOf, titleOf } from "../model";
 import type { Item } from "../types";
 import type { Desk } from "../useDesk";
 import { SetUp } from "./SetUp";
@@ -46,7 +46,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
   const open = (key: string) => d.dispatch({ type: "select", key, view: true });
   const calm = !h.need.length;
   const aside = ([["Waiting", h.waiting], ["Queued", h.queued], ["Parked", h.parked]] as const).filter(([, items]) => items.length);
-  const nothing = !h.sent.length && !h.stages.length && !aside.length && !h.done.length;
+  const nothing = !h.sent.length && !h.late.length && !h.stages.length && !aside.length && !h.done.length;
   return (
     <main
       aria-label="Desk home"
@@ -98,6 +98,13 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
               <Group title="Sent to the orchestrator" count={h.sent.length}>
                 {h.sent.map((it) => (
                   <Row key={it.key} d={d} it={it} meta={noteOf(it) || "Sent"} />
+                ))}
+              </Group>
+            )}
+            {h.late.length > 0 && (
+              <Group title="Late" count={h.late.length}>
+                {h.late.map((it) => (
+                  <Row key={it.key} d={d} it={it} meta={<span className="text-status-error-text">{dueText(it.due!.at, true)}</span>} />
                 ))}
               </Group>
             )}

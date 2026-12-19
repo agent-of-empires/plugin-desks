@@ -99,6 +99,9 @@ JSON
 - After a push an approval_outdated event asks for a decision: {P}.approval.put {{"key", "pr"?, "head": the new one, "keep": what changed}}, when the desk instructions let an approval stand over such a change on the maintainer's own PR, else ask on a card. {{"key", "pr"?, "drop": true}} withdraws one.""", None),
     (29, """\
 - "contradictions" in {P}.state (and an event with the new ones at a refresh): where an item's note, "now" or stage does not fit what the desk knows, such as a PR it waits for that has merged. Put the item right, or end it.""", None),
+    (30, """\
+- Promises go on the item now: when you tell the maintainer that something happens by a time, send {P}.item.put "due": {{"what": "Starts", "at": "2026-01-31T22:00:00Z"}} in the same turn. A due event wakes you then: do it, or say what became of it, and send "due": {{}} or the new time. After 10 minutes without that the item is Late on the page and the maintainer's phone gets one notification, also when you are out of usage. The desk starts nothing for you. Put the promises that stand in your memory on their items now.
+- An item that waits names for what: {P}.item.put "waits": {{"for": "dana's review", "on": "people" or "checks"}}, "on" people when left out; "waits": {{}} when it is over. A wait_old event comes after 24 hours on people and 2 hours on checks: ask again, or tell the maintainer.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
