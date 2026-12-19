@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from desk_core import picture, watch
+from desk_core import look, picture, watch
 from desk_core.gh import Gh, GhError
 from desk_core.orchestrator import empty_state
 from desk_core.state import build
@@ -28,6 +28,7 @@ class WatchGh:
         self.fail = set()
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
+        self.mine = []  # the maintainer's open PRs, as a search gives them
 
     def get(self, path):
         return {"login": "alice"} if path == "user" else None
@@ -52,6 +53,8 @@ class WatchGh:
         self.queries += 1
         if "graphql" in self.fail:
             raise GhError("HTTP 504", 504)
+        if "{search(" in query:
+            return {"search": {"nodes": [{"number": n, "title": f"PR {n}", "repository": {"nameWithOwner": r}} for r, n in self.mine]}}
         out = {}
         for alias, owner, name, n in re.findall(r'(p\d+):repository\(owner:"(.*?)",name:"(.*?)"\)\{pullRequest\(number:(\d+)', query):
             head = self.routes.get(f"repos/{owner}/{name}/pulls/{n}", pr())["head"]["sha"]
@@ -454,6 +457,147 @@ class Watch(Watched):
         self.assertEqual(watch.phrase([{"by": "robin", "state": "CHANGES_REQUESTED", "youPosted": True}]),
                          "changes requested by robin; you posted since")
         self.assertEqual(watch.phrase([{"by": "robin", "state": "APPROVED"}]), "")
+
+
+def thread(i, *said, resolved=False):
+    """A review thread: (login, when) of each comment."""
+    return {"isResolved": resolved, "path": "a.py", "line": 3, "comments": {"nodes": [
+        {"databaseId": i + k, "createdAt": at, "author": {"login": by, "__typename": "Bot" if by == "robot" else "User"}}
+        for k, (by, at) in enumerate(said)]}}
+
+
+class Findings(Watched):
+    """What reviewers said on the maintainer's own PR, open until it is answered."""
+
+    def setUp(self):
+        super().setUp()
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+
+    def said(self, reviews=(), threads=(), asked=(), posts=()):
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = list(reviews)
+        self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(50 + i, "alice", "Done.", created_at=at) for i, at in enumerate(posts)]
+        self.gh.merge = {12: {"reviewThreads": {"totalCount": len(threads), "nodes": list(threads)},
+                              "reviewRequests": {"nodes": [None, *({"requestedReviewer": {"login": a}} for a in asked)]}}}
+        return [x for ev in self.poll() for x in ev["new"]]
+
+    def open(self):
+        return [f["id"] for f in self.run_("state", key="w1")["item"].get("findings", [])]
+
+    def test_a_thread_is_open_until_the_maintainer_answers_or_it_is_resolved(self):
+        a, b, c = ("carol", "2026-12-14T09:00:00Z"), ("alice", "2026-12-14T10:00:00Z"), ("carol", "2026-12-14T11:00:00Z")
+        bot = ("robot", "2026-12-14T11:00:00Z")
+        for said, resolved, waits in (((a,), False, True), ((a, b), False, False), ((a, b, c), False, True), ((a, b, bot), False, False),
+                                      ((bot,), False, True), ((a,), True, False), ((b,), False, False)):
+            self.said(threads=[thread(60, *said, resolved=resolved)])
+            self.assertEqual(self.open(), ["c60"] if waits else [], (said, resolved))
+        self.said(threads=[thread(60, a)])
+        self.assertIn("1 thread to answer (carol)", watch.line(self.item())["next"])
+        self.assertTrue(self.run_("item.put", key="w1", settled=["c60"])["ok"])
+        self.said(threads=[thread(60, a)])
+        self.assertEqual(self.open(), [])
+        self.said(threads=[thread(60, a, c)])
+        self.assertEqual(self.open(), ["c60"], "a later comment opens it again")
+
+    def test_a_reviews_text_is_open_until_settled_or_approved_whatever_is_posted(self):
+        old = review(2, "dan", "COMMENTED", "Looks odd.", commit="h1", at="2026-12-13T09:00:00Z")
+        self.said([old], posts=["2026-12-13T10:00:00Z"])
+        self.assertEqual(self.open(), [], "answered before the desk followed it")
+        bot = review(3, "robot[bot]", "COMMENTED", "<!-- v1 --><b>Two points</b> outside the diff.", commit="h1", at="2026-12-14T09:00:00Z")
+        carol = review(4, "carol", "CHANGES_REQUESTED", "1. Name it. 2. Test it.", commit="h1", at="2026-12-14T09:30:00Z")
+        self.said([old, bot, carol], posts=["2026-12-13T10:00:00Z", "2026-12-14T10:00:00Z"])
+        self.assertEqual(self.open(), ["r3", "r4"])
+        self.assertIn("2 reviews to answer (robot and carol)", watch.line(self.item())["next"])
+        self.assertEqual(self.run_("state", key="w1")["item"]["findings"][0]["untrusted"], {"text": "Two points outside the diff."})
+        self.assertIn("no open finding r9; open: r3, r4", self.run_("item.put", key="w1", note="x", settled=["r3", "r9"])["error"])
+        self.assertTrue(self.run_("item.put", key="w1", settled=["r3"])["ok"])
+        self.said([old, bot, carol, review(5, "carol", "APPROVED", commit="h1", at="2026-12-14T11:00:00Z")])
+        self.assertEqual(self.open(), [])
+
+    def test_a_reviewer_with_every_point_answered_and_not_asked_again_is_named_once(self):
+        carol = review(4, "carol", "CHANGES_REQUESTED", "Name it.", commit="h1", at="2026-12-14T09:30:00Z")
+        post = ["2026-12-14T10:00:00Z"]
+        self.said()
+        self.said([carol], posts=post)
+        self.assertNotIn("not asked to", watch.line(self.item())["next"], "her point is still open")
+        self.run_("item.put", key="w1", settled=["r4"])
+        self.assertEqual(self.said([carol], posts=post), [{"what": "not_asked_again", "by": "carol"}])
+        self.assertEqual(self.said([carol], posts=post), [])
+        self.assertIn("answered, not asked to look again: carol", watch.line(self.item())["next"])
+        self.said([carol], posts=post, asked=["carol"])
+        self.assertNotIn("not asked to", watch.line(self.item())["next"])
+
+    def test_someone_elses_pr_keeps_no_findings(self):
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "bob"}}
+        self.said([review(4, "carol", "CHANGES_REQUESTED", "Name it.", at="2026-12-14T09:30:00Z")], [thread(60, ("carol", "2026-12-14T09:00:00Z"))])
+        self.assertEqual(self.open(), [])
+
+
+class OtherPrs(Watched):
+    def setUp(self):
+        super().setUp()
+        self.gh.routes[f"{P}/pulls/13"] = {**pr(head="k1"), "user": {"login": "alice"}}
+        self.run_("item.put", key="w1", otherPrs=[12, "#13"])
+
+    def test_every_pr_of_an_item_is_read_and_tells_its_own_news(self):
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(watch.line(self.item())["next"], "also PR #13: open")
+        self.gh.routes[f"{P}/commits/k1/check-runs?per_page=100"] = checks(("test", "completed", "failure"))
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
+        self.assertEqual([(e["pr"], e["new"][0]["what"]) for e in self.poll()], [(12, "merged"), (13, "ci")])
+        self.gh.routes[f"{P}/pulls/13"] = pr("closed", head="k1")
+        self.assertEqual([(e["pr"], e["new"][0]["what"]) for e in self.poll()], [(13, "closed")], "the others are read after its own merged")
+        self.assertEqual(self.item()["watch"]["pr"], f"{REPO}#12")  # where a version with one PR an item finds it
+        self.run_("item.put", key="w1", otherPrs=[])
+        self.assertEqual(watch.line(self.item())["state"], "merged")
+        self.assertNotIn("next", watch.line(self.item()))
+
+    def test_a_card_about_another_pr_follows_that_prs_head(self):
+        self.gh.routes[f"{P}/pulls/13"] = pr(head="c" * 40)
+        self.run_("card.put", key="w1", body="Merge #13?", buttons=["Merge"], head="c" * 40)
+        self.poll()
+        self.assertFalse(self.item()["card"].get("outdated"))
+        self.gh.routes[f"{P}/pulls/13"] = pr(head="d" * 40)
+        self.poll()
+        self.assertTrue(self.item()["card"]["outdated"])
+
+    def test_prs_take_numbers_references_and_links(self):
+        self.run_("item.put", key="w1", otherPrs=["#14", "acme/other#2", f"https://github.com/{REPO}/pull/15"])
+        self.assertEqual(watch.follows(self.item()), [(REPO, 12), (REPO, 14), ("acme/other", 2), (REPO, 15)])
+        self.assertIn("is not a number", self.run_("item.put", key="w1", otherPrs=["main"])["error"])
+
+    def test_a_pr_that_cannot_be_read_is_shown_and_told_once(self):
+        self.poll()
+        path = f"{P}/pulls/13"
+        self.gh.fail = {path}
+        self.assertEqual(self.poll(), [], "a read may fail once")
+        self.assertIn("last read failed: HTTP 502", watch.line(self.item())["next"])
+        self.assertEqual([e["new"] for e in self.poll()], [[{"what": "unread", "text": "HTTP 502"}]])
+        self.assertEqual(self.poll(), [])
+        self.gh.fail = set()
+        self.poll()
+        self.assertNotIn("failed", watch.line(self.item())["next"])
+        with mock.patch.object(self.gh, "get_cached", side_effect=GhError("gh: Not Found (HTTP 404)", 404)):
+            self.run_("item.put", key="w1", pr=99, otherPrs=[])
+            self.assertEqual([e["new"][0]["what"] for e in self.poll()], ["unread"], "nothing is there: told at once")
+        self.assertEqual(watch.line(self.item())["state"], "not read yet")
+
+
+class LoosePrs(Watched):
+    def test_an_open_pr_no_live_item_names_is_told_once_and_listed(self):
+        def told():
+            look.read_loose(self.w)
+            return [x["num"] for e in self.w.orch.take()["events"] if e["type"] == "loose_prs" for x in e["items"]]
+        self.gh.mine = [(REPO, 12), (REPO, 13), ("someone/else", 4)]
+        self.poll()
+        self.assertEqual(told() + told(), [], "a desk that follows none of the maintainer's PRs does not look")
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
+        self.poll()
+        self.assertEqual([told(), told(), told()], [[], [13], []])
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13])
+        self.run_("item.put", key="w1", otherPrs=[13])
+        self.assertNotIn("loosePrs", self.run_("state"))
+        self.run_("item.end", key="w1", **{"as": "done", "why": "merged"})
+        self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [12, 13], "its item ended before it did")
 
 
 class Quotes(Watched):

@@ -140,16 +140,18 @@ the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.
 
-**The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PR of every live item
-with a `repo` and a `pr` that is due: every 5 minutes, every 10 while the quota is under twice its
+**The GitHub watch.** (`desk_core.watch`) On each tick the worker reads the PRs of every live item
+(its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
 nothing changed costs no quota. Its checks and its merge state come from one GraphQL query for all
-the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour.
+the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
+the maintainer's own PRs in it, whose review threads it reads too.
 
 A desk with 25 open PRs sends 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
-count against the REST quota, and 60 GraphQL queries (60 points).
+count against the REST quota, and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
+The search for open PRs below adds 4 points.
 
 The CI word judges the latest run of each check (an older cancelled or failed run was superseded)
 and, when the base branch's rules require checks, only those; the others that failed are named in
@@ -170,13 +172,30 @@ An open card keeps the head it is about (`card.head`: card.put's, else the first
 change request wake the orchestrator at once; the rest go in the next batch, except what says little
 on its own: a push that left no open card behind rides along with the next message, and comments by
 bots only (`bot: true`) wait at most for the next look for new work. A merged or closed
-PR is read no more; a failed read is logged on the item (`watch.error`) and tried at the next
-turn. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
+PR is read no more; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
+turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
 headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
 a bot's comment is not one. `next`, on an open PR, is the plain phrase for
 the card's header (a conflict, the merge queue or auto-merge, then each changes request: who, whether the head has moved since that commit, whether the maintainer has
-posted since). A glance carries `next` and `parked`, not the moves list.
+posted since), then the open findings, a read that failed and the item's other PRs. A glance carries `next` and `parked`, not the moves list.
+
+The item's own PR is read into `item.watch`, the others into `item.watches` by `owner/repo#12`. A card follows the
+item's own PR unless its `head` is one of another (`card.headOf`).
+
+**Open findings.** On a PR the maintainer opened the watch keeps what reviewers said until it is answered:
+- a review thread (`c<comment id>`) that is not resolved and where someone else wrote last, a bot's thanks under the maintainer's reply aside;
+- the text of a review (`r<review id>`), until `item.put` `settled` names it, its reviewer approves, or it is dismissed. Reviewers
+  write their points in too many shapes to count them, and a reply may meet only some, so no post closes a text by itself. An
+  approval's own text is told as news and not kept.
+
+The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`.
+A reviewer with nothing left open, who did not approve and was not asked again after the maintainer's last post or push, is told
+once as `not_asked_again` and stays in the PR's line. A request to a whole team does not count: not every gh login may see one.
+
+**Open PRs on no item.** (`look.read_loose`) At each refresh a desk that has followed one of the maintainer's PRs searches for their open ones
+(one GraphQL point) in the repositories it knows. One that no live item of any desk names, at two looks in a row, is told once as `loose_prs`;
+`<prefix>.state` lists them all as `loosePrs`.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p

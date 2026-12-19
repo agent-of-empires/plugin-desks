@@ -30,10 +30,10 @@ from .state import asks_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
+from .watch import CI_WORD
 from .worker import ASK_MAX, DESIGN_ACTIONS
 
 FOLDED = ("waiting", "queued", "park", "done")
-CI = {"success": "CI passing", "failure": "CI failing", "approval": "CI awaiting approval", "cancelled": "CI cancelled", "pending": "CI running"}
 # the page's actions that the terminal has too; the first ones only on a desk that is on
 AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "cap.set", "notify.set", "instructions.approve",
            "instructions.discard", "instructions.restore"}
@@ -224,7 +224,7 @@ def card(w, it, href):
 
 def watch_row(x):
     """The PR in a line, as the page words it (watchLine in model.ts)."""
-    parts = [f"PR #{x['pr']}: {x['state']}", x["state"] == "open" and CI.get(x.get("ci")),
+    parts = [f"PR #{x['pr']}: {x['state']}", x["state"] == "open" and CI_WORD.get(x.get("ci")),
              x.get("approved") and f"{x['approved']} approval{'s' * (x['approved'] != 1)}",
              x.get("next") or (x.get("changes") and f"{x['changes']} change request{'s' * (x['changes'] != 1)}")]
     return {"text": " · ".join(p for p in parts if p), "style": "warn" if stands_out(x) else "dim"}

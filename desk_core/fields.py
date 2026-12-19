@@ -19,13 +19,13 @@ def of(text="", number="", flag="", list_=""):
 
 
 KEY = of("key")
-ITEM = {**of("title repo branch base link stage note about now", number="issue pr"), "origin": "origin"}
+ITEM = {**of("title repo branch base link stage note about now", number="issue pr", list_="otherPrs"), "origin": "origin"}
 COMMANDS = {
     "brief": {},
     "events": of(number="ack"),
     "state": of("key", list_="states"),
     "view.set": of("memory", list_="order"),
-    "item.put": {**KEY, **ITEM, **of(flag="parked")},
+    "item.put": {**KEY, **ITEM, **of(flag="parked", list_="settled")},
     "item.update": of("key text", number="card"),
     "item.end": of("key as why"),
     "card.put": {**KEY, **of("body session rec head", list_="questions buttons media", flag="replies review"), **ITEM},

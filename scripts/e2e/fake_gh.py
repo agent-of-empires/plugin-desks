@@ -138,6 +138,13 @@ def pictures(data, q):
     return out
 
 
+def my_prs(data):
+    """The desk's search for the maintainer's open PRs."""
+    return {"search": {"nodes": [{"number": int(n), "title": pr["title"], "repository": {"nameWithOwner": repo}}
+                                 for repo, r in data["repos"].items() for n, pr in (r.get("pulls") or {}).items()
+                                 if pr["state"] == "open" and pr["user"]["login"] == data["me"]]}}
+
+
 def open_pr(data, repo, body):
     r = data["repos"][repo]
     branch = (body or {}).get("head") or ""
@@ -276,7 +283,8 @@ def main():
         body = json.loads(raw) if raw.strip() else None
     if p == "graphql":
         with github() as data:
-            out = pictures(data, next(a for a in args if a.startswith("query=")))
+            q = next(a for a in args if a.startswith("query="))
+            out = my_prs(data) if "{search(" in q else pictures(data, q)
         print("HTTP/2.0 200 OK\r\nX-Ratelimit-Resource: graphql\r\n\r\n" + json.dumps({"data": out}))
         return
     if method == "GET":

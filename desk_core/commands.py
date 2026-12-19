@@ -16,13 +16,14 @@ from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .store import write_text
-from .watch import line as watch_line
+from . import watch
 
 PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
 STAGE_MAX = 40
+PRS_MAX = 20  # other PRs on one item
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
 BRIEF_MAX = 8000  # characters of a plan's "brief"
@@ -86,7 +87,7 @@ def events(w, p):
 
 def item_line(w, it, full=False):
     c = it.get("card") or {}
-    nxt = (watch_line(it) or {}).get("next")
+    nxt = (watch.line(it) or {}).get("next")
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
          **({"link": it["url"]} if it.get("url") and not it.get("num") else {}),
          "stage": it.get("stage"), "state": it.get("state"),
@@ -101,6 +102,11 @@ def item_line(w, it, full=False):
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
         x = {**it, **x}
+        found = [{**{k: v for k, v in f.items() if k != "text"}, "pr": f"{repo}#{n}", "untrusted": {"text": f["text"]}}
+                         for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
+        if found:
+            x["findings"] = found
+        x.pop("watches", None)  # long; "next" and the findings say what they hold
     return x
 
 
@@ -127,7 +133,7 @@ def state(w, p):
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
-        "items": items, **({"hidden": hidden} if hidden else {}),
+        "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
@@ -173,6 +179,20 @@ def num_of(v, what="num"):
     return n
 
 
+def prs_of(v, repo):
+    """The item's other PRs as [{repo, pr}]: each a number in the item's repository, "owner/repo#12" or a PR's link."""
+    out = []
+    for x in v:
+        m = re.fullmatch(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/pull/)(\d{1,9})/?", str(x).strip())
+        where = m[1] if m else repo
+        if not where:
+            raise CommandError(f'otherPrs: {x!r} needs a repository: "owner/repo#12", or send the item\'s "repo"')
+        out.append({"repo": where, "pr": num_of(m[2] if m else x, "otherPrs:")})
+    if len(out) > PRS_MAX:
+        raise CommandError(f"otherPrs: at most {PRS_MAX} on an item")
+    return [x for i, x in enumerate(out) if x not in out[:i]]
+
+
 def stage_of(p):
     """The item's stage label, any short line the orchestrator picks; None when not sent."""
     v = p.get("stage")
@@ -199,6 +219,10 @@ def item_fields(p, it):
     for k in ("issue", "pr"):
         if p.get(k) not in (None, ""):
             out[k] = num_of(p[k], k)
+    if p.get("otherPrs") is not None:
+        out["otherPrs"] = prs_of(p["otherPrs"], out.get("repo") or it.get("repo"))
+        if out["otherPrs"] and not (out.get("pr") or it.get("pr")):
+            raise CommandError('otherPrs: the item\'s other PRs; send its own as "pr" too')
     for k in ("branch", "base"):
         if p.get(k) not in (None, ""):
             b = str(p[k]).strip()
@@ -287,13 +311,20 @@ def live_item(w, p):
 
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
-    parked true puts it in the page's Parked group; false takes it out. The stage stays."""
+    parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     flag = parked_of(p)
     if p.get("key"):
         it = live_item(w, p)
-        it.update({**item_fields(p, it), **context_of(p), "updatedAt": w.stamp()})
+        said = {**item_fields(p, it), **context_of(p)}
+        if p.get("settled"):
+            try:
+                watch.settle(it, p["settled"])
+            except ValueError as e:
+                raise CommandError(f"settled: {e}; nothing changed") from None
+        it.update({**said, "updatedAt": w.stamp()})
         apply_parked(it, flag)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
                 **({"parked": True} if it.get("parked") else {})}

@@ -89,6 +89,10 @@ JSON
     (26, """\
 - {P}.view.set "memory" holds up to 24 KB now. A longer one is refused and the one before it stays; until now it was cut at 4 KB with only a warning, so what is saved may end early. Save yours again now.
 - The line a session stopped with may also start with READY or SLOT-.""", None),
+    (27, """\
+- An item can name its other PRs: {P}.item.put "otherPrs": [12, "owner/repo#13"], all of them each time. The desk watches each like its "pr". "unread" in a github event says the desk cannot read a PR: put the right "repo" and "pr" on the item.
+- Open findings, on the maintainer's own PRs: {P}.state {{"key"}} "findings" holds each review thread where a reviewer wrote last, and each review's text. A text closes only when its reviewer approves, it is dismissed, or you send {P}.item.put {{"key", "settled": [its ids]}} once every point in it is answered. "not_asked_again" names reviewers with nothing left open whom nobody asked to look again. Check all of this before a merge.
+- "loosePrs" in {P}.state (and a loose_prs event, once for each) are the maintainer's open PRs that no live item names: put each on its item, or make one.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

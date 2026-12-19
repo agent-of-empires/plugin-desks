@@ -2,12 +2,14 @@
 minutes) the worker asks GitHub, with one conditional request a repository, which issues and PRs changed;
 only then, or after QUIET_MAX without one, does the orchestrator get its refresh message. The code
 says what changed (a `changed` event); what of it is work is the desk instructions' call."""
+import json
 import time
 
 from .commands import ENDED
 from .gh import GhError, short_reason
 from .rpc import log
-from .watch import low
+from .picture import nodes
+from .watch import follows, low, watch_of
 
 QUIET_MAX = 2 * 3600  # seconds without a refresh message at most, for what this look does not see
 ROWS = 50  # the issues and PRs read of one repository, the last updated first
@@ -20,7 +22,7 @@ def due(w):
     st, live = w.store.data["look"], [it for it in w.store.items.values() if it.get("state") not in ENDED]
     repos = {r.lower(): r for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in live)] if r}
     # the watch tells what is new on these
-    watched = {(it["repo"].lower(), it["pr"]) for it in live if it.get("repo") and it.get("pr")}
+    watched = {(repo.lower(), n) for it in live for repo, n in follows(it)}
     seen = st["repos"] = {k: v for k, v in (st.get("repos") or {}).items() if k in repos}
     read, found = False, False
     for key, repo in repos.items() if not low(w) else ():
@@ -50,6 +52,46 @@ def due(w):
         return False
     st["told"] = time.time()
     return True
+
+
+def read_loose(w):
+    """The maintainer's open PRs, in the repositories this desk knows, that no live item of any desk names. Only a
+    desk that has followed one of their PRs looks: another (a review desk) has none to keep. One seen at two looks
+    in a row is told once, as `loose_prs`; what is left stays in the state command."""
+    items = list(w.store.items.values())
+    if low(w) or not w.maintainer or not any(watch_of(it, *x).get("mine") for it in items for x in follows(it)):
+        return
+    repos = {r.lower() for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in items)] if r}
+    q = json.dumps(f"is:pr is:open archived:false sort:updated author:{w.maintainer}")
+    try:
+        rows = w.gh.graphql(f"query{{search(type:ISSUE,first:100,query:{q}){{nodes{{... on PullRequest"
+                            "{number title repository{nameWithOwner}}}}}").get("search") or {}
+    except GhError as e:
+        log(f"look for open PRs: {short_reason(e)}")
+        return
+    was, seen = w.store.data["look"].get("loose") or {}, {}
+    for r in nodes(rows):
+        repo = (r.get("repository") or {}).get("nameWithOwner") or ""
+        if repo.lower() in repos:
+            k = f"{repo}#{r['number']}"
+            seen[k] = {"repo": repo, "num": r["number"], "title": " ".join(str(r.get("title") or "").split())[:100],
+                       "told": (was.get(k) or {}).get("told", False)}
+    w.store.data["look"]["loose"] = seen
+    new = [x for k, x in seen.items() if k in was and not x["told"] and x in not_named(w, seen)]
+    for x in new:
+        x["told"] = True
+    if new:
+        w.event({"type": "loose_prs", "items": [loose_line(x) for x in new]})
+
+
+def not_named(w, seen):
+    named = {(repo.lower(), n) for d in {w, *w.host.workers.values()} for it in d.store.items.values()
+             if it.get("state") not in ENDED for repo, n in follows(it)}
+    return [x for x in seen.values() if (x["repo"].lower(), x["num"]) not in named]
+
+
+def loose_line(x):
+    return {"repo": x["repo"], "num": x["num"], "untrusted": {"title": x["title"]}}
 
 
 def line(r):

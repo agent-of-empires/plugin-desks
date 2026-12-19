@@ -1245,6 +1245,7 @@ class Worker:
             self.check_stall(self.store.data["orch"]["session"], orch=True)
         self.prune()
         if not self.setting_up():
+            look.read_loose(self)
             self.orch.release()
             if look.due(self) or not quiet:
                 self.orch.refresh()
@@ -1253,6 +1254,10 @@ class Worker:
         st["lastPass"] = iso(now())
         self.save()
         self.push()
+
+    def loose_prs(self):
+        """The maintainer's open PRs that no live item names (look.py)."""
+        return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""

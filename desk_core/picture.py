@@ -18,28 +18,32 @@ MERGE = """headRefOid mergeable mergeStateStatus reviewDecision isInMergeQueue a
   rules(first:50){nodes{parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}
  timelineItems(last:3,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename
   ... on RemovedFromMergeQueueEvent{createdAt reason actor{login}}}}"""
+# what reviewers said and who is asked to look: a point more for each PR, for its 100 threads' comments
+THREADS = """ reviewRequests(first:50){nodes{requestedReviewer{... on User{login}}}}
+ reviewThreads(last:100){totalCount nodes{isResolved path line comments(last:50){nodes{databaseId createdAt author{__typename login}}}}}"""
 SUITES = "checkSuites(first:100){nodes{status conclusion createdAt workflowRun{event workflow{name}}}}"
 
 
-def query(prs):
-    """The query for [(repo, number, cursor)]: all of it, or only the next checks of one with a cursor."""
+def query(prs, ours=()):
+    """The query for [(repo, number, cursor)]: all of it, or only the next checks of one with a cursor. `ours`:
+    the (repo, number) whose review threads are read too."""
     out = []
     for i, (repo, n, after) in enumerate(prs):
         owner, name = repo.split("/")
         checks = CHECKS % (f",after:{json.dumps(after)}" if after else "", n, n)
         out.append(f"p{i}:repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{n}){{"
-                   + ("" if after else MERGE) + f" commits(last:1){{nodes{{commit{{{'' if after else SUITES} {checks}}}}}}}}}}}")
+                   + ("" if after else MERGE + (THREADS if (repo, n) in ours else "")) + f" commits(last:1){{nodes{{commit{{{'' if after else SUITES} {checks}}}}}}}}}}}")
     return "query{" + "\n".join(out) + "}"
 
 
-def read(gh, prs):
+def read(gh, prs, ours=()):
     """The pictures of [(repo, number)]: ({(repo, number): picture}, why the read failed or None)."""
     raw, want, why = {}, [(repo, n, None) for repo, n in prs], None
     for _ in range(CHECK_PAGES):
         if not want:
             break
         try:
-            data = gh.graphql(query(want))
+            data = gh.graphql(query(want, ours))
         except GhError as e:
             why = short_reason(e)
             for repo, n, _after in want:  # half its checks would be a wrong word
@@ -84,7 +88,19 @@ def picture(pr, suites, checks):
             # None while GitHub works it out
             "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(pr.get("mergeable")),
             "merge": str(pr.get("mergeStateStatus") or "").lower(), "review": str(pr.get("reviewDecision") or "").lower(),
-            "queued": bool(pr.get("isInMergeQueue")), "left": left, "auto": bool(pr.get("autoMergeRequest"))}
+            "queued": bool(pr.get("isInMergeQueue")), "left": left, "auto": bool(pr.get("autoMergeRequest")),
+            # a team's request is not shown to every gh login, so only people count
+            "requested": [r["requestedReviewer"]["login"] for r in nodes(pr.get("reviewRequests")) if (r.get("requestedReviewer") or {}).get("login")],
+            "threads": [t for t in map(thread, nodes(pr["reviewThreads"])) if t] if pr.get("reviewThreads") else None,
+            "threadsMore": ((pr.get("reviewThreads") or {}).get("totalCount") or 0) > 100}
+
+
+def thread(t):
+    """A review thread: who began it, who wrote in it, and who wrote last."""
+    said = [{"by": (c.get("author") or {}).get("login") or "ghost", "bot": (c.get("author") or {}).get("__typename") == "Bot", "at": c.get("createdAt") or "",
+             "id": c.get("databaseId")} for c in nodes(t.get("comments"))]
+    return said and {**said[0], "at": said[-1]["at"], "last": said[-1]["by"], "lastBot": said[-1]["bot"], "writers": [c["by"] for c in said],
+                     "resolved": bool(t.get("isResolved")), "path": t.get("path") or "", "line": t.get("line")}
 
 
 def ci(checks, suites, required):
