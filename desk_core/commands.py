@@ -10,13 +10,12 @@ import secrets
 import shlex
 
 from . import card as cards
-from . import changes, fields, media, rules, sandbox_disk
+from . import approvals, changes, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .store import write_text
-from . import watch
 
 PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
@@ -98,7 +97,7 @@ def item_line(w, it, full=False):
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
-         "result": clip(it.get("result"), 300 if full else 160)}
+         "approvals": approvals.lines(it), "result": clip(it.get("result"), 300 if full else 160)}
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
         x = {**it, **x}
@@ -485,6 +484,20 @@ def drop_card(w, p):
     return {"ok": True, "key": item["key"]}
 
 
+def put_approval(w, p):
+    """Record what the maintainer approved to merge (approvals.py); its line goes on the item's feed."""
+    it = live_item(w, p)
+    refs = prs_of([p["pr"]], it.get("repo")) if p.get("pr") not in (None, "") else [{"repo": r, "pr": n} for r, n in watch.follows(it)]
+    if len(refs) != 1:
+        raise CommandError("pr: which of the item's PRs" if refs else f"{it['key']} has no PR")
+    repo, n = refs[0]["repo"], refs[0]["pr"]
+    said, row = approvals.put(w, it, p, repo, n)
+    at = w.iso_now()
+    add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": said})
+    it.update({"lastFeed": at, "updatedAt": w.stamp()})
+    return {"ok": True, "key": it["key"], **({"approval": approvals.line(row, repo, n, watch.watch_of(it, repo, n))} if row else {})}
+
+
 # ---- sessions --------------------------------------------------------------------------------
 
 def session_plan(w, p):
@@ -718,7 +731,7 @@ def instructions_put(w, p):
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
-    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
+    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000), "approval.put": (put_approval, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "instructions.put": (instructions_put, 10000),
 }

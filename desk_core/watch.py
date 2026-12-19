@@ -190,6 +190,9 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                  "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
                 wake=wake_for(new), urgent=urgent)
         it["updatedAt"] = w.stamp()
+    from .approvals import check
+    # a picture of another head says nothing of this one
+    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))))
 
 
 def fenced(x):
@@ -616,15 +619,16 @@ def public_move(m):
     return out
 
 
-def next_of(st):
-    """The plain phrase for what a PR waits on, and for a read that failed."""
-    parts = [merge_phrase(st), phrase(st.get("moves")), open_phrase(st)] if st.get("state") == "open" else []
+def next_of(st, approval=None):
+    """The plain phrase for what a PR waits on, what the maintainer approved, and a read that failed."""
+    from .approvals import phrase as approved  # it reads this module
+    parts = [approved(approval, st) if approval else "", merge_phrase(st), phrase(st.get("moves")), open_phrase(st)] if st.get("state") == "open" else []
     return " · ".join(x for x in (*parts, f"last read failed: {st['error']}" if st.get("error") else "") if x)
 
 
-def other_line(own, repo, n, st):
+def other_line(own, repo, n, st, approval):
     """Another PR of the item in a few words, for the end of its own PR's line."""
-    words = [st.get("state") or "not read yet", CI_WORD.get(st.get("ci")) if st.get("state") == "open" else "", next_of(st)]
+    words = [st.get("state") or "not read yet", CI_WORD.get(st.get("ci")) if st.get("state") == "open" else "", next_of(st, approval)]
     return f"also PR {'' if repo == own else repo}#{n}: " + ", ".join(x.replace(" · ", ", ") for x in words if x)
 
 
@@ -636,7 +640,9 @@ def line(it):
     if not prs or not it.get("pr"):
         return None
     st = watch_of(it, *prs[0])
-    nxt = " · ".join([*([next_of(st)] if next_of(st) else []), *(other_line(it["repo"], *x, watch_of(it, *x)) for x in prs[1:])])
+    ok = it.get("approvals") or {}
+    own = next_of(st, ok.get(st.get("pr")))
+    nxt = " · ".join([*([own] if own else []), *(other_line(it["repo"], *x, watch_of(it, *x), ok.get("%s#%d" % x)) for x in prs[1:])])
     if not st.get("state"):
         return {"pr": it["pr"], "state": "not read yet", "approved": 0, "changes": 0, "at": iso_at(st.get("t")), "next": nxt} if nxt else None
     by = (st.get("reviewers") or {}).values()

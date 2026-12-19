@@ -582,6 +582,82 @@ class OtherPrs(Watched):
         self.assertEqual(watch.line(self.item())["state"], "not read yet")
 
 
+A, B = "a" * 40, "b" * 40
+
+
+class Approvals(Watched):
+    """An approval belongs to a PR, a head and a method; the desk says when it can merge, and merges nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.head(A, "success")
+        self.poll()
+        self.run_("card.put", key="w1", body="Merge #12?", buttons=["Merge"])
+        self.answer(button="Merge")
+        self.read()
+
+    def head(self, sha, ci=None, by="alice"):
+        self.gh.routes[f"{P}/pulls/12"] = {**pr(head=sha), "user": {"login": by}}
+        self.gh.routes[f"{P}/commits/{sha}/check-runs?per_page=100"] = checks(("test", "completed" if ci else "in_progress", ci))
+
+    def told(self):
+        self.clock += watch.WATCH_EVERY
+        with mock.patch("desk_core.watch.time.time", return_value=self.clock):
+            watch.tick(self.w)
+        return [e for e in self.w.orch.take()["events"] if e["type"] in ("ready_to_merge", "approval_outdated")]
+
+    def approve(self, **kw):
+        return self.run_("approval.put", key="w1", **{"head": A, "method": "squash", "card": 1, **kw})
+
+    def test_it_tells_once_that_an_approved_pr_can_merge_and_why_it_cannot(self):
+        self.gh.merge = {12: {"mergeStateStatus": "BLOCKED"}}
+        self.assertTrue(self.approve()["ok"])
+        self.assertEqual(self.told(), [])
+        self.assertIn("approved (squash) at aaaaaaa, waits for a review or a branch rule", watch.line(self.item())["next"])
+        self.gh.merge = {}
+        (ev,) = self.told()
+        self.assertEqual((ev["type"], ev["run"]), ("ready_to_merge", f"gh pr merge 12 -R {REPO} --squash --match-head-commit {A}"))
+        self.assertEqual(self.told(), [])
+        self.assertIn("ready to merge", watch.line(self.item())["next"])
+        self.gh.routes[f"{P}/pulls/12"] = {**pr("closed", merged=True, head=A), "user": {"login": "alice"}}
+        self.told()
+        self.assertFalse(self.item()["approvals"])
+
+    def test_an_admin_merge_passes_a_missing_review_but_no_check_conflict_or_finding(self):
+        self.approve(admin=True)
+        blocked = {"mergeStateStatus": "BLOCKED"}
+        carol = thread(60, ("carol", "2026-12-14T09:00:00Z"))
+        for ci, merge, ready in ((None, {}, False), ("failure", {}, False), ("success", {"mergeable": "CONFLICTING"}, False),
+                                 ("success", {"reviewThreads": {"totalCount": 1, "nodes": [carol]}}, False), ("success", {}, True)):
+            self.head(A, ci)
+            self.gh.merge = {12: {"reviewThreads": {"nodes": []}, **blocked, **merge}}
+            self.assertEqual([e["run"].endswith(f"--squash --admin --match-head-commit {A}") for e in self.told()], [True] * ready, (ci, merge))
+
+    def test_a_new_commit_needs_a_decision_and_a_kept_approval_says_so(self):
+        self.approve()
+        self.told()
+        self.head(B, "success")
+        (ev,) = self.told()
+        self.assertEqual((ev["type"], ev["head"], ev["newHead"], ev["own"]), ("approval_outdated", A, B, True))
+        self.assertEqual(self.told(), [])
+        self.assertIn("bbbbbbb is new and needs a decision", watch.line(self.item())["next"])
+        self.assertTrue(self.run_("approval.put", key="w1", head=B, keep="a typo in a comment")["ok"])
+        self.assertIn("kept over 1 later change: a typo in a comment", watch.line(self.item())["next"])
+        self.assertIn("Approval of #12 kept for bbbbbbb (was aaaaaaa): a typo in a comment", self.item()["feed"][-1]["text"])
+        self.assertEqual([e["head"] for e in self.told()], [B])
+
+    def test_what_is_no_approval_is_refused(self):
+        self.head(A, "success", by="bob")
+        self.told()
+        for kw, why in (({"card": 2}, "answered no card 2"), ({"card": None}, 'send "card"'), ({"head": "aaaaaaa"}, "all 40"),
+                        ({"method": "admin"}, "method: squash"), ({"pr": 13}, "is not on w1"), ({"drop": True}, "has no approval")):
+            self.assertIn(why, self.approve(**kw)["error"])
+        self.approve()
+        self.assertIn("only on the maintainer's own PR", self.run_("approval.put", key="w1", head=B, keep="x")["error"])
+        self.assertTrue(self.run_("approval.put", key="w1", drop=True)["ok"])
+        self.assertNotIn("approvals", self.run_("state")["items"][0])
+
+
 class LoosePrs(Watched):
     def test_an_open_pr_no_live_item_names_is_told_once_and_listed(self):
         def told():

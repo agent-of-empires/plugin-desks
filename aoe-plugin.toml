@@ -118,6 +118,10 @@ name = "desk.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "desk.approval.put"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "desk.session.plan"
 timeout_ms = 10000
 
@@ -171,6 +175,10 @@ name = "build.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "build.approval.put"
+timeout_ms = 10000
+
+[[provider_calls]]
 name = "build.session.plan"
 timeout_ms = 10000
 
@@ -220,6 +228,10 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "review.card.drop"
+timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.approval.put"
 timeout_ms = 10000
 
 [[provider_calls]]

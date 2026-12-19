@@ -93,6 +93,10 @@ JSON
 - An item can name its other PRs: {P}.item.put "otherPrs": [12, "owner/repo#13"], all of them each time. The desk watches each like its "pr". "unread" in a github event says the desk cannot read a PR: put the right "repo" and "pr" on the item.
 - Open findings, on the maintainer's own PRs: {P}.state {{"key"}} "findings" holds each review thread where a reviewer wrote last, and each review's text. A text closes only when its reviewer approves, it is dismissed, or you send {P}.item.put {{"key", "settled": [its ids]}} once every point in it is answered. "not_asked_again" names reviewers with nothing left open whom nobody asked to look again. Check all of this before a merge.
 - "loosePrs" in {P}.state (and a loose_prs event, once for each) are the maintainer's open PRs that no live item names: put each on its item, or make one.""", None),
+    (28, """\
+- Approvals to merge are records now, not memory text: {P}.approval.put {{"key", "pr"?, "head": all 40 characters, "method": "squash" (or merge, rebase, queue), "admin"?: true, "card": the number of the card they answered, or "said": where and what they said}}. Record the ones that stand in your memory, then take them out of it.
+- A ready_to_merge event wakes you once such a PR can merge: look at it once more, then merge it yourself with the event's "run" line. The desk merges nothing.
+- After a push an approval_outdated event asks for a decision: {P}.approval.put {{"key", "pr"?, "head": the new one, "keep": what changed}}, when the desk instructions let an approval stand over such a change on the maintainer's own PR, else ask on a card. {{"key", "pr"?, "drop": true}} withdraws one.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
