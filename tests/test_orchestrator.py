@@ -477,11 +477,13 @@ class Commands(Desk):
 
     def test_view_set_order_and_memory(self):
         self.w.store.items["w4"] = {"key": "w4", "stage": "build", "state": "active"}
-        out = commands.run(self.w, "build.view.set", {"order": ["w4", "w9", "w4"], "memory": "x" * (O.MEMORY_LIMIT + 10)})
-        self.assertTrue(out["ok"])
-        self.assertEqual(self.o["order"], ["w4"])
-        self.assertEqual(len(self.o["memory"]), O.MEMORY_LIMIT)
-        self.assertEqual(len(out["warnings"]), 2)
+        out = commands.run(self.w, "build.view.set", {"order": ["w4", "w9", "w4"], "memory": "é" * (O.MEMORY_LIMIT // 2)})
+        self.assertEqual((out["ok"], self.o["order"], len(out["warnings"])), (True, ["w4"], 1))
+        self.assertEqual(len(self.o["memory"].encode()), O.MEMORY_LIMIT)
+        kept = self.o["memory"]
+        out = commands.run(self.w, "build.view.set", {"order": [], "memory": kept + "x"})
+        self.assertIn("nothing changed", out["error"])
+        self.assertEqual((self.o["memory"], self.o["order"]), (kept, ["w4"]))
         self.assertFalse(commands.run(self.w, "build.view.set", {})["ok"])
         self.assertFalse(commands.run(self.w, "build.view.set", {"order": "x"})["ok"])
 

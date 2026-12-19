@@ -141,6 +141,13 @@ def view_set(w, p):
     if not {"order", "memory"} & set(p):
         raise CommandError("send order or memory")
     warnings = []
+    if "memory" in p:
+        if not isinstance(p["memory"], str):
+            raise CommandError("memory: a string")
+        n = len(p["memory"].encode())
+        if n > MEMORY_LIMIT:
+            raise CommandError(f"memory: {n:,} bytes, over the {MEMORY_LIMIT // 1024} KB limit; nothing changed, and "
+                               "the memory saved before it stays. Shorten it and send it again")
     if "order" in p:
         if not isinstance(p["order"], list) or not all(isinstance(k, str) for k in p["order"]):
             raise CommandError("order: a list of item keys")
@@ -150,12 +157,7 @@ def view_set(w, p):
         if missing:
             warnings.append(f"order: no item {', '.join(missing[:5])}")
     if "memory" in p:
-        if not isinstance(p["memory"], str):
-            raise CommandError("memory: a string")
-        mem = p["memory"].encode()
-        if len(mem) > MEMORY_LIMIT:
-            warnings.append(f"memory: cut to {MEMORY_LIMIT} bytes from {len(mem)}")
-        o["memory"] = mem[:MEMORY_LIMIT].decode(errors="ignore")
+        o["memory"] = p["memory"]
     return {"ok": True, **({"warnings": warnings} if warnings else {})}
 
 
