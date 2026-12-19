@@ -208,6 +208,8 @@ given elsewhere, and shows as that on the feed. The desk compares it with each w
 - another head is `approval_outdated {…, newHead, own}`, once for each head. `keep` carries the approval to it, on the maintainer's own PR only: `kept`
   holds from, to, why and when, and both the PR's line and the feed say so.
 
+An event that is told once is never dropped to make room; the next one about the same thing replaces it.
+
 The desk merges nothing. An approval goes when its PR merges, and waits while it is closed.
 
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
@@ -221,16 +223,20 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
 The desk starts nothing at a due time.
 
 **The compile line.** (`desk_core.line`) One for all desks, in `<data dir>/compile-line.json`: `{rows: [{desk, key | what, at, minutes?, small?, after?,
-base?, go?, started?, until?}]}`, the waiting ones in their order. `<prefix>.line.put` makes a row `waiting` or `running`, or takes it away (`over`):
+base?, go?, session?, started?, until?}]}`, the waiting ones in their order. `<prefix>.line.put` makes a row `waiting` or `running`, or takes it away (`over`):
 - one big build runs at a time; a `small` one may run beside it. A row starts only when no big one runs and none that could go is before it, and it
-  names how long it takes and who said it may run (`go`). A desk changes its own rows; of another's it can only say that its build is over;
+  names how long it takes and who said it may run (`go`). A desk changes its own rows; of another's it can only say that a running build is over (`ofDesk`). A running build leaves the line only with
+  `over`, also when its desk is removed;
 - a row whose turn comes is a `line_turn` event for its desk, and one nobody started for 30 minutes a `line_idle`, each once. Rows with an `after` still
   to come and those of a paused desk are passed over. 10 minutes past its end a running build is a `line_over_time`, and keeps its place: only an
-  orchestrator knows whether it still runs;
+  orchestrator knows whether it still runs. While its desk is off or paused the desks that wait hear of it, and its own once it resumes;
 - the item of a waiting row shows `waits: {for: "its turn to compile", line: true}`, unless it waits for something else;
 - at each tick the worker looks for an ask in the state files of its sessions, in any of them and also while the session works
-  (`requests.slot_ask`): a `SLOT` line, `READY` alone, a `READY` or `NEED` line on a build, or words such as "compile slot". A new one is a `line_ask`
-  event with the line as `untrusted`, and stays under the line until the item is on it. The same words count again once that build was over.
+  (`requests.slot_ask`): a `SLOT` line, `READY` alone, a `READY` or `NEED` line on a build, or words such as "compile slot". An ask stands until its file says the turn
+  is over or is rewritten without it. It is a `line_ask` event when it comes, with the line as `untrusted`, and again if its words changed and 30
+  minutes passed or a build of the desk ended;
+- a build on the line is one session's: the one `line.put` names (`session`), else the first of the item that asks. What that session asks meanwhile is
+  told once the build is over. Another session of the item is told with `onLine` and a `hint`: its build goes on the line as a `what` with its `session`.
 
 The desk starts and ends no build. 0.6.0 ignores the file.
 

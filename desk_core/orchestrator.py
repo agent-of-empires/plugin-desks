@@ -172,7 +172,7 @@ Each answers at once in JSON, with "ok" false and the reason when it refuses, an
 - {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "otherPrs"?: [its other PRs, all of them each time, as 12 or "owner/repo#12"], "branch"?, "link"?, "stage"?, "parked"?: true or false, "due"?, "waits"?, "note"?, "about", "origin", "now"}}
 - {P}.item.update {{"key", "card"?, "text"}}; {P}.item.end {{"key", "as": "done" or "dropped", "why"}}
 - {P}.card.put {{"key"?, "body": at most 2000 characters, "questions"? or "buttons"?, "rec"?, "session"?, "media"?, "head"?, "replies"? or "review"?: true, "stage"?, "note"?}}: questions [{{"header": at most 12 characters, "question", "options": [{{"label", "description"?}}], "rec"?, "multi"?}}]; buttons ["label", ...]; media [{{"file", "caption", "link"?}}]
-- {P}.line.put {{"key" or "what", "as": waiting, running or over, "minutes"?, "go"?, "base"?, "small"?, "place"?, "after"?, "desk"?: another desk, only to say its build is over}}
+- {P}.line.put {{"key" or "what", "as": waiting, running or over, "minutes"?, "go"?, "base"?, "small"?, "place"?, "after"?, "session"?: whose build it is, "ofDesk"?: another desk, only to say its build is over}}
 - {P}.approval.put {{"key", "pr"?: when the item has several, "head": all 40 characters, "method": "squash" (or merge, rebase, queue), "admin"?: true, and "card": the number of the card they answered, or "said": where and what they said}}; after a push {{"key", "pr"?, "head": the new one, "keep": what changed}}; {{"key", "pr"?, "drop": true}} withdraws it
 - {P}.card.drop {{"key", "card"?: the open card's number}}; {P}.view.set {{"order"?: [keys, most urgent first], "memory"?}}
 - {P}.session.plan {{"key", "role"?, "repo"? or "project"?, "branch"?, "base"?, "title"?, "brief"?: what this session needs beyond its role's brief, at most 8000 characters, "tool"?, "sandbox"?}}
@@ -285,8 +285,14 @@ def headline(evs):
 
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
 # the store by that version)
-KEPT = (*URGENT, "message", "question", "ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle",
-        "line_over_time")
+ONCE = ("ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle", "line_over_time")
+KEPT = (*URGENT, "message", "question", *ONCE)
+
+
+def about(e):
+    """What an event of ONCE is about: the next one on it takes its place, so that they are never more than there are
+    items, PRs, builds and sessions."""
+    return [e.get(k) for k in ("type", "desk", "key", "session", "pr")] + [None if e.get("key") else e.get("what")]
 
 
 def kept(e):
@@ -356,6 +362,8 @@ class Orchestrator:
         evs = self.st["events"]
         if ev.get("type") == "session_status":  # a session's latest status is the one that counts
             evs = [e for e in evs if e.get("type") != "session_status" or e.get("session") != ev.get("session")]
+        if ev.get("type") in ONCE:
+            evs = [e for e in evs if about(e) != about(ev)]
         self.st["events"] = capped([*evs, ev])
         if wake is True:
             self.wake()

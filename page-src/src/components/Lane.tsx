@@ -70,7 +70,7 @@ export function Lane({ d, line, className }: { d: Desk; line: CompileLine; class
           )),
         )}
         {asks.map((r) =>
-          row(r, `ask:${r.desk}:${r.key || r.what}`, (
+          row(r, `ask:${r.desk}:${r.session || r.key || r.what}`, (
             <>
               <span className="flex items-center gap-2 text-[13px]">
                 <span title={r.what} className="min-w-0 flex-1 truncate text-text-primary">{r.what}</span>

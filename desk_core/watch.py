@@ -132,6 +132,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         st.setdefault("endedAt", iso_at(st.get("t")))
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
+    approval = (it.get("approvals") or {}).get(pr_id)  # one put during the read is not compared with it
     new, unread = [], False
 
     def get(name, path):
@@ -145,9 +146,11 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         if pr is not None:
             state = "merged" if pr.get("merged_at") else str(pr.get("state") or "open")
             head = (pr.get("head") or {}).get("sha") or ""
-            if state == "open" and not first and st.get("head") and head != st["head"]:
+            moved = not first and st.get("head") and head != st["head"]
+            if moved and state == "open":
                 new.append({"what": "pushed", "head": head})
-                # nothing is known of the new head yet: whatever its checks say is news
+            if moved or (state == "open" and st.get("state") == "closed"):
+                # nothing is known of the head yet: whatever its checks say is news
                 st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": "", "ciStill": ""})
             if not first and state != st.get("state"):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
@@ -211,7 +214,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         it["updatedAt"] = w.stamp()
     from .approvals import check
     # a picture of another head says nothing of this one
-    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))))
+    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))), approval)
 
 
 def fenced(x):

@@ -85,28 +85,39 @@ def newest(folder, s):
 
 
 def slot_ask(folder, s, now=None):
-    """Keep in s["slot"] the turn to compile the session asks for, {request, file, at}; True when that is a new ask.
-    The last line on a turn counts in each file that changed. One asked before counts again only in a file rewritten
-    after that build was over, so that a log that grows does not ask twice."""
+    """Keep in s["slot"] the turn to compile the session asks for, {request, file, at}: the last line on a turn in the
+    file that changed last. It stands until its file says that the turn is over or is rewritten without it. The same
+    words count again when they are added once more, or in a file rewritten since its turn was dealt with ("had"), not
+    in one that only grew."""
     if folder is None:
-        return False
+        return
     now, first = now or time.time(), "slot" not in s
     slot = s.setdefault("slot", {"seen": {}, "ask": None})
     new = None
     for rel, st in files(folder):
-        line, count, at = slot["seen"].get(rel) or (None, 0, 0)
+        line, count, at, *end = slot["seen"].get(rel) or (None, 0, 0)
         if st.st_mtime == at:
             continue
         lines = tail(folder, rel, st.st_size)
         got = next((x for x in lines if ABOUT_TURN.search(x)), None)
         n = lines.count(got) if got else 0
-        slot["seen"][rel] = [got, n, st.st_mtime]
-        again = got == line and n <= count and not at < slot.get("over", 0) < st.st_mtime
-        if got and TURN_HAD.match(got) and (slot["ask"] or {}).get("file") == rel:
+        slot["seen"][rel] = [got, n, st.st_mtime, st.st_size, end_of(folder, rel, st.st_size)]
+        grew = bool(end) and st.st_size > end[0] and end_of(folder, rel, end[0]) == end[1]
+        again = got == line and n <= count and (grew or rel not in slot.get("had", ()))
+        if not grew and rel in slot.get("had", ()):
+            slot["had"].remove(rel)
+        if (TURN_HAD.match(got) if got else not grew) and (slot["ask"] or {}).get("file") == rel:
             slot["ask"] = None
         if not got or TURN_HAD.match(got) or again or (first and now - st.st_mtime > ASK_FRESH):
             continue
         new = new or {"request": got, "file": rel, "at": iso(datetime.fromtimestamp(st.st_mtime, timezone.utc))}  # files come newest first
     if new:
-        slot["ask"] = new
-    return bool(new)
+        slot["ask"] = {**new, **{k: v for k, v in (slot["ask"] or {}).items() if k in ("at", "told", "words")}}
+
+
+def end_of(folder, rel, size):
+    """A mark of the bytes before `size`: the same one when the file only grew since."""
+    try:
+        return hashlib.sha1(folders.part(folder, rel, max(0, size - TAIL), min(size, TAIL))[1]).hexdigest()[:16]
+    except OSError:
+        return ""

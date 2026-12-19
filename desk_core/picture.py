@@ -55,7 +55,7 @@ def read(gh, prs, ours=()):
         more = []
         for i, (repo, n, what, _) in enumerate(want):
             pr = (data.get(f"p{i}") or {}).get("pullRequest")
-            if not pr:
+            if not pr or (what and (repo, n) not in raw):  # another page of it failed
                 raw.pop((repo, n), None)
                 continue
             threads = pr.get("reviewThreads") or {}

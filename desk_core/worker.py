@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, due, facts, folder as folders, line, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
@@ -1165,13 +1165,22 @@ class Worker:
             self.push()
 
     def read_asks(self):
-        """A session that asks for a turn to compile, in whichever state file and words: the orchestrator puts it on the line."""
-        new = False
+        """A session that asks for a turn to compile, in whichever state file and words: the orchestrator puts it on the
+        line. Told when it comes, and again when its words changed and line.TOLD_AGAIN passed. What the session of a build on
+        the line asks is told when that is over."""
         for sid, s in self.store.data["sessions"].items():
-            if s.get("state") == "running" and requests.slot_ask(self.session_dir(sid), s):
-                new = True
-                ask = s["slot"]["ask"]
-                self.event({"type": "line_ask", "key": s.get("key"), "session": sid, "untrusted": {k: ask[k] for k in ("request", "file")}}, wake=None, urgent=True)
+            if s.get("state") == "running":
+                requests.slot_ask(self.session_dir(sid), s)
+        new = False
+        for s in line.asking(self):
+            ask, row = s["slot"]["ask"], self.host.line.row(self.desk.id, s.get("key"))
+            told = "told" in ask and (ask["words"] == ask["request"] or time.time() - ask["told"] < line.TOLD_AGAIN)
+            if told or self.host.line.holds(self.desk.id, s):
+                continue
+            ask.update({"told": time.time(), "words": ask["request"]})
+            new = True
+            on = {"onLine": "running" if row.get("started") else "waiting", "hint": line.OTHER} if row else {}
+            self.event({"type": "line_ask", "key": s.get("key"), "session": s["session"], **on, "untrusted": {k: ask[k] for k in ("request", "file")}}, wake=None, urgent=True)
         if new:
             self.orch.wake()
 

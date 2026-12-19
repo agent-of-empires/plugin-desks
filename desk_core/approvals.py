@@ -92,7 +92,7 @@ def waits(row, st):
         out.append("checks, if any begin")
     if st.get("ci") not in ("success", "none"):  # a new head has no word yet
         out.append(CI_WAIT.get(st.get("ci"), "checks"))
-    if st.get("conflict"):
+    if st.get("conflict") or st["merge"] == "dirty":
         out.append("a conflict with its base branch")
     elif st["merge"] in HELD and not (row.get("admin") and st["merge"] != "draft"):
         out.append(HELD[st["merge"]])
@@ -143,9 +143,9 @@ def lines(it):
             if (row := (it.get("approvals") or {}).get(f"{repo}#{n}"))]
 
 
-def check(w, it, repo, n, st, whole):
+def check(w, it, repo, n, st, whole, before):
     """After a read of the PR: tell once that it can merge, or that a head nobody approved is on it. `whole`: the
-    read got all of it."""
+    read got all of it. `before`: the approval when the read began."""
     pr_id = f"{repo}#{n}"
     row = (it.get("approvals") or {}).get(pr_id)
     if not row or not whole:
@@ -153,7 +153,8 @@ def check(w, it, repo, n, st, whole):
     if st.get("state") == "merged":
         del it["approvals"][pr_id]
         return
-    row.pop("unread", None)
+    if row is before:
+        row.pop("unread", None)
     if st.get("state") == "closed":  # it may be opened again
         row["told"] = False
         return

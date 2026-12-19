@@ -488,7 +488,7 @@ export interface CompileLine {
   now: LineRow[];
   next: LineRow[];
   wait: number;
-  asks: { desk: string; from: string; what: string; key?: string; at: string; text: string }[];
+  asks: { desk: string; from: string; session?: string; what: string; key?: string; at: string; text: string }[];
   /** rows of all three kinds that are left out */
   more?: number;
 }
