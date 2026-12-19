@@ -1,11 +1,12 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { draftKey, repliesLine } from "./model";
 import { ASK_MS, createDeskStore } from "./store";
+import { PHONE, STACK } from "./usePhone";
 import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
 
 type Call = { method: string; params?: Record<string, unknown> };
@@ -949,7 +950,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
   const bodies = { build: deskPayload(), review: reviewPayload() };
   const acks: Record<string, string> = {};
   const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
-  const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string; refuseAsk?: string; state?: Record<string, DeskRow["state"]> } = {};
+  const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string; refuseAsk?: string; refusePause?: string; state?: Record<string, DeskRow["state"]>; paused?: string } = {};
   let on = o.on ?? ["build", "review"];
   let push: Parameters<Bridge["subscribe"]>[0] = () => {};
   const bridge: Bridge = {
@@ -959,6 +960,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
       calls.push({ method, params: p });
       if (method === "openSession" && more.refuse) throw new Error(more.refuse);
       if (method === "action" && p?.method === "ask" && more.refuseAsk) throw new Error(more.refuseAsk);
+      if (method === "action" && p?.method === "desk.pause" && more.refusePause) throw new Error(more.refusePause);
       if (method === "plugins.uiState") {
         const body = uiBody(bodies, on, o.desk ?? "build", acks);
         const f = body.entries[1].payload as Frame;
@@ -967,6 +969,7 @@ function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object
         for (const r of f.desks!.rows) {
           r.way = more.way?.[r.id];
           if (more.state?.[r.id]) r.state = more.state[r.id];
+          if (more.paused === r.id || r.state === "paused") r.paused = true;
         }
         for (const b of Object.values(f.bodies!)) if ("off" in b) Object.assign(b, o.off);
         for (const id of worker.gone) delete f.bodies![id];
@@ -1205,6 +1208,110 @@ describe("one page for every desk", () => {
     await t.user.keyboard("12");
     expect(opened()).toEqual([{ id: "orch-review" }, { id: "orch-review" }]);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  describe("All on a phone", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    });
+    afterEach(() => void vi.unstubAllGlobals());
+    const buttons = (name: string) => deskBox(name).queryAllByRole("button").map((b) => b.textContent);
+
+    it("Pause asks first, goes to that desk, and a refusal of the worker shows in its box", async () => {
+      const t = twoDesks({ link: "all" });
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" })); // many cards wait
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }));
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Cancel" }));
+      expect(actionsOf(t.calls, "desk.pause")).toEqual([]);
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }));
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause desk" }));
+      expect(actionsOf(t.calls, "desk.pause")).toEqual([{ desk: "review", paused: true }]);
+      expect(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }).getAttribute("aria-busy")).toBe("true");
+      t.bodies.review.ctx = { ...t.bodies.review.ctx, msgs: { pause: "Pause works on a signed-in dashboard." }, msgAt: { pause: 1 } };
+      expect(await deskBox("Review").findByText(/signed-in/)).toBeTruthy();
+      await vi.waitFor(() => expect(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }).getAttribute("aria-busy")).toBeNull());
+    });
+
+    const pause = () => deskBox("Review").getByRole("button", { name: "Pause the Review desk" });
+    const pauseReview = async (t: ReturnType<typeof twoDesks>) => {
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      await t.user.click(pause());
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause desk" }));
+    };
+
+    it("a pause stays under way when the worker drops an older refusal", async () => {
+      const t = twoDesks({ link: "all" });
+      const { ctx } = t.bodies.review;
+      t.bodies.review.ctx = { ...ctx, msgs: { pause: "Pause works on a signed-in dashboard." }, msgAt: { pause: 1 } };
+      await pauseReview(t);
+      t.bodies.review.ctx = ctx;
+      await vi.waitFor(() => expect(deskBox("Review").queryByText(/signed-in/)).toBeNull());
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(pause().getAttribute("aria-busy")).toBe("true");
+      t.more.state = { review: "paused" };
+      expect(await deskBox("Review").findByRole("button", { name: "Resume the Review desk" })).toBeTruthy();
+    });
+
+    it("a pause under way, and one that failed, show on the desk's own page and on All", async () => {
+      const t = twoDesks({ link: "all" });
+      t.more.refusePause = "no answer";
+      await pauseReview(t);
+      expect(await deskBox("Review").findByText(/Could not send that/)).toBeTruthy();
+      act(() => t.push("link", { link: "review" }));
+      await t.user.click(await screen.findByRole("button", { name: /^Desk status/ }));
+      expect(screen.getByText(/Could not send that/)).toBeTruthy();
+      t.more.refusePause = "";
+      await t.user.click(within(screen.getByRole("toolbar", { name: "Desk controls" })).getByRole("button", { name: "Pause" }));
+      act(() => t.push("link", { link: null }));
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(pause().getAttribute("aria-busy")).toBe("true");
+    });
+
+    it("a paused desk whose body did not fit the page can be resumed", async () => {
+      const t = twoDesks({ link: "all" });
+      t.worker.gone = ["review"];
+      t.more.state = { review: "waits" };
+      t.more.paused = "review";
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(await deskBox("Review").findByRole("button", { name: "Resume the Review desk" })).toBeTruthy();
+    });
+
+    it.each([
+      ["paused", ["Ask", "Open session", "Resume"]],
+      ["waits", ["Ask", "Open session", "Pause"]],
+      ["stopped", ["Ask", "Open session"]],
+      ["setup", ["Open session"]],
+    ] as const)("a desk that is %s offers what it can do", async (state, has) => {
+      const t = twoDesks({ link: "all" });
+      t.more.state = { review: state };
+      await act(() => t.store.poll());
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(buttons("Review").slice(2)).toEqual(has);
+      act(() => t.push("context", { readOnly: true }));
+      expect(buttons("Review").slice(2)).toEqual(["Open session"]);
+    });
+
+    it("a desk that is off offers nothing but its page", async () => {
+      const t = twoDesks({ link: "all", on: ["build"] });
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(buttons("Review")).toHaveLength(2);
+    });
+  });
+
+  it("Fold closes the box for a question too, and what was typed stays", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === STACK, addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      const t = twoDesks({ link: "all" });
+      await screen.findByRole("button", { name: "Show the Review desk" });
+      await t.user.keyboard("2");
+      await t.user.type(deskBox("Review").getByRole("textbox"), "Half a thought");
+      await t.user.click(screen.getByRole("button", { name: "Fold the Review desk" }));
+      expect(deskBox("Review").queryByRole("textbox")).toBeNull();
+      await t.user.keyboard("2");
+      expect((deskBox("Review").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Half a thought");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("a hidden page asks for nothing", async () => {

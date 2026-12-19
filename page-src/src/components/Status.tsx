@@ -4,7 +4,7 @@ import {
   ChevronDown, FileText, LoaderCircle, MessageSquare, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
-import { age, deskStatus, deskTitle, draftsText, HOME, manyDesks, MANAGE, when } from "../model";
+import { age, deskStatus, deskTitle, draftsText, HOME, manyDesks, MANAGE, pauseOf, when } from "../model";
 import type { Payload } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
@@ -115,7 +115,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
   const stopped = o?.status === "blocked";
   const offMsg = d.s.msgs.power || p.ctx?.msgs?.power;
   const off = d.ro || !d.s.connected;
-  const pauseMsg = d.s.msgs.pause || p.ctx?.msgs?.pause;
+  const { busy: pausing, refused: pauseMsg } = pauseOf(d.s, d.s.desk);
   const close = useCallback(() => {
     setOpen(false);
     setConfirm(false);
@@ -195,7 +195,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             </div>
           ) : (
             <div role="toolbar" aria-label="Desk controls" aria-orientation="vertical" className="border-t border-surface-700 pt-1">
-              <Item icon={paused ? Play : Pause} busy={!!d.s.busy.pause} disabled={off || !!d.s.busy.pause} onClick={() => d.setPaused(!paused)}
+              <Item icon={paused ? Play : Pause} busy={pausing} disabled={off || pausing} onClick={() => void d.setPaused(!paused)}
                 title={paused ? "Resume catches up with what happened meanwhile" : "No orchestrator turns and no new sessions; your answers wait"}>
                 {paused ? "Resume" : "Pause"}
               </Item>

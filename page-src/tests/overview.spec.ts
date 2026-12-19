@@ -112,8 +112,9 @@ for (const size of WIDE)
 for (const size of [...NARROW, ...WIDE])
   test(`${size.name}: each desk is asked in one click, with a way to its session, and stays on All`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, ...desks(5), desk: null });
-    const buttons = all(frame).locator("[data-orch]");
-    await expect(buttons).toHaveCount(5);
+    // nine wait: on a narrow frame the desks start folded
+    if (size.width < 720) for (const m of META.slice(0, 5)) await all(frame).getByRole("button", { name: `Show the ${m.title}` }).click();
+    else await expect(all(frame).locator("[data-orch]")).toHaveCount(5);
     for (const name of ["Build", "Review", "Docs and translations"]) {
       const b = all(frame).getByRole("button", { name: `Ask the ${name} orchestrator` });
       const box = (await b.boundingBox())!;
@@ -354,6 +355,54 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await expect(frame.getByRole("navigation", { name: "Cards" }).locator("[aria-current]")).toHaveCount(0);
 });
 
+
+const two = {
+  meta: META.slice(2, 5),
+  on: ["releases", "docs", "d0"],
+  desks: {
+    state: { d0: "paused" },
+    way: { releases: { way: 5, first: "Collect" } },
+    progress: { releases: { rows: ["Collect", "Notes", "Check", "Tag", "Tell"].map((t) => ({ key: t, title: t, stage: "Work", live: true })), done: { n: 1, titles: ["Plan"] } } },
+    waiting: [1, 2].map((i) => ({ desk: "docs", key: `x${i}`, title: `Page ${i}`, at: "2026-12-01T10:00:00Z", ask: "Read it?" })),
+  },
+};
+
+test("phone, two cards wait: a box per desk with three of its jobs and its actions; Pause asks, with Cancel under the finger", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
+  const box = all(frame).getByRole("region", { name: "Release desk" });
+  await expect(box.locator("[data-way]")).toHaveCount(3);
+  await expect(box.locator("[data-more-way]")).toHaveText("+2 more");
+  await expect(box.locator("[data-done]")).toHaveText("Done today: Plan");
+  for (const b of await all(frame).getByRole("button").all()) {
+    const at = (await b.boundingBox())!;
+    expect(Math.min(at.width, at.height), await b.innerText()).toBeGreaterThanOrEqual(44);
+  }
+  await shot(page, "all-two-390");
+  const pause = box.getByRole("button", { name: "Pause the Release desk" });
+  const at = (await pause.boundingBox())!;
+  await pause.click();
+  await shot(page, "all-pause-390");
+  const cancel = (await box.getByRole("button", { name: "Cancel" }).boundingBox())!;
+  expect(cancel.x).toBeLessThan(at.x);
+  expect(cancel.x + cancel.width).toBeGreaterThanOrEqual(at.x + at.width - 1);
+  await box.getByRole("button", { name: "Pause desk" }).click();
+  await box.getByRole("button", { name: "Resume the Release desk" }).click();
+  await expect(pause).toBeVisible();
+  expect(await actions(page, "desk.pause", "releases")).toEqual([{ paused: true }, { paused: false }]);
+  await title(frame, "All desks");
+  expect(errors).toEqual([]);
+});
+
+test("narrow, many cards wait: every card shows over the folded desks, and a key asks one", async ({ page }) => {
+  const { frame } = await open(page, { ...NARROW[1], desk: null });
+  await expect(needs(frame)).toHaveCount(7);
+  await expect(all(frame).locator("[data-actions], [data-way]")).toHaveCount(0);
+  await all(frame).getByRole("heading", { level: 2 }).click(); // a key reaches the frame that was clicked
+  await page.keyboard.press("2");
+  await page.keyboard.type("What waits?");
+  await page.keyboard.press("Control+Enter");
+  await expect(all(frame).getByRole("region", { name: "Review desk" }).getByRole("status")).toContainText("Sent.");
+});
 
 test("phone, nothing waits: a line under the heading that stays while it is looked at", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, touch: true, desk: null, on: [] });

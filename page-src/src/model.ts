@@ -504,6 +504,8 @@ export interface DeskState {
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
+  /** a Pause or Resume under way, or why it was not sent, per desk: for the desk's own page and the overview */
+  pauses: Record<string, { busy?: boolean; msg?: string }>;
   /** text typed in a reply box, per draftKey */
   drafts: Record<string, string>;
   /** a card's answers as typed, per draftKey, by question id */
@@ -559,6 +561,7 @@ export const initialState: DeskState = {
   lastRev: -1,
   busy: {},
   msgs: {},
+  pauses: {},
   drafts: {},
   forms: {},
   edits: {},
@@ -634,7 +637,8 @@ export type Action =
   | { type: "toggle"; key: string; open: boolean }
   // `desk`: the one the click was for, which may not be the one shown by now
   | { type: "msg"; key: string; text: string | null; desk?: string }
-  | { type: "busy"; key: string; busy: Busy | null; desk?: string };
+  | { type: "busy"; key: string; busy: Busy | null; desk?: string }
+  | { type: "pause"; desk: string; busy?: boolean; msg?: string };
 
 const without = <T>(o: Record<string, T>, ...keys: string[]) => {
   const x = { ...o };
@@ -738,6 +742,23 @@ export function askOf(s: DeskState, desk: string) {
     text: typed && (!typed.sent || refused) ? typed.text : "",
     refused,
     sent: !!s.msgs[`asked:${desk}`],
+  };
+}
+
+/** Pause and Resume of a desk. `can`, for the overview: not on a desk that takes no question, nor to pause a
+ *  stopped one. */
+export function pauseOf(s: DeskState, desk: string) {
+  const row = arr(s.desks?.rows).find((r) => r.id === desk);
+  const ctx = bodyOf(s, desk)?.ctx;
+  const paused = !!row?.paused || !!ctx?.paused;
+  const sent = s.pauses[desk];
+  return {
+    paused,
+    can: askOf(s, desk).asks && (paused || row?.state !== "stopped"),
+    busy: !!sent?.busy,
+    refused: sent?.msg || ctx?.msgs?.pause || "",
+    /** when the worker last refused one */
+    refusedAt: ctx?.msgAt?.pause,
   };
 }
 
@@ -895,8 +916,6 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
-          } else if (k === "pause") {
-            if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
           } else if (k === "notify") {
             if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
           } else {
@@ -958,6 +977,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, msgs: a.text === null ? without(s.msgs, a.key) : { ...s.msgs, [a.key]: a.text } };
     case "busy":
       return { ...s, busy: a.busy ? { ...s.busy, [a.key]: a.busy } : without(s.busy, a.key) };
+    case "pause":
+      return { ...s, pauses: { ...s.pauses, [a.desk]: { busy: a.busy, msg: a.msg } } };
   }
 }
 

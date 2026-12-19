@@ -139,11 +139,11 @@ window.__bodies = () => Object.fromEntries(H.desks.meta.map((m) => [m.id, bodyOf
 const on = (id) => H.desks.on.includes(id);
 function deskList() {
   const all = H.desks.meta.map((m) => {
-    const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] : "off";
+    const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] || (((deskOf(m.id).payload || {}).ctx || {}).paused ? "paused" : undefined) : "off";
     const need = waiting().filter((c) => c.desk === m.id).length;
     const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
-      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(H.desks.why || {})[m.id],
+      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
     };
   });

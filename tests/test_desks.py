@@ -722,13 +722,16 @@ class OnePage(Desks):
     def test_the_list_says_in_a_word_what_else_a_desk_waits_for(self):
         self.host.start()
         w = self.host.workers["notes"]
-        state = lambda: self.page("build")["desks"]["rows"][1].get("state")
+        row = lambda: self.page("build")["desks"]["rows"][1]
+        state = lambda: row().get("state")
         with mock.patch.object(w, "setting_up", lambda: True):
             self.assertEqual(state(), "setup")
         for status, paused, word in (("blocked", None, "stopped"), ("waiting", None, "waits"), ("thinking", None, "busy"), ("idle", "2026-12-10T10:00:00Z", "paused"),
                                      ("idle", None, None)):
             w.store.data["orch"]["status"], w.store.data["paused"] = status, paused
             self.assertEqual(state(), word)
+        w.store.data["orch"]["status"], w.store.data["paused"] = "waiting", "2026-12-10T10:00:00Z"
+        self.assertEqual((state(), row().get("paused")), ("waits", True))  # the page may not have the desk's body
 
     def test_the_payload_and_the_home_pane_hold_however_many_desks_there_are(self):
         self.many(300)
