@@ -5,8 +5,8 @@ import re
 from .text import cells, clean, fit, pad, wrap
 
 SPLIT = 100  # columns from which the list and the card stand side by side
-# without aoe's theme: the terminal's own colours. fill: the selected thing; rule: the line over the side the keys go to
-PLAIN = {"base": "", "fill": "1;7", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
+# without aoe's theme: the terminal's own colours. fill: the selected thing; soft: the one under the mouse; rule: the line over the side the keys go to
+PLAIN = {"base": "", "fill": "1;7", "soft": "22;97;100", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
          "link": "4;36", "note": "36", "trouble": "31", "calm": "32", "add": "32", "del": "31"}
 REACH = 3  # lines a step in a card may skip to the next thing to open, before it scrolls instead
 
@@ -18,14 +18,21 @@ def look(theme, few=False):
     c = {k: tuple(int(theme[k][i:i + 2], 16) for i in (1, 3, 5)) for k in need if re.fullmatch("#[0-9a-fA-F]{6}", str(theme.get(k)))}
     if len(c) < len(need):
         return PLAIN
+    c["soft"] = soft(c["background"], c["text"], 1.8 if few else 1.3)
     c["ink"] = max((0, 0, 0), (255, 255, 255), key=lambda x: contrast(x, c["accent"]))
 
     def code(name, at=38):
         return f"{at};5;{nearest(c[name])}" if few else f"{at};2;" + ";".join(map(str, c[name]))
-    return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "rule": "1;" + code("accent"),
+    return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "soft": f"{code('text')};{code('soft', 48)}", "rule": "1;" + code("accent"),
             "off": code("dimmed"), "name": "1;" + code("title"), "title": "1", "head": "1;" + code("terminal_active"), "dim": code("dimmed"),
             "code": code("branch"), "warn": code("waiting"), "link": "4;" + code("branch"), "note": code("branch"), "trouble": code("error"),
             "calm": code("running"), "add": code("running"), "del": code("error")}
+
+
+def soft(ground, text, enough):
+    """The ground with as little of the text's colour as can be seen on it: a grey, so that a terminal of 16 colours has one too."""
+    mixed = [tuple(round(g + (t - g) * i / 20) for g, t in zip(ground, text)) for i in range(1, 11)]
+    return next((x for x in mixed if contrast(x, ground) >= enough), mixed[-1])
 
 
 def contrast(a, b):
@@ -47,6 +54,11 @@ def nearest(c):
 
 def ink(style, s):
     return f"\x1b[{style}m{s}\x1b[0m" if style else s
+
+
+def under(style, code):
+    """The code for a piece of what the mouse is on."""
+    return f"{code};{style['soft']}" if code else style["soft"]
 
 
 def painted(rows, style):
@@ -154,36 +166,43 @@ class Pane:
         visible = self.cur is not None and self.top <= self.cur < self.top + self.height
         return self.lines[self.cur].get("do") if visible else None
 
-    def drawn(self, width, style, active=True):
-        """The window's rows, each `width` cells wide, with their styles: the selected thing filled while the keys come here, with an edge while not."""
+    def drawn(self, width, style, active=True, over=None, down=False):
+        """The window's rows, each `width` cells wide, with their styles: the selected thing filled while the keys come here, with an edge while not.
+        over: the id of the thing under the mouse; down: so is the button, which fills it too."""
         out, name = [], self.lines[self.cur].get("id") if self.cur is not None and self.cur < len(self.lines) else None
         for i in range(self.top, self.top + self.height):
             x = self.lines[i] if i < len(self.lines) else {"text": "", "style": None}
             on = name and x.get("id") == name
-            if on and active:
-                out.append(ink(style["fill"], pad(("▸ " if i == self.cur else "  ") + x["text"], width)))
+            lit = over and x.get("id") == over
+            if on and active or lit and down:
+                out.append(ink(style["fill"], pad(("▸ " if on and i == self.cur else "  ") + x["text"], width)))
                 continue
             code, text = style.get(x["style"]), fit(x["text"], width - 2)
             if on and i == self.cur:
                 code = f"{code};1" if code else "1"
             words = text.lstrip()
-            out.append((ink(style["rule"], "▌") + " " if on else "  ") + text[:len(text) - len(words)] + ink(code if words else "", words)
-                       + " " * (width - 2 - cells(text)))
+            pieces = [(style["rule"], "▌"), ("", " ")] if on else [("", "  ")]
+            pieces += [("", text[:len(text) - len(words)]), (code, words), ("", " " * (width - 2 - cells(text)))]
+            out.append("".join(ink(under(style, c) if lit else c, s) for c, s in pieces if s))
         return out
 
     def more(self):
         return self.top + self.height < len(self.lines)
 
 
-def titled(name, width, style, active):
-    """A side's name on a line, which stands out while the keys go there."""
+def titled(name, width, style, active, over=False, down=False):
+    """A side's name on a line, which stands out while the keys go there. over, down: the mouse is on it, and its button down."""
     bar, line, word = ("━", style["rule"], style["name"]) if active else ("─", style["off"], style["off"])
-    name = fit(name, max(0, width - 4))
-    return f"{ink(line, bar)} {ink(word, name)} {ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
+    name, gap = fit(name, max(0, width - 4)), " "
+    if over:
+        line, word = (style["fill"],) * 2 if down else (under(style, line), under(style, word))
+        gap = ink(style["fill"] if down else style["soft"], gap)
+    return f"{ink(line, bar)}{gap}{ink(word, name)}{gap}{ink(line, bar * (width - cells(name) - 3))}" if width > 6 else ink(line, bar * width)
 
 
-def keybar(hints, cols, style, most=1):
-    """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses})."""
+def keybar(hints, cols, style, most=1, over=None, down=False):
+    """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses}).
+    over: what the one under the mouse presses; down: so is the button."""
     out, at, spots = [[]], 0, {}
     for key, word, press in hints:
         n = cells(f"{key} {word}")
@@ -192,7 +211,10 @@ def keybar(hints, cols, style, most=1):
                 break
             out.append([])
             at = 0
-        out[-1].append(f"{ink(style['name'], key)} {ink(style['dim'], word)}")
+        pieces = [(style["name"], key), ("", " "), (style["dim"], word)]
+        if press and press == over:
+            pieces = [(style["fill"], f"{key} {word}")] if down else [(under(style, c), s) for c, s in pieces]
+        out[-1].append("".join(ink(c, s) for c, s in pieces))
         if press:
             spots[len(out) - 1, at, at + n] = press
         at += n + 2
