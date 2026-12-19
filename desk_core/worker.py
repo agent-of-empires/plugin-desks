@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, facts, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
@@ -1127,7 +1127,7 @@ class Worker:
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
-        s["lastStatus"] = status
+        s.update({"lastStatus": status, "statusAt": iso(now())})
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             s.pop("wrote", None)
@@ -1246,6 +1246,7 @@ class Worker:
         self.prune()
         if not self.setting_up():
             look.read_loose(self)
+            facts.check(self)
             self.orch.release()
             if look.due(self) or not quiet:
                 self.orch.refresh()
@@ -1258,6 +1259,9 @@ class Worker:
     def loose_prs(self):
         """The maintainer's open PRs that no live item names (look.py)."""
         return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
+
+    def contradictions(self):
+        return facts.contradictions(self)
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""

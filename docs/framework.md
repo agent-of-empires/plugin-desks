@@ -208,6 +208,12 @@ given elsewhere, and shows as that on the feed. The desk compares it with each w
 
 The desk merges nothing. An approval goes when its PR merges or closes.
 
+**Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
+`note` or `now` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
+open; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
+one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
+in a text beyond the PRs it names.
+
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
 <profile>] session capture <id> -n 30 --strip-ansi`) and looks at the last 15 lines that are not

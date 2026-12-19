@@ -97,6 +97,8 @@ JSON
 - Approvals to merge are records now, not memory text: {P}.approval.put {{"key", "pr"?, "head": all 40 characters, "method": "squash" (or merge, rebase, queue), "admin"?: true, "card": the number of the card they answered, or "said": where and what they said}}. Record the ones that stand in your memory, then take them out of it.
 - A ready_to_merge event wakes you once such a PR can merge: look at it once more, then merge it yourself with the event's "run" line. The desk merges nothing.
 - After a push an approval_outdated event asks for a decision: {P}.approval.put {{"key", "pr"?, "head": the new one, "keep": what changed}}, when the desk instructions let an approval stand over such a change on the maintainer's own PR, else ask on a card. {{"key", "pr"?, "drop": true}} withdraws one.""", None),
+    (29, """\
+- "contradictions" in {P}.state (and an event with the new ones at a refresh): where an item's note, "now" or stage does not fit what the desk knows, such as a PR it waits for that has merged. Put the item right, or end it.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
