@@ -263,7 +263,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PR for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -285,7 +285,7 @@ Each desk has the same 14:
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, stage, note, context. |
+| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, and which review findings were answered. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -379,11 +379,13 @@ listings, long files in parts) and to read the brief once.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.
-- **GitHub watch**: the desk reads each live item's PR about every 5 minutes with conditional
+- **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
   wakes it at once. The card's header shows the PR's line (state, CI, what keeps it from merging,
   reviews). CI means the latest run of each check the branch rules require.
+  On your own PRs the line also counts what reviewers said that nobody answered, and names a reviewer whose points
+  are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.
 
 ## Trust
 
