@@ -114,6 +114,7 @@ class Refused(unittest.TestCase):
             if k != "version":
                 self.assertIn(f'no field "{k}"', self.bad({n: v for n, v in good.items() if n != k}))
         self.assertIn("a reserved name", self.bad({**good, "id": "removed"}, "removed"))
+        self.assertIn("a reserved name", self.bad({**good, "id": "orchestrator"}, "orchestrator"))  # the shared orchestrator folder
 
 
 if __name__ == "__main__":

@@ -388,6 +388,14 @@ class SideBySide(Desks):
         self.host.start()
         self.b, self.n = self.host.workers["build"], self.host.workers["notes"]
 
+    def test_every_orchestrator_starts_in_one_shared_folder_unless_the_setting_names_one(self):
+        argv_b, argv_n = self.b.orch.argv(), self.n.orch.argv()
+        self.assertEqual(argv_b[argv_b.index("add") + 1], argv_n[argv_n.index("add") + 1])
+        self.assertEqual(self.b.orch.home, str(self.root / "orchestrator"))
+        self.b.orch.session_settings = lambda: {"dir": "/harness"}
+        argv = self.b.orch.argv()
+        self.assertEqual(argv[argv.index("add") + 1], "/harness")
+
     def test_each_desk_has_its_own_orchestrator_store_and_instructions(self):
         self.assertEqual(self.b.store.path, self.root / "build" / "desk.json")
         self.assertEqual(self.n.store.path, self.root / "notes" / "desk.json")
@@ -395,7 +403,7 @@ class SideBySide(Desks):
         argv_b, argv_n = self.b.orch.argv(), self.n.orch.argv()
         self.assertEqual(argv_b[argv_b.index("-t") + 1: argv_b.index("-t") + 4], ["Build orchestrator", "-g", "Build desk"])
         self.assertEqual(argv_n[argv_n.index("-t") + 1: argv_n.index("-t") + 4], ["Notes orchestrator", "-g", "Notes desk"])
-        self.assertEqual(argv_b[argv_b.index("add") + 1], str(self.root / "build" / "orchestrator"))
+        self.assertEqual(argv_b[argv_b.index("add") + 1], str(self.root / "orchestrator"))
         self.assertIn("plugin call agent-of-empires.desks notes.brief", self.n.orch.cmd("brief"))
         self.b.save_rules("Build rules.", "orchestrator", "edit", "")
         self.n.save_rules("Notes rules.", "orchestrator", "edit", "")

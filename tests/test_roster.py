@@ -211,6 +211,17 @@ class Remove(Roster):
         self.assertEqual((now["orch"]["memory"], now["orch"]["session"], now["orch"]["old"]), ("Remember this.", None, []))
         self.assertEqual((list(now["sessions"]), self.removed()), (["S1"], []))
 
+    def test_removing_and_bringing_back_a_desk_leaves_the_shared_orchestrator_folder_alone(self):
+        shared = self.root / "orchestrator"
+        shared.mkdir()
+        (shared / "notes.md").write_text("kept")
+        self.assertEqual(self.host.workers["notes"].orch.home, str(shared))
+        self.do("desk.remove", desk="build")
+        self.assertEqual(((shared / "notes.md").read_text(), self.host.workers["notes"].orch.home), ("kept", str(shared)))
+        self.assertEqual(self.removed()[0][:6], "build-")
+        self.do("desk.restore", folder=self.removed()[0])
+        self.assertEqual(((shared / "notes.md").read_text(), self.removed(), self.on()), ("kept", [], ["build", "notes"]))
+
     def test_one_turned_off_comes_back_off(self):
         self.set("build", False)
         self.do("desk.remove", desk="build")
