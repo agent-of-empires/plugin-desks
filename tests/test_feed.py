@@ -1,6 +1,8 @@
 """An item's feed is the orchestrator's progress, read-only on the page: the maintainer talks to it
 in its own session. Which card they have open is in <prefix>.state, so "this one" needs no key."""
 import io
+import json
+from unittest import mock
 
 from desk_core import changes, commands
 from desk_core.commands import FEED_MAX
@@ -180,6 +182,18 @@ class Questions(Case):
         for _ in range(10):
             self.w.handle("ask", {"key": it["key"], "text": "And now?", "id": "c", "origin": "dashboard", "desk": "build"})
         self.assertEqual([x["text"] for x in it["feed"]], ["What is queued?", "And now?"])
+
+    def test_a_repeat_saves_the_question_whose_save_failed(self):
+        def saved():
+            return [[x["text"] for x in it["feed"]] for it in json.loads(self.w.store.path.read_text())["items"].values()]
+        self.w.save()
+        for q, after in (({"text": "Queued?"}, [["Queued?"]]), ({"text": "And now?"}, [["Queued?", "And now?"]])):
+            q = {**q, "id": q["text"], "origin": "dashboard", "desk": "build", "key": next(iter(self.w.store.items), None)}
+            with mock.patch.object(self.w.store, "save", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+                self.w.handle("ask", q)
+            self.assertNotEqual(saved(), after)
+            self.w.handle("ask", q)
+            self.assertEqual(saved(), after, "saved by the repeat, and once")
 
     def test_a_question_of_the_desk_that_is_refused_makes_no_item(self):
         self.assertIn("signed-in", self.ask_desk("?", origin="token"))

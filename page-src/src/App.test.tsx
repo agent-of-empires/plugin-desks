@@ -894,6 +894,20 @@ describe("Split view", () => {
     expect(next).not.toBe(first);
   });
 
+  it("a question whose answer was lost keeps its id while others are sent", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    t.bridge.call = async <T,>(method: string, params?: { params?: { text?: string } }) => {
+      const r = await call<T>(method, params);
+      if (params?.params?.text === "Lost?") throw new Error("action refused");
+      return r;
+    };
+    for (const text of ["Lost?", "Another?", "Lost?"]) await act(() => t.store.askDesk("build", text));
+    const [first, other, again] = actionsOf(t.calls, "ask").map((p) => p.id);
+    expect(again).toBe(first);
+    expect(other).not.toBe(first);
+  });
+
   it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {
     const t = await openCard("w20", payloadFor("replies"));
     const card = main().getByRole("article");

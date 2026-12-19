@@ -232,13 +232,13 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // A browser may repeat a request whose answer was cut off, and the reader sends again what looks unsent: the worker
   // takes an id once, so a question keeps its own until an answer came.
   let questions = 0;
-  let asked = { of: "", id: "" };
+  const asked = new Map<string, string>();
   const question = async (params: Record<string, unknown>, desk = state.desk) => {
     const of = JSON.stringify([desk, params]);
-    if (asked.of !== of) asked = { of, id: `${me}.q${++questions}` };
-    const { id } = asked;
+    const id = asked.get(of) ?? `${me}.q${++questions}`;
+    asked.set(of, id);
     await act("ask", { ...params, id }, desk);
-    if (asked.id === id) asked = { of: "", id: "" };
+    asked.delete(of);
   };
 
   const dispatch = (a: Action) => {

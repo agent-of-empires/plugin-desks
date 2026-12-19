@@ -849,9 +849,11 @@ class Worker:
         """A question about an item or its card: on the item's feed, and to the orchestrator at once. It is
         no answer: the card stays open, and the reply comes on the feed (update_item). With no key it is asked of the
         desk: an item of its own, so that it shows at once, and the reply is its card (put_card). A browser repeats a
-        request whose answer was cut off: a question already taken, by the page's id for it, is left alone."""
+        request whose answer was cut off: a question already taken, by the page's id for it, is not added again, only
+        saved and shown, which may have failed the first time."""
         if params.get("id") in self.questions_taken:
-            return
+            self.save()
+            return self.push()
         if not params.get("key"):
             return self.ask_desk(params)
         key = str(params["key"])
