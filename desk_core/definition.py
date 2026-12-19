@@ -18,7 +18,7 @@ from .store import write_json
 
 VERSION = 1
 ID = re.compile(r"[a-z][a-z0-9-]{0,31}")
-RESERVED = ("desks", "all", "manage", "designer", "job", "removed")
+RESERVED = ("desks", "all", "manage", "designer", "job", "removed", "orchestrator")
 ICON = re.compile(r"(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*")
 FILE = re.compile(r"[a-z][a-z0-9-]{0,20}")
 URL = re.compile(r"https://[^\s]{1,190}")

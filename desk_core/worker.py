@@ -407,7 +407,7 @@ class Worker:
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = lambda: orch_settings(self.settings)
         o.title = lambda: self.desk.orch_title
-        o.home = str(self.store.path.parent / "orchestrator")
+        o.home = str(self.host.root / "orchestrator")  # one folder for every desk: the web view groups sessions by it
         o.prompted = self.orch_prompted
         o.wake = self.wake
         return o
