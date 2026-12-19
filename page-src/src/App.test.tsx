@@ -1,11 +1,12 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { draftKey, repliesLine } from "./model";
 import { ASK_MS, createDeskStore } from "./store";
+import { PHONE } from "./usePhone";
 import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
 
 type Call = { method: string; params?: Record<string, unknown> };
@@ -1205,6 +1206,50 @@ describe("one page for every desk", () => {
     await t.user.keyboard("12");
     expect(opened()).toEqual([{ id: "orch-review" }, { id: "orch-review" }]);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  describe("All on a phone", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    });
+    afterEach(() => void vi.unstubAllGlobals());
+    const buttons = (name: string) => deskBox(name).queryAllByRole("button").map((b) => b.textContent);
+
+    it("Pause asks first, goes to that desk, and a refusal of the worker shows in its box", async () => {
+      const t = twoDesks({ link: "all" });
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" })); // many cards wait
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }));
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Cancel" }));
+      expect(actionsOf(t.calls, "desk.pause")).toEqual([]);
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }));
+      await t.user.click(deskBox("Review").getByRole("button", { name: "Pause desk" }));
+      expect(actionsOf(t.calls, "desk.pause")).toEqual([{ desk: "review", paused: true }]);
+      expect(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }).getAttribute("aria-busy")).toBe("true");
+      t.bodies.review.ctx = { ...t.bodies.review.ctx, msgs: { pause: "Pause works on a signed-in dashboard." }, msgAt: { pause: 1 } };
+      expect(await deskBox("Review").findByText(/signed-in/)).toBeTruthy();
+      await vi.waitFor(() => expect(deskBox("Review").getByRole("button", { name: "Pause the Review desk" }).getAttribute("aria-busy")).toBeNull());
+    });
+
+    it.each([
+      ["paused", ["Ask", "Open session", "Resume"]],
+      ["waits", ["Ask", "Open session", "Pause"]],
+      ["stopped", ["Ask", "Open session"]],
+      ["setup", ["Open session"]],
+    ] as const)("a desk that is %s offers what it can do", async (state, has) => {
+      const t = twoDesks({ link: "all" });
+      t.more.state = { review: state };
+      await act(() => t.store.poll());
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(buttons("Review").slice(2)).toEqual(has);
+      act(() => t.push("context", { readOnly: true }));
+      expect(buttons("Review").slice(2)).toEqual(["Open session"]);
+    });
+
+    it("a desk that is off offers nothing but its page", async () => {
+      const t = twoDesks({ link: "all", on: ["build"] });
+      await t.user.click(await screen.findByRole("button", { name: "Show the Review desk" }));
+      expect(buttons("Review")).toHaveLength(2);
+    });
   });
 
   it("a hidden page asks for nothing", async () => {

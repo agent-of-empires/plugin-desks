@@ -2,10 +2,10 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is
 // what is in progress, a box per desk, or the card picked from the column.
 import clsx from "clsx";
-import { ChevronRight, MessageSquare, Plus, Sparkles } from "lucide-react";
-import { createElement, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, ChevronUp, CircleCheck, MessageSquare, Pause, Play, Plus, Sparkles, SquareArrowOutUpRight } from "lucide-react";
+import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
+import { age, arr, askOf, DESK_WORDS, inAll, isShut, MANAGE, needText, pauseOf, refOf, selOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
@@ -14,9 +14,15 @@ import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
 import { DeskIcon, Pager } from "./Tabs";
-import { Button, Note } from "./ui";
+import { Button, Msg, Note } from "./ui";
 
-const BOX = "m-0 list-none divide-y divide-surface-700 overflow-hidden rounded-xl border border-surface-700 bg-surface-900 p-0";
+/** The phone's frame round what waits: an edge in the colour of what needs the maintainer. */
+const NEEDS =
+  "relative overflow-hidden rounded-xl border border-status-warning/40 bg-surface-900 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-status-warning before:content-['']";
+/** With more than this waiting, the cards take the phone's screen and the desks' boxes start folded. */
+const MANY = 4;
+/** Jobs in a desk's box on a phone; the rest are a count, as they are on the desk. */
+const PHONE_ROWS = 3;
 const ROW =
   "block w-full cursor-pointer px-3 py-2 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 tap:py-2.5";
 /** The column's rows, as the card list draws its own. */
@@ -180,13 +186,29 @@ function StateWord({ r }: { r: DeskRow }) {
   return <span className={clsx("flex-none text-xs", w?.waits ? "text-status-warning" : "text-text-secondary")}>{w?.word || "Idle"}</span>;
 }
 
+/** Under a desk's buttons: why its session did not open, the box for a question, and what became of the last one. */
+function OrchSays({ d, r, box }: { d: Desk; r: DeskRow; box: boolean }) {
+  const { orch } = useAsk(d, r.id, "list");
+  const err = orch && !box && d.s.msgs[`open:${orch}`];
+  return (
+    <>
+      {err && (
+        <p role="alert" className="m-0 px-3 pb-2 text-xs text-status-error-text">
+          {err}
+        </p>
+      )}
+      {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
+      <AskSaid d={d} desk={r.id} className="px-3 pb-2" />
+    </>
+  );
+}
+
 /** A desk's own button (`children`) and beside it the one that asks its orchestrator something, with the box for it
  *  under them. `at` is the desk's place in the list, which is its key (App.tsx). */
 function WithOrch({ d, r, at, children }: { d: Desk; r: DeskRow; at: number; children: ReactNode }) {
   const phone = usePhone();
-  const { act, asks, name, orch, open } = useAsk(d, r.id, "list");
+  const { act, asks, name, open } = useAsk(d, r.id, "list");
   const shown = asks && !phone && open === "list";
-  const err = orch && !shown && d.s.msgs[`open:${orch}`];
   const key = !phone && at < 9 ? String(at + 1) : undefined;
   const label = `${asks ? "Ask" : "Open"} the ${name}`;
   return (
@@ -209,45 +231,110 @@ function WithOrch({ d, r, at, children }: { d: Desk; r: DeskRow; at: number; chi
           </Button>
         )}
       </div>
-      {err && (
-        <p role="alert" className="m-0 px-3 pb-2 text-xs text-status-error-text">
-          {err}
-        </p>
-      )}
-      {shown && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
-      <AskSaid d={d} desk={r.id} className="px-3 pb-2" />
+      <OrchSays d={d} r={r} box={shown} />
     </div>
   );
 }
 
-/** The phone's and the narrow frame's: one list under the other. */
-export function Overview({ d, className }: { d: Desk; className?: string }) {
-  const { desks } = d.s;
+const ACTION = "min-w-0 flex-1 px-2! tap:px-2!";
+
+/** The phone's row under a desk's box: ask, open its session, pause or resume. Pause asks first, and puts Cancel where
+ *  the finger just was; a desk that is off, not set up or stopped has what it needs on its own page. */
+function DeskActions({ d, r }: { d: Desk; r: DeskRow }) {
+  const [confirm, setConfirm] = useState(false);
   const phone = usePhone();
+  const { act, asks, name, orch, open } = useAsk(d, r.id, "list");
+  const shown = asks && !phone && open === "list";
+  const { paused, can, busy, refused } = pauseOf(d.s, r.id);
+  if (!act && !orch) return null;
+  return (
+    <div data-actions={r.id} className="border-t border-surface-700">
+      {confirm && can && !paused ? (
+        <div data-confirm className="p-2">
+          <p className="m-0 px-1 pb-2 text-xs text-text-secondary">
+            Pause the {r.title}? Its orchestrator gets no turns and starts no sessions until you resume it. Your answers wait.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              small
+              className={ACTION}
+              onClick={() => {
+                setConfirm(false);
+                void d.setPaused(true, r.id);
+              }}
+            >
+              Pause desk
+            </Button>
+            <Button small className={ACTION} onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-2 p-2">
+          {asks && (
+            <Button small data-orch={r.id} aria-label={`Ask the ${name}`} aria-expanded={phone ? undefined : shown} onClick={act} className={ACTION}>
+              <MessageSquare size={14} aria-hidden />
+              Ask
+            </Button>
+          )}
+          {orch && (
+            <Button small aria-label={`Open the ${name}'s session`} onClick={() => d.openSession(orch)} className={ACTION}>
+              <SquareArrowOutUpRight size={14} aria-hidden />
+              Open session
+            </Button>
+          )}
+          {can && (
+            <Button
+              small
+              aria-label={`${paused ? "Resume" : "Pause"} the ${r.title}`}
+              pending={busy ? "sending" : false}
+              disabled={!d.s.connected}
+              onClick={() => (paused ? void d.setPaused(false, r.id) : setConfirm(true))}
+              className={ACTION}
+            >
+              {!busy && (paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />)}
+              {paused ? "Resume" : "Pause"}
+            </Button>
+          )}
+        </div>
+      )}
+      {refused && <Msg className="px-3 pb-2">{refused}</Msg>}
+      <OrchSays d={d} r={r} box={shown} />
+    </div>
+  );
+}
+
+/** The phone's and the narrow frame's: what waits in a frame of its own, and under it a box per desk. */
+export function Overview({ d, className }: { d: Desk; className?: string }) {
+  const { desks, progress } = d.s;
   const ref = useScroll<HTMLDivElement>("all");
   const need = desks?.need || 0;
+  const rows = arr(desks?.rows);
   return (
     <main ref={ref} aria-label="All desks" className={clsx("scroll-box scroll-end min-h-0 min-w-0 flex-1", className)}>
       <div className="mx-auto max-w-[820px] px-3 pt-4 pb-8 max-sm:px-2 max-sm:pt-2">
-        <h2 className="m-0 px-1.5 text-base font-semibold text-text-primary">{needText(need)}</h2>
-        {!need && <Note className="px-1.5 pt-0.5">{quietLine(d.s.quiet)}</Note>}
-        {need > 0 && <Waits d={d} className={clsx(BOX, "mt-2.5")} />}
+        {need > 0 ? (
+          <section data-needs className={NEEDS}>
+            <h2 className="m-0 border-b border-status-warning/25 bg-status-warning/10 py-2.5 pr-3 pl-4 text-[15px] font-semibold text-text-primary">
+              {needText(need)}
+            </h2>
+            <Waits d={d} className="m-0 list-none divide-y divide-surface-700 p-0 pl-[3px]" />
+          </section>
+        ) : (
+          <section data-calm className="flex items-center gap-3 rounded-xl border border-surface-700 bg-surface-900 px-3 py-3">
+            <CircleCheck size={20} aria-hidden className="flex-none text-status-running" />
+            <div className="min-w-0">
+              <h2 className="m-0 text-[15px] font-semibold text-text-primary">{needText(0)}</h2>
+              <Note className="pt-0.5">{quietLine(d.s.quiet)}</Note>
+            </div>
+          </section>
+        )}
         <h3 className="mt-5 mb-1.5 px-1.5 text-xs font-medium text-text-secondary">Desks</h3>
-        <ul aria-label="Desks" className={BOX}>
-          {arr(desks?.rows).map((r, at) => (
+        <ul aria-label="Desks" className="m-0 flex list-none flex-col gap-3 p-0">
+          {rows.map((r, at) => (
             <li key={r.id}>
-              <WithOrch d={d} r={r} at={at}>
-                <button type="button" data-desk={r.id} disabled={isShut(d.s, r.id)} onClick={() => d.openDesk(r.id)} className={clsx(ROW, "flex! min-w-0 items-center gap-2")}>
-                  <DeskIcon name={r.icon} size={15} className="text-text-secondary" />
-                  <b className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
-                  <StateDot r={r} />
-                  <StateWord r={r} />
-                  <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
-                    {r.way ? `${r.way} under way${phone || !r.first ? "" : `: ${r.first}`}` : ""}
-                  </span>
-                  <ChevronRight size={14} aria-hidden className="flex-none text-text-muted" />
-                </button>
-              </WithOrch>
+              <DeskBox d={d} r={r} at={at} p={progress[r.id]} narrow={need > MANY ? "folds" : "open"} />
             </li>
           ))}
         </ul>
@@ -349,29 +436,58 @@ function Progress({ d }: { d: Desk }) {
   );
 }
 
-function DeskBox({ d, r, at, p }: { d: Desk; r: DeskRow; at: number; p?: DeskProgress }) {
-  const rows = arr(p?.rows);
+/** A desk: its state, what is in progress, and what it finished today. `narrow`: on a phone, with a row of actions, and
+ *  it starts as its first line alone while many cards wait above it (`folds`). */
+function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?: DeskProgress; narrow?: "open" | "folds" }) {
+  const [unfolded, setUnfolded] = useState<boolean>();
+  const folds = narrow === "folds";
+  // a key of the narrow frame opens the box for a question in here, and what became of it shows here too
+  const { open: asking, sent, refused } = askOf(d.s, r.id);
+  const whole = !folds || asking === "list" || (unfolded ?? (sent || !!refused));
+  const rows = arr(p?.rows).slice(0, narrow ? PHONE_ROWS : undefined);
   const more = (r.way || 0) - rows.length;
   const done = p?.done;
   const doneMore = done ? done.n - done.titles.length : 0;
+  const open = (
+    <button
+      type="button"
+      data-desk={r.id}
+      disabled={isShut(d.s, r.id)}
+      onClick={() => d.openDesk(r.id)}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
+    >
+      <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
+      <b title={r.title} className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
+      <StateDot r={r} />
+      <StateWord r={r} />
+      {!narrow && <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>}
+      {narrow && !whole && !!r.way && <span className="ml-auto flex-none text-xs text-text-muted">{r.way} under way</span>}
+      {narrow && !folds && <ChevronRight size={14} aria-hidden className="ml-auto flex-none text-text-muted" />}
+    </button>
+  );
   return (
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
-      <WithOrch d={d} r={r} at={at}>
-        <button
-          type="button"
-          data-desk={r.id}
-          disabled={isShut(d.s, r.id)}
-          onClick={() => d.openDesk(r.id)}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
-        >
-          <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
-          <b title={r.title} className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
-          <StateDot r={r} />
-          <StateWord r={r} />
-          <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>
-        </button>
-      </WithOrch>
-      {(rows.length > 0 || more > 0) && (
+      {narrow ? (
+        <div className="flex items-center">
+          {open}
+          {folds && (
+            <Button
+              small
+              aria-expanded={whole}
+              aria-label={`${whole ? "Fold" : "Show"} the ${r.title}`}
+              onClick={() => setUnfolded(!whole)}
+              className="w-9 border-transparent! bg-transparent! px-0! tap:w-11"
+            >
+              {whole ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <WithOrch d={d} r={r} at={at}>
+          {open}
+        </WithOrch>
+      )}
+      {whole && (rows.length > 0 || more > 0) && (
         <ul aria-label="In progress" className="m-0 list-none p-0">
           {rows.map((x) => (
             <li key={x.key} data-way={x.key} className="border-t border-surface-700 px-3 py-2">
@@ -396,12 +512,13 @@ function DeskBox({ d, r, at, p }: { d: Desk; r: DeskRow; at: number; p?: DeskPro
           )}
         </ul>
       )}
-      {done && (
+      {whole && done && (
         <p data-done title={done.titles.join(", ")} className="m-0 truncate border-t border-surface-700 px-3 py-2 text-xs text-text-secondary">
           <b className="font-medium">Done today:</b> {done.titles.join(", ")}
           {doneMore > 0 && ` +${doneMore} more`}
         </p>
       )}
+      {narrow && whole && <DeskActions d={d} r={r} />}
     </section>
   );
 }

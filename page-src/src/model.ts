@@ -741,6 +741,23 @@ export function askOf(s: DeskState, desk: string) {
   };
 }
 
+/** Pause and Resume of a desk. `can`, for the overview: not on a desk that takes no question, nor to pause a
+ *  stopped one. Its body says that it is paused also while its row says that it stopped or waits. */
+export function pauseOf(s: DeskState, desk: string) {
+  const state = arr(s.desks?.rows).find((r) => r.id === desk)?.state;
+  const ctx = bodyOf(s, desk)?.ctx;
+  const paused = state === "paused" || !!ctx?.paused;
+  const key = `pause:${desk}`;
+  return {
+    paused,
+    can: askOf(s, desk).asks && (paused || state !== "stopped"),
+    busy: !!s.busy[key],
+    refused: s.msgs[key] || ctx?.msgs?.pause || "",
+    /** when the worker last refused one */
+    refusedAt: ctx?.msgAt?.pause,
+  };
+}
+
 /** A read-only page opens the desks the worker sent along: it can't ask for another. */
 export const isShut = (s: DeskState, desk: string) => (s.ctx.readOnly || s.ctx.cityhall) && !s.bodies[desk];
 
@@ -895,8 +912,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
-          } else if (k === "pause") {
-            if (said(k) || old || (b.state !== undefined && String(!!p.ctx?.paused) === b.state)) delete busy[k];
+          } else if (k.startsWith("pause:")) {
+            continue; // the store ends it: it can be another desk's (setPaused)
           } else if (k === "notify") {
             if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
           } else {

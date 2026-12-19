@@ -13,9 +13,11 @@ import {
   MANAGE,
   PAGE_ID,
   pageEntries,
+  pauseOf,
   reducer,
   selOf,
   type Action,
+  type Busy,
   type DeskState,
   type GroupName,
 } from "./model";
@@ -69,8 +71,8 @@ export interface DeskStore {
   restoreInstructions(id: number): Promise<void>;
   /** Approve or discard the change to the instructions that waits, by its id. */
   decideProposal(id: string, approve: boolean): Promise<void>;
-  /** Pause the desk (no orchestrator turns, no new sessions) or resume it. */
-  setPaused(paused: boolean): Promise<void>;
+  /** Pause a desk, by default the open one (no orchestrator turns, no new sessions), or resume it. */
+  setPaused(paused: boolean, desk?: string): Promise<void>;
   /** How many sessions at a time, on a desk of the maintainer's own. */
   setCap(n: number): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
@@ -455,21 +457,24 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       follow(key, () => !state.busy[key], 15_000);
     },
-    async setPaused(paused) {
-      const key = "pause";
+    async setPaused(paused, desk = state.desk) {
+      const on = state.desk;
+      const key = `pause:${desk}`;
       if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      // busy until a push shows the desk paused (or running), so the button never offers the
-      // press it just took
-      dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(paused), action: paused ? "pause" : "resume" } });
+      const busy = (b: Busy | null) => dispatch({ type: "busy", key, busy: b, desk: on });
+      dispatch({ type: "msg", key, text: null, desk: on });
+      // busy until a push shows the desk paused (or running), or the worker refused: the button never offers the press
+      // it just took
+      busy({ at: Date.now(), state: String(paused), action: paused ? "pause" : "resume" });
+      const { refusedAt } = pauseOf(state, desk);
       try {
-        await act("desk.pause", { paused });
+        await act("desk.pause", { paused }, desk);
+        await follow(key, () => pauseOf(state, desk).paused === paused || pauseOf(state, desk).refusedAt !== refusedAt, 15_000);
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk: on });
+      } finally {
+        busy(null);
       }
-      follow(key, () => !state.busy[key], 15_000);
     },
     async setCap(n) {
       dispatch({ type: "msg", key: "cap", text: null });
