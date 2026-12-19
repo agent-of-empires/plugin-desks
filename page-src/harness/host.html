@@ -367,7 +367,7 @@ function onRequest({ data: m }) {
       if (Object.keys(bodies).length)
         entries.push({
           plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
-          payload: frameOf({ v: 1, desks: list, waiting: waiting(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
+          payload: frameOf({ v: 1, desks: list, waiting: waiting(), progress: progress(), ...(H.desks.line ? { line: H.desks.line } : {}), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
         });
       return reply(m.id, { entries });
     }

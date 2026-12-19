@@ -116,7 +116,7 @@ only for the orchestrator's own session, a session another item holds, and one a
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
-the session's state files, `state`, `state.md` and `<folder>/state` (20 folders at most), and the newest line that starts
+the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
 the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
 session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
@@ -217,6 +217,20 @@ The desk merges nothing. An approval goes when its PR merges or closes.
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
 The desk starts nothing at a due time.
+
+**The compile line.** (`desk_core.line`) One for all desks, in `<data dir>/compile-line.json`: `{rows: [{desk, key | what, at, minutes?, small?, after?,
+base?, go?, started?, until?}]}`, the waiting ones in their order. `<prefix>.line.put` makes a row `waiting` or `running`, or takes it away (`over`):
+- one big build runs at a time; a `small` one may run beside it. A row starts only when no big one runs and none that could go is before it, and it
+  names how long it takes and who said it may run (`go`). A desk changes its own rows; of another's it can only say that its build is over;
+- a row whose turn comes is a `line_turn` event for its desk, and one nobody started for 30 minutes a `line_idle`, each once. Rows with an `after` still
+  to come and those of a paused desk are passed over. 10 minutes past its end a running build is a `line_over_time`, and keeps its place: only an
+  orchestrator knows whether it still runs;
+- the item of a waiting row shows `waits: {for: "its turn to compile", line: true}`, unless it waits for something else;
+- at each tick the worker looks for an ask in the state files of its sessions, in any of them and also while the session works
+  (`requests.slot_ask`): a `SLOT` line, `READY` alone, a `READY` or `NEED` line on a build, or words such as "compile slot". A new one is a `line_ask`
+  event with the line as `untrusted`, and stays under the line until the item is on it. The same words count again once that build was over.
+
+The desk starts and ends no build. 0.6.0 ignores the file.
 
 **Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
 `note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card

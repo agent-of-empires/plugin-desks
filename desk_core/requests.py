@@ -1,20 +1,29 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in the state files it writes in its
-folder (`state`, `state.md`, `<folder>/state`), read when it turns Idle or Waiting. The desk only reports it, as text
-the session wrote: nothing acts on it."""
+"""What a work session says in the state files it writes in its folder (`state`, `state.md`, `state.txt`, there or one
+folder down). Why it stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line, read when it turns Idle or
+Waiting. And whether it asks for a turn to compile, in whatever words, read at each tick. The desk only reports both,
+as text the session wrote: nothing acts on it."""
 import hashlib
 import os
 import re
 import stat
+import time
 import unicodedata
+from datetime import datetime, timezone
 
 from . import folder as folders
+from .times import iso
 
-NAMES = ("state", "state.md")
+NAMES = ("state", "state.md", "state.txt")
 DIRS_MAX = 20  # folders looked into for a `state`
 TAIL = 8 * 1024  # bytes read from a file's end
 LINE_MAX = 300
 KEPT = 20  # lines already reported, per session
 LINE = re.compile(r"^(?:(?:NEED|PLAN|DONE|SLOT)-\S|(?:READY|QUESTION)\b)")
+TURN = r"\b(?:rust|compile|build)[ _-]?slots?\b|\bcompile line\b"
+# a line on a turn to compile, and those that say one is had or over
+ABOUT_TURN = re.compile(rf"^SLOT\b|^READY\W*$|^(?:READY|NEED)\b.*\b(?:slots?|compil\w*|builds?|cargo|rust|bench\w*|measur\w*)\b|{TURN}", re.I)
+TURN_HAD = re.compile(r"^DONE\b|^SLOT-(?:done|over|free|end|taken|got|has|running)", re.I)
+ASK_FRESH = 24 * 3600  # seconds back that a session's first read still takes an ask
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
 
 
@@ -26,7 +35,7 @@ def files(folder):
                            and stat.S_ISDIR(os.stat(x, dir_fd=d, follow_symlinks=False).st_mode))[:DIRS_MAX]
     except OSError:
         below = []
-    names = [*NAMES, *(f"{d}/state" for d in below)]
+    names = [*NAMES, *(f"{d}/{name}" for d in below for name in NAMES)]
     out = []
     for rel in names:
         try:
@@ -36,13 +45,18 @@ def files(folder):
     return sorted(out, key=lambda x: x[1].st_mtime, reverse=True)
 
 
-def last_line(folder, rel, size):
+def tail(folder, rel, size):
+    """The lines at the file's end, the last one first."""
     try:
         _, data = folders.part(folder, rel, max(0, size - TAIL), TAIL)
     except OSError:
-        return None
+        return []
     lines = data.decode(errors="replace").splitlines()[1 if size > TAIL else 0:]  # the first may be cut
-    return next((x for x in (clean(x) for x in reversed(lines)) if LINE.match(x)), None)
+    return [clean(x) for x in reversed(lines)]
+
+
+def last_line(folder, rel, size):
+    return next((x for x in tail(folder, rel, size) if LINE.match(x)), None)
 
 
 def clean(s):
@@ -68,3 +82,31 @@ def newest(folder, s):
         del seen[:-KEPT]
         return {"request": line, "file": rel}
     return None
+
+
+def slot_ask(folder, s, now=None):
+    """Keep in s["slot"] the turn to compile the session asks for, {request, file, at}; True when that is a new ask.
+    The last line on a turn counts in each file that changed. One asked before counts again only in a file rewritten
+    after that build was over, so that a log that grows does not ask twice."""
+    if folder is None:
+        return False
+    now, first = now or time.time(), "slot" not in s
+    slot = s.setdefault("slot", {"seen": {}, "ask": None})
+    new = None
+    for rel, st in files(folder):
+        line, count, at = slot["seen"].get(rel) or (None, 0, 0)
+        if st.st_mtime == at:
+            continue
+        lines = tail(folder, rel, st.st_size)
+        got = next((x for x in lines if ABOUT_TURN.search(x)), None)
+        n = lines.count(got) if got else 0
+        slot["seen"][rel] = [got, n, st.st_mtime]
+        again = got == line and n <= count and not at < slot.get("over", 0) < st.st_mtime
+        if got and TURN_HAD.match(got) and (slot["ask"] or {}).get("file") == rel:
+            slot["ask"] = None
+        if not got or TURN_HAD.match(got) or again or (first and now - st.st_mtime > ASK_FRESH):
+            continue
+        new = new or {"request": got, "file": rel, "at": iso(datetime.fromtimestamp(st.st_mtime, timezone.utc))}  # files come newest first
+    if new:
+        slot["ask"] = new
+    return bool(new)

@@ -1068,6 +1068,7 @@ class Worker:
             self.sync_sessions()
         self.relay()
         self.watch_files()
+        self.read_asks()
         watch.tick(self)
         due.tick(self)
         self.orch.ensure()
@@ -1162,6 +1163,17 @@ class Worker:
         self.save()
         if turned:
             self.push()
+
+    def read_asks(self):
+        """A session that asks for a turn to compile, in whichever state file and words: the orchestrator puts it on the line."""
+        new = False
+        for sid, s in self.store.data["sessions"].items():
+            if s.get("state") == "running" and requests.slot_ask(self.session_dir(sid), s):
+                new = True
+                ask = s["slot"]["ask"]
+                self.event({"type": "line_ask", "key": s.get("key"), "session": sid, "untrusted": {k: ask[k] for k in ("request", "file")}}, wake=None, urgent=True)
+        if new:
+            self.orch.wake()
 
     def asked(self, sid, s):
         """The line in the session's state files that says why it stopped, new since the last one: on the event and
