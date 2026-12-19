@@ -214,6 +214,30 @@ class Notifications(unittest.TestCase):
         self.after(30)
         self.assertEqual(self.titles(), ["Late: Paused"])
 
+    def test_no_room_still_uses_up_those_of_a_desk_that_is_off(self):
+        self.host.phone.room = lambda: False
+        self.promise("On"), self.promise("Off", "notes")
+        self.after(30)
+        self.switch("notes")
+        del self.host.phone.room
+        self.after(30)
+        self.assertEqual(self.titles(), ["Late: On"])
+
+    def test_promises_changed_while_a_refused_one_goes_are_left_alone(self):
+        keys = [self.promise(x) for x in ("One", "Two", "Three")]
+        w, call = self.host.workers["build"], self.host_call
+
+        def meanwhile(m, p=None, **kw):
+            if m == "ui.notify":  # the lock is free while aoe answers
+                commands.run(w, "build.item.put", {"key": keys[0], "due": {}})
+                commands.run(w, "build.item.put", {"key": keys[1], "due": {"what": "Ends", "at": iso(datetime.now(timezone.utc) + timedelta(hours=9))}})
+            return call(m, p, **kw)
+        self.reply, self.host.call = {"push": "rate_limited"}, meanwhile
+        self.after(30)
+        self.reply, self.host.call = {"push": "queued"}, call
+        self.after(700)
+        self.assertEqual(self.titles(), ["3 promises are late", "Late: Three"])
+
     def test_a_refusal_leaves_the_card_alone(self):
         self.reply = HostError({"code": -32000, "message": "no"})
         key = self.put()

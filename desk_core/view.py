@@ -148,7 +148,7 @@ def grouped(w, waits):
             line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
         else:
             line.update({"note": due_note(it)} if due_note(it) else {})
-            if g == "wait" and it["key"] in live:
+            if g in ("wait", "late") and it["key"] in live:
                 line["live"] = True
         out[g].append(line)
     return out

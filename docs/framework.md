@@ -210,7 +210,7 @@ The desk merges nothing. An approval goes when its PR merges or closes.
 
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
 {for, on: people | checks, since}`; `{}` takes either away, and the same one sent again keeps its record. Each tick (30 seconds) compares them with the clock:
-- at its time a promise is a `due {key, what, at}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
+- at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
   under Late, unless a card of it is open, and the phone is told once (`Phone.late`): late ones that come together share one notification, it uses a place
   of the answers' under aoe's cap, and one that aoe refuses goes later. This asks nothing of the orchestrator, which may be out of usage. A
   desk whose notifications are off tells none, and a paused one waits;
@@ -220,7 +220,7 @@ The desk starts nothing at a due time.
 
 **Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
 `note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
-open; a wait for checks while none runs; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
+open; a wait for checks while none runs, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
 one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
 in a text beyond the PRs it names.
 

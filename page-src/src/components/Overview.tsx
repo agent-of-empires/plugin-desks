@@ -446,7 +446,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
   const whole = !folds || asking === "list" || (unfolded ?? (sent || !!refused));
   const rows = arr(p?.rows).slice(0, narrow ? PHONE_ROWS : undefined);
   const more = (r.way || 0) - rows.length;
-  const late = rows.filter((x) => x.late).length;
+  const late = r.late || 0;
   const done = p?.done;
   const doneMore = done ? done.n - done.titles.length : 0;
   const open = (

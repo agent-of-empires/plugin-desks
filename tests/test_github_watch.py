@@ -141,6 +141,16 @@ class Watch(Watched):
         self.assertEqual(self.poll(advance=10), [])  # not due yet
         self.assertEqual(self.gh.reads, [])
 
+    def test_since_when_no_check_runs_whatever_the_word_says(self):
+        runs, still = f"{P}/commits/h1/check-runs?per_page=100", []
+        for rows in ((("test", "completed", "failure"), ("slow", "in_progress", None)), (("test", "completed", "failure"), ("slow", "completed", "success")),
+                     (("test", "completed", "success"), ("slow", "completed", "success")), (("test", "in_progress", None),)):
+            self.gh.routes[runs] = checks(*rows)
+            self.poll()
+            still.append(self.item()["watch"]["ciStill"])
+        self.assertEqual(still, ["", (ended := still[1]), ended, ""])
+        self.assertTrue(ended)
+
     def test_new_reviews_comments_and_a_ci_failure_are_one_event_that_wakes_at_once(self):
         self.poll()
         r = self.gh.routes

@@ -88,26 +88,28 @@ class Phone:
     def late(self):
         """The promises that became late, once each: together when there are several, and later when there is no room. A
         desk whose switch is off tells none of them, not when it is switched on either; a paused one waits."""
-        rows = [(w, it) for w in self.host.workers.values() if not w.paused() for it in w.store.items.values()
+        rows = [(w, it, it["due"]) for w in self.host.workers.values() if not w.paused() for it in w.store.items.values()
                 if (it.get("due") or {}).get("late") and not it["due"].get("phoned")]
-        new = [(w, it) for w, it in rows if w.store.data["notify"]]
-        if new and not self.room():
+        new = [r for r in rows if r[0].store.data["notify"]]
+        room = new and self.room()
+        for w, _, due in rows:
+            if room or not w.store.data["notify"]:
+                due["phoned"] = True
+                w.save()  # before it goes: a restart must not tell it again
+        if not room:
             return
-        for w, it in rows:
-            it["due"]["phoned"] = True
-            w.save()  # before it goes: a restart must not tell it again
         if len(new) == 1:
-            (w, it), = new
+            (w, it, due), = new
             to = slots.link_to(w.desk, it["key"])
             title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Late: "))
-            said = self.send("Late: " + title, f"Promised: {it['due']['what']} by {ts(it['due']['at']).astimezone().strftime('%H:%M')}", to, f"late:{to}")
-        elif new:
-            names = [slots.at_word(it.get("title") or it["key"], NAME_MAX) for _, it in new[:NAMED]]
+            said = self.send("Late: " + title, f"Promised: {due['what']} by {ts(due['at']).astimezone().strftime('%H:%M')}", to, f"late:{to}")
+        else:
+            names = [slots.at_word(it.get("title") or it["key"], NAME_MAX) for _, it, _ in new[:NAMED]]
             more = [f"and {len(new) - NAMED} more"] if len(new) > NAMED else []
             said = self.send(f"{len(new)} promises are late", "; ".join([*names, *more]), "all", "late")
-        if new and said == "rate_limited":  # it did not go: the next tick with room tries again
-            for w, it in new:
-                del it["due"]["phoned"]
+        if said == "rate_limited":  # it did not go: the next tick with room tries again
+            for w, _, due in new:  # the records it told of: an item may have another promise by now
+                due.pop("phoned", None)
                 w.save()
 
     def untold(self):

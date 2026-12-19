@@ -343,9 +343,10 @@ class Orchestrator:
         """Keep an event until it reads them (the events command). It is told in the next batch, at most
         one message every BATCH; a decision, or an event marked urgent (a notice that needs the
         maintainer), wakes it at once. wake=False: it asks for no message of its own and is read with
-        whatever does. wake="later": the same until the next look for new work, which sends it (release)."""
+        whatever does. wake="later": the same until the next look for new work, which sends it (release).
+        wake=None: the caller wakes it after, since a message gives up the lock."""
         ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else
-                                                {} if wake is True else {"quiet": wake or "always"})}
+                                                {} if wake in (True, None) else {"quiet": wake or "always"})}
         evs = self.st["events"]
         if ev.get("type") == "session_status":  # a session's latest status is the one that counts
             evs = [e for e in evs if e.get("type") != "session_status" or e.get("session") != ev.get("session")]

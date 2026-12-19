@@ -72,21 +72,23 @@ def public(it):
 
 def tick(w, now=None):
     """What the clock changed since the last tick on the desk's live items."""
-    now = now or datetime.now(timezone.utc)
+    now, told = now or datetime.now(timezone.utc), False
     for it in w.store.items.values():
         if it.get("state") in ("done", "dropped"):
             continue
         d, x, about = it.get("due"), it.get("waits"), {"key": it["key"], "title": it.get("title")}
         past = d and (now - ts(d["at"])).total_seconds()
         if d and past >= 0 and not d.get("told"):
-            d["told"] = True
-            w.event({"type": "due", **about, "what": d["what"], "at": d["at"]}, urgent=True)
+            d["told"] = told = True
+            w.event({"type": "due", **about, "what": d["what"], "by": d["at"]}, wake=None, urgent=True)
         if d and past >= LATE_AFTER and not d.get("late"):
             d["late"] = True
             it["updatedAt"] = w.stamp()
             w.push()
         if x and not x.get("old") and (now - ts(x["since"])).total_seconds() >= OLD[x["on"]]:
-            x["old"] = True
+            x["old"] = told = True
             it["updatedAt"] = w.stamp()
-            w.event({"type": "wait_old", **about, "for": x["for"], "since": x["since"]})
+            w.event({"type": "wait_old", **about, "for": x["for"], "since": x["since"]}, wake=None)
             w.push()
+    if told:
+        w.orch.wake()

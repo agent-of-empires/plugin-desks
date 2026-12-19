@@ -367,6 +367,16 @@ const two = {
   },
 };
 
+test("phone: a folded box counts every late item, also those it has no row for", async ({ page }) => {
+  const rows = ["Collect", "Notes", "Check", "Tag"].map((t) => ({ key: t, title: t, stage: "Work", late: "2026-12-14T09:00:00Z" }));
+  const { frame } = await open(page, {
+    ...NARROW[0], desk: null,
+    desks: { ...two.desks, way: { releases: { way: 4, first: "Collect", late: 4 } }, progress: { releases: { rows } }, waiting: [1, 2, 3, 4, 5, 6].map((i) => ({ ...two.desks.waiting[0], key: `x${i}` })) },
+    meta: two.meta, on: two.on,
+  });
+  await expect(all(frame).getByRole("region", { name: "Release desk" })).toContainText("4 late · 4 under way");
+});
+
 test("phone, two cards wait: a box per desk with three of its jobs and its actions; Pause asks, with Cancel under the finger", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
   const box = all(frame).getByRole("region", { name: "Release desk" });

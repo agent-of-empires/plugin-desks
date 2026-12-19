@@ -390,6 +390,8 @@ export interface DeskRow {
   /** how many items are in progress (not waiting, queued or parked), and the title of the first */
   way?: number;
   first?: string;
+  /** how many of them are late, also those its box has no row for */
+  late?: number;
   /** the maintainer's own desk, not a starter: its definition can be edited */
   own?: boolean;
 }

@@ -643,7 +643,10 @@ class OnePage(Desks):
             w.store.items[f"w{i}"] = {"key": f"w{i}", "title": f"Item {i}", "state": st, **more}
         w.push()
         row = self.entry()["desks"]["rows"][1]
-        self.assertEqual((row["way"], row["first"]), (2, "Item 0"))
+        self.assertEqual((row["way"], row["first"], row.get("late")), (2, "Item 0", None))
+        for it in w.under_way():
+            it["due"] = {"what": "Starts", "at": "2026-12-14T09:00:00Z", "late": True}
+        self.assertEqual(self.host.desk_row("notes")["late"], 2)
 
     def test_an_item_in_a_waiting_or_queued_stage_is_not_under_way(self):
         self.host.start()
