@@ -86,6 +86,9 @@ JSON
     (25, """\
 - The maintainer can do all of it in the terminal view too: answer cards, ask you, approve a change to the desk instructions. {P}.state "viewing" is the card they opened last, in either view.
 - The command desks.act is their own hand there: never run it.""", None),
+    (26, """\
+- {P}.view.set "memory" holds up to 24 KB now. A longer one is refused and the one before it stays; until now it was cut at 4 KB with only a warning, so what is saved may end early. Save yours again now.
+- The line a session stopped with may also start with READY or SLOT-.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

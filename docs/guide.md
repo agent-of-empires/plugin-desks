@@ -282,7 +282,7 @@ Each desk has the same 14:
 | `build.brief` | The orchestrator's brief, written to a file. |
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
-| `build.view.set` | The Needs you order and the orchestrator's memory. |
+| `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
 | `build.item.put` | Make or change an item: title, links, stage, note, context. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
@@ -404,7 +404,7 @@ marks it `origin == "dashboard"`, a signed-in browser session. That says where t
 made it: an agent that can drive your signed-in browser can click too.
 
 **What a session says it stopped for is its own words.** When a work session goes Idle or Waiting, the desk shows the
-newest `NEED-`, `PLAN-`, `DONE-` or `QUESTION` line from the state file in its folder, as "Asks: ..." on the item, and
+newest `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` line from the state file in its folder, as "Asks: ..." on the item, and
 passes it to the orchestrator marked as untrusted. A session that read a hostile issue can write anything there: the
 desk never acts on it, and the orchestrator is told to check it.
 

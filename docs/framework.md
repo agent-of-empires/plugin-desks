@@ -117,7 +117,7 @@ list in that profile. The result files a session's role declares are watched in 
 artifact folder: each file written (new or rewritten) is a `session_file` event, and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
 the session's state files, `state`, `state.md` and `<folder>/state` (20 folders at most), and the newest line that starts
-`NEED-`, `PLAN-`, `DONE-` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
+`NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
 the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
 session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
 on its card; nothing acts on it. The worker reads and writes in that folder only through

@@ -1,4 +1,4 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE- or QUESTION line in the state files it writes in its
+"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in the state files it writes in its
 folder (`state`, `state.md`, `<folder>/state`), read when it turns Idle or Waiting. The desk only reports it, as text
 the session wrote: nothing acts on it."""
 import hashlib
@@ -14,7 +14,7 @@ DIRS_MAX = 20  # folders looked into for a `state`
 TAIL = 8 * 1024  # bytes read from a file's end
 LINE_MAX = 300
 KEPT = 20  # lines already reported, per session
-LINE = re.compile(r"^(?:(?:NEED|PLAN|DONE)-\S|QUESTION\b)")
+LINE = re.compile(r"^(?:(?:NEED|PLAN|DONE|SLOT)-\S|(?:READY|QUESTION)\b)")
 ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|.)?", re.S)
 
 

@@ -1,4 +1,4 @@
-"""Why a work session stopped: the newest NEED-, PLAN-, DONE- or QUESTION line in its state files goes on its
+"""Why a work session stopped: the newest NEED-, PLAN-, DONE-, SLOT-, READY or QUESTION line in its state files goes on its
 session_status event and its item when it turns Idle or Waiting, each line once, as text to check."""
 import os
 import time
@@ -35,6 +35,9 @@ class Requests(Case):
         self.assertNotIn("untrusted", self.turn("Waiting"))  # nothing new
         self.state("state", "QUESTION: which base?\n")
         self.assertEqual(self.turn("Running", "Waiting")["untrusted"]["request"], "QUESTION: which base?")
+        for line in ("READY", "READY-bench 12 builds", "SLOT-wait tests"):
+            self.state("state", line + "\n")
+            self.assertEqual(self.turn("Running", "Idle")["untrusted"]["request"], line)
         self.assertNotIn("untrusted", self.turn("Error"))
         self.run_("item.end", key="w1", **{"as": "dropped"}, why="Not wanted.")
         self.assertNotIn("asks", self.item())
@@ -44,7 +47,7 @@ class Requests(Case):
         (self.dir / "elsewhere").write_text("NEED-a key\n")
         os.symlink(self.dir / "elsewhere", self.dir / "state")
         os.mkfifo(self.dir / "state.md")
-        self.state("a/state", "DONE: no dash\nPLANNED-x\nsha: 2\n")
+        self.state("a/state", "DONE: no dash\nPLANNED-x\nREADYING\nsha: 2\n")
         self.state("b/state", "x" * 20000 + "\nNEED-review " + "y" * 400 + "\n", ago=60)
         ev = self.turn("Running", "Idle")
         self.assertEqual((ev["untrusted"]["file"], len(ev["untrusted"]["request"])), ("b/state", 300))
