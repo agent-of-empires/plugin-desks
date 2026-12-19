@@ -230,11 +230,12 @@ base?, go?, session?, started?, until?}]}`, the waiting ones in their order. `<p
 - a row whose turn comes is a `line_turn` event for its desk, and one nobody started for 30 minutes a `line_idle`, each once. Rows with an `after` still
   to come and those of a paused desk are passed over. 10 minutes past its end a running build is a `line_over_time`, and keeps its place: only an
   orchestrator knows whether it still runs. While its desk is off or paused the desks that wait hear of it, and its own once it resumes;
+  when the one that heard is gone, those that wait hear of it;
 - the item of a waiting row shows `waits: {for: "its turn to compile", line: true}`, unless it waits for something else;
 - at each tick the worker looks for an ask in the state files of its sessions, in any of them and also while the session works
   (`requests.slot_ask`): a `SLOT` line, `READY` alone, a `READY` or `NEED` line on a build, or words such as "compile slot". An ask stands until its file says the turn
-  is over or is rewritten without it. It is a `line_ask` event when it comes, with the line as `untrusted`, and again if its words changed and 30
-  minutes passed or a build of the desk ended;
+  is over or is rewritten without it. It is a `line_ask` event when it comes, with the line as `untrusted`, and again when its words changed, but a
+  session's next one waits until 30 minutes passed or a build of the desk ended;
 - a build on the line is one session's: the one `line.put` names (`session`), else the first of the item that asks. What that session asks meanwhile is
   told once the build is over. Another session of the item is told with `onLine` and a `hint`: its build goes on the line as a `what` with its `session`.
 

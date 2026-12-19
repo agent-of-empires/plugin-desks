@@ -54,7 +54,8 @@ class Requests(Case):
                 ("sec/state", "READY\n", "READY"), ("sec/state.txt", "I wait for a compile slot now\n", "I wait for a compile slot now"),
                 ("a/state", "READY-track-rebase\nNEED-review\n", None), ("b/state", "NEED-rust-slot\nSLOT-done\n", None), ("c/state", "DONE-rust-slot\n", None)):
             with self.subTest(rel):
-                self.w.store.data["sessions"]["S1"].get("slot", {})["ask"] = None  # as if the last one was dealt with
+                slot = self.w.store.data["sessions"]["S1"].get("slot", {})  # as if the last one was dealt with
+                slot["ask"] = slot["told"] = None
                 self.state(rel, text)
                 self.assertEqual(self.asks(), [(hit, rel)] if hit else [])
         self.state("d/state", "SLOT-wait\n")

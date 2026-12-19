@@ -778,6 +778,18 @@ class Approvals(Watched):
         self.approve(head=B)
         self.assertEqual((self.told(), self.waits_for()), ([], ["checks, if any begin"]))
 
+    def test_an_approval_given_while_the_pictures_are_read_waits_too(self):
+        self.approve()
+        self.told()
+        graphql = self.gh.graphql
+
+        def slow(query):  # the PR's head is read after this
+            self.gh.graphql = graphql
+            self.run_("approval.put", key="w1", head=B, keep="rebased")
+            return graphql(query)
+        self.gh.graphql = slow
+        self.assertEqual((self.told(), self.waits_for()), ([], ["the desk to read that commit"]))
+
     def test_an_approval_given_during_a_read_waits_for_the_next(self):
         self.approve()
         self.told()

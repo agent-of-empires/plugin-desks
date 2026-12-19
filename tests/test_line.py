@@ -135,8 +135,11 @@ class CompileLine(unittest.TestCase):
 
     def test_an_ask_ends_with_a_file_that_no_longer_says_it_and_the_next_is_told(self):
         self.assertEqual(len(self.asked("READY for review, Rust tests pass\n")), 1)
-        self.assertEqual((self.asked("Working on the docs\n"), self.host.line.asks()), ([], []))
-        self.assertEqual(self.asked("SLOT-request one\n"), ["SLOT-request one"])
+        for _ in range(3):  # one that comes and goes is told every half an hour at most
+            self.assertEqual((self.asked("Working on the docs\n"), self.host.line.asks()), ([], []))
+            self.assertEqual(self.asked("SLOT-request one\n"), [])
+        with mock.patch("desk_core.worker.time.time", return_value=time.time() + 31 * 60):
+            self.assertEqual([e["untrusted"]["request"] for e in self.looks()], ["SLOT-request one"])
         self.put(to="running", key="w1", minutes=40, go=GO)
         self.assertEqual(self.asked("Compile slot: crate 20 of 500\n") + self.asked("DONE-1 pushed\n"), [])
         self.put(to="over", key="w1")
@@ -172,6 +175,10 @@ class CompileLine(unittest.TestCase):
                 self.assertEqual((self.looks(), len(self.host.line.asks())), ([], 0 if named else 1))
                 self.assertEqual(self.asked("SLOT-request bench again\n", "S2"), ["SLOT-request bench again"])
                 self.put(to="over", key="w1")
+        self.put(what="Bench", session="S2")
+        self.says("SLOT-request two\n")
+        self.assertIn("for session S2: name this one in other words", self.put(what="Bench", session="S1")["error"])
+        self.assertEqual([s["session"] for _, s in self.host.line.asks()], ["S1"], "its ask stands")
         self.assertIn("not one of this desk's", self.put(what="Bench", session="S7")["error"])
 
     def test_a_desk_of_the_maintainers_own_ends_the_build_of_a_removed_one(self):
@@ -185,6 +192,18 @@ class CompileLine(unittest.TestCase):
         self.assertIn('"ofDesk": "build"', notes.store.data["orch"]["events"][-1]["hint"])
         out = self.host.provider_call("provider.desk.line.put", {"desk": "notes", "as": "over", "key": "w1", "ofDesk": "build"})
         self.assertEqual((out["ok"], self.names()), (True, ([], ["Item of notes"])))
+
+    def test_a_build_nobody_asked_for_is_the_first_sessions_that_asks(self):
+        self.says("START\n")
+        self.put(key="w1")
+        self.assertNotIn("session", self.host.line.rows[0])
+        self.says("SLOT-request tests\n", "S2")
+        self.assertEqual(self.host.line.rows[0]["session"], "S2")
+
+    def test_an_ask_kept_by_an_earlier_version_is_told(self):
+        self.says("START\n")
+        self.host.workers["build"].store.data["sessions"]["S1"]["slot"]["ask"] = {"request": "READY", "file": "state", "at": "2026-12-14T09:00:00Z", "told": True}
+        self.assertEqual(len(self.looks()), 1)
 
     def test_two_that_ask_for_one_item_take_turns(self):
         self.says("READY\n"), self.says("READY\n", "S2")
@@ -202,6 +221,9 @@ class CompileLine(unittest.TestCase):
         self.assertEqual(self.after(minutes=52) + self.after(minutes=53), [("notes", "line_over_time")])
         build["paused"] = None
         self.assertEqual(self.after(minutes=54) + self.after(minutes=55), [("build", "line_over_time")])
+        del self.host.workers["build"], self.host.registry["build"]
+        self.host.workers["notes"].store.data["orch"]["events"].clear()  # a queued one is replaced
+        self.assertEqual(self.after(minutes=56) + self.after(minutes=57), [("notes", "line_over_time")], "the desk that heard is gone")
 
     def test_what_is_left_out_is_counted(self):
         for i in range(8):

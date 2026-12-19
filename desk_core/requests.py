@@ -112,7 +112,7 @@ def slot_ask(folder, s, now=None):
             continue
         new = new or {"request": got, "file": rel, "at": iso(datetime.fromtimestamp(st.st_mtime, timezone.utc))}  # files come newest first
     if new:
-        slot["ask"] = {**new, **{k: v for k, v in (slot["ask"] or {}).items() if k in ("at", "told", "words")}}
+        slot["ask"] = {**new, **{k: v for k, v in (slot["ask"] or {}).items() if k in ("at", "words")}}
 
 
 def end_of(folder, rel, size):

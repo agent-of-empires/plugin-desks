@@ -19,7 +19,7 @@ MINUTES_MAX = 24 * 60
 SHOWN = 6  # running rows, waiting rows and asks the page gets
 STATES = ("waiting", "running", "over")
 BASE = re.compile(r"[0-9a-f]{7,40}")
-TOLD_AGAIN = 30 * 60  # seconds before an open ask whose words changed is told again
+TOLD_AGAIN = 30 * 60  # seconds between two line_ask events of a session
 OTHER = 'another build of the same item goes on the line as a "what" with its "session", without "key"'
 
 
@@ -110,6 +110,8 @@ class Line:
             raise CommandError(f"session: {p['session']} is not one of this desk's; nothing changed")
         same = [r for r in self.rows if r["desk"] == did and (r.get("key") == p["key"] if p.get("key") else not r.get("key") and r["what"] == what)]
         had = same[0] if same else {}
+        if not p.get("key") and p.get("session") and had.get("session") not in (None, p["session"]):
+            raise CommandError(f"{what} is on the line already, for session {had['session']}: name this one in other words; nothing changed")
         its = [s for s in known.values() if p.get("key") and s.get("key") == p["key"] and s.get("state") == "running"]
         asks = sorted((s for s in its if (s.get("slot") or {}).get("ask")), key=lambda s: s["slot"]["ask"]["at"])
         if to == "over":
@@ -119,17 +121,16 @@ class Line:
                 raise CommandError(f"{p.get('key') or what} is not on the line of {self.title(did)}")
             self.rows = [r for r in self.rows if r not in same]
             took = [s["session"] for s in asks] if not same else [] if had.get("started") else [had.get("session")]
-            for s in known.values():  # the line moved on: an ask whose words changed since is told at once
-                if "told" in ((s.get("slot") or {}).get("ask") or {}):
-                    s["slot"]["ask"]["told"] = 0
+            for s in known.values():  # the line moved on: an ask that waits to be told goes now
+                (s.get("slot") or {}).pop("told", None)
         else:
             if to == "waiting" and had.get("started"):
                 raise CommandError(f"{self.name(had)} runs; send \"over\" first when it ended; {OTHER}; nothing changed")
             row = {**(had or {"desk": did, "at": min([iso(now), *(s["slot"]["ask"]["at"] for s in asks)])}), **self.given(p, what)}
             if p.get("session"):
                 row["session"] = p["session"]
-            elif not had and (asks or len(its) == 1):  # a build is one session's: the one that asked first, or the only one
-                row["session"] = (asks or its)[0]["session"]
+            elif not had and asks:  # a build is one session's: the one that asked first
+                row["session"] = asks[0]["session"]
             # what a session asks while its build runs is for the next one
             took = [] if had.get("started") and row.get("session") == had.get("session") else [row.get("session")]
             rest = [r for r in self.rows if r not in same]
@@ -143,7 +144,7 @@ class Line:
                 self.start(row, run, wait[:place], now)
                 self.rows = [*run, row, *wait]
             else:
-                for k in ("started", "until", "asked"):
+                for k in ("started", "until", "heard"):
                     row.pop(k, None)
                 self.rows = [*run, *wait[:place], row, *wait[place:]]
         for s in (known[x] for x in took if x in known):
@@ -186,7 +187,7 @@ class Line:
             raise CommandError("minutes: counted from its start, so more than it has run; nothing changed")
         if row.get("until") != iso(until):
             row["until"] = iso(until)
-            row.pop("asked", None)
+            row.pop("heard", None)
 
     # the clock --------------------------------------------------------------------------------
     def settle(self, now):
@@ -224,9 +225,10 @@ class Line:
         for r in self.running():
             own = self.host.workers.get(r["desk"])
             own = bool(own) and not own.paused()
-            if (now - ts(r["until"])).total_seconds() >= OVER_AFTER and r.get("asked") != "own" and (own or not r.get("asked")):
+            heard = [d for d in r.get("heard") or [] if d in self.host.workers]
+            if (now - ts(r["until"])).total_seconds() >= OVER_AFTER and (r["desk"] not in heard if own else not heard):
                 if to := self.tell(r, "line_over_time", until=r["until"]):  # nobody to hear it now: asked again at the next tick
-                    r["asked"], told = "own" if own else "others", told | to
+                    r["heard"], told = sorted(x.desk.id for x in to), told | to
         if json.dumps(self.rows) != was:
             self.settle(now)
             for w in told:

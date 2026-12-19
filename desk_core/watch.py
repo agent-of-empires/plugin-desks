@@ -76,12 +76,13 @@ def tick(w):
     want = {}
     for _, repo, n, st in prs:  # what reviewers said is followed on the maintainer's own PRs
         want[repo, n] = want.get((repo, n)) or st.get("mine") is not False or st.get("me") != me
+    given = [(it.get("approvals") or {}).get(f"{repo}#{n}") for it, repo, n, _ in prs]  # one put from here on waits for the next read
     pics, why = picture.read(w.gh, list(want), {k for k, ours in want.items() if ours})
-    for it, repo, n, _ in prs:
+    for (it, repo, n, _), approval in zip(prs, given):
         if low(w):
             break
         if live(w, it, repo, n):
-            poll(w, it, repo, n, pics.get((repo, n)), why)
+            poll(w, it, repo, n, pics.get((repo, n)), why, approval)
 
 
 def live(w, it, repo, n):
@@ -114,9 +115,9 @@ def baseline(it, repo, n):
     return st
 
 
-def poll(w, it, repo, n, pic=None, pic_error=None):
+def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
     """One read of one of the item's PRs: what changed since the last read becomes one github event.
-    `pic`: its checks and merge state (picture.py), None when that read failed."""
+    `pic`: its checks and merge state (picture.py), None when that read failed. `approval`: the PR's before any of it was read."""
     pr_id = f"{repo}#{n}"
     st = baseline(it, repo, n)
     first = "state" not in st
@@ -132,7 +133,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         st.setdefault("endedAt", iso_at(st.get("t")))
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
-    approval = (it.get("approvals") or {}).get(pr_id)  # one put during the read is not compared with it
     new, unread = [], False
 
     def get(name, path):
