@@ -1,9 +1,10 @@
 """An item's hand-written words against what the desk knows."""
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from desk_core import facts
-from desk_core.times import ts
+from desk_core.times import iso, ts
 from tests.base import Case
 from tests.helpers import REPO
 
@@ -43,6 +44,10 @@ class Facts(Case):
         for since in ("", "2026-12-14T10:50:00Z"):
             self.item()["watch"]["ciStill"] = since
             self.assertEqual(self.wrong(), [], "a check runs, or ended just now")
+        self.item()["watch"]["ciStill"] = T0
+        for text, hit in (("the checks of widgets#12", True), ("the release build", False), ("the checks of #12 and #77", False)):
+            self.run_("item.put", key="w1", waits={"for": text, "on": "checks", "since": T0})
+            self.assertEqual(len(self.wrong()), hit, text)
         self.run_("item.put", key="w1", waits={"for": "#41 to merge", "since": T0})
         self.assertEqual(self.wrong(), ['"waits" names #41, which merged after it was written'])
 
@@ -64,9 +69,22 @@ class Facts(Case):
         self.assertEqual(self.wrong("w2"), over, "merged before its time was kept")
         for stage, status, hit in (("working", "Running", ""), ("working", "Idle", "none of its sessions runs"),
                                    ("queued", "Running", "S1 runs"), ("queued", "Idle", "")):
-            self.item()["stage"] = stage
+            self.item().update({"stage": stage, "stageAt": T0})
             self.session["lastStatus"] = status
             self.assertEqual([hit in x for x in self.wrong()], [True] * bool(hit), (stage, status))
+
+    def test_a_stage_just_set_or_a_card_just_closed_has_its_time(self):
+        self.session["lastStatus"] = "Idle"
+        self.item()["stageAt"] = T0
+        self.assertEqual(len(self.wrong()), 1)
+        soon = iso(datetime.now(timezone.utc) + timedelta(minutes=5))
+        self.run_("item.put", key="w1", stage="queued")
+        self.run_("item.put", key="w1", stage="working")
+        self.assertEqual(self.wrong(at=soon), [])
+        self.item()["stageAt"] = T0
+        self.run_("card.put", key="w1", body="Start?", buttons=["Start"])
+        self.w.close_card(self.item(), "answered")
+        self.assertEqual(self.wrong(at=soon), [])
 
     def test_only_new_ones_are_told(self):
         def told():

@@ -239,7 +239,7 @@ class Worker:
         rec = cards.record(c, closed, at, answer, taken=at if answer else None)
         item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
         item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
-                     "updatedAt": stamp()})
+                     "stageAt": at, "updatedAt": stamp()})  # from here on its stage has to be right (facts.py)
         self.media.pop(item["key"], None)
         return rec
 

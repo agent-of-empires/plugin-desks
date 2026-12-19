@@ -26,13 +26,11 @@ def ended_prs(w):
     return out
 
 
-def named(text, repo, over):
-    """The PRs in `over` that a text names, in its words."""
+def named(text, repo, prs):
+    """What a text names, in its words, each with its value in `prs`, or None."""
     for m in REF.finditer(text or ""):
         name, n = (m[1] or repo or "").lower(), int(m[2])
-        hit = next(((r, i) for r, i in over if i == n and (r == name or ("/" not in name and r.endswith("/" + name)))), None)
-        if hit:
-            yield m[0], over[hit]
+        yield m[0], next((x for (r, i), x in prs.items() if i == n and (r == name or ("/" not in name and r.endswith("/" + name)))), None)
 
 
 def wrong(w, it, over, now):
@@ -43,19 +41,19 @@ def wrong(w, it, over, now):
     waits = it.get("waits") or {}
     for k, text, written in (("note", it.get("note"), it.get("noteAt")), ("now", it.get("now"), it.get("nowAt")),
                              ("waits", waits.get("for"), waits.get("since"))):
-        for ref, (state, at) in named(text, it.get("repo"), over) if written else ():
+        for ref, (state, at) in ((r, x) for r, x in named(text, it.get("repo"), over) if x) if written else ():
             if at > written and old(at):
                 out.append(f'"{k}" names {ref}, which {"" if state == "merged" else "was "}{state} after it was written')
     prs = follows(it)
-    open_ = [st for r, n in prs if (st := watch_of(it, r, n)).get("state") == "open"]
-    if (waits.get("on") == "checks" and old(waits["since"]) and open_
-            and all(st.get("ci") in ("success", "failure", "cancelled", "none") and old(st.get("ciStill")) for st in open_)):
+    about = [st for _, st in named(waits.get("for"), it.get("repo"), {(r.lower(), n): watch_of(it, r, n) for r, n in prs})]
+    if (waits.get("on") == "checks" and old(waits["since"]) and about  # a wait that names no PR of it may be for other checks
+            and all(st and st.get("state") == "open" and st.get("ci") in ("success", "failure", "cancelled", "none") and old(st.get("ciStill")) for st in about)):
         out.append(f'it waits for {waits["for"]}, and no check runs')
     if prs and all((r.lower(), n) in over and old(over[r.lower(), n][1]) for r, n in prs) and not it.get("card"):
         out.append("every PR of it has merged or closed, and it is still open")
     live = [s for s in w.item_sessions(it) if s.get("state") == "running" and s.get("lastStatus")]
     group, stage = w.desk.stage_group(it.get("stage")), it.get("stage")
-    if live and it.get("state") == "active" and not it.get("parked") and all(old(s.get("statusAt")) for s in live):
+    if live and it.get("state") == "active" and not it.get("parked") and (not it.get("stageAt") or old(it["stageAt"])) and all(old(s.get("statusAt")) for s in live):
         runs = [s for s in live if s["lastStatus"] == "Running"]
         if not group and not runs:
             out.append(f'stage "{stage}", but none of its sessions runs, since {max(s["statusAt"] for s in live)}')

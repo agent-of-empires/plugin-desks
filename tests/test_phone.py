@@ -214,6 +214,22 @@ class Notifications(unittest.TestCase):
         self.after(30)
         self.assertEqual(self.titles(), ["Late: Paused"])
 
+    def test_one_aoe_refuses_goes_later_and_one_that_may_have_gone_does_not(self):
+        for error, again in (({"code": -32000, "message": "no"}, ["Late: One"]), ({"code": -32603, "message": "timed out", "data": {"kind": "timeout"}}, []),
+                             ({"code": -32006, "message": "host closed"}, [])):
+            key, self.reply = self.promise("One"), HostError(error)
+            self.after(700)
+            self.told()
+            self.reply = {"push": "queued"}
+            self.after(700)
+            self.assertEqual(self.titles(), again, error)
+            self.host.workers["build"].store.items.pop(key)
+
+    def test_an_item_that_0_6_0_ended_with_its_promise_is_not_told(self):
+        self.host.workers["build"].store.items[self.promise("One")]["state"] = "done"
+        self.after(30)
+        self.assertEqual(self.told(), [])
+
     def test_no_room_still_uses_up_those_of_a_desk_that_is_off(self):
         self.host.phone.room = lambda: False
         self.promise("On"), self.promise("Off", "notes")

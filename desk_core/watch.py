@@ -14,6 +14,7 @@ from .gh import GhError, short_reason
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
+CLOSED_EVERY = 15 * 60  # of a closed PR: mostly a 304, which costs no quota
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
 SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
@@ -48,11 +49,11 @@ def watch_of(it, repo, n):
 
 
 def due(w, st, now):
-    """Whether a PR is read now: not merged or closed, and WATCH_EVERY (or twice that while the quota
-    is under twice its floor) since its last read."""
-    if st.get("state") in ("merged", "closed"):
+    """Whether a PR is read now: not merged, and WATCH_EVERY (CLOSED_EVERY for a closed one, which may be opened
+    again; twice that while the quota is under twice its floor) since its last read."""
+    if st.get("state") == "merged":
         return False
-    every = WATCH_EVERY * (SLOW_FACTOR if low(w, SLOW_FACTOR) else 1)
+    every = (CLOSED_EVERY if st.get("state") == "closed" else WATCH_EVERY) * (SLOW_FACTOR if low(w, SLOW_FACTOR) else 1)
     return now - (st.get("t") or 0) >= every
 
 
@@ -66,7 +67,7 @@ def tick(w):
     """Read the PRs that are due, the longest unread first, while the desk runs and the quota allows."""
     if w.paused() or low(w):
         return
-    now = time.time()
+    now, me = time.time(), (w.maintainer or "").lower()
     prs = [(it, repo, n, watch_of(it, repo, n)) for it in w.store.items.values()
            if it.get("state") not in ("done", "dropped") for repo, n in follows(it)]
     prs = sorted((x for x in prs if due(w, x[3], now)), key=lambda x: x[3].get("t") or 0)[:WATCH_PER_TICK]
@@ -74,29 +75,36 @@ def tick(w):
         return
     want = {}
     for _, repo, n, st in prs:  # what reviewers said is followed on the maintainer's own PRs
-        want[repo, n] = want.get((repo, n)) or st.get("mine") is not False
+        want[repo, n] = want.get((repo, n)) or st.get("mine") is not False or st.get("me") != me
     pics, why = picture.read(w.gh, list(want), {k for k, ours in want.items() if ours})
     for it, repo, n, _ in prs:
         if low(w):
             break
-        poll(w, it, repo, n, pics.get((repo, n)), why)
+        if live(w, it, repo, n):
+            poll(w, it, repo, n, pics.get((repo, n)), why)
+
+
+def live(w, it, repo, n):
+    """Whether the item still follows the PR: each read gives up the lock, so it may have ended or changed since."""
+    return w.store.items.get(it["key"]) is it and it.get("state") not in ("done", "dropped") and (repo, n) in follows(it)
 
 
 def baseline(it, repo, n):
     """The stored read of one of the item's PRs, a new one when it has none."""
     pr_id, st = f"{repo}#{n}", watch_of(it, repo, n)
     st = st or {"pr": pr_id}
-    keep = {f"{r}#{i}" for r, i in follows(it)[1:]}
+    keep = {f"{r}#{i}" for r, i in follows(it)}
     rest = {k: v for k, v in (it.get("watches") or {}).items() if k in keep}
     if follows(it)[0] == (repo, n):
         was = it.get("watch") or {}
         if was.get("pr") not in (None, pr_id):
-            if it.get("card"):  # its card named a head of the other PR
+            if it.get("card") and it["card"].get("headOf") not in keep:  # its card named a head of the other PR
                 for k in ("head", "headOf"):
                     it["card"].pop(k, None)
             if was["pr"] in keep:  # it stays on the item beside the new one
                 rest[was["pr"]] = was
         it["watch"] = st
+        rest.pop(pr_id, None)
     else:
         rest[pr_id] = st
     if rest:
@@ -116,9 +124,14 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         if not first:
             upgrade(st, it.get("card") or {})
         st.update({"shape": SHAPE, "sift": True})
+    me = (w.maintainer or "").lower()
+    if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
+        st.pop("etags", None)
+    st["me"] = me
+    if st.get("state") == "closed":
+        st.setdefault("endedAt", iso_at(st.get("t")))
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
-    me = (w.maintainer or "").lower()
     new, unread = [], False
 
     def get(name, path):
@@ -140,9 +153,12 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
                             **({"by": by} if by else {})})
+            mine = bool(me) and str((pr.get("user") or {}).get("login") or "").lower() == me
+            if mine and not st.get("mine"):
+                st["sift"] = True  # the first read of it as theirs
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or "",
                        **({"endedAt": pr.get("merged_at") or pr.get("closed_at") or iso_at(st["t"])} if state != "open" else {}),
-                       "mine": bool(me) and str((pr.get("user") or {}).get("login") or "").lower() == me})
+                       "mine": mine})
         if st.get("state") not in ("merged", "closed"):
             if mark_card(w, it, pr_id, st.get("head")) and new and new[0]["what"] == "pushed":
                 new[0]["card"] = it["card"]["n"]
@@ -179,6 +195,8 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         log(f"watch {pr_id}: {st['error']}")
     finally:
         refresh_moves(st)
+    if not live(w, it, repo, n):
+        return
     if first:
         new = []
     if unread:
@@ -211,15 +229,24 @@ def wake_for(new):
     return "later" if rest and all(x.get("bot") for x in rest) else bool(rest)
 
 
+def tie(it):
+    """Which of the item's PRs its card is about: the one whose head, as last read, the card names ("headOf")."""
+    card = it["card"]
+    if card.get("head") and not card.get("headOf"):
+        of = [f"{r}#{n}" for r, n in follows(it) if (watch_of(it, r, n).get("head") or "").startswith(card["head"])]
+        card.update({"headOf": of[0]} if of else {})
+
+
 def mark_card(w, it, pr_id, head):
     """Keep on the open card the PR head it is about (card.put's "head", else the first one of the item's own
-    PR read after it was written) and whether the PR has moved on since. True when this read found that. A
-    "head" that is one of another PR on the item ties the card to that one ("headOf")."""
+    PR read after it was written) and whether the PR has moved on since. True when this read found that."""
     card, own = it.get("card"), (it.get("watch") or {}).get("pr") == pr_id
     if not card or not head:
         return False
-    if not own and not card.get("headOf") and card.get("head") and head.startswith(card["head"]):
-        card["headOf"] = pr_id
+    tie(it)
+    if card.get("head") and not card.get("headOf") and card.get("at") and any(
+            x.get("state") != "merged" and (x.get("t") or 0) < ts(card["at"]).timestamp() for x in (watch_of(it, *y) for y in follows(it)[1:])):
+        return False  # it may be the head of another PR, not read since
     if card.get("headOf", pr_id if own else None) != pr_id:
         return False
     moved, before = not head.startswith(card.setdefault("head", head)), bool(card.get("outdated"))
@@ -579,7 +606,7 @@ def settle(it, ids):
     for i in ids:
         st, f = mine[i]
         st.setdefault("settled", {})[i] = f["at"]
-        st["texts"].pop(i, None)
+        (st.get("texts") or {}).pop(i, None)
         st["threads"] = [t for t in st.get("threads") or [] if f"c{t['id']}" != i]
 
 

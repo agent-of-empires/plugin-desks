@@ -282,8 +282,8 @@ def context_of(p):
 
 
 def dated(w, it, said):
-    """`said` with the time its note and "now" were written, unless they say what the item had already (facts.py)."""
-    return {**said, **{f"{k}At": w.iso_now() for k in ("note", "now") if k in said and said[k] != it.get(k)}}
+    """`said` with the time its note, "now" and stage were set, unless they say what the item had already (facts.py)."""
+    return {**said, **{f"{k}At": w.iso_now() for k in ("note", "now", "stage") if k in said and said[k] != it.get(k)}}
 
 
 def parked_of(p):
@@ -471,6 +471,7 @@ def put_card(w, p):
     c["n"] = max([h.get("n") or 0 for h in item.get("history") or []] + [(old or {}).get("n") or 0]) + 1
     c["at"] = w.iso_now()
     item.update({"card": c, "state": "open", "result": None, "updatedAt": w.stamp()})
+    watch.tie(item)
     for x in item.get("feed") or []:  # a question asked of the desk is answered by its item's card
         if x.get("ask") and x.get("of") == "desk":
             x.setdefault("answered", c["n"])

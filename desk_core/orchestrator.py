@@ -283,10 +283,14 @@ def headline(evs):
                       *([n(other, "event")] if other else [])]) or "nothing new"
 
 
+# events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
+# the store by that version)
+KEPT = (*URGENT, "message", "question", "ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle",
+        "line_over_time")
+
+
 def kept(e):
-    """An event never dropped to make room: an answer, a question asked on the page, or a message typed on
-    the page when it still had a box, left in the store by that version."""
-    return e.get("type") in (*URGENT, "message", "question")
+    return e.get("type") in KEPT
 
 
 def capped(evs, keep=kept):

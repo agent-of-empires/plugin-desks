@@ -171,8 +171,8 @@ login are left out: the sessions post as them. `pushed` carries the new `head`, 
 An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A merge, a close, a CI failure and a
 change request wake the orchestrator at once; the rest go in the next batch, except what says little
 on its own: a push that left no open card behind rides along with the next message, and comments by
-bots only (`bot: true`) wait at most for the next look for new work. A merged or closed
-PR is read no more; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
+bots only (`bot: true`) wait at most for the next look for new work. A merged
+PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
 headMoved?, youPosted?, you?}`: an approval, a changes request or a dismissal. A comment is not one, and
@@ -181,7 +181,7 @@ the card's header (a conflict, the merge queue or auto-merge, then each changes 
 posted since), then the open findings, a read that failed and the item's other PRs. A glance carries `next` and `parked`, not the moves list.
 
 The item's own PR is read into `item.watch`, the others into `item.watches` by `owner/repo#12`. A card follows the
-item's own PR unless its `head` is one of another (`card.headOf`).
+PR whose head its `head` names (`card.headOf`), else the item's own.
 
 **Open findings.** On a PR the maintainer opened the watch keeps what reviewers said until it is answered:
 - a review thread (`c<comment id>`) that is not resolved and where someone else wrote last, a bot's thanks under the maintainer's reply aside;
@@ -200,19 +200,21 @@ once as `not_asked_again` and stays in the PR's line. A request to a whole team 
 **Approvals.** (`desk_core.approvals`) `<prefix>.approval.put` records what the maintainer approved to merge: `item.approvals["owner/repo#12"] =
 {head, method, admin, at, card | said, kept?}`. `card` must be one they answered on that item; `said` is the orchestrator's word for an approval
 given elsewhere, and shows as that on the feed. The desk compares it with each whole read of the PR:
-- it can merge when its head is the approved one, its checks passed (or there are none), nothing conflicts, no finding is open, and GitHub's merge
+- it can merge when its head is the approved one, its checks passed (or none began for 10 minutes), nothing conflicts, no finding is open, and GitHub's merge
   state holds nothing back. `admin` passes a missing review and an old base, not the checks. Then `ready_to_merge {key, pr, head, method, admin?, run}`
-  wakes the orchestrator at once; it is told again only after the PR could not merge in between;
+  wakes the orchestrator at once; it is told again only after the PR could not merge in between (GitHub working it out again is no such time);
+- while something is unread it is not ready, and `waitsFor` says what: the approved commit itself, review threads past the 500 the desk reads, or
+  the maintainer's GitHub login, without which no PR counts as theirs;
 - another head is `approval_outdated {…, newHead, own}`, once for each head. `keep` carries the approval to it, on the maintainer's own PR only: `kept`
   holds from, to, why and when, and both the PR's line and the feed say so.
 
-The desk merges nothing. An approval goes when its PR merges or closes.
+The desk merges nothing. An approval goes when its PR merges, and waits while it is closed.
 
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
 {for, on: people | checks, since}`; `{}` takes either away, and the same one sent again keeps its record. Each tick (30 seconds) compares them with the clock:
 - at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
   under Late, unless a card of it is open, and the phone is told once (`Phone.late`): late ones that come together share one notification, it uses a place
-  of the answers' under aoe's cap, and one that aoe refuses goes later. This asks nothing of the orchestrator, which may be out of usage. A
+  of the answers' under aoe's cap, and one that aoe refuses goes later, but not one whose outcome nobody knows. This asks nothing of the orchestrator, which may be out of usage. A
   desk whose notifications are off tells none, and a paused one waits;
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
@@ -234,7 +236,7 @@ The desk starts and ends no build. 0.6.0 ignores the file.
 
 **Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
 `note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
-open; a wait for checks while none runs, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
+open; a wait for checks that names its PR while none runs there, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
 one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
 in a text beyond the PRs it names.
 
