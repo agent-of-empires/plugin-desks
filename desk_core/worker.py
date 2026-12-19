@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, facts, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
@@ -32,7 +32,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip
 from .rpc import HostError, log
-from .state import GROUPS, asks_note, build, group_of, ordered
+from .state import GROUPS, asks_note, waits_note, build, clip, group_of, ordered
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -41,6 +41,7 @@ ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = tuple(GROUPS)
+LOOSE_SHOWN = 8  # open PRs on no item the page lists
 POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
@@ -300,7 +301,8 @@ class Worker:
         item.update({"state": state, "result": result, "closedAt": iso(now()), "updatedAt": stamp()})
         for slug in item.pop("briefs", None) or []:
             (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
-        item.pop("asks", None)
+        for k in ("asks", "due", "waits"):
+            item.pop(k, None)
         for s in self.item_sessions(item):
             s.pop("restored", None)
 
@@ -993,6 +995,10 @@ class Worker:
             ctx["cap"] = self.session_cap()[0]
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
+        loose = self.loose_prs()
+        if loose:
+            ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
+                                                      for x in loose[:LOOSE_SHOWN]]}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
         st = data.get("orchStall")
         if st and st.get("session") == data["orch"]["session"]:
@@ -1033,15 +1039,18 @@ class Worker:
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
     def under_way(self):
-        """The items in progress: sent answers too; parked ones and those in a stage with a group of its own not."""
-        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "wait"]
+        """The items in progress, the late ones first: sent answers too; parked ones and those in a stage with a group
+        of its own not."""
+        mine = [(group_of(it, self.desk), it) for it in ordered(self.store.items, self.store.data["orch"]["order"])]
+        return [it for g in ("late", "wait") for had, it in mine if had == g]
 
     def progress(self):
         """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the
         titles of what it finished today, the last one first."""
         live = {s.get("key") for s in self.store.data["sessions"].values() if s.get("lastStatus") == WORKS}
         labels = {s[0]: s[1] for s in self.desk.stages}
-        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or it.get("note"),
+        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or waits_note(it) or it.get("note"),
+                 "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None,
                  "stage": labels.get(str(it.get("stage") or "").lower(), it.get("stage")), "live": it["key"] in live}
                 for it in self.under_way()]
         today = now().astimezone().date()
@@ -1060,6 +1069,7 @@ class Worker:
         self.relay()
         self.watch_files()
         watch.tick(self)
+        due.tick(self)
         self.orch.ensure()
         self.orch.nudge()
         self.save()

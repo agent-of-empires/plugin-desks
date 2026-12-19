@@ -77,6 +77,13 @@ class View(Shown):
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
 
+    def test_a_late_item_whose_session_works_keeps_its_dot(self):
+        key = self.put("item.put", title="The cache", **CONTEXT)["key"]
+        self.w.store.items[key]["due"] = {"what": "Starts", "at": "2026-12-14T09:00:00Z", "late": True}
+        self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": key, "state": "running", "lastStatus": "Running"}
+        (row,) = view.grouped(self.w, {})["late"]
+        self.assertTrue(row.get("live"))
+
     def test_many_that_wait_are_sorted_to_the_last_and_keep_their_question(self):
         items, one = self.w.store.items, self.w.store.items[self.key]
         for i in range(200):

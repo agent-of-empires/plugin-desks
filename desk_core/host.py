@@ -811,13 +811,15 @@ class Host:
         if not w:
             return {**row, **({"state": "held", "why": state.clip(self.held[did][0], 200)} if did in self.held else {"state": "off"})}
         need, way, st = [] if w.setting_up() else w.needs_you(), w.under_way(), w.orch.st
+        late = sum(bool((it.get("due") or {}).get("late")) for it in way)
         word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
                 else "paused" if w.paused() else "busy" if st["status"] in ("thinking", "starting") else None)
         why = word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
         return {**row, **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
-                **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {})}
+                **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
+                **({"late": late} if late else {})}
 
     def waiting(self, whole=False):
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and

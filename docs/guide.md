@@ -285,7 +285,7 @@ Each desk has the same 14:
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, session cap. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
-| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, and which review findings were answered. |
+| `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
@@ -377,6 +377,9 @@ listings, long files in parts) and to read the brief once.
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
   commits after the one reviewed.
+- **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
+  promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
+  orchestrator is out of usage. The desk never starts the work itself.
 - **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
   a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,

@@ -35,6 +35,17 @@ class Facts(Case):
             self.assertEqual([x for x in got if hit and hit in x and "merged after it was written" in x], got, text)
             self.assertEqual(len(got), bool(hit), text)
 
+    def test_a_wait_that_is_over(self):
+        self.run_("item.put", key="w1", pr=12, waits={"for": "the checks of #12", "on": "checks", "since": T0})
+        for state, ci, hit in (("open", "pending", False), ("open", "", False), ("open", "success", True)):
+            self.item()["watch"] = {"pr": f"{REPO}#12", "state": state, "ci": ci, "ciStill": T0}
+            self.assertEqual(["it waits for the checks of #12, and no check runs"] * hit, self.wrong(), ci)
+        for since in ("", "2026-12-14T10:50:00Z"):
+            self.item()["watch"]["ciStill"] = since
+            self.assertEqual(self.wrong(), [], "a check runs, or ended just now")
+        self.run_("item.put", key="w1", waits={"for": "#41 to merge", "since": T0})
+        self.assertEqual(self.wrong(), ['"waits" names #41, which merged after it was written'])
+
     def test_the_same_words_sent_again_keep_their_date(self):
         self.run_("item.put", key="w1", note="Waits for #41")
         self.item()["noteAt"] = T0

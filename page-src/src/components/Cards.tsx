@@ -20,6 +20,7 @@ import {
   cutAtLine,
   deskTitle,
   draftKey,
+  dueText,
   historyLine,
   inAll,
   manyDesks,
@@ -265,8 +266,9 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
  *  is happening now (the orchestrator's line, each session's aoe status). Open unless the
  *  maintainer folded it on this item. */
 function Context({ d, c }: { d: Desk; c: Item }) {
-  const x = c.context;
-  if (!x || !(x.about || x.origin || x.now)) return null;
+  const x = c.context || {};
+  const { due, waits } = c;
+  if (!(x.about || x.origin || x.now || due || waits)) return null;
   const key = `${c.key}:context-folded`;
   const sessions = arr(x.sessions);
   return (
@@ -282,6 +284,21 @@ function Context({ d, c }: { d: Desk; c: Item }) {
             <Labeled data-ctx="origin" label="From">
               <Markdown text={x.origin} />
               {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="tap:min-h-11" />}
+            </Labeled>
+          )}
+          {due && (
+            <Labeled data-ctx="due" label="Due">
+              <p className="m-0">
+                {due.what} {dueText(due.at)}
+                {due.late && <b className="font-medium text-status-error-text"> · {dueText(due.at, true)}</b>}
+              </p>
+            </Labeled>
+          )}
+          {waits && (
+            <Labeled data-ctx="waits" label="Waits">
+              <p className={clsx("m-0", waits.old && "text-status-warning")}>
+                for {waits.for}, {age(waits.since)} so far
+              </p>
             </Labeled>
           )}
           {(x.now || sessions.length > 0) && (

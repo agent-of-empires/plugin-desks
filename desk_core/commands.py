@@ -8,9 +8,10 @@ orchestrator does that with its own gh."""
 import re
 import secrets
 import shlex
+from datetime import datetime, timezone
 
 from . import card as cards
-from . import approvals, changes, fields, media, rules, sandbox_disk, watch
+from . import approvals, changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -92,7 +93,7 @@ def item_line(w, it, full=False):
          "stage": it.get("stage"), "state": it.get("state"),
          **({"parked": True} if it.get("parked") else {}),
          **({"next": nxt} if nxt else {}),
-         "session": it.get("session"), "note": it.get("note"),
+         **due.public(it), "session": it.get("session"), "note": it.get("note"),
          **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
@@ -244,6 +245,10 @@ def item_fields(p, it):
         out["stage"] = stage_of(p)
     if "note" in p:
         out["note"] = note_of(p["note"])
+    now = datetime.now(timezone.utc)
+    for k, of in (("due", due.due_of), ("waits", due.waits_of)):
+        if p.get(k) is not None:
+            out[k] = of(p[k], it, now)
     return out
 
 

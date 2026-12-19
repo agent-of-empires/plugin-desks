@@ -9,6 +9,7 @@ TYPES = {
     "flag": (lambda v: isinstance(v, bool), "true or false"),
     "number": (lambda v: isinstance(v, (int, str)) and not isinstance(v, bool), "a number"),  # "7" and "#7" too
     "list": (lambda v: isinstance(v, list), "a list"),
+    "object": (lambda v: isinstance(v, dict), "an object"),
     "origin": (lambda v: isinstance(v, (str, dict)), 'a string or {"text", "url"}'),
 }
 
@@ -19,7 +20,7 @@ def of(text="", number="", flag="", list_=""):
 
 
 KEY = of("key")
-ITEM = {**of("title repo branch base link stage note about now", number="issue pr", list_="otherPrs"), "origin": "origin"}
+ITEM = {**of("title repo branch base link stage note about now", number="issue pr", list_="otherPrs"), "origin": "origin", "due": "object", "waits": "object"}
 COMMANDS = {
     "brief": {},
     "events": of(number="ack"),
@@ -42,6 +43,8 @@ OPTION = of("label description text")
 BUTTON = of("label")
 MEDIA = of("file caption link")
 ORIGIN = of("text url")
+DUE = of("what at")
+WAITS = of("for on since")
 
 
 def check(what, p, takes):

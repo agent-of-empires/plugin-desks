@@ -135,7 +135,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
             if state == "open" and not first and st.get("head") and head != st["head"]:
                 new.append({"what": "pushed", "head": head})
                 # nothing is known of the new head yet: whatever its checks say is news
-                st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": ""})
+                st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": "", "ciStill": ""})
             if not first and state != st.get("state"):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
@@ -275,7 +275,8 @@ def note_picture(st, pic, me, new):
     elif not idle or st.get("autoIdle") != standing:
         st["autoTold"] = False
     st.update({"ci": ci, "failed": pic["failed"], "optional": pic["optional"], "merge": pic["merge"],
-               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else ""})
+               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else "",
+               "ciStill": "" if pic["runs"] else st.get("ciStill") or iso_at(time.time())})  # since when no check runs
 
 
 def pages(get, st, name, path):

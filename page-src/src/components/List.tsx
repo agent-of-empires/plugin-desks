@@ -10,7 +10,7 @@ import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
-import { Note } from "./ui";
+import { DueChip, Note, ShortLink } from "./ui";
 
 /** The row's chip: Sent for an answer the orchestrator has not read, and Dropped. */
 function StateChip({ e }: { e: Entry }) {
@@ -69,6 +69,7 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
           </b>
           <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(it)}</span>
           <StateChip e={e} />
+          {it.due && <DueChip at={it.due.at} late={it.due.late} />}
         </span>
         <span className={clsx("mt-0.5 block truncate text-xs", sel ? "text-text-secondary" : "text-text-muted")}>
           {stage && <span data-stage>{stage}</span>}
@@ -81,12 +82,31 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
           {note && (
             <>
               {(stage || by) && " · "}
-              <span data-row-note>{note}</span>
+              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
         </span>
       </button>
     </li>
+  );
+}
+
+function Loose({ n, rows }: { n: number; rows: { repo: string; num: number; title: string }[] }) {
+  return (
+    <section aria-label="Open PRs on no item" data-loose className="mb-2 px-2">
+      <h2 className="m-0 flex h-7 items-center gap-1.5 text-xs font-medium text-text-secondary">
+        Open PRs on no item <span className="font-mono text-text-muted">{n}</span>
+      </h2>
+      <ul className="m-0 list-none p-0">
+        {rows.map((x) => (
+          <li key={`${x.repo}#${x.num}`} className="py-1.5">
+            <span className="block truncate text-[13px] text-text-primary">{x.title}</span>
+            <ShortLink url={`https://github.com/${x.repo}/pull/${x.num}`} className="tap:min-h-11" />
+          </li>
+        ))}
+      </ul>
+      {n > rows.length && <p className="m-0 text-xs text-text-muted">+{n - rows.length} more</p>}
+    </section>
   );
 }
 
@@ -192,6 +212,7 @@ function Items({ d }: { d: Desk }) {
           </section>
         );
       })}
+      {p.ctx?.loose && <Loose {...p.ctx.loose} />}
     </>
   );
 }

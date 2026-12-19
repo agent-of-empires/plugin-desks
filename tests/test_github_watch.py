@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from desk_core import look, picture, watch
+from desk_core import look, picture, view, watch
 from desk_core.gh import Gh, GhError
 from desk_core.orchestrator import empty_state
 from desk_core.state import build
@@ -140,6 +140,16 @@ class Watch(Watched):
         self.gh.reads.clear()
         self.assertEqual(self.poll(advance=10), [])  # not due yet
         self.assertEqual(self.gh.reads, [])
+
+    def test_since_when_no_check_runs_whatever_the_word_says(self):
+        runs, still = f"{P}/commits/h1/check-runs?per_page=100", []
+        for rows in ((("test", "completed", "failure"), ("slow", "in_progress", None)), (("test", "completed", "failure"), ("slow", "completed", "success")),
+                     (("test", "completed", "success"), ("slow", "completed", "success")), (("test", "in_progress", None),)):
+            self.gh.routes[runs] = checks(*rows)
+            self.poll()
+            still.append(self.item()["watch"]["ciStill"])
+        self.assertEqual(still, ["", (ended := still[1]), ended, ""])
+        self.assertTrue(ended)
 
     def test_new_reviews_comments_and_a_ci_failure_are_one_event_that_wakes_at_once(self):
         self.poll()
@@ -670,8 +680,11 @@ class LoosePrs(Watched):
         self.poll()
         self.assertEqual([told(), told(), told()], [[], [13], []])
         self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [13])
+        self.assertEqual([x["num"] for x in self.w.payload(60_000)["ctx"]["loose"]["rows"]], [13])
+        self.assertEqual([r["open"]["url"] for r in view.loose([self.w])[0]["rows"]], [f"https://github.com/{REPO}/pull/13"])
         self.run_("item.put", key="w1", otherPrs=[13])
         self.assertNotIn("loosePrs", self.run_("state"))
+        self.assertNotIn("loose", self.w.payload(60_000)["ctx"])
         self.run_("item.end", key="w1", **{"as": "done", "why": "merged"})
         self.assertEqual([x["num"] for x in self.run_("state")["loosePrs"]], [12, 13], "its item ended before it did")
 
