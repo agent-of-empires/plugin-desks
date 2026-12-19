@@ -3,7 +3,7 @@
 // is refused on the page; the record of an earlier round shows its count.
 import { expect, test, type Locator } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, card, editReply, loaded, open } from "./harness";
+import { actions, card, drafts, editReply, loaded, open } from "./harness";
 
 const SIZES = [
   { name: "desktop", width: 1440, height: 844 },
@@ -16,8 +16,8 @@ for (const size of SIZES) {
   test(`${size.name}: every reply of the round on one card; Post all sends the edits and skips`, async ({ page }) => {
     const { frame, errors } = await open(page, o);
     const main = await loaded(frame);
-    const list = main.getByRole("region", { name: "Drafted replies" });
-    await expect(list.getByRole("heading")).toHaveText("3 drafted replies");
+    const list = await drafts(main);
+    await expect(list.getByRole("heading")).toHaveText("3 drafted replies · PR #6858");
     await expect(list.locator("[data-reply-where]")).toHaveText([
       "PR #6858 · review thread · src/index.rs:42",
       "PR #6858 · comment on the PR",
@@ -33,7 +33,7 @@ for (const size of SIZES) {
     await expect(list.locator("[data-reply-item='2']")).toContainText("Edited");
     await list.locator("[data-reply-skip='3']").check();
     await expect(list.locator("[data-reply-edit='3']")).toHaveCount(0);
-    await expect(list.getByRole("heading")).toHaveText("3 drafted replies · 2 changed");
+    await expect(list.getByRole("heading")).toHaveText("3 drafted replies · PR #6858 · 1 edited · 1 skipped");
     const w = await frame.locator("body").evaluate(() => document.scrollingElement!.scrollWidth);
     expect(w, "no sideways scroll").toBeLessThanOrEqual(size.width);
     await main.getByRole("button", { name: "Post all" }).click();
@@ -46,7 +46,7 @@ for (const size of SIZES) {
   test(`${size.name}: an emptied reply is refused, and Use the draft puts it back`, async ({ page }) => {
     const { frame } = await open(page, o);
     const main = await loaded(frame);
-    const list = main.getByRole("region", { name: "Drafted replies" });
+    const list = await drafts(main);
     await editReply(frame, list, 1, "   ");
     await expect(main.getByRole("button", { name: "Post all" })).toBeDisabled();
     await expect(main.locator("[data-replies-left]")).toHaveText("Reply 1 is empty: write it, or skip it.");
@@ -86,6 +86,7 @@ for (const size of SIZES)
     replies[1].body = "Good catch, it is a setting now. ".repeat(8).trim();
     const { frame } = await open(page, { link: "w20", width: size.width, height: size.height, data: { payload: payloadFor("replies"), full } });
     const main = await loaded(frame);
+    await drafts(main);
     const first = main.locator("[data-reply-item='1']");
     const masked = (l: Locator) => l.evaluate((e) => getComputedStyle(e).maskImage !== "none");
     for (const [scope, label, text] of [
@@ -111,4 +112,44 @@ for (const size of SIZES)
     const second = main.locator("[data-reply-item='2']");
     await expect(second.getByRole("button", { name: /^Show all of Reply 2/ })).toHaveCount(size.name === "phone" ? 1 : 0);
     expect(await masked(second.locator("[data-reply-text]"))).toBe(size.name === "phone");
+  });
+
+for (const size of SIZES)
+  test(`${size.name}: the drafts start folded, open with the keyboard, stay as left, and an empty one opens them`, async ({ page }) => {
+    const { frame, errors } = await open(page, { payload: "replies", link: "w20", width: size.width, height: size.height });
+    const main = await loaded(frame);
+    const list = main.getByRole("region", { name: "Drafted replies" });
+    const line = list.locator("summary");
+    const first = list.locator("[data-reply-item='1']");
+    await expect(line).toHaveText("3 drafted replies · PR #6858");
+    await expect(first).toBeHidden();
+    await expect(main.getByRole("button", { name: "Post all" })).toBeEnabled();
+    if (size.name === "phone") expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await line.focus();
+    await page.keyboard.press("Enter");
+    await expect(first).toBeVisible();
+    await expect(line).toBeFocused();
+    // folded again, the line still says what was changed
+    await editReply(frame, list, 2, "The TTL is a setting now.");
+    await list.locator("[data-reply-skip='3']").check();
+    await line.click();
+    await expect(first).toBeHidden();
+    await expect(line).toHaveText("3 drafted replies · PR #6858 · 1 edited · 1 skipped");
+    await line.click();
+    // another card and back
+    const go = async (key: string) => {
+      if (size.name === "phone") await main.getByRole("button", { name: "Back to the cards" }).click();
+      await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${key}"]`).click();
+    };
+    await go("w1");
+    await expect(list).toHaveCount(0);
+    await go("w20");
+    await expect(first).toBeVisible();
+    // one that holds up the answer can't be folded away
+    await editReply(frame, list, 1, " ");
+    await expect(main.getByRole("button", { name: "Post all" })).toBeDisabled();
+    await line.click();
+    await expect(first).toContainText("Empty: write it, or skip it.");
+    await expect(first).toBeVisible();
+    expect(errors).toEqual([]);
   });

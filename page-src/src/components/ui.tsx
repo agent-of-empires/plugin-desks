@@ -255,12 +255,15 @@ export function ShortLink({
  *  the open state is kept per card in the desk state. */
 export function Fold({
   open,
+  held,
   onToggle,
   label,
   chips,
   children,
 }: {
   open: boolean;
+  /** it can't be folded away now */
+  held?: boolean;
   onToggle: (open: boolean) => void;
   label: ReactNode;
   chips?: ReactNode;
@@ -275,7 +278,7 @@ export function Fold({
       }}
       className="border-t border-surface-700 first:border-t-0"
     >
-      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary onClick={held ? (e) => e.preventDefault() : undefined} className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
         {label}
         {chips && <span className="ml-1 inline-flex items-center gap-1">{chips}</span>}

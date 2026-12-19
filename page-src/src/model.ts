@@ -259,6 +259,25 @@ export function replyGroups(rs: CardReply[]): { name: string | null; parts: Card
   ];
 }
 
+/** The folded drafts in a line: how many, where they go, and what was changed of them. */
+export function repliesLine(rs: CardReply[], mine: Record<number, ReplyDraft> = {}) {
+  const inline = rs.filter((r) => r.kind === "inline").length;
+  const what = rs.some((r) => r.kind)
+    ? `Drafted review${inline ? `, ${inline} comment${inline === 1 ? "" : "s"}` : ""}`
+    : `${rs.length} drafted repl${rs.length === 1 ? "y" : "ies"}`;
+  const prs = [...new Set(rs.map((r) => r.pr))];
+  const skipped = rs.filter((r) => mine[r.i]?.skip).length;
+  const edited = rs.filter((r) => !mine[r.i]?.skip && (mine[r.i]?.body ?? r.body).trim() !== r.body.trim()).length;
+  return [
+    what,
+    prs.length > 3 ? `${prs.length} PRs` : prs.map((n) => `PR #${n}`).join(", "),
+    edited && `${edited} edited`,
+    skipped && `${skipped} skipped`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** What a drafted text is called: a reply, or a part of a review. */
 export const replyName = (r: CardReply) =>
   r.kind === "review" ? "Review text" : r.kind === "inline" ? `Comment ${r.i}` : `Reply ${r.i}`;

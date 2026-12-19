@@ -22,6 +22,7 @@ import {
   manyDesks,
   msgOf,
   refOf,
+  repliesLine,
   replyEdits,
   replyLink,
   replyMax,
@@ -285,65 +286,75 @@ function Context({ d, c }: { d: Desk; c: Item }) {
   );
 }
 
-/** A review round's drafted replies, or a drafted review's text and inline comments: each one's place and
- *  link, its text in a box to edit, and Skip.
+/** A review round's drafted replies, or a drafted review's text and inline comments, folded until opened; one that is
+ *  empty (`blocked`: the answer can't go) opens them. Each has its place and link, its text to edit, and Skip.
  *  What is sent is only what changed; the rest posts as drafted. */
-function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
+function Replies({ d, c, off, blocked }: { d: Desk; c: Item; off: boolean; blocked: boolean }) {
   const dk = draftKey(c);
   const rs = arr(c.card?.replies);
   const mine = d.s.edits[dk] || {};
   const review = rs.some((r) => r.kind);
-  const changed = Object.values(mine).filter((e) => e.skip || e.body !== undefined).length;
-  const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  const key = `${dk}:replies`;
+  const opened = !!d.s.open[key];
+  const toggle = (open: boolean) => d.dispatch({ type: "toggle", key, open });
+  const set = (r: CardReply, v: { body?: string; skip?: boolean } | null) => {
+    if (!opened) toggle(true); // open only for an empty one: it stays so once that is written
+    d.dispatch({ type: "reply", key: dk, i: r.i, value: v });
+  };
   const groups = replyGroups(rs);
   // per group, the parts already skipped when Skip all was ticked: un-ticking it skips them still
   const before = useRef<Record<string, number[]>>({});
   return (
-    <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="grid gap-2">
-      <h4 className="m-0 text-xs font-medium text-text-secondary">
-        {review ? "Drafted review" : rs.length === 1 ? "1 drafted reply" : `${rs.length} drafted replies`}
-        {changed > 0 && <span data-replies-changed> · {changed} changed</span>}
-      </h4>
-      {groups.map((g) => {
-        const all = g.parts.every((r) => mine[r.i]?.skip);
-        const list = (
-          <ol className="m-0 grid list-none gap-2 p-0">
-            {g.parts.map((r) => (
-              <Reply key={r.i} c={c} r={r} e={mine[r.i] || {}} off={off} set={set} grouped={!!g.name} />
-            ))}
-          </ol>
-        );
-        if (!g.name) return <div key="top">{list}</div>;
-        return (
-          <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
-            <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
-              <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
-              <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
-              <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
-                <input
-                  type="checkbox"
-                  data-group-skip={g.name}
-                  checked={all}
-                  disabled={off}
-                  onChange={(ev) => {
-                    const name = g.name!;
-                    if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
-                    const kept = ev.target.checked ? [] : (before.current[name] ?? []);
-                    g.parts.forEach((r) => {
-                      const e = mine[r.i] || {};
-                      if (kept.includes(r.i)) return;
-                      set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
-                    });
-                  }}
-                  className="size-4 accent-brand-500"
-                />
-                Skip all
-              </label>
-            </p>
-            {list}
-          </section>
-        );
-      })}
+    <section aria-label={review ? "Drafted review" : "Drafted replies"} data-replies className="rounded-lg border border-surface-700 px-3">
+      <Fold
+        open={opened || blocked}
+        held={blocked}
+        onToggle={toggle}
+        label={<h4 className="m-0 min-w-0 text-[13px] font-medium">{repliesLine(rs, mine)}</h4>}
+      >
+        <div className="grid gap-2">
+          {groups.map((g) => {
+            const all = g.parts.every((r) => mine[r.i]?.skip);
+            const list = (
+              <ol className="m-0 grid list-none gap-2 p-0">
+                {g.parts.map((r) => (
+                  <Reply key={r.i} c={c} r={r} e={mine[r.i] || {}} off={off} set={set} grouped={!!g.name} />
+                ))}
+              </ol>
+            );
+            if (!g.name) return <div key="top">{list}</div>;
+            return (
+              <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
+                <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
+                  <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
+                  <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
+                  <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
+                    <input
+                      type="checkbox"
+                      data-group-skip={g.name}
+                      checked={all}
+                      disabled={off}
+                      onChange={(ev) => {
+                        const name = g.name!;
+                        if (ev.target.checked) before.current[name] = g.parts.filter((r) => mine[r.i]?.skip).map((r) => r.i);
+                        const kept = ev.target.checked ? [] : (before.current[name] ?? []);
+                        g.parts.forEach((r) => {
+                          const e = mine[r.i] || {};
+                          if (kept.includes(r.i)) return;
+                          set(r, ev.target.checked ? { ...e, skip: true } : e.body !== undefined ? { body: e.body } : null);
+                        });
+                      }}
+                      className="size-4 accent-brand-500"
+                    />
+                    Skip all
+                  </label>
+                </p>
+                {list}
+              </section>
+            );
+          })}
+        </div>
+      </Fold>
     </section>
   );
 }
@@ -400,18 +411,17 @@ function Reply({ c, r, e, off, set, grouped }: {
         {edited && !e.skip && <Chip className="mr-0">Edited</Chip>}
         <span className="ml-auto flex items-center gap-2">
           {edited && !e.skip && (
-            <button
-              type="button"
+            <Button
+              small
               data-reply-reset={r.i}
               disabled={off}
               onClick={() => {
                 set(r, null);
                 setEditing(false);
               }}
-              className="cursor-pointer text-xs underline-offset-2 hover:text-text-primary hover:underline tap:min-h-11"
             >
               Use the draft
-            </button>
+            </Button>
           )}
           <label className="flex cursor-pointer items-center gap-1.5 text-xs tap:min-h-11">
             <input
@@ -461,7 +471,7 @@ function Reply({ c, r, e, off, set, grouped }: {
               )
             }
           >
-            {text || <span className="text-status-error-text">Empty: write it, or skip it.</span>}
+            {text.trim() ? text : <span className="text-status-error-text">Empty: write it, or skip it.</span>}
           </CutText>
         </div>
       )}
@@ -510,7 +520,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
           Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
         </p>
       )}
-      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} />}
+      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={!repliesOk} />}
       {qs.length > 0 && (
         <div data-form className="grid gap-5">
           {qs.map((q) => (

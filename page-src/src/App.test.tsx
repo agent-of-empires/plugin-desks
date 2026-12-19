@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
+import { draftKey, repliesLine } from "./model";
 import { ASK_MS, createDeskStore } from "./store";
 import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
 
@@ -805,6 +806,28 @@ describe("Split view", () => {
     expect(list.querySelector("[data-reply-item='1']")!.getAttribute("data-skipped")).toBe("true");
     expect(list.querySelector("[data-reply-item='2']")!.getAttribute("data-skipped")).toBeNull();
     expect(list.querySelector("[data-reply-text='2']")!.textContent).toBe("Nit: `unwrap_or_default` reads better here. Keep it.");
+  });
+
+  it("an empty draft opens the folded block, which stays open once it is written or skipped", async () => {
+    const t = await openCard("w20", payloadFor("replies"));
+    const block = main().getByRole("region", { name: "Drafted replies" }).querySelector("details")!;
+    const change = (value: { body?: string; skip?: boolean } | null) => act(() => t.store.dispatch({ type: "reply", key: draftKey(FULL.w20), i: 2, value }));
+    change({ body: "Edited while folded." });
+    expect(block.open).toBe(false);
+    change({ body: "" });
+    expect(block.open).toBe(true);
+    await t.user.click(block.querySelector("summary")!);
+    expect(block.open).toBe(true);
+    await t.user.click(block.querySelector<HTMLInputElement>("[data-reply-skip='2']")!);
+    expect(block.open).toBe(true);
+    expect(within(block).getByRole("heading").textContent).toBe("3 drafted replies · PR #6858 · 1 skipped");
+  });
+
+  it("the line over the drafts names the PRs they go to, or counts them", () => {
+    const to = (...prs: number[]) => prs.map((pr, i) => ({ i: i + 1, pr, body: "Done." }));
+    expect(repliesLine(to(7))).toBe("1 drafted reply · PR #7");
+    expect(repliesLine(to(7, 9, 7))).toBe("3 drafted replies · PR #7, PR #9");
+    expect(repliesLine(to(1, 2, 3, 4))).toBe("4 drafted replies · 4 PRs");
   });
 
   it("a drafted reply shows the comment it answers", async () => {
