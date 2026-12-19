@@ -289,6 +289,7 @@ Each desk has the same 14:
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
+| `build.approval.put` | Record your approval to merge a PR at a commit by a method, keep it over a later change, or withdraw it. The desk tells the orchestrator when the PR can merge; the desk merges nothing. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under a disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |

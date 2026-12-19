@@ -197,6 +197,17 @@ once as `not_asked_again` and stays in the PR's line. A request to a whole team 
 (one GraphQL point) in the repositories it knows. One that no live item of any desk names, at two looks in a row, is told once as `loose_prs`;
 `<prefix>.state` lists them all as `loosePrs`.
 
+**Approvals.** (`desk_core.approvals`) `<prefix>.approval.put` records what the maintainer approved to merge: `item.approvals["owner/repo#12"] =
+{head, method, admin, at, card | said, kept?}`. `card` must be one they answered on that item; `said` is the orchestrator's word for an approval
+given elsewhere, and shows as that on the feed. The desk compares it with each whole read of the PR:
+- it can merge when its head is the approved one, its checks passed (or there are none), nothing conflicts, no finding is open, and GitHub's merge
+  state holds nothing back. `admin` passes a missing review and an old base, not the checks. Then `ready_to_merge {key, pr, head, method, admin?, run}`
+  wakes the orchestrator at once; it is told again only after the PR could not merge in between;
+- another head is `approval_outdated {…, newHead, own}`, once for each head. `keep` carries the approval to it, on the maintainer's own PR only: `kept`
+  holds from, to, why and when, and both the PR's line and the feed say so.
+
+The desk merges nothing. An approval goes when its PR merges or closes.
+
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
 <profile>] session capture <id> -n 30 --strip-ansi`) and looks at the last 15 lines that are not
