@@ -15,7 +15,7 @@ def text(by):
 class PrLine(unittest.TestCase):
     def line(self, st, others=(), approved=None, author="alice"):
         own = f"{REPO}#12"
-        it = {"key": "w1", "repo": REPO, "pr": 12, "author": author, "watch": {"pr": own, "state": "open", "mine": True, "ci": "success", **st},
+        it = {"key": "w1", "repo": REPO, "pr": 12, "author": author, "watch": {"pr": own, "state": "open", "mine": True, "ci": "success", "threads": [], **st},
               "otherPrs": [{"repo": REPO, "pr": n} for n, _ in others], "watches": {f"{REPO}#{n}": {"pr": f"{REPO}#{n}", **x} for n, x in others},
               "approvals": {own: {"method": "squash", "card": 1, **approved}} if approved else {}}
         return shown(it)

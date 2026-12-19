@@ -12,6 +12,7 @@ from desk_core import look, picture, view, watch
 from desk_core.gh import Gh, GhError
 from desk_core.orchestrator import empty_state
 from desk_core.state import build
+from desk_core.times import ts
 from tests.base import Case
 from tests.helpers import REPO
 
@@ -61,7 +62,7 @@ class WatchGh:
             runs = self.routes.get(f"repos/{owner}/{name}/commits/{head}/check-runs?per_page=100") or {}
             commit = {"checkSuites": {"nodes": runs.get("suites") or []},
                       "statusCheckRollup": {"contexts": {"nodes": runs.get("check_runs") or []}}}
-            out[alias] = {"pullRequest": {"headRefOid": head, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            out[alias] = {"pullRequest": {"headRefOid": head, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewThreads": {"totalCount": 0, "nodes": []},
                                           "commits": {"nodes": [{"commit": commit}]}, **self.merge.get(int(n), {})}}
         return out
 
@@ -493,6 +494,12 @@ class Findings(Watched):
     def open(self):
         return [f["id"] for f in self.run_("state", key="w1")["item"].get("findings", [])]
 
+    def test_a_thread_is_settled_also_when_no_review_was_ever_read(self):
+        self.gh.fail = {f"{P}/pulls/12/reviews?per_page=100"}
+        self.said(threads=[thread(60, ("carol", "2026-12-14T09:00:00Z"))])
+        self.assertTrue(self.run_("item.put", key="w1", settled=["c60"])["ok"])
+        self.assertEqual(self.open(), [])
+
     def test_a_thread_is_open_until_the_maintainer_answers_or_it_is_resolved(self):
         a, b, c = ("carol", "2026-12-14T09:00:00Z"), ("alice", "2026-12-14T10:00:00Z"), ("carol", "2026-12-14T11:00:00Z")
         bot = ("robot", "2026-12-14T11:00:00Z")
@@ -569,6 +576,28 @@ class OtherPrs(Watched):
         self.gh.routes[f"{P}/pulls/13"] = pr(head="d" * 40)
         self.poll()
         self.assertTrue(self.item()["card"]["outdated"])
+
+    def test_a_card_waits_for_the_pr_it_may_be_about_and_moves_with_that_one_only(self):
+        self.poll()
+        now = ts(self.w.iso_now()).timestamp()
+        self.gh.routes[f"{P}/pulls/13"] = pr(head="c" * 40)  # not read yet
+        self.run_("card.put", key="w1", body="Merge #13?", buttons=["Merge"], head="c" * 40)
+        self.item()["watch"]["t"] = 0
+        self.item()["watches"][f"{REPO}#13"]["t"] = self.clock = now - 100
+        self.poll(advance=0)
+        self.assertEqual(self.item()["watch"]["t"], self.clock)
+        self.assertFalse(self.item()["card"].get("outdated"))
+        self.poll()
+        self.run_("card.put", key="w1", body="Merge #13?", buttons=["Merge"], head="c" * 40)
+        self.assertEqual(self.item()["card"]["headOf"], f"{REPO}#13")
+
+    def test_another_pr_made_the_items_own_keeps_what_is_known_of_it(self):
+        self.poll()
+        self.item()["watches"][f"{REPO}#13"]["t"] += 1  # so that #12 is read first
+        self.run_("item.put", key="w1", pr=13, otherPrs=[12])
+        self.gh.routes[f"{P}/commits/k1/check-runs?per_page=100"] = checks(("test", "completed", "failure"))
+        self.assertEqual([(e["pr"], e["new"][0]["what"]) for e in self.poll(advance=watch.WATCH_EVERY + 1)], [(13, "ci")])
+        self.assertEqual((self.item()["watch"]["pr"], list(self.item()["watches"])), (f"{REPO}#13", [f"{REPO}#12"]))
 
     def test_prs_take_numbers_references_and_links(self):
         self.run_("item.put", key="w1", otherPrs=["#14", "acme/other#2", f"https://github.com/{REPO}/pull/15"])
@@ -655,6 +684,80 @@ class Approvals(Watched):
         self.assertIn("kept over 1 later change: a typo in a comment", watch.line(self.item())["next"])
         self.assertIn("Approval of #12 kept for bbbbbbb (was aaaaaaa): a typo in a comment", self.item()["feed"][-1]["text"])
         self.assertEqual([e["head"] for e in self.told()], [B])
+
+    def waits_for(self):
+        return self.run_("state", key="w1")["item"]["approvals"][0].get("waitsFor")
+
+    def test_one_kept_or_given_for_a_commit_not_read_yet_waits_for_the_read_and_is_told(self):
+        self.approve()
+        self.assertEqual(len(self.told()), 1)
+        self.head(B, "success")
+        kept = self.run_("approval.put", key="w1", head=B, keep="rebased")["approval"]
+        self.assertEqual((kept["ready"], kept.get("newHead"), kept["waitsFor"]), (False, None, ["the desk to read that commit"]))
+        self.assertNotIn("needs a decision", watch.line(self.item())["next"])
+        self.assertEqual([(e["type"], e["head"]) for e in self.told()], [("ready_to_merge", B)])
+
+    def test_nothing_unread_or_undecided_is_ready(self):
+        self.approve(admin=True)
+        mine = thread(60, ("carol", "2026-12-14T09:00:00Z"), ("alice", "2026-12-14T10:00:00Z"))
+        mine["comments"]["nodes"][1]["state"] = "PENDING"
+        for merge, why in (({"reviewThreads": {"totalCount": 130, "nodes": [thread(60, ("alice", "2026-12-14T09:00:00Z"))]}}, "review threads the desk could not read"),
+                           ({"isDraft": True, "mergeStateStatus": "BLOCKED"}, "its draft mark to go"),
+                           ({"reviewThreads": {"totalCount": 1, "nodes": [mine]}}, "review findings to answer")):
+            self.gh.merge = {12: merge}
+            self.assertEqual((self.told(), self.waits_for()), ([], [why]))
+        self.gh.merge = {}
+        self.assertEqual(len(self.told()), 1)
+
+    def test_no_checks_count_once_none_began_for_ten_minutes(self):
+        self.head(B)
+        self.gh.routes[f"{P}/commits/{B}/check-runs?per_page=100"] = {}
+        self.approve(head=B)
+        self.assertEqual((self.told(), self.waits_for()), ([], ["checks, if any begin"]))
+        self.assertEqual([len(self.told()) for _ in range(3)], [0, 1, 0])
+
+    def test_a_pr_read_before_the_login_was_known_is_read_again_as_theirs(self):
+        self.w.cfg["maintainer"] = ""
+        self.item().pop("watch")
+        self.gh.merge = {12: {"reviewThreads": {"totalCount": 1, "nodes": [thread(60, ("carol", "2026-12-14T09:00:00Z"))]}}}
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(4, "carol", "COMMENTED", "Name it.", at="2026-12-14T09:30:00Z")]
+        self.approve()
+        self.assertEqual((self.told(), self.waits_for()), ([], ["the desk to learn the maintainer's GitHub login"]))
+        self.w.cfg["maintainer"] = "alice"
+        self.assertEqual((self.told(), self.waits_for()), ([], ["review findings to answer"]))
+        self.assertEqual([f["id"] for f in watch.findings(self.item()["watch"])], ["c60", "r4"])
+
+    def test_a_pr_closed_and_opened_again_keeps_its_approval(self):
+        self.approve()
+        self.told()
+        self.gh.routes[f"{P}/pulls/12"] = {**pr("closed", head=A), "user": {"login": "alice"}}
+        self.assertEqual(self.told(), [])
+        self.head(A, "success")
+        self.assertEqual([e["type"] for _ in range(4) for e in self.told()], ["ready_to_merge"])
+
+    def test_an_item_that_ended_during_the_read_is_told_nothing(self):
+        self.approve()
+        graphql = self.gh.graphql
+
+        def ends(query):  # the lock is free while GitHub answers
+            self.run_("item.end", key="w1", why="Not wanted.", **{"as": "dropped"})
+            return graphql(query)
+        self.gh.graphql = ends
+        self.assertEqual(self.told(), [])
+
+    def test_github_working_it_out_again_is_no_news(self):
+        self.approve()
+        out = []
+        for unknown in (False, True, False, True, False):
+            self.gh.merge = {12: {"mergeStateStatus": "UNKNOWN", "mergeable": "UNKNOWN"}} if unknown else {}
+            out.append(len(self.told()))
+        self.assertEqual(out, [1, 0, 0, 0, 0])
+
+    def test_what_is_told_once_is_never_dropped_to_make_room(self):
+        once = ["ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle", "line_over_time"]
+        for kind in [*once, *["session_file"] * 60]:
+            self.w.event({"type": kind})
+        self.assertEqual([e["type"] for e in self.w.orch.take()["events"]][:len(once)], once)
 
     def test_what_is_no_approval_is_refused(self):
         self.head(A, "success", by="bob")
@@ -895,6 +998,18 @@ class CiWord(unittest.TestCase):
         self.assertEqual((pics[(REPO, 12)]["ci"], pics[(REPO, 12)]["failed"], why), ("failure", ["last"], None))
         self.assertNotIn("after:", queries[0])
         self.assertIn('after:"abc"', queries[1])
+
+    def test_review_threads_past_the_first_hundred_are_read(self):
+        def page(rows, cursor):
+            threads = {"totalCount": 101, "nodes": rows, "pageInfo": {"hasPreviousPage": bool(cursor), "startCursor": cursor}}
+            return {"p0": {"pullRequest": {"headRefOid": "h", "reviewThreads": threads}}}
+        answers, queries = [page([thread(i, ("carol", "")) for i in range(100)], "abc"), page([thread(900, ("dana", ""))], None)], []
+        gh = mock.Mock(graphql=lambda q: (queries.append(q), answers.pop(0))[1])
+        pics, _ = picture.read(gh, [(REPO, 12)], {(REPO, 12)})
+        pic = pics[(REPO, 12)]
+        self.assertEqual((len(pic["threads"]), pic["threads"][-1]["by"], pic["threadsMore"]), (101, "dana", False))
+        self.assertIn('before:"abc"', queries[1])
+        self.assertNotIn("statusCheckRollup", queries[1])
 
 
 class CachedRead(Case):

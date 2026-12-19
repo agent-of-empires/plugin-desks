@@ -57,7 +57,7 @@ def todo(st, approval, author):
         out.append((us, "see why auto-merge is stuck"))
     if approval:
         left = approvals.waits(approval, st)
-        if st.get("head") and st["head"] != approval["head"]:
+        if approvals.moved(approval, st):
             out.append((DESK, "decide on the new commit"))
         elif left == []:
             out.append((DESK, "merge"))

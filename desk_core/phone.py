@@ -9,7 +9,8 @@ import time
 from collections import deque
 
 from . import slots
-from .rpc import log
+from .rpc import HostError, log
+from .state import ENDED
 from .times import ts
 
 FEW, WINDOW = 3, 600  # cards that get a notification of their own, within so many seconds
@@ -18,6 +19,8 @@ APART = 120  # seconds between two that count: with FEW at most 8 in WINDOW, und
 TITLE_MAX, BODY_MAX = 90, 140  # about two lines of body on a phone
 NAMED, NAME_MAX = 2, 50  # the new cards a counting one names
 ANSWERS = 2  # answers and late promises told within WINDOW: with the cards' 8 at most, 10, aoe's cap
+REFUSED = "refused"
+UNKNOWN = (-32603, -32006)  # no answer in time, a failure inside aoe, or aoe is gone: it may have been sent
 
 CODE = re.compile(r"^\s*(```|~~~).*?(^\s*\1|\Z)", re.S | re.M)
 LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -89,7 +92,7 @@ class Phone:
         """The promises that became late, once each: together when there are several, and later when there is no room. A
         desk whose switch is off tells none of them, not when it is switched on either; a paused one waits."""
         rows = [(w, it, it["due"]) for w in self.host.workers.values() if not w.paused() for it in w.store.items.values()
-                if (it.get("due") or {}).get("late") and not it["due"].get("phoned")]
+                if it.get("state") not in ENDED and (it.get("due") or {}).get("late") and not it["due"].get("phoned")]
         new = [r for r in rows if r[0].store.data["notify"]]
         room = new and self.room()
         for w, _, due in rows:
@@ -107,7 +110,7 @@ class Phone:
             names = [slots.at_word(it.get("title") or it["key"], NAME_MAX) for _, it, _ in new[:NAMED]]
             more = [f"and {len(new) - NAMED} more"] if len(new) > NAMED else []
             said = self.send(f"{len(new)} promises are late", "; ".join([*names, *more]), "all", "late")
-        if said == "rate_limited":  # it did not go: the next tick with room tries again
+        if said in ("rate_limited", REFUSED):  # it did not go: the next tick with room tries again
             for w, _, due in new:  # the records it told of: an item may have another promise by now
                 due.pop("phoned", None)
                 w.save()
@@ -158,12 +161,13 @@ class Phone:
         self.send(f"{n} cards need you", "New: " + "; ".join(names), "all", "cards")
 
     def send(self, title, body, to, tag):
+        """What became of the push: aoe's word, REFUSED when aoe answered with an error, None when nobody knows."""
         try:
             said = self.host.call("ui.notify", {"title": title, "body": body, "link": {"page": slots.PAGE_ID, "value": to},
                                                 "push": {"tag": tag}, "toast": False})
         except Exception as e:  # the card is on the page all the same
             log(f"ui.notify: {type(e).__name__}: {e}")
-            return
+            return REFUSED if isinstance(e, HostError) and e.code not in UNKNOWN else None
         push = said.get("push") if isinstance(said, dict) else None
         if self.unable != (push is None):  # the page says so under the switch
             self.unable = push is None
