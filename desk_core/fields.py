@@ -32,6 +32,7 @@ COMMANDS = {
     "card.put": {**KEY, **of("body session rec head", list_="questions buttons media", flag="replies review"), **ITEM},
     "card.drop": of("key", number="card"),
     "approval.put": of("key head method said keep", number="card pr", flag="admin drop"),
+    "line.put": of("key what as desk after base go", number="minutes place", flag="small"),
     "session.plan": of("key role repo project branch base title brief tool slug", flag="sandbox"),
     "session.attach": {**of("key session role profile tool brief", flag="sandbox"), **ITEM},
     "session.forget": of("key session"),

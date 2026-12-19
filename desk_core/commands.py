@@ -134,6 +134,7 @@ def state(w, p):
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
+        **({"compileLine": line} if (line := w.host.line.lines()) else {}),
         **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
@@ -509,6 +510,14 @@ def put_approval(w, p):
     return {"ok": True, "key": it["key"], **({"approval": approvals.line(row, repo, n, watch.watch_of(it, repo, n))} if row else {})}
 
 
+def put_line(w, p):
+    """The compile line, one for all desks (line.py): a build waits, runs or is over."""
+    if p.get("key") and p.get("as") != "over":
+        live_item(w, p)
+    w.host.line.put(w, p)
+    return {"ok": True, "compileLine": w.host.line.lines()}
+
+
 # ---- sessions --------------------------------------------------------------------------------
 
 def session_plan(w, p):
@@ -742,7 +751,7 @@ def instructions_put(w, p):
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
-    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000), "approval.put": (put_approval, 10000),
+    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000), "approval.put": (put_approval, 10000), "line.put": (put_line, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "instructions.put": (instructions_put, 10000),
 }

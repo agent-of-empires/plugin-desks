@@ -42,6 +42,42 @@ class Requests(Case):
         self.run_("item.end", key="w1", **{"as": "dropped"}, why="Not wanted.")
         self.assertNotIn("asks", self.item())
 
+    def asks(self):
+        self.w.read_asks()
+        out = [(e["untrusted"]["request"], e["untrusted"]["file"]) for e in self.w.store.data["orch"]["events"] if e["type"] == "line_ask"]
+        self.w.store.data["orch"]["events"] = []
+        return out
+
+    def test_an_ask_for_a_turn_to_compile_is_found_in_every_file_and_words_while_the_session_works(self):
+        for rel, text, hit in (
+                ("state.txt", "START\nNEED-rust-slot for the tests\nread the docs\n", "NEED-rust-slot for the tests"), ("state", "SLOT-wait\n", "SLOT-wait"),
+                ("sec/state", "READY\n", "READY"), ("sec/state.txt", "I wait for a compile slot now\n", "I wait for a compile slot now"),
+                ("a/state", "READY-track-rebase\nNEED-review\n", None), ("b/state", "NEED-rust-slot\nSLOT-done\n", None), ("c/state", "DONE-rust-slot\n", None)):
+            with self.subTest(rel):
+                self.state(rel, text)
+                self.assertEqual(self.asks(), [(hit, rel)] if hit else [])
+        self.assertEqual(self.asks(), [])
+        self.assertEqual([x["key"] for x in self.run_("state")["compileLine"]["asks"]], ["w1"])
+        self.assertNotIn("asks", self.run_("line.put", key="w1", **{"as": "waiting"})["compileLine"])
+
+    def test_a_session_that_begins_while_an_ask_is_told_does_not_stop_the_look(self):
+        def wake():  # its message gives up the lock
+            self.w.store.data["sessions"]["S9"] = {"session": "S9", "state": "ended"}
+        self.w.orch.wake = wake
+        self.state("state.txt", "NEED-rust-slot\n")
+        self.assertEqual(len(self.asks()), 1)
+        self.assertIn("S9", self.w.store.data["sessions"])
+
+    def test_the_same_ask_counts_again_only_after_that_build_was_over(self):
+        self.state("state.txt", "NEED-rust-slot\n", ago=50)
+        self.assertEqual(len(self.asks()), 1)
+        self.state("state.txt", "NEED-rust-slot\nread the docs\n", ago=40)
+        self.assertEqual(self.asks(), [])
+        self.assertLess(self.run_("line.put", key="w1", **{"as": "waiting"})["compileLine"]["waiting"][0]["at"], self.w.iso_now(), "since it asked")
+        self.run_("line.put", key="w1", **{"as": "over"})
+        self.state("state.txt", "NEED-rust-slot\n", ago=-5)
+        self.assertEqual(len(self.asks()), 1)
+
     def test_only_a_regular_file_with_such_a_line_counts(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "elsewhere").write_text("NEED-a key\n")
