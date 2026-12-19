@@ -238,6 +238,81 @@ class Screen(unittest.TestCase):
         self.click("https://x.y/1", 160, 10)
         self.assertEqual(self.did, [("url", "https://x.y/1")])
 
+    def move(self, x, y, button=35):
+        """Whether the screen has to be drawn again."""
+        return self.app.typed(keys(f"\x1b[<{button};{x + 1};{y + 1}M")[0])
+
+    def lit(self, how="soft", cols=80):
+        """The text with that ground: nothing else has it."""
+        self.app.style = {**PLAIN, "soft": "48;5;1", "fill": "48;5;2"}
+        code = {"soft": "48;5;1", "fill": "48;5;2"}[how]
+        got = ("".join(re.findall(rf"\x1b\[(?:[0-9;]*;)?{code}m([^\x1b]*)", x)).strip() for x in self.app.draw(cols, 24))
+        return [x for x in got if x]
+
+    def test_what_a_click_would_open_or_press_is_lit_under_the_mouse(self):
+        for cols in (80, 160):
+            with self.subTest(cols):
+                self.setUp()
+                x, y = self.at("w2 ", cols)
+                self.move(x, y)
+                (name, sub), filled = self.lit(cols=cols), self.lit("fill", cols)
+                self.assertTrue(name.startswith("w2 ") and sub == "Merge it?" and filled[0].endswith("w1 A title"), (name, sub, filled))
+                self.move(x, y + 1)  # what it asks belongs to it
+                self.assertEqual(self.lit(cols=cols), [name, sub])
+                self.move(*self.at("Parked", cols))
+                self.assertEqual([" ".join(x.split()) for x in self.lit(cols=cols)], ["▸ Parked 1"])
+                self.open()
+                self.move(*self.at("[ Merge ]", cols, start=65 if cols == 160 else 0))
+                self.assertEqual(self.lit(cols=cols), ["[ Merge ]", "now"])
+                self.move(*self.at("Esc back", cols))
+                self.assertEqual(self.lit(cols=cols), ["Esc back"])
+                for text in ("x x x", "2 need you", "↑↓ move"):
+                    self.move(*self.at(text, cols, start=65 if cols == 160 and "x" in text else 0))
+                    self.assertEqual(self.lit(cols=cols), [], text)
+        self.draw()
+        self.move(*self.at("Back to the list"))
+        self.assertEqual([x.strip("━ ") for x in self.lit()], ["‹ Back to the list"])  # not the key that does the same
+
+    def test_it_is_filled_while_the_button_is_down_on_it(self):
+        x, y = self.at("w2 ")
+        self.move(x, y)
+        self.assertEqual(len(self.lit("fill")), 2)  # the selected one
+        self.app.mouse(0, x, y, True)
+        self.assertEqual((len(self.lit("fill")), self.lit()), (4, []))
+        x, y = self.at("Parked")
+        self.move(x, y, 32)  # dragged away: letting go there does nothing
+        self.assertEqual((len(self.lit("fill")), self.lit()), (2, []))
+        self.app.mouse(0, x, y, False)
+        self.assertFalse(self.app.reading)
+        x, y = self.at("↓ more" if self.app.left.more() else "a ask")
+        self.move(x, y)
+        self.app.mouse(0, x, y, True)
+        self.assertIn("a ask", self.lit("fill"))
+
+    def test_the_light_goes_with_a_key_and_with_a_mouse_that_never_moves(self):
+        x, y = self.at("w2 ")
+        self.move(x, y)
+        self.assertTrue(self.lit())
+        self.app.typed(["z"])
+        self.assertEqual(self.lit(), [])
+        self.click("Parked")  # a finger on the dashboard: a press from nowhere
+        self.assertIsNone(self.app.lit)
+        self.move(*self.at("Parked"))
+        self.click("Parked")
+        self.assertIsNotNone(self.app.lit)  # a mouse is still there
+        self.app.took(None, {**LIST, "sections": [{"title": "New", "rows": [{"text": f"{i}"} for i in range(20)]}]}, None, "")
+        self.draw()
+        self.assertIsNone(self.app.lit)  # other rows came under it
+
+    def test_only_another_thing_under_the_mouse_is_worth_a_new_screen(self):
+        x, y = self.at("w2 ")
+        self.assertTrue(self.move(x, y))
+        self.draw()
+        self.assertEqual([self.move(x + i, y + i % 2) for i in range(40)], [False] * 40)
+        self.assertTrue(self.move(x, y - 1))
+        self.draw()
+        self.assertFalse(self.move(x, y - 2))
+
     def test_the_whole_selected_thing_is_filled_and_keeps_an_edge_when_the_keys_leave(self):
         def marked(how):
             return [SGR.sub("", x) for x in self.app.draw(160, 50) if x.startswith(how)]
@@ -277,6 +352,7 @@ class Theme(unittest.TestCase):
         self.assertEqual(look(THEME, True)["fill"], "1;38;5;16;48;5;214")
         self.assertEqual(painted(["a\x1b[1mb\x1b[0mc"], got), [f"\x1b[0;{got['base']}ma\x1b[1mb\x1b[0;{got['base']}mc"])
         self.assertEqual(painted(["a"], PLAIN), ["\x1b[0ma"])
+        self.assertEqual([look(THEME, few)["soft"] for few in (False, True)], ["38;2;229;229;229;48;2;51;51;51", "38;5;254;48;5;239"])
         self.assertEqual([nearest(c) for c in ((0, 0, 0), (255, 255, 255), (31, 31, 31))], [16, 231, 234])
 
     def test_the_selected_words_can_be_read_on_any_accent(self):
@@ -433,8 +509,13 @@ class Started(unittest.TestCase):
                 termios.tcsetwinsize(fd, (24, 80))
                 try:
                     out = self.until(fd, b"w1 A title")
+                    self.assertIn(b"\x1b[?1000h\x1b[?1003h\x1b[?1006h", out)
+                    for part in (b"\x1b[<35;1;1M\x1b", b"[", b"<35;5", b";6M"):  # on w2: w1 is the selected one
+                        os.write(fd, part)
+                        time.sleep(0.1)  # longer than an Esc is waited for: a slow line
+                    self.until(fd, PLAIN["soft"].encode())
                     os.killpg(pid, signal.SIGTERM)
-                    self.assertIn(b"\x1b[?1000l", self.until(fd, b"\x1b[?1049l"))  # the terminal is given back, and its mouse
+                    self.assertIn(b"\x1b[?1006l\x1b[?1003l\x1b[?1000l", self.until(fd, b"\x1b[?1049l"))  # the terminal is given back, and its mouse
                 finally:
                     with contextlib.suppress(ProcessLookupError):
                         os.killpg(pid, signal.SIGKILL)

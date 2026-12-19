@@ -21,17 +21,20 @@ from .text import clean
 EVERY = 3.0  # seconds between two looks
 REFUSALS = 20  # and how often what nobody waits for is said again to one who refuses it: a desk can be off or gone
 ESCAPED = 0.05  # seconds after which an Esc is the key, not the start of one over a slow line
-PASTED = 10.0  # and after which a paste without an end is over
+REPORTED = 0.5  # and when it came right behind the mouse: then it is most likely the start of the next report
+PASTED = 10.0  # and after which a paste or any other sequence without an end is over: the rest of one must not be typed
 CALM = 0.4  # seconds a confirm has stood, and no key came, before `y` counts: pasted or buffered text never confirms
 ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
         "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more"}
-MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1006l\x1b[?1000l"  # clicks and the wheel, as \x1b[<button;column;row and M or m
+# clicks, the wheel and, from a terminal that can, every move, as \x1b[<button;column;row and M or m
+MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
 PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"  # a paste comes between \x1b[200~ and \x1b[201~
 TOKEN = re.compile(r"\x1b\[200~(?P<paste>.*?)\x1b\[201~|\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;]*[A-Za-z~]|\x1b[^\x1b\[O]|\x1b|.", re.S)
 WHEEL = {64: -3, 65: 3}
+MOVED, NO_BUTTON = 32, 3  # in a report's button: the mouse moved; none is down
 PLACES = ("desk", "instructions", "manage")  # what is no card
 LEAVES = ("design.drop", "design.approve", "desk.remove")  # the place is gone after it
 
@@ -56,6 +59,11 @@ def keys(data, over=False):
     return out, rest
 
 
+def moved(x):
+    """Whether it is a move of the mouse and no more."""
+    return len(x) == 4 and isinstance(x, tuple) and bool(x[0] & MOVED)
+
+
 class App:
     """What is on the screen and what a key does to it."""
 
@@ -67,6 +75,7 @@ class App:
         self.trail, self.order, self.wider = [], None, 0  # what Esc goes back to; how the list is sorted; columns the list was made wider by
         self.left, self.right = Pane(), Pane(REACH)
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
+        self.at, self.rests, self.lit = None, False, None  # the mouse's cell while it counts; whether it stays there with no button down; what is drawn as under it
         self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
@@ -122,10 +131,20 @@ class App:
             draft.sent, self.note = False, "Taken back."
 
     def draw(self, cols, rows):
-        wide = cols >= SPLIT
+        out = self.drawn(cols, rows)
+        if self.under() != self.lit:  # only now is it known where everything stands
+            self.lit = self.under()
+            out = self.drawn(cols, rows)
+        return out
+
+    def drawn(self, cols, rows):
+        (over, down), wide = self.lit or (None, False), cols >= SPLIT
         card = self.cards.get(self.open)
         listed = max(40, min(cols - 40, cols * 2 // 5 + self.wider)) if wide else cols
         self.split = listed if wide else None
+
+        def on_side(right):
+            return over[1] if isinstance(over, tuple) and over[0] == right else None
 
         def build(height):
             named = height > 2  # the line with the sides' names
@@ -143,9 +162,9 @@ class App:
                 view = self.cards.get(self.open) or {"sections": [{"rows": [{"text": "Reading…" if self.open else "", "style": "dim"}]}]}
                 self.right.show(lines(filled(view, self.draft), cols - listed - 3 if wide else cols, self.folds), height)
             if not wide:
-                top = [titled(("‹ Back" if self.trail else "‹ Back to the list") if self.reading else "Desks", cols, self.style, True)] * named
-                return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style)]
-            sides = [([titled(name, width, self.style, on)] * named) + pane.drawn(width, self.style, on) for name, width, pane, on in
+                top = [titled(("‹ Back" if self.trail else "‹ Back to the list") if self.reading else "Desks", cols, self.style, True, over == "title", down)] * named
+                return [*top, *(self.right if self.reading else self.left).drawn(cols, self.style, True, on_side(self.reading), down)]
+            sides = [([titled(name, width, self.style, on)] * named) + pane.drawn(width, self.style, on, on_side(pane is self.right), down) for name, width, pane, on in
                      (("Desks", listed, self.left, not self.reading), ("Card", cols - listed - 3, self.right, self.reading))]
             return [f"{a} {ink(self.style['off'], '│')} {b}" for a, b in zip(*sides)]
 
@@ -161,7 +180,7 @@ class App:
                     *[("o", "by desk" if self.order else "longest first", "order")] * (not self.reading),
                     *[("<", "narrower", "less"), (">", "wider list", "more")] * wide, ("b", "browser", "browser")]
         box = self.box.drawn(cols, max(2, min(10, rows // 2 - 1)), self.style) if self.box else []
-        bar, self.spots = keybar(hints(), cols, self.style, 3 if rows >= 16 else 1)
+        bar, self.spots = keybar(hints(), cols, self.style, 3 if rows >= 16 else 1, over, down)
         head = clean((card if self.reading and card else self.list or {}).get("head")) or "Desks"
         trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
@@ -186,14 +205,28 @@ class App:
             return right, pane.lines[at].get("id") if y >= top and at < len(pane.lines) else None
         return None
 
+    def under(self):
+        """What a click would do something with, under the mouse, and whether the button went down on it; None while it is down elsewhere."""
+        got = self.hit(*self.at) if self.at else None
+        down = bool(got) and self.held == (*self.at, got)
+        if not got or self.held and not down or not isinstance(got, str) and (self.box or not got[1]):
+            return None
+        return "title" if got == "back" and self.at[1] < self.foot else got, down
+
     def mouse(self, button, x, y, pressed):
         """A click counts when the button comes up on the cell and the thing it went down on: a fresh look can have moved the rows."""
-        if button in WHEEL:
+        if button & MOVED:
+            self.at = x, y
+            if button & NO_BUTTON == NO_BUTTON:
+                self.rests, self.held = True, None  # it came up where nobody told
+        elif button in WHEEL:
             (self.right if (self.reading if self.split is None else x > self.split) else self.left).scroll(WHEEL[button])
         elif button == 0 and pressed:
-            self.held = x, y, self.hit(x, y)
+            self.rests = self.rests and self.at == (x, y)  # a finger, and a click from the dashboard, come from nowhere and are gone after it
+            self.at, self.held = (x, y), (x, y, self.hit(x, y))
         elif button == 0:
             held, self.held = self.held, None
+            self.at = (x, y) if self.rests else None
             got = self.hit(x, y)
             if got and held == (x, y, got) and (isinstance(got, str) or not self.box):
                 self.click(got)
@@ -223,10 +256,14 @@ class App:
             self.right = Pane(REACH)
 
     def typed(self, got):
-        """What one read brought."""
+        """What one read brought; whether it can change the screen. A move of the mouse is no key: `y` counts beside it."""
         at, before = self.clock(), self.last
-        self.last = at
+        typed = [x for x in got if not moved(x)]
+        if typed:
+            self.last = at
         for x in got:
+            if not isinstance(x, tuple) or x[0] == "paste":
+                self.at = None
             if isinstance(x, tuple) and x[0] == "paste":
                 if isinstance(self.box, Editor):
                     self.box.insert(x[1])
@@ -239,7 +276,8 @@ class App:
             else:
                 for k in (x if len(x) == 2 else [x]):  # Esc and a key, or Alt and one
                     if k in KEYS:
-                        self.press(KEYS[k], at if len(got) == 1 and at - before >= CALM else None)
+                        self.press(KEYS[k], at if len(typed) == 1 and at - before >= CALM else None)
+        return bool(typed) or self.under() != self.lit
 
     def write(self, raw):
         if raw == "\x1b":
@@ -528,9 +566,11 @@ def loop(app, ours):
         signal.signal(s, lambda *_: sys.exit(0))
     feed, last, rest, decoded = Feed(poke), None, "", codecs.getincrementaldecoder("utf-8")("replace")
     feed.start()
+    size, out, fresh, wait = None, [], True, None
     while True:
-        size, app.style = os.get_terminal_size(), feed.style
-        out = painted(app.draw(*size), app.style)
+        if fresh:
+            size, app.style = os.get_terminal_size(), feed.style
+            out = painted(app.draw(*size), app.style)
         feed.ask(app.open, app.order)
         if (size, out) != last:
             last = size, out
@@ -540,7 +580,8 @@ def loop(app, ours):
             feed.send(*app.out.pop(0))
         while app.quiet:
             feed.quiet.put(app.quiet.pop(0))
-        ready = select.select([0, r], [], [], (PASTED if rest.startswith("\x1b[200~") else ESCAPED) if rest else None)[0]
+        ready = select.select([0, r], [], [], wait)[0]
+        fresh = r in ready
         if r in ready:
             os.read(r, 4096)
             while not feed.got.empty():
@@ -555,10 +596,11 @@ def loop(app, ours):
             if not data:
                 sys.exit(0)
             got, rest = keys(rest + decoded.decode(data))
-            app.typed(got)
+            wait = None if not rest else PASTED if rest != "\x1b" else REPORTED if got and isinstance(got[-1], tuple) else ESCAPED
+            fresh = app.typed(got) or fresh
         elif not ready:
-            got, rest = keys(rest, over=True)
-            app.typed(got)
+            (got, rest), wait = keys(rest, over=True), None
+            fresh = app.typed(got)
 
 
 def main():

@@ -96,6 +96,29 @@ class Answer(unittest.TestCase):
         self.app.out.clear()
         return params
 
+    def test_a_field_or_confirm_takes_the_light_from_what_it_covers_and_y_counts_beside_a_moving_mouse(self):
+        def row(text):
+            return next(y for y, x in enumerate(self.draw()) if text in x)
+
+        def lit():
+            self.draw()
+            return self.app.lit and self.app.lit[0]
+        self.click("One")
+        at = f"\x1b[<35;5;{row('Two') + 1}M"
+        self.type(at)
+        self.assertTrue(lit())
+        for opened in ("Your reply", "[ Send the answer ]"):
+            self.click(opened)
+            self.type(at)
+            self.assertIsNone(lit(), opened)
+            if opened == "Your reply":
+                self.type("\x1b")
+        self.type(f"\x1b[<35;2;{row('y send') + 1}M")
+        self.assertEqual(lit(), "yes")
+        self.type(at)
+        self.type("y" + at, wait=0)
+        self.assertEqual(self.sent()["method"], "answer")
+
     def test_the_whole_answer_goes_as_the_page_sends_it(self):
         for text in ("One", "Two", "e2e", "Unit"):
             self.click(text)
