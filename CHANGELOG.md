@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* **page:** fold a card's drafts and History, and show Ask beside a desk's status ([#65](https://github.com/agent-of-empires/plugin-desks/issues/65)) ([8dc9d46](https://github.com/agent-of-empires/plugin-desks/commit/8dc9d46be1930a5393f686700a41de29226d077d))
+
 ## [0.5.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.4.0...v0.5.0) (2026-12-19)
 
 
