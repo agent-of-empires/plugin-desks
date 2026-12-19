@@ -132,7 +132,8 @@ class View(Shown):
             {"i": 1, "pr": 9, "path": "a.py", "line": 3, "inReplyTo": 77, "body": "**Done** <!-- seen -->\n[a](mailto:b)"},
             {"i": 2, "pr": 9, "commentUrl": "javascript:alert(1)", "body": "No."}])
         sections = self.view(desk="build", key=self.key)["sections"]
-        self.assertIn("PR #9: open · CI failing · 1 approval", texts(sections))
+        self.assertIn("PR #9 · The desk: fix CI", texts(sections))
+        self.assertEqual(texts(sections, "All about its PR"), ["PR #9: open · CI failing · 1 approval"])
         self.assertIn("The PR has new commits since this card.", texts(sections))
         self.assertEqual(texts(sections, "Drafts"), [
             "Reply 1 · PR #9 · review thread · a.py:3", f"What it answers: https://github.com/{REPO}/pull/9#discussion_r77",

@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { MessageSquare, Pencil, Undo2, X } from "lucide-react";
+import { ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
 import { useEffect, useState, useRef, type ComponentProps } from "react";
 import { webUrl } from "../links";
 import {
@@ -39,11 +39,10 @@ import {
   titleOf,
   unanswered,
   watchAttention,
-  watchLine,
   when,
 } from "../model";
 import { AskBox } from "./AskDesk";
-import type { CardReply, FormQuestion, HistoryRecord, Item } from "../types";
+import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
@@ -56,6 +55,37 @@ import { DeskIcon } from "./Tabs";
 import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll } from "./ui";
 import { Updates } from "./Updates";
 import { openSheet } from "../sheet";
+
+/** What the PR needs now and by whom; a tap shows all the desk knows of the item's PRs. */
+function PrLine({ d, at, w }: { d: Desk; at: string; w: PrWatch }) {
+  const key = `${at}:prs`;
+  const open = !!d.s.open[key];
+  const hot = watchAttention(w);
+  const line = { "data-watch": hot ? "attention" : w.state, title: w.error ? `The last read failed: ${w.error}` : w.at ? `Read ${when(w.at)}` : undefined };
+  const look = clsx("m-0 mt-1 text-[13px] [overflow-wrap:anywhere]", hot ? "text-status-error-text" : "text-text-secondary");
+  if (!w.more) return <p {...line} className={look}>{w.todo}</p>;
+  return (
+    <div className="text-[13px]">
+      <button
+        type="button"
+        {...line}
+        aria-expanded={open}
+        onClick={() => d.dispatch({ type: "toggle", key, open: !open })}
+        className={clsx(look, "block cursor-pointer text-left hover:underline focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11")}
+      >
+        {w.todo}
+        <ChevronRight size={13} aria-hidden className={clsx("ml-1 inline align-[-2px] transition-transform", open && "rotate-90")} />
+      </button>
+      {open && (
+        <ul data-prs className="m-0 mt-1 list-none space-y-1 border-l border-surface-700 p-0 pl-2.5 text-text-secondary [overflow-wrap:anywhere]">
+          {w.more.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
 function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
@@ -105,18 +135,7 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
           </OpenSession>
         )}
       </p>
-      {watchLine(c.watch) && (
-        <p
-          data-watch={watchAttention(c.watch) ? "attention" : c.watch?.state}
-          title={c.watch?.error ? `The last read failed: ${c.watch.error}` : c.watch?.at ? `Read ${when(c.watch.at)}` : undefined}
-          className={clsx(
-            "m-0 mt-1 text-[13px]",
-            watchAttention(c.watch) ? "text-status-error-text" : "text-text-secondary",
-          )}
-        >
-          {watchLine(c.watch)}
-        </p>
-      )}
+      {c.watch && <PrLine d={d} at={c.key} w={c.watch} />}
       {s.asks && (
         // the session's own words: shown as written, never as Markdown or a link
         <p data-asks className="m-0 mt-1 text-[13px] whitespace-pre-wrap text-status-warning [overflow-wrap:anywhere]">

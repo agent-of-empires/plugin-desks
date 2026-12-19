@@ -30,7 +30,6 @@ from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
-from .watch import CI_WORD
 from .worker import ASK_MAX, DESIGN_ACTIONS
 
 FOLDED = ("waiting", "queued", "park", "done")
@@ -220,11 +219,14 @@ def card(w, it, href):
     if f.get("waits"):
         top.append({"text": f"{waits_row(it)} so far", "style": "warn" if f["waits"].get("old") else "dim"})
     if f.get("watch"):
-        top.append(watch_row(f["watch"]))
+        top.append({"text": f["watch"]["todo"], "style": "warn" if stands_out(f["watch"]) else "dim"})
     top += [{"text": u, "open": {"url": u}} for u in (f.get("url"), f.get("prUrl")) if web(u)]
     if it.get("result"):
         top += text_rows(it["result"])
     out = [{"rows": top}]
+    more = (f.get("watch") or {}).get("more")
+    if more:
+        out.append({"title": "All about its PR" + "s" * (len(more) > 1), "fold": True, "rows": [{"text": x} for x in more]})
     if c:
         out += ask(w, it, c, page)
     elif it.get("answer"):
@@ -244,14 +246,6 @@ def card(w, it, href):
     out.append({"title": "Earlier cards", "note": str(len(history)), "fold": True,
                 "rows": [r for h in reversed(history) for r in record(h)]})
     return [s for s in out if s["rows"]]
-
-
-def watch_row(x):
-    """The PR in a line, as the page words it (watchLine in model.ts)."""
-    parts = [f"PR #{x['pr']}: {x['state']}", x["state"] == "open" and CI_WORD.get(x.get("ci")),
-             x.get("approved") and f"{x['approved']} approval{'s' * (x['approved'] != 1)}",
-             x.get("next") or (x.get("changes") and f"{x['changes']} change request{'s' * (x['changes'] != 1)}")]
-    return {"text": " · ".join(p for p in parts if p), "style": "warn" if stands_out(x) else "dim"}
 
 
 def stands_out(x):

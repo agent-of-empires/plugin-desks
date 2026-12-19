@@ -68,7 +68,15 @@ test("the record of an earlier round shows how many replies it held", async ({ p
 test("the header shows the PR's line from the desk's watch", async ({ page }) => {
   const { frame } = await open(page, { payload: "replies", link: "w20" });
   const line = card(frame).locator("[data-watch]");
-  await expect(line).toHaveText("PR #6858: open · CI failing · 1 approval · 1 change request");
+  await expect(line).toHaveText("PR #6858 · The desk: fix CI, answer robin");
+  await expect(card(frame).locator("[data-prs]")).toHaveCount(0);
+  const two = await line.evaluate((e) => {
+    e.firstChild!.textContent = "PR #6858 · The desk: answer carol, ask dana to look again, fix CI on #13, check #99 (unreadable) ";
+    return [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)];
+  });
+  expect(two[0]).toBeLessThanOrEqual(Math.max(44, 2 * two[1] + 1));
+  await line.click();
+  await expect(card(frame).locator("[data-prs]")).toContainText("1 approval");
   await expect(line).toHaveAttribute("data-watch", "attention");
   await expect(card(frame).locator("[data-watch]")).toHaveCount(1);
 });

@@ -388,9 +388,9 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
-  wakes it at once. The card's header shows the PR's line (state, CI, what keeps it from merging,
-  reviews). CI means the latest run of each check the branch rules require.
-  On your own PRs the line also counts what reviewers said that nobody answered, and names a reviewer whose points
+  wakes it at once. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
+  line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
+  branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
   are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.
 
 ## Trust

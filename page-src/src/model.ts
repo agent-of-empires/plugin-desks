@@ -341,14 +341,6 @@ export function replyLink(it: Item, r: CardReply) {
   return "";
 }
 
-const CI_WORD: Record<string, string> = {
-  success: "CI passing",
-  failure: "CI failing",
-  approval: "CI awaiting approval",
-  cancelled: "CI cancelled",
-  pending: "CI running",
-};
-
 /** Whether the PR's line stands out: CI fails, it conflicts, or someone else's changes request that no push or
  *  post of the maintainer's has followed. */
 export function watchAttention(w: PrWatch | undefined): boolean {
@@ -356,18 +348,6 @@ export function watchAttention(w: PrWatch | undefined): boolean {
   if (w.ci === "failure" || w.conflict) return true;
   if (!w.moves) return (w.changes ?? 0) > 0;
   return w.moves.some((m) => m.state === "CHANGES_REQUESTED" && !m.you && !m.headMoved && !m.youPosted);
-}
-
-/** The PR in a line, from the desk's last read: "PR #12: open · CI failing · 1 approval · 1 change request".
- *  When the watch sent a phrase, that replaces the change-request count. */
-export function watchLine(w: PrWatch | undefined): string {
-  if (!w || !w.pr) return "";
-  const parts = [`PR #${w.pr}: ${w.state}`];
-  if (w.state === "open" && w.ci && CI_WORD[w.ci]) parts.push(CI_WORD[w.ci]);
-  if (w.approved) parts.push(w.approved === 1 ? "1 approval" : `${w.approved} approvals`);
-  if (w.next) parts.push(w.next);
-  else if (w.changes) parts.push(w.changes === 1 ? "1 change request" : `${w.changes} change requests`);
-  return parts.join(" · ");
 }
 
 /** A question's answer as typed so far. */
