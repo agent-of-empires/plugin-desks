@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
@@ -849,6 +849,28 @@ describe("Split view", () => {
     expect(sent(t.calls, "ask")).toMatchObject([{ key: "w1", text: "Did CI run on the fork?" }]);
     expect(sent(t.calls, "answer")).toEqual([]);
     expect(screen.queryByRole("dialog", { name: /^Ask the orchestrator/ })).toBeNull();
+  });
+
+  it.each([
+    ["the desk", "Ask the Build orchestrator", /^Your question to the Build orchestrator/],
+    ["a card", "Ask about this card", /^Your question about /],
+  ])("a held Ctrl+Enter asks %s once and presses nothing on the card, also when the answer was lost", async (_, open, label) => {
+    for (const lost of [false, true]) {
+      const t = await openCard("w1");
+      const call = t.bridge.call;
+      t.bridge.call = async <T,>(method: string, params?: object) => {
+        const r = await call<T>(method, params);
+        if (lost && (params as { method?: string } | undefined)?.method === "ask") throw new Error("action refused");
+        return r;
+      };
+      await t.user.click(screen.getAllByRole("button", { name: open }).find((b) => !b.closest("[data-card-bar]"))!);
+      await t.user.type(screen.getByRole("textbox", { name: label }), "What is queued?");
+      for (let i = 0; i < 4; i++)
+        await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Enter", ctrlKey: true, repeat: i > 0 }));
+      expect(sent(t.calls, "ask")).toHaveLength(1);
+      expect(sent(t.calls, "answer")).toEqual([]);
+      cleanup();
+    }
   });
 
   it("on a desktop, Ask under the card opens a box; Ctrl+Enter sends the question about the open card", async () => {

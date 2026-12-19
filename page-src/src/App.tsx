@@ -149,7 +149,8 @@ export default function App({ store }: { store: DeskStore }) {
         );
         if (b && !b.disabled && b.getAttribute("aria-disabled") !== "true") {
           e.preventDefault();
-          b.click();
+          // a held key still comes here once its question is sent and the box is gone
+          if (!e.repeat) b.click();
         }
         return;
       }
@@ -177,6 +178,7 @@ export default function App({ store }: { store: DeskStore }) {
       if (e.key === "[") {
         if (isPhone() || !store.get().payload || inAll(store.get())) return;
         e.preventDefault();
+        if (e.repeat) return;
         const hide = !store.get().layout.collapsed;
         store.setLayout({ collapsed: hide });
         return;

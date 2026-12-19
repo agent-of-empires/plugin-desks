@@ -924,7 +924,7 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
-            void send();
+            if (!e.repeat) void send();
           } else if (e.key === "Escape") setOpen(false);
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}

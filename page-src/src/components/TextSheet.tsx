@@ -109,7 +109,7 @@ export function TextSheet() {
     if (e.key === "Escape") close();
     if (e.key === "Enter" && !e.nativeEvent.isComposing && (line || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      done();
+      if (!e.repeat) done();
     }
   };
   return createPortal(
