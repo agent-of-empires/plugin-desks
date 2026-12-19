@@ -39,6 +39,8 @@ export function watchWide(cb: (wide: boolean) => void) {
 }
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** A mouse that can rest on something: a tooltip is in reach. */
+export const useHover = () => useMedia("(hover: hover) and (pointer: fine)");
 /** How many columns of desks fit beside what waits. */
 export function useColumns() {
   const two = useMedia("(width >= 1000px)");

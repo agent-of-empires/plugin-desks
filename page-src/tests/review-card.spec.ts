@@ -34,6 +34,6 @@ for (const size of [
 test("the record of an earlier review says what became of each part", async ({ page }) => {
   const { frame } = await open(page, { payload: "review", link: "w34" });
   const rec = card(frame).locator("[data-record='1']");
-  await expect(rec.locator("[data-record-review]")).toHaveText("Drafted review: review text edited; comment 1 as drafted; comment 2 skipped.");
+  await expect(rec.locator("[data-record-changed]")).toHaveText("Drafted review: review text edited; comment 1 as drafted; comment 2 skipped.");
   await expect(rec.locator("[data-record-replies]")).toHaveCount(0);
 });

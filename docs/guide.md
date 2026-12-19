@@ -158,7 +158,10 @@ acting; if it moved, it asks again. It reports what it did on the item's feed, l
 card.
 
 **The record.** Each closed card is kept on its item: what it showed, what you answered and
-when, when the orchestrator read it, and what it reported doing. The last 30 per item.
+when, when the orchestrator read it, and what it reported doing. The last 30 per item. The page
+shows the last 12 under **History**, newest first: what was asked, your answer, and what came of
+it. It is folded under the number of decisions and the last one while a card waits for you, or
+when there are more than three.
 
 **Who can answer.** The worker refuses an answer or an Undo whose host-set `origin` is not
 `dashboard`: aoe sets that for a signed-in browser session. A call over the daemon socket or with a

@@ -274,7 +274,7 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   expect(readAnswers(key)[0]).toMatchObject({ button: "Request changes", review: left });
   expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/answers/1-card-1.md`, "utf8")).toContain("Please put a bound on the cache.");
   await onCard(page, 21);
-  await expect(main(frame).locator("[data-record-review]")).toHaveText(`Drafted review: ${left}.`);
+  await expect(main(frame).locator("[data-record-changed]")).toHaveText(`Drafted review: ${left}.`);
   await shot(page, "review-7-record");
   expect(errors).toEqual([]);
 });

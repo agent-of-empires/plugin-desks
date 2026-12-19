@@ -61,8 +61,8 @@ for (const size of SIZES) {
 test("the record of an earlier round shows how many replies it held", async ({ page }) => {
   const { frame } = await open(page, { payload: "replies", link: "w20" });
   const rec = card(frame).locator("[data-record='3']");
-  await expect(rec.locator("[data-record-replies]")).toHaveText("· 2 replies");
-  await expect(rec.locator("[data-record-answer]")).toHaveText("You answered: Post all");
+  await expect(rec.locator("[data-record-replies]")).toHaveText("With 2 drafted replies.");
+  await expect(rec.locator("[data-record-answer]")).toHaveText("Post all");
 });
 
 test("the header shows the PR's line from the desk's watch", async ({ page }) => {

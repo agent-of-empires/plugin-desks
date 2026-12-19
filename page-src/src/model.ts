@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, HistoryRecord, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -219,6 +219,26 @@ export function updatesOf(it: Item): FeedEntry[] {
     return all.flatMap((e) => (e.re && all.some((q) => q.ask && q.at === e.re) ? [] : [e, ...all.filter((a) => e.ask && a.re === e.at)]));
   }
   return arr(it.feed).filter((e) => e && e.text && !recorded(e));
+}
+
+/** An answer of the record in its parts: the decision, what was changed of the drafts, and their own words. */
+export function saidOf(a: NonNullable<HistoryRecord["answer"]>) {
+  const line = a.summary || "";
+  const left = a.review && `Drafted review: ${a.review}.`;
+  // the summary is all of it in a line: the button first, the review's parts last, or the words alone
+  if (a.button) return { what: a.button, changed: left || (line.startsWith(`${a.button}; `) ? line.slice(a.button.length + 2) : ""), text: a.text };
+  const what = a.text && line.startsWith("Reply: ") ? "" : a.review && line.endsWith(a.review) ? line.slice(0, -a.review.length).replace(/; $/, "") : line;
+  return { what, changed: left || "", text: a.text };
+}
+
+/** The folded History in a line: how many decisions, and the last one. */
+export function historyLine(l: HistoryRecord[], now = Date.now()) {
+  const said = l.filter((h) => h.answer);
+  const last = said.at(-1);
+  if (!last) return `History · ${n(l.length, "earlier card")}`;
+  const { what, changed, text } = saidOf(last.answer!);
+  const ago = age(last.answer!.at || last.closedAt, now);
+  return `History · ${n(said.length, "decision")} · ${ago ? `${ago} ago` : "last"}: ${what || text || changed}`;
 }
 
 /** A drafted reply as the maintainer left it so far: edited text (undefined: as drafted), skipped. */
@@ -936,8 +956,9 @@ function step(s: DeskState, a: Action): DeskState {
 
 // ---- words about the desk ----------------------------------------------------------------
 
-/** A card body's characters shown before its "more" fold. */
+/** A card body's characters shown before Show all; those of an earlier card in the History. */
 export const BODY_SHOWN = 600;
+export const ASKED_SHOWN = 240;
 
 /** [shown, rest]: text cut at the last line break before n; rest is "" when it all fits. */
 export function cutAtLine(text: string, max: number): [string, string] {

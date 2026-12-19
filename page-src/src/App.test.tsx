@@ -598,7 +598,7 @@ describe("the card", () => {
 
   it.each([
     ["w4", "Your answer", () => FULL.w4.answer!, "You answered in the terminal: Merge."],
-    ["w11", "History", () => FULL.w11.history![1].answer!, "You answered in the terminal: Draft: No"],
+    ["w11", "History", () => FULL.w11.history![1].answer!, "Draft: No in the terminal"],
   ])("an answer given in the terminal says so (%s)", async (key, name, given, want) => {
     given().from = "terminal";
     try {
@@ -620,18 +620,18 @@ describe("the card", () => {
     expect(main().getByText("That card is gone.")).toBeTruthy();
   });
 
-  it("history: a done item's closed cards, newest first, each body folded, the answer and the reports", async () => {
+  it("history: a done item's closed cards, newest first, each with what it asked, the answer and what came of it", async () => {
     await openCard("w11");
     expect(main().getByText("Merged as 4d5e6f7.", { selector: "[data-result]" })).toBeTruthy();
     const h = main().getByRole("region", { name: "History" });
     const recs = [...h.querySelectorAll("[data-record]")];
     expect(recs.map((r) => r.getAttribute("data-record"))).toEqual(["3", "2", "1"]);
-    expect(recs[0].textContent).toContain("Card 3· Ended");
-    expect(recs[1].textContent).toContain("You answered: Draft: No");
-    expect(recs[1].textContent).toContain("Your words: Ready for review.");
-    expect(recs[1].querySelector("[data-report]")!.textContent).toContain("Opened #40.");
-    expect(recs[2].querySelector("details")!.open).toBe(false);
-    expect(recs[2].querySelector("details")!.textContent).toContain("reword the help text");
+    expect(h.querySelector("summary")!.textContent).toMatch(/^History · 2 decisions · .+ ago: Draft: No$/);
+    expect(h.querySelector("details")!.open).toBe(true); // no card waits
+    const parts = (r: Element) => [...r.querySelectorAll("dl > div")].map((x) => [x.querySelector("dt")!.firstChild!.textContent, x.querySelector("dd")!.textContent]);
+    expect(parts(recs[0])).toEqual([["Asked", "Card 3Merge #40?"], ["Closed", "EndedThe item ended while it was open."], ["Result", "Merged as 4d5e6f7."]]);
+    expect(parts(recs[1])).toEqual([["Asked", "Card 2Open the PR?DraftOpen as a draft?"], ["You", "Draft: No Ready for review."], ["Result", "Opened #40."]]);
+    expect(recs[2].textContent).toContain("reword the help text");
   });
 });
 
