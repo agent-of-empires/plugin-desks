@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.4.0...v0.5.0) (2026-12-19)
+
+
+### Features
+
+* **terminal:** light what a click would open under the mouse ([#63](https://github.com/agent-of-empires/plugin-desks/issues/63)) ([b9a3181](https://github.com/agent-of-empires/plugin-desks/commit/b9a318181aedeb872ca770ebbb94e87c47fc29cd))
+
 ## [0.4.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.3.3...v0.4.0) (2026-12-18)
 
 
