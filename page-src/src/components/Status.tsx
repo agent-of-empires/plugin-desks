@@ -4,7 +4,7 @@ import {
   ChevronDown, FileText, LoaderCircle, MessageSquare, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
 } from "lucide-react";
 import { useCallback, useRef, useState, type ComponentProps } from "react";
-import { age, deskStatus, deskTitle, draftsText, manyDesks, MANAGE, when } from "../model";
+import { age, deskStatus, deskTitle, draftsText, HOME, manyDesks, MANAGE, when } from "../model";
 import type { Payload } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
@@ -100,9 +100,6 @@ function Notify({ d, p }: { d: Desk; p: Payload }) {
 export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const phone = usePhone();
-  const ask = useAsk(d, d.s.desk, "card", () => setAsking(true));
   const statusRef = useRef<HTMLButtonElement>(null);
   const o = p.orch;
   const paused = p.ctx?.paused || null;
@@ -119,11 +116,9 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
   const offMsg = d.s.msgs.power || p.ctx?.msgs?.power;
   const off = d.ro || !d.s.connected;
   const pauseMsg = d.s.msgs.pause || p.ctx?.msgs?.pause;
-  const orchMsg = o?.session && d.s.msgs[`open:${o.session}`];
   const close = useCallback(() => {
     setOpen(false);
     setConfirm(false);
-    setAsking(false);
   }, []);
   const go = (then: () => void) => () => {
     close();
@@ -171,15 +166,13 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             )}
             {paused && <p className="m-0 text-text-secondary">No orchestrator turns or new sessions. Your answers wait for it.</p>}
             <p className="m-0 text-xs text-text-secondary select-text">{gen}</p>
-            {[pauseMsg, offMsg, orchMsg].filter(Boolean).map((m) => (
+            {[pauseMsg, offMsg].filter(Boolean).map((m) => (
               <Msg key={m}>{m}</Msg>
             ))}
           </div>
           {p.ctx?.cap !== undefined && <Cap d={d} cap={p.ctx.cap} />}
           {p.ctx?.notify !== undefined && <Notify d={d} p={p} />}
-          {asking ? (
-            <AskBox d={d} desk={d.s.desk} close={close} className="border-t border-surface-700 px-2 pt-2 pb-1" />
-          ) : confirm ? (
+          {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">
                 Turn the {deskTitle(p)} off? The orchestrator gets no messages and can start no sessions. Its session and the desk&apos;s data
@@ -202,11 +195,6 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             </div>
           ) : (
             <div role="toolbar" aria-label="Desk controls" aria-orientation="vertical" className="border-t border-surface-700 pt-1">
-              {ask.act && (
-                <Item icon={ask.asks ? MessageSquare : SquareArrowOutUpRight} onClick={ask.asks && phone ? go(ask.act) : ask.act}>
-                  {ask.asks ? "Ask the orchestrator" : "Open orchestrator"}
-                </Item>
-              )}
               <Item icon={paused ? Play : Pause} busy={!!d.s.busy.pause} disabled={off || !!d.s.busy.pause} onClick={() => d.setPaused(!paused)}
                 title={paused ? "Resume catches up with what happened meanwhile" : "No orchestrator turns and no new sessions; your answers wait"}>
                 {paused ? "Resume" : "Pause"}
@@ -232,7 +220,54 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
   );
 }
 
-/** The status and the warnings that pass by themselves. */
+/** The desk's orchestrator, asked in a box under the button or the phone's sheet; or its session, where nothing can be
+ *  asked. An icon alone beside the hidden list (`bare`), and where the rest of the row leaves no room. */
+function AskOrch({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const phone = usePhone();
+  const at = useRef<HTMLButtonElement>(null);
+  const { act, asks, name } = useAsk(d, d.s.desk, "card", () => setOpen(!open));
+  const close = useCallback(() => setOpen(false), []);
+  const back = () => {
+    close();
+    at.current?.focus();
+  };
+  // the box that sets the desk up has the way to the session
+  if (!act || (p.ctx?.setup && (phone || d.sel.key === HOME))) return null;
+  const failed = !asks && p.orch?.session && d.s.msgs[`open:${p.orch.session}`];
+  const label = asks ? `Ask the ${name}` : "Open orchestrator";
+  const boxed = asks && !phone;
+  const Icon = asks ? MessageSquare : SquareArrowOutUpRight;
+  const button = (
+    <Button
+      small
+      ref={at}
+      data-ask-orch
+      aria-label={label}
+      title={label}
+      aria-haspopup={boxed ? "dialog" : undefined}
+      aria-expanded={boxed ? open : undefined}
+      onClick={() => {
+        if (!asks) setOpen(true);
+        act();
+      }}
+      className={clsx(bare && "w-8 px-0! tap:w-11")}
+    >
+      <Icon size={14} aria-hidden />
+      {!bare && <span className={asks ? "hidden @min-[3.75rem]:inline" : "hidden @min-[7rem]:inline"}>{asks ? "Ask" : "Orchestrator"}</span>}
+    </Button>
+  );
+  return (
+    <>
+      {bare ? button : <span className="@container flex min-w-9 flex-1 tap:min-w-11">{button}</span>}
+      <Popover anchor={at} open={open && (boxed || !!failed)} onClose={close} label={label} align="start" className="w-[21rem] p-2.5">
+        {boxed ? <AskBox d={d} desk={d.s.desk} close={back} /> : <Msg>{failed}</Msg>}
+      </Popover>
+    </>
+  );
+}
+
+/** The status, the warnings that pass by themselves, and the orchestrator. */
 export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
   const p = d.s.payload;
   if (!p) return null;
@@ -248,6 +283,7 @@ export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
           {drafts}
         </Button>
       )}
+      <AskOrch key={`ask:${d.s.desk}`} d={d} p={p} bare={bare} />
     </>
   );
 }

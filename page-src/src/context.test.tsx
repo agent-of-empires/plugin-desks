@@ -73,10 +73,10 @@ describe("the item's context", () => {
     expect(main.getByText("CI runs, 3 jobs").closest("details")!.open).toBe(true);
   });
 
-  it("a body with folds shows whole, with no more", async () => {
+  it("a body with folds shows whole, with no Show all", async () => {
     const { main } = await openCard("w17");
     expect(FULL.w17.card!.body!.length).toBeGreaterThan(600);
-    expect(main.queryByRole("button", { name: "more" })).toBeNull();
+    expect(main.queryByRole("button", { name: /^Show all/ })).toBeNull();
     expect(main.getByText("The failing log, 6 lines")).toBeTruthy();
   });
 

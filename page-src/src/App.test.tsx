@@ -636,7 +636,7 @@ describe("the card", () => {
 
 describe("Split view", () => {
   const openedBy = (calls: Call[]) => calls.filter((c) => c.method === "openSession").map((c) => c.params);
-  /** the one in the strip over the card; a phone's is under it */
+  /** the one beside the status; a phone's is also under an open card */
   const askButton = () => screen.queryAllByRole("button", { name: "Ask the Build orchestrator" }).find((b) => !b.closest("[data-card-bar]"))!;
   const askBox = () => document.querySelector<HTMLElement>("[data-ask-desk]");
   const openButton = () => within(askBox()!).queryByRole("button", { name: "Open session" });
@@ -655,7 +655,7 @@ describe("Split view", () => {
     return { ...t, first, orch, pane };
   };
 
-  it("the ask box over a card opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
+  it("the ask box opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
     const t = await desk();
     await t.pane(null);
     await t.user.click(askButton());
@@ -664,10 +664,13 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
     await t.pane(t.first);
     expect(openButton()).toBeNull();
+    expect(within(main().getByRole("radiogroup").parentElement!).queryByRole("button")).toBeNull(); // one Ask on the screen
     for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
     expect(openedBy(t.calls)).toHaveLength(1);
     await t.pane(null);
     await t.user.click(row("w1"));
+    expect(askBox()).toBeNull();
+    await t.user.click(askButton());
     expect(openButton()).toBeTruthy();
   });
 
@@ -675,7 +678,9 @@ describe("Split view", () => {
     const t = await desk();
     act(() => t.push("context", { readOnly: true }));
     expect(askButton()).toBeUndefined();
-    await t.user.click(main().getAllByRole("button", { name: "Open orchestrator" })[0]);
+    const open = screen.getAllByRole("button", { name: "Open orchestrator" }).filter((b) => !b.closest("[data-card-bar]"));
+    expect(open).toHaveLength(1);
+    await t.user.click(open[0]);
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
   });
 
@@ -733,15 +738,18 @@ describe("Split view", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("the desk's menu asks in its own panel, on the home too", async () => {
+  it("the button beside the status asks in a box, on the home too, and the menu has no second one", async () => {
     const t = await setup(deskPayload());
     await t.user.click(row("home"));
-    const m = await menu(t.user);
-    await t.user.click(m.getByRole("button", { name: "Ask the orchestrator" }));
-    await t.user.type(m.getByRole("textbox"), "What is queued?{Control>}{Enter}{/Control}");
+    expect((await menu(t.user)).queryByRole("button", { name: /orchestrator/ })).toBeNull();
+    await t.user.click(askButton());
+    expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull();
+    const box = within(screen.getByRole("dialog", { name: "Ask the Build orchestrator" }));
+    await t.user.type(box.getByRole("textbox"), "What is queued?{Control>}{Enter}{/Control}");
     expect(sent(t.calls, "ask")).toEqual([{ text: "What is queued?" }]);
     expect(sent(t.calls, "answer")).toEqual([]);
-    expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull();
+    expect(askBox()).toBeNull();
+    expect(document.activeElement).toBe(askButton());
   });
 
   it("a question of the desk stops waiting once a card answered it", async () => {

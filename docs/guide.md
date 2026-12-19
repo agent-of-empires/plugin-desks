@@ -50,7 +50,7 @@ up. When the names don't fit, the other desks are icons, and the ones left over 
 manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-The status at the top of a desk's cards opens its menu: Ask the orchestrator, Pause, Instructions
+The status at the top of a desk's cards opens its menu: Pause, Instructions
 and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
@@ -112,8 +112,8 @@ from *This card* to *Anything else*: it sends nothing, the orchestrator just see
 it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Ask the orchestrator.** *Ask* on a desk of All, *Ask the orchestrator* above a card or in the desk's menu, and the button
-beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
+**Ask the orchestrator.** *Ask* on a desk of All or beside the status on a desk's page, *Ask the orchestrator* above a card
+opened on All, and the button beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
 has a small *Open session* for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.

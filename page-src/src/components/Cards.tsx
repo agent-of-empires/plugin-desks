@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, MessageSquare, Undo2, X } from "lucide-react";
+import { ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { webUrl } from "../links";
 import {
@@ -47,7 +47,7 @@ import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, Fold, Msg, ShortLink } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll } from "./ui";
 import { Updates } from "./Updates";
 import { openSheet } from "../sheet";
 
@@ -133,7 +133,7 @@ function foldsOf(d: Desk, id: string): Folds {
 }
 
 /** The orchestrator's markdown and HTML, cut at a line past BODY_SHOWN with the rest under
- *  "more", unless it has folds of its own: then it shows whole. */
+ *  Show all, unless it has folds of its own: then it shows whole. */
 function Body({ d, k, text }: { d: Desk; k: string; text: string }) {
   if (!text.trim()) return null;
   const [shown, rest] = hasFolds(text) ? [text, ""] : cutAtLine(text, BODY_SHOWN);
@@ -141,17 +141,10 @@ function Body({ d, k, text }: { d: Desk; k: string; text: string }) {
   const more = !!d.s.open[key];
   return (
     <div data-body className="card-brief mt-3 text-sm select-text">
-      <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
-      {rest && (
-        <button
-          type="button"
-          aria-expanded={more}
-          onClick={() => d.dispatch({ type: "toggle", key, open: !more })}
-          className="mt-1 cursor-pointer text-[13px] text-text-secondary underline-offset-2 hover:text-text-primary hover:underline focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11"
-        >
-          {more ? "less" : "more"}
-        </button>
-      )}
+      <div className={clsx(rest && !more && "fade-last")}>
+        <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
+      </div>
+      {rest && <ShowAll all={more} onClick={() => d.dispatch({ type: "toggle", key, open: !more })} className="mt-2" />}
     </div>
   );
 }
@@ -355,7 +348,7 @@ function Replies({ d, c, off }: { d: Desk; c: Item; off: boolean }) {
   );
 }
 
-/** One drafted part: what it answers, quoted; its text to read, a few lines until More; Edit to change it, in the
+/** One drafted part: what it answers, quoted; its text to read, three lines until Show all; Edit to change it, in the
  *  text sheet on a touch screen, here with a mouse. */
 // A box that closes on blur waits while a pointer is pressed: closing at once moves what is under it, and the click
 // it began would land elsewhere.
@@ -372,7 +365,6 @@ function Reply({ c, r, e, off, set, grouped }: {
   grouped: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [more, setMore] = useState(false);
   const phone = usePhone();
   const link = replyLink(c, r);
   const text = e.body ?? r.body;
@@ -437,7 +429,7 @@ function Reply({ c, r, e, off, set, grouped }: {
       {r.quote && (
         <blockquote data-reply-quote={r.i} className="m-0 mt-1.5 border-l-2 border-surface-600 pl-2 text-xs text-text-secondary">
           <span className="font-medium">{r.quote.by}</span> wrote:
-          <span className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.quote.text}</span>
+          <CutText what={`what ${r.quote.by} wrote`}>{r.quote.text}</CutText>
         </blockquote>
       )}
       {editing && !e.skip ? (
@@ -455,28 +447,22 @@ function Reply({ c, r, e, off, set, grouped }: {
         />
       ) : (
         <div className="mt-1.5">
-          <p data-reply-text={r.i} className={clsx("m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]", long && !more && "line-clamp-3")}>
+          <CutText
+            on={long}
+            what={name}
+            data-reply-text={r.i}
+            className="text-[13px]"
+            beside={
+              !e.skip && (
+                <Button small data-reply-edit={r.i} aria-label={`Edit ${name}`} disabled={off} onClick={edit}>
+                  <Pencil size={13} aria-hidden />
+                  Edit
+                </Button>
+              )
+            }
+          >
             {text || <span className="text-status-error-text">Empty: write it, or skip it.</span>}
-          </p>
-          <span className="mt-1 flex gap-3 text-xs">
-            {long && (
-              <button type="button" onClick={() => setMore(!more)} className="cursor-pointer text-text-secondary underline-offset-2 hover:underline tap:min-h-11">
-                {more ? "Less" : "More"}
-              </button>
-            )}
-            {!e.skip && (
-              <button
-                type="button"
-                data-reply-edit={r.i}
-                aria-label={`Edit ${name}`}
-                disabled={off}
-                onClick={edit}
-                className="cursor-pointer font-medium text-brand-400 underline-offset-2 hover:underline disabled:cursor-default disabled:opacity-50 tap:min-h-11"
-              >
-                Edit
-              </button>
-            )}
-          </span>
+          </CutText>
         </div>
       )}
     </li>
@@ -724,8 +710,9 @@ function History({ d, c }: { d: Desk; c: Item }) {
 function About({ d }: { d: Desk }) {
   const { act, asks, name, open } = useAsk(d, d.s.desk, "card");
   const orch = d.s.payload?.orch?.session;
-  // beside what waits on All, where the progress is behind it
-  const close = inAll(d.s) && (
+  // beside what waits on All, where the progress is behind it and no status shows; a desk's own page asks beside that
+  const onAll = inAll(d.s);
+  const close = onAll && (
     <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
       <X size={14} aria-hidden />
     </Button>
@@ -764,7 +751,7 @@ function About({ d }: { d: Desk }) {
             ))}
           </span>
         </div>
-        {asks ? (
+        {!onAll ? null : asks ? (
           <Button small aria-label={`Ask the ${name}`} aria-expanded={open === "card"} onClick={act}>
             <MessageSquare size={14} aria-hidden />
             Ask the orchestrator
@@ -779,7 +766,7 @@ function About({ d }: { d: Desk }) {
         )}
         {close}
       </div>
-      {open === "card" && (
+      {onAll && open === "card" && (
         <AskBox
           d={d}
           desk={d.s.desk}

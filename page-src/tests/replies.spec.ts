@@ -1,7 +1,8 @@
 // A review round's drafted replies on one card, on a desktop and a phone: each reply with its
 // place and the comment it answers, to read, then edit or skip; Post all sends only what changed; an emptied reply
 // is refused on the page; the record of an earlier round shows its count.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+import { FULL, payloadFor } from "../harness/fixtures";
 import { actions, card, editReply, loaded, open } from "./harness";
 
 const SIZES = [
@@ -71,3 +72,43 @@ test("the header shows the PR's line from the desk's watch", async ({ page }) =>
   await expect(line).toHaveAttribute("data-watch", "attention");
   await expect(card(frame).locator("[data-watch]")).toHaveCount(1);
 });
+
+const PARAGRAPHS = "The key holds the profile now.\n\nA test switches between two profiles and reads the cache again.\n\nThe old file stays where it is.";
+
+for (const size of SIZES)
+  test(`${size.name}: a cut reply, comment or card fades and shows all of it on a button; one that fits has none`, async ({ page }) => {
+    const full = structuredClone(FULL);
+    full.w20.card!.body = "A line of the round's summary.\n".repeat(40);
+    const replies = full.w20.card!.replies!;
+    replies[0].body = PARAGRAPHS;
+    replies[0].quote!.text = "Two profiles read one cache. ".repeat(40);
+    // over the length that may be cut, and three lines of a computer's card
+    replies[1].body = "Good catch, it is a setting now. ".repeat(8).trim();
+    const { frame } = await open(page, { link: "w20", width: size.width, height: size.height, data: { payload: payloadFor("replies"), full } });
+    const main = await loaded(frame);
+    const first = main.locator("[data-reply-item='1']");
+    const masked = (l: Locator) => l.evaluate((e) => getComputedStyle(e).maskImage !== "none");
+    for (const [scope, label, text] of [
+      [main.locator("[data-body]"), "Show all", main.locator("[data-body] > div")],
+      [first, "Show all of what carol wrote", first.locator("[data-reply-quote] p")],
+      [first, /^Show all of Reply 1/, first.locator("[data-reply-text]")],
+    ] as const) {
+      const all = scope.getByRole("button", { name: label });
+      await expect(all).toHaveAttribute("aria-expanded", "false");
+      expect(await masked(text)).toBe(true);
+      if (size.name === "phone") expect((await all.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const before = (await text.boundingBox())!.height;
+      await all.focus();
+      await page.keyboard.press("Enter");
+      const less = scope.getByRole("button", { name: typeof label === "string" ? label.replace("all", "less") : /^Show less of Reply 1/ });
+      await expect(less).toBeFocused();
+      await expect(less).toHaveAttribute("aria-expanded", "true");
+      expect(await masked(text)).toBe(false);
+      expect((await text.boundingBox())!.height).toBeGreaterThan(before);
+      await less.click();
+      expect((await text.boundingBox())!.height).toBe(before);
+    }
+    const second = main.locator("[data-reply-item='2']");
+    await expect(second.getByRole("button", { name: /^Show all of Reply 2/ })).toHaveCount(size.name === "phone" ? 1 : 0);
+    expect(await masked(second.locator("[data-reply-text]"))).toBe(size.name === "phone");
+  });
