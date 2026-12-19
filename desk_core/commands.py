@@ -132,7 +132,8 @@ def state(w, p):
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
-        "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}), **({"hidden": hidden} if hidden else {}),
+        "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
+        **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
@@ -274,6 +275,11 @@ def context_of(p):
     return out
 
 
+def dated(w, it, said):
+    """`said` with the time its note and "now" were written, unless they say what the item had already (facts.py)."""
+    return {**said, **{f"{k}At": w.iso_now() for k in ("note", "now") if k in said and said[k] != it.get(k)}}
+
+
 def parked_of(p):
     """True stores the flag, false removes it, and leaving the field out leaves it as it is."""
     if "parked" not in p:
@@ -296,7 +302,7 @@ def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
-    said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
+    said = dated(w, {}, {**item_fields(p, {}), **context_of(p)})  # checked before it takes a number
     return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
             "createdAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
@@ -317,7 +323,7 @@ def put_item(w, p):
     flag = parked_of(p)
     if p.get("key"):
         it = live_item(w, p)
-        said = {**item_fields(p, it), **context_of(p)}
+        said = dated(w, it, {**item_fields(p, it), **context_of(p)})
         if p.get("settled"):
             try:
                 watch.settle(it, p["settled"])
@@ -414,7 +420,7 @@ def put_card(w, p):
     c = cards.shape(p)
     if not item and not (p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
-    said = {**item_fields(p, item or {}), **context_of(p)}
+    said = dated(w, item or {}, {**item_fields(p, item or {}), **context_of(p)})
     name, pr = item["key"] if item else "a new item", said.get("pr") or (item or {}).get("pr")
     warnings, looked = [], None
     if p.get("session"):

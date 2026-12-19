@@ -1,0 +1,72 @@
+"""An item's hand-written words against what the desk knows."""
+import unittest
+from unittest import mock
+
+from desk_core import facts
+from desk_core.times import ts
+from tests.base import Case
+from tests.helpers import REPO
+
+T0 = "2026-12-14T09:00:00Z"
+MERGED = "2026-12-14T10:00:00Z"
+LATER = "2026-12-14T11:00:00Z"
+
+
+class Facts(Case):
+    def setUp(self):
+        super().setUp()
+        self.started()
+        self.run_("item.put", key="w1", stage="working")
+        self.run_("item.put", title="The cache", repo=REPO, pr=41)
+        self.item("w2")["watch"] = {"pr": f"{REPO}#41", "state": "merged", "endedAt": MERGED}
+        self.item("w2")["card"] = {"n": 1}  # it may stay: the maintainer has something to answer
+        self.session = self.w.store.data["sessions"]["S1"]
+        self.session.update({"lastStatus": "Running", "statusAt": T0})
+
+    def wrong(self, key="w1", at=LATER):
+        with mock.patch("desk_core.facts.time.time", return_value=ts(at).timestamp()):
+            return next((r["what"] for r in self.w.contradictions() if r["key"] == key), [])
+
+    def test_a_text_that_names_a_pr_merged_after_it_was_written(self):
+        for text, at, hit in (("Waits for #41.", T0, "#41"), ("After widgets#41 and #7", T0, "widgets#41"), (f"See https://github.com/{REPO}/pull/41.", T0, "pull/41"),
+                              ("After other#41", T0, ""), ("#41 is in, install next", LATER, ""), ("Waits for #410", T0, "")):
+            self.item().update({"note": text, "noteAt": at})
+            got = self.wrong()
+            self.assertEqual([x for x in got if hit and hit in x and "merged after it was written" in x], got, text)
+            self.assertEqual(len(got), bool(hit), text)
+
+    def test_the_same_words_sent_again_keep_their_date(self):
+        self.run_("item.put", key="w1", note="Waits for #41")
+        self.item()["noteAt"] = T0
+        self.run_("item.put", key="w1", note="Waits for #41")
+        self.assertEqual(self.item()["noteAt"], T0)
+        self.run_("item.put", key="w1", note="Installs it")
+        self.assertGreater(self.item()["noteAt"], T0)
+
+    def test_an_item_whose_prs_are_all_over_and_a_stage_its_sessions_do_not_bear_out(self):
+        self.assertEqual(self.wrong("w2"), [])
+        self.item("w2")["card"] = None
+        self.assertEqual(self.wrong("w2", at="2026-12-14T10:20:00Z"), [], "it may be about to end")
+        over = ["every PR of it has merged or closed, and it is still open"]
+        self.assertEqual(self.wrong("w2"), over)
+        self.item("w2")["watch"] = {"pr": f"{REPO}#41", "state": "merged", "t": ts(MERGED).timestamp()}
+        self.assertEqual(self.wrong("w2"), over, "merged before its time was kept")
+        for stage, status, hit in (("working", "Running", ""), ("working", "Idle", "none of its sessions runs"),
+                                   ("queued", "Running", "S1 runs"), ("queued", "Idle", "")):
+            self.item()["stage"] = stage
+            self.session["lastStatus"] = status
+            self.assertEqual([hit in x for x in self.wrong()], [True] * bool(hit), (stage, status))
+
+    def test_only_new_ones_are_told(self):
+        def told():
+            with mock.patch("desk_core.facts.time.time", return_value=ts(LATER).timestamp()):
+                facts.check(self.w)
+            return [x["key"] for e in self.events()["events"] if e["type"] == "contradictions" for x in e["items"]]
+        self.events()
+        self.assertEqual(told(), [])
+        self.item().update({"note": "Waits for #41.", "noteAt": T0})
+        self.assertEqual([told(), told()], [["w1"], []])
+
+
+if __name__ == "__main__":
+    unittest.main()

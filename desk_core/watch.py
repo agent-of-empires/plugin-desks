@@ -141,6 +141,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
                             **({"by": by} if by else {})})
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or "",
+                       **({"endedAt": pr.get("merged_at") or pr.get("closed_at") or iso_at(st["t"])} if state != "open" else {}),
                        "mine": bool(me) and str((pr.get("user") or {}).get("login") or "").lower() == me})
         if st.get("state") not in ("merged", "closed"):
             if mark_card(w, it, pr_id, st.get("head")) and new and new[0]["what"] == "pushed":

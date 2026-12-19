@@ -377,6 +377,8 @@ listings, long files in parts) and to read the brief once.
   same way, each editable, with Skip, over buttons named after the verdicts. Too long a draft is
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
   commits after the one reviewed.
+- **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
+  a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.
