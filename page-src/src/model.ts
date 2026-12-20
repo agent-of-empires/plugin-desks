@@ -708,7 +708,11 @@ export const orchToOpen = (s: DeskState, desk = "") => {
 
 /** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
 export const WORDS_MAX = 20_000;
-export const tooMany = (text: string, max = WORDS_MAX) => Math.max(0, text.trim().length - max);
+export const tooMany = (text: string, max = WORDS_MAX) => {
+  const t = text.trim();
+  // an emoji is one character, as the worker counts
+  return t.length <= max ? 0 : Math.max(0, [...t].length - max);
+};
 export const overLine = (over: number, max = WORDS_MAX) =>
   `${max.toLocaleString("en-US")} characters at most: ${over.toLocaleString("en-US")} too many. Nothing is cut: shorten it${max === WORDS_MAX ? ", or send it in two parts" : ""}.`;
 

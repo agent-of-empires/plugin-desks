@@ -51,7 +51,7 @@ export function TextSheet() {
       // drawn and focused inside the tap, or iOS opens no keyboard
       flushSync(() => {
         setGone(false);
-        setOver(o.sends ? tooMany(o.value) : 0);
+        setOver(tooMany(o.value));
         setHeight(room());
         setAll(all);
         setField(o);
@@ -118,11 +118,13 @@ export function TextSheet() {
     // what was typed stays; only text the other question started with gives way
     if (el.value === field.value) el.value = o.value;
     setField(o);
-    setOver(o.sends ? tooMany(el.value) : 0);
+    setOver(tooMany(el.value));
     // in the same tap, or iOS puts its keyboard away
     el.focus({ preventScroll: true });
   };
-  const done = () => !over && (field.put(box.current!.value) ? close() : setGone(true));
+  // a draft may be too long still: only what goes out from here waits
+  const held = !!field.sends && !!over;
+  const done = () => !held && (field.put(box.current!.value) ? close() : setGone(true));
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") close();
@@ -141,7 +143,7 @@ export function TextSheet() {
         className="float-control mx-auto grid max-h-full min-h-[118px] max-w-2xl landscape:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
       >
         <Button onClick={close}>Cancel</Button>
-        <Button main className="col-start-3" disabled={!!over} onClick={done}>
+        <Button main className="col-start-3" disabled={held} onClick={done}>
           {field.done}
         </Button>
         <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-[13px] landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
@@ -173,7 +175,7 @@ export function TextSheet() {
         <textarea
           ref={box}
           defaultValue={field.value}
-          onInput={(e) => setOver(field.sends ? tooMany(e.currentTarget.value) : 0)}
+          onInput={(e) => setOver(tooMany(e.currentTarget.value))}
           placeholder={was.placeholder}
           inputMode={was.numeric ? "numeric" : undefined}
           enterKeyHint={line ? "done" : undefined}

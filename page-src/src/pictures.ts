@@ -263,6 +263,7 @@ export function createPictures(o: {
     },
     read(ref) {
       texts.set(ref.id, ref);
+      fileOf(ref).desk = o.desk();
       retry(ref);
     },
     retry,

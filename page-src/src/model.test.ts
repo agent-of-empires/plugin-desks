@@ -50,6 +50,7 @@ import {
   stageLabel,
   stateWord,
   subgroups,
+  tooMany,
   unanswered,
   type DeskState,
   unsent,
@@ -229,6 +230,10 @@ describe("one page, several desks", () => {
     const again = [ask("Why?"), ask("Why?", true)].reduce(reducer, told(sent, 5));
     expect(left(told(told(again, 5)))).toEqual(["", false]);
     expect(left([ask("And CI?"), ask("Why?", true)].reduce(reducer, typed))).toEqual(["And CI?", true]);
+  });
+
+  it("an emoji is one character of a text, as the worker counts", () => {
+    expect([tooMany("x".repeat(19_999) + "😀"), tooMany("x".repeat(20_000) + "😀")]).toEqual([0, 1]);
   });
 
   it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {
