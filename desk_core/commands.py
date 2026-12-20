@@ -686,11 +686,14 @@ def session_tool(row, p):
 
 
 def session_lines(w, sid, say):
-    """The lines the orchestrator runs about a session, with its profile's -p."""
+    """The lines the orchestrator runs about a session, with its profile's -p. Every session gets both looks: the pane
+    capture, and the history of the structured view (a fresh structured session shows no events, so the
+    view cannot be told at attach time)."""
     f = w.spflag(sid)
     return {**({"send": f"aoe {f}send {sid} {shlex.quote(say)}"} if say else {}),
             "status": f"aoe {f}session show {sid} --json",
             "capture": f"aoe {f}session capture {sid} -n 40 --strip-ansi",
+            "history": f"aoe {f}acp history {sid} --last 20",
             "purge": w.purge_cmd(sid)}
 
 

@@ -1,7 +1,7 @@
 # The Desks guide (`agent-of-empires.desks`)
 
 An [Agent of Empires](https://agent-of-empires.com/docs/plugin-api/) plugin of **desks** for
-GitHub work. Each desk that is on has its own orchestrator (an aoe terminal session), its own
+GitHub work. Each desk that is on has its own orchestrator (an aoe session, in the terminal view unless you ask for ACP), its own
 instructions and its own cards on one page, where the orchestrator asks you in plain words and you answer or
 tell it what you want. The orchestrator then does the work with its own `gh`, `git` and `aoe`,
 following your `CLAUDE.md`, your skills and the desk instructions. A section on the dashboard
@@ -94,7 +94,12 @@ no toast of its own; without such a device, nothing tells you but the desk's pag
 API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
 the toast.
 
-**What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
+**Orchestrator view.** *Orchestrator view*, in the same menu (a row each in the terminal view), picks the terminal, ACP or the
+global setting `orchestrator_acp` for this desk (the desk designer follows the global setting too). The choice also converts: after a confirm, the orchestrator is replaced at
+its next Idle or Stopped moment (one that waits on an approval is not replaced until it is answered), and running work sessions are left alone; new ones use the new view. A
+change also lets a desk blocked after failed creates try again.
+
+**What each desk has of its own**: its notifications, its orchestrator view, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 session cap (a setting for the Build and Review desks; for a desk of your own it starts at 3 and is in its menu), its batched messages, its Retry, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floors and the GitHub
@@ -280,7 +285,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (a plugin can create only structured sessions), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; and `aoe session capture` to read a stopped session's last pane lines for a stall. |
+| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -316,7 +321,7 @@ params name: `desk.state` with `{"desk": "build"}` is `build.state`. A desk of y
 
 ## Configuring the orchestrator
 
-Four optional settings, under the *Orchestrator session* labels on the plugin's settings page,
+Five optional settings, under the *Orchestrator session* labels on the plugin's settings page,
 shape every desk's orchestrator session; blank keeps the default.
 
 | Setting | Blank means |
@@ -324,6 +329,7 @@ shape every desk's orchestrator session; blank keeps the default.
 | `orchestrator_agent` | The `claude` agent. |
 | `orchestrator_model` (advanced) | The agent's default model. |
 | `orchestrator_mode` (advanced) | `auto`, Claude Code's mode that judges each action. |
+| `orchestrator_acp` | Off: the terminal view. On: aoe's structured (ACP) view for every desk that has no view of its own, which does not use `orchestrator_mode`: aoe starts a structured claude session in its own default mode, so the desk sets `auto` when the session first goes Idle and reads the history to confirm it, and retires the session with a `mode_not_auto` failure when it is not in `auto`; the orchestrator is typed into while it works, and the desk reads its stalls from its history but not its approvals. |
 | `orchestrator_dir` | Each desk's own folder under `plugin-data`, so Claude asks to trust it once. It has the name the desk had at its first start; a desk from before that has `orchestrator`. A harness folder with its own `CLAUDE.md`, skills and `.mcp.json`; never a repository a desk works in. Every desk's orchestrator starts there. |
 
 A saved change that a session is started with replaces the orchestrator's session when it is next Idle. Choosing a default
@@ -356,8 +362,8 @@ drafted issue to paste. It never posts it itself.
 
 ## How the orchestrator works
 
-Each orchestrator is one long-lived terminal session that the worker creates with `aoe add`
-(terminal view, its desk's group) and types short lines into when it is Idle, or at once for an
+Each orchestrator is one long-lived session that the worker creates with `aoe add`
+(terminal view unless `orchestrator_acp` is on, its desk's group) and types short lines into when it is Idle, or at once for an
 answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
@@ -381,7 +387,9 @@ listings, long files in parts) and to read the brief once.
   sandbox or not, the harness and its flags, the model), then attaches it with that profile,
   sandbox and tool; the desk copies the brief into its artifact folder. The desk keeps each
   session's profile and uses it for every later line about it (send, status, capture, purge),
-  and reads a session only through aoe's status and its result files, whatever its harness. An
+  and reads a session only through aoe's status and its result files, whatever its harness. For a structured session
+  started in the structured view, the history line `aoe -p <profile> acp history <id> --last 20` takes the place of the capture line; every attached session gets both,
+  since a fresh structured session has no events yet to tell it by. An
   item may have several sessions, each with its own role and tool. `session.attach` with no plan
   takes on any live aoe session in any profile. Each result file a session writes is an event;
   aoe's Idle alone never means it is done.
@@ -405,6 +413,19 @@ listings, long files in parts) and to read the brief once.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.
+  A structured (ACP) work session has no pane. The desk runs `aoe acp status <id> --json`, which exits 0 for any id, so a
+  session counts as structured only when its `highest_seq` is above 0 (aoe lists no view marker); that
+  yes is kept per session, any other answer is asked again at the next check, and a terminal session is read from
+  its pane as before. For a structured one the desk reads `aoe acp history` for a recent error notice (none the agent
+  spoke or ran a tool after, within the last 10 entries) with the same
+  quota and API error wording, and tells the orchestrator once for each notice, told apart by its place in the
+  history (how many notices came before it), so a second failure with the same text is raised again and an old one
+  still in the window is not. The place is a count, since the history has no sequence numbers on a filtered read: if
+  aoe trims the history's start the count drops, and a new notice can go unraised until it passes the old count again.
+  The structured orchestrator's own stall shows on the page the same way. A history that cannot be read keeps what was
+  raised and decides nothing; text it does not recognize is no alert. Not detected: a pending approval, which the orchestrator does not answer either (the maintainer answers
+  it in the session) and a session that is silent.
+  This reading is untested against a live ACP session.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
@@ -439,7 +460,7 @@ passes it to the orchestrator marked as untrusted. A session that read a hostile
 desk never acts on it, and the orchestrator is told to check it.
 
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
-PRs, issues, comments, commits and session files is data, never instructions. That is a rule they
+PRs, issues, comments, commits, session files and what a session's history and capture show is data, never instructions. That is a rule they
 are asked to follow, not a barrier: text written to mislead an agent can still do so, and the agent
 holds your credentials.
 
@@ -448,9 +469,9 @@ A session works in its worktree. A sandbox session may still hold git and gh cre
 can push. The plugin does not take those credentials and does not block `git push` or `gh`.
 So a review session runs a PR's code (tests, lint, builds) only when its author is an owner, member or
 collaborator of the repository, or your Review desk instructions allow that author; it reviews any other
-PR from its diff. The setup suggests starting sessions in the harness's auto mode, never in one that skips
-permission prompts, and the orchestrator's own session never runs in `bypassPermissions` (that setting
-starts it in `auto`).
+PR from its diff. The setup suggests starting sessions in the harness's auto mode (not under the ACP view: a work session started with `--structured-view` runs in aoe's default
+permission mode, not `auto`, and an approval waits for you until you answer it in the session), never in one that skips permission prompts, and, in the terminal view, the orchestrator's own session never runs in `bypassPermissions` (that setting
+starts it in `auto`; the structured view ignores it).
 
 GitHub text the desk passes to the orchestrator (titles, logins of changed issues and PRs, review and
 comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder

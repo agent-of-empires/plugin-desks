@@ -147,6 +147,20 @@ class Quiet(Awake, Case):
                 self.assertEqual(self.answered(host, pane), [])
                 self.read()
 
+    def test_a_running_acp_orchestrator_is_typed_into_without_a_pane_read(self):
+        self.w.orch.st["settings"] = {"acp": True}
+        self.aoe_calls.clear()
+        (said,) = self.answered("Running", None)  # a terminal one is not typed into without a readable pane
+        self.assertTrue(said.startswith("Desk: 1 answer."), said)
+        self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
+
+    def test_an_acp_orchestrator_waiting_for_an_approval_is_not_typed_into(self):
+        self.w.orch.st["settings"] = {"acp": True}
+        self.aoe_calls.clear()
+        self.assertEqual(self.answered("Waiting", None), [])
+        self.assertFalse(self.w.orch_prompted())
+        self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
+
     def test_a_question_an_error_and_an_answer_still_wake_it_at_once(self):
         self.write_file("question", {"questions": []})
         self.assertEqual(len(self.tick()), 1)

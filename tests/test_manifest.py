@@ -188,6 +188,7 @@ class Manifest(unittest.TestCase):
             "orchestrator_model": ("acp.models", ["orchestrator_agent"], True),
             "orchestrator_mode": ("acp.modes", ["orchestrator_agent"], True)})
         self.assertEqual(decl["orchestrator_dir"]["type"], "string")
+        self.assertEqual(decl["orchestrator_acp"]["type"], "bool")
         self.assertNotIn("orchestrator_sandbox", decl)
         self.assertIn("must not be a repository a desk builds in", decl["orchestrator_dir"]["description"])
 

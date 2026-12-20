@@ -213,6 +213,18 @@ class Create(Desk):
                     self.w.orch.ensure()
                     self.assertEqual(self.o["session"], want)
 
+    def test_acp_setting_replaces_an_idle_orchestrator(self):
+        terminal = orch_settings({})
+        self.o.update({"session": "O1", "settings": terminal})
+        self.create, self.w.orch.host_status = (0, "ID: O2", ""), "Idle"
+        self.w.settings = {"orchestrator_acp": False}  # off is the same as never saved
+        self.w.orch.ensure()
+        self.assertEqual(self.o["session"], "O1")
+        self.w.settings = {"orchestrator_acp": True}
+        self.w.orch.ensure()
+        self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
+        self.assertIn("--structured-view", self.w.orch.argv())
+
     def test_a_create_in_flight_is_not_doubled(self):
         pending = []
         self.w.orch.spawn = lambda argv, done: pending.append(done)
@@ -221,6 +233,118 @@ class Create(Desk):
         self.assertEqual(len(pending), 1)
         pending[0](0, "ID: O1", "")
         self.assertEqual(self.o["session"], "O1")
+
+    def test_a_new_view_retries_a_blocked_create(self):
+        self.create = (1, "", "Error: unknown tool 'claud'\n")
+        self.w.orch.refresh()
+        self.clock.tick(seconds=61)
+        self.w.orch.ensure()
+        self.assertEqual(self.o["status"], "blocked")
+        self.assertIn("this desk's Orchestrator view", self.o["blocked"]["hint"])
+        self.create = (0, "ID: O7", "")
+        self.w.set_view({"view": "acp", "origin": "dashboard"})
+        self.assertEqual((self.o["session"], self.o["blocked"], self.o["settings"]), ("O7", None, {"acp": True}))
+
+    def test_a_view_changed_while_a_create_runs_is_replaced_at_idle(self):
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.ensure()
+        self.w.settings = {"orchestrator_acp": True}  # flips after the argv was built
+        (argv, done), = pending
+        self.assertNotIn("--structured-view", argv)
+        done(0, "ID: O1", "")
+        self.assertEqual(self.o["settings"], orch_settings({}))  # what ran, not what is set now
+        self.w.orch.host_status = "Idle"
+        self.w.orch.spawn = lambda argv, done: (self.spawned.append(argv), done(0, "ID: O2", ""))
+        self.w.orch.ensure()
+        self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
+
+
+class Mode(Desk):
+    """A structured claude orchestrator: aoe starts it in its own mode, so the desk sets auto and reads the history."""
+    def setUp(self):
+        super().setUp()
+        self.aoe_calls, self.history = [], ""
+        self.w.settings = {"orchestrator_acp": True}
+        self.w.orch.sleep = lambda s: None
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            return 0, self.history if "history" in args else "", ""
+        self.w.run_aoe = run
+
+    def idle(self):
+        self.w.orch.refresh()
+        self.status("Idle")
+
+    def test_auto_in_the_history_after_set_option_keeps_the_session(self):
+        self.history = ('{"seq": 1, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n'
+                        'not json\n{"seq": 2, "CurrentModeChanged": {"current_mode_id": "auto"}}\n')
+        self.idle()
+        self.assertEqual(self.aoe_calls[0], ["-p", "work", "acp", "set-option", "O1", "mode", "auto", "--no-autostart"])
+        self.assertEqual((self.o["session"], self.o["failure"], self.o["fails"]), ("O1", None, 0))
+        self.assertTrue(self.o["briefed"])
+        self.status("Running")
+        self.status("Idle")  # asked once only
+        self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 1)
+
+    def test_a_mode_that_is_not_auto_retires_the_session(self):
+        self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
+                        '{"seq": 2, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n')
+        self.idle()
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"]), (None, ["O1"], 1))
+        self.assertEqual(self.o["failure"]["code"], "mode_not_auto")
+        self.assertIn("bypassPermissions", self.o["failure"]["reason"])
+        self.assertEqual(self.sent(), [])  # no brief typed into it
+
+    def test_no_mode_event_at_all_is_a_refusal_too(self):
+        self.history = '{"seq": 1, "Stopped": {"reason": "end_turn"}}\n'
+        self.idle()
+        self.assertEqual((self.o["session"], self.o["failure"]["code"]), (None, "mode_not_auto"))
+        self.assertEqual(len([a for a in self.aoe_calls if "history" in a]), O.MODE_READS)
+
+    def test_a_status_and_a_nudge_during_the_check_brief_nothing_and_save_no_confirmation(self):
+        self.history = '{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
+        seen = []
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            if "history" in args and self.w.orch.checking:  # the mode check's reads, not the stall scan after the brief
+                self.w.orch.on_status("Stopped")
+                self.w.orch.nudge()
+                self.w.store.save()
+                seen.append((self.o["modeSet"], json.loads(self.w.store.path.read_text())["orch"]["modeSet"], self.sent()))
+            return 0, self.history if "history" in args else "", ""
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual(seen, [(False, False, [])])
+        self.assertTrue(self.o["modeSet"])
+        self.assertEqual(self.o["status"], "thinking")  # the confirming call went on to brief it
+        self.assertEqual(len(self.sent()), 1)
+        self.assertFalse(self.w.orch.checking)
+
+    def test_a_failed_check_leaves_the_mode_unset_and_retires_it(self):
+        self.history = '{"seq": 1, "CurrentModeChanged": {"current_mode_id": "bypassPermissions"}}\n'
+        self.idle()
+        self.assertIs(self.o["modeSet"], False)
+        self.assertEqual((self.o["session"], self.o["old"]), (None, ["O1"]))
+        self.assertFalse(self.w.orch.checking)
+
+    def test_a_session_replaced_during_the_check_is_left_alone(self):
+        def run(args, timeout=60):
+            if "history" in args:
+                self.w.orch.forget()
+            return 0, "", ""
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual((self.o["old"], self.o["failure"]), ([], None))
+        self.assertFalse(self.w.orch.checking)
+
+    def test_the_terminal_view_sets_no_mode(self):
+        self.w.settings = {}
+        self.idle()
+        self.assertEqual(self.o["session"], "O1")
+        self.assertFalse([a for a in self.aoe_calls if "set-option" in a or "history" in a])
 
 
 class Status(Desk):
@@ -259,6 +383,271 @@ class Status(Desk):
         self.clock.tick(hours=1)
         self.w.tick()
         self.assertEqual(len(self.spawned), 2)
+
+    def acp(self):
+        """A structured orchestrator whose session aoe reports in auto mode."""
+        self.w.settings = {"orchestrator_acp": True}
+        auto = '{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
+        self.w.run_aoe = lambda args, timeout=60: (0, auto if "history" in args else "", "")
+
+    def test_a_signed_out_acp_orchestrator_is_retired_failed_and_then_blocked(self):
+        notice = "[notice] Agent startup error: Authentication required"
+        self.w.settings = {"orchestrator_acp": True}
+        auto = '{"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": "auto"}}}\n'
+
+        def run(args, timeout=60):
+            if "history" in args:
+                if "--role" in args:
+                    return 0, notice + "\n", ""
+                if "--since" in args:
+                    return 0, "", ""
+                return 0, auto if "--json" in args else "[agent] hi\n" + notice + "\n", ""
+            return 0, '{"highest_seq": 5}' if "status" in args else "", ""
+        self.w.run_aoe = run
+        self.w.orch.refresh()
+        self.assertEqual(len(self.sent()), 0)
+        self.status("Idle")  # the brief is typed, then the history shows the startup error
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual((self.o["session"], self.o["old"], self.o["briefed"], self.o["fails"]), (None, ["O1"], False, 1))
+        self.assertEqual(self.o["failure"]["code"], "agent_auth")
+        self.assertIn("Authentication required", self.o["failure"]["reason"])
+        self.assertNotEqual(self.o["status"], "idle")
+        self.create = (0, "ID: O2", "")
+        self.clock.tick(seconds=61)
+        self.w.tick()
+        self.assertEqual(self.o["session"], "O2")
+        self.status("Running")  # the worker looks at a change of status only
+        self.status("Idle")
+        self.assertEqual((self.o["session"], self.o["fails"], self.o["failure"]["code"]), (None, 2, "agent_auth"))
+        self.assertEqual((self.o["status"], self.o["blocked"]["code"]), ("blocked", "agent_auth"))
+        sent = len(self.sent())
+        self.clock.tick(minutes=5)
+        self.w.tick()
+        self.assertEqual((self.o["session"], len(self.sent())), (None, sent))
+
+    def test_a_sign_out_read_from_a_replaced_session_does_not_fail_the_new_one(self):
+        self.acp()
+        self.started()
+        notice = "[notice] agent startup failed: Authentication required\n"
+
+        def run(args, timeout=60):
+            if "--role" in args:  # the lock is free here: a view change replaces the session
+                self.w.orch.retire("The view changed.")
+                self.o.update({"session": "O2", "briefed": True})
+            return 0, "" if "--since" in args else notice, ""
+        self.w.run_aoe = run
+        self.w.check_stall("O1", orch=True)
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"], self.o["failure"]), ("O2", ["O1"], 0, None))
+
+    def test_an_acp_error_after_the_brief_is_a_failed_prompt_and_keeps_the_session(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"], self.o["failure"]), ("O1", [], 0, None))
+        self.assertEqual(self.o["status"], "unavailable")
+        self.assertIn("stays usable", self.o["reason"])
+        sent = len(self.sent())
+        self.w.orch.event({"type": "x"}, urgent=True)
+        self.clock.tick(seconds=O.ERROR_RETRY.seconds - 1)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), sent)  # nothing is typed before ERROR_RETRY
+        self.status("Idle")
+        self.assertEqual((self.o["status"], self.o["session"]), ("idle", "O1"))
+
+    def test_an_acp_error_that_lasts_ten_minutes_retires_it(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.create = (0, "ID: O2", "")
+        self.status("Error")
+        self.clock.tick(minutes=9)
+        self.w.tick()
+        self.assertEqual((self.o["session"], self.w.orch.host_status), ("O1", "Error"))  # kept, with a retry typed meanwhile
+        self.clock.tick(minutes=2)
+        self.w.tick()
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"]), (None, ["O1"], 1))
+
+    def test_an_acp_error_is_tried_with_a_message_after_the_retry_time_and_stays_error(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(seconds=29)
+        self.w.tick()
+        self.assertEqual(self.sent(), [])
+        self.clock.tick(seconds=2)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)
+        self.assertIn(self.w.orch.events_cmd(), self.sent()[0])
+        self.assertIn(self.w.orch.cmd("state"), self.sent()[0])
+        self.assertEqual((self.w.orch.host_status, self.w.orch.assumed), ("Error", False))
+        self.assertEqual(self.o["status"], "unavailable")  # the notice stays until aoe reports the session
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)  # the next try waits ERROR_RETRY again
+        self.status("Running")
+        self.assertEqual(self.o["status"], "thinking")
+
+    def test_the_retrying_notice_stays_after_the_recovery_text_until_aoe_reports_idle(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(seconds=31)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual((self.o["status"], self.w.orch.host_status), ("unavailable", "Error"))
+        self.assertTrue(self.o["nudged"])
+        self.status("Idle")
+        self.assertEqual(self.o["status"], "idle")
+
+    def test_the_recovery_text_goes_once_per_retry_and_not_after_the_error(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(seconds=31)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)
+        self.clock.tick(seconds=29)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)  # before another ERROR_RETRY: none
+        self.clock.tick(seconds=2)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 2)
+        self.status("Idle")
+        self.clock.tick(seconds=O.ERROR_RETRY.seconds * 2)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 2)  # the Error cleared: no recovery text
+
+    def test_a_retried_acp_error_keeps_its_first_ten_minutes(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.create = (0, "ID: O2", "")
+        self.status("Error")
+        first = self.o["errorAt"]
+        self.clock.tick(minutes=5)
+        self.status("Running")
+        self.status("Error")
+        self.assertEqual(self.o["errorAt"], first)
+        self.clock.tick(minutes=4, seconds=59)
+        self.w.tick()
+        self.assertEqual(self.o["session"], "O1")
+        self.clock.tick(seconds=2)
+        self.w.tick()
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"]), (None, ["O1"], 1))
+
+    def test_an_idle_after_a_retried_acp_error_clears_its_clock(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(seconds=31)
+        self.w.orch.event({"type": "x"}, urgent=True)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)
+        self.status("Idle")
+        self.assertIsNone(self.o["errorAt"])
+
+    def test_a_terminal_error_retires_at_once_and_is_never_retried(self):
+        self.started()
+        self.o["briefed"] = True
+        self.create = (0, "ID: O2", "")
+        self.status("Error")
+        self.assertIsNone(self.o["session"])
+
+    def test_an_idle_between_acp_errors_restarts_the_ten_minutes(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(minutes=9)
+        self.status("Idle")
+        self.clock.tick(minutes=9)
+        self.status("Error")
+        self.clock.tick(minutes=9)
+        self.status("Error")
+        self.assertEqual((self.o["session"], self.o["status"]), ("O1", "unavailable"))
+
+    def test_an_acp_error_before_the_brief_retires_it(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = False
+        self.create = (0, "ID: O2", "")
+        self.status("Error")
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"]), (None, ["O1"], 1))
+
+    def test_a_terminal_error_after_the_brief_still_retires_it(self):
+        self.started()
+        self.o["briefed"] = True
+        self.create = (0, "ID: O2", "")
+        self.status("Error")
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"]), (None, ["O1"], 1))
+
+    def restarted(self, history=None):
+        """The worker's start read of the listing, which says Idle for the session: aoe's disk status."""
+        self.started()
+        self.aoe = []
+
+        def run(args, timeout=60):
+            self.aoe.append(list(args))
+            if "status" in args and "acp" in args:
+                return (0, '{"highest_seq": 100}', "") if history is not None else (1, "", "")
+            return (0, history, "") if "history" in args else (0, "", "")
+        self.w.run_aoe = run
+        self.w.orch.host_status, self.w.orch_seen_status = None, None
+        self.w.forget_gone_at_start()
+
+    def test_a_restart_gives_a_structured_orchestrator_the_status_its_history_says_not_the_disks(self):
+        self.acp()
+        self.restarted(json.dumps({"seq": 99, "event": {"UserPromptSent": {"text": "go"}}}))
+        self.assertEqual(self.w.orch.host_status, "Running")
+        (hist,) = [a for a in self.aoe if "history" in a]
+        self.assertEqual(hist[hist.index("--since") + 1], "40")
+
+    def restarted_after_a_view_change(self, reads):
+        """A structured orchestrator, the desk's view since changed to the terminal: the restart's reads of its history, one each."""
+        self.acp()
+        self.started()
+        self.create = (0, "ID: O2", "")  # the restart's replacement
+        self.w.settings = {}
+        self.spawned.clear()
+        self.w.orch.sleep = lambda s: self.napped.append(s)
+        left = list(reads)
+
+        def run(args, timeout=60):
+            if "status" in args and "acp" in args:
+                return 0, '{"highest_seq": 100}', ""
+            return (0, left.pop(0), "") if "history" in args else (0, "", "")
+        self.w.run_aoe = run
+        self.w.orch.host_status, self.w.orch_seen_status = None, None
+        self.w.forget_gone_at_start()
+        self.assertEqual(left, [])
+
+    STOPPED = json.dumps({"seq": 99, "event": {"Stopped": {"reason": "prompt_complete"}}})
+    PROMPT = json.dumps({"seq": 100, "event": {"UserPromptSent": {"text": "go"}}})
+
+    def test_a_restart_does_not_retire_a_structured_orchestrator_whose_idle_was_a_prompt_behind(self):
+        self.napped = []
+        self.restarted_after_a_view_change([self.STOPPED, self.STOPPED + "\n" + self.PROMPT])
+        self.assertEqual((self.o["session"], self.o["old"], self.spawned, self.napped), ("O1", [], [], [1]))
+        self.assertIsNone(self.w.orch.host_status)  # unknown, not idle: a later sync reads it again
+
+    def test_a_restart_retires_a_structured_orchestrator_of_another_view_after_two_idle_reads(self):
+        self.napped = []
+        self.restarted_after_a_view_change([self.STOPPED, self.STOPPED])
+        self.assertEqual((self.o["old"], self.o["session"]), (["O1"], "O2"))
+
+    def test_a_restart_leaves_a_structured_orchestrator_unknown_when_aoe_can_not_be_read(self):
+        self.acp()
+        self.restarted()
+        self.assertIsNone(self.w.orch.host_status)
+
+    def test_a_restart_gives_a_terminal_orchestrator_the_listed_status(self):
+        self.restarted()
+        self.assertEqual(self.w.orch.host_status, "Idle")
+        self.assertFalse([a for a in self.aoe if "history" in a])
 
     def test_a_removed_session_is_replaced_without_counting_as_a_failure(self):
         self.started()

@@ -76,8 +76,7 @@ def warnings(w):
                     "the desk stops and waits for Retry. The new session removes the failed one.", False))
     if o["status"] == "unavailable":
         out.append(("Orchestrator unavailable" + ("" if w.paused() else " · retrying"), f"{(o['reason'] or 'No reason given').rstrip('.')}.", False))
-    stall = w.store.data.get("orchStall")
-    stall = stall if stall and o["session"] and stall.get("session") == o["session"] else None
+    stall = w.orch_stall() if o["session"] else None
     if stall:
         quota = stall["kind"] == "quota"
         out.append(("Orchestrator stalled on " + ("a usage or billing limit" if quota else "an error"),
@@ -137,6 +136,13 @@ def desk(host, did, asks):
              "On the phone, turn on push notifications in aoe's settings first.")
     rows.append(do(did, DESK, "Stop the notifications about new cards" if on else "Notify my phone about new cards", "notify.set",
                    "No more notifications?" if on else "Notify your phone about each new card?", "" if on else about, params={"on": not on}))
+    if not w.setting_up():  # a change of view retires the idle setup orchestrator and its conversation
+        now, own, target = w.view_now(), w.store.data.get("view"), w.view()
+        for choice, label in (("terminal", "terminal"), ("acp", "ACP"), (None, "the global setting")):
+            if choice != own:
+                rows.append(do(did, DESK, f"Orchestrator view: {label}", "view.set", f"Use {label} for the orchestrator?",
+                               f"It is {'the terminal' if now == 'terminal' else 'ACP'} now{'' if now == target else ', and it switches to ' + ('the terminal' if target == 'terminal' else 'ACP') + ' at its next idle moment'}. The orchestrator restarts at its next idle moment; "
+                               "running sessions are untouched and new ones use the new view.", params={"view": choice or "default"}))
     if d.own:
         rows += [field(did, DESK, "n", f"Sessions at a time (now {w.session_cap()[0]})", 3, "A number from 1 to 100. Each counts until it is purged."),
                  do(did, DESK, "Save the number", "cap.set", "Change how many sessions run at a time?", fields={"n": "n"})]
