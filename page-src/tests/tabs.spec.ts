@@ -80,7 +80,7 @@ for (const size of SIZES)
     const { frame } = await open(page, { ...size, link: "w1", extra: { openDelay: 3000, focusDelay: 3000 } });
     const main = await loaded(frame);
     await main.getByPlaceholder("Your own answer").first().fill("half a thought");
-    const box = main.locator(".scroll-box");
+    const box = main.locator(".scroll-box").first();
     await box.evaluate((el) => (el.scrollTop = 90));
     const at = await box.evaluate((el) => el.scrollTop);
     const t0 = Date.now();
@@ -90,7 +90,7 @@ for (const size of SIZES)
     await tabs(frame).nth(1).click();
     if (size.name === "phone") await frame.locator('nav [data-key="w1"]').click(); // a tab opens the list there
     await expect(card(frame).getByPlaceholder("Your own answer").first()).toHaveValue("half a thought");
-    expect(await card(frame).locator(".scroll-box").evaluate((el) => el.scrollTop)).toBe(at);
+    expect(await card(frame).locator(".scroll-box").first().evaluate((el) => el.scrollTop)).toBe(at);
     expect(await actions(page, "desk.open", "review")).toHaveLength(1);
   });
 

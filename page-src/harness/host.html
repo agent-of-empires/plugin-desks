@@ -160,7 +160,7 @@ function progress() {
   for (const m of H.desks.meta.filter((x) => on(x.id))) {
     const p = deskOf(m.id).payload || {};
     const label = (id) => ((p.desk?.stages || []).find((s) => s.id === id) || {}).label || id;
-    const works = new Set((p.sessions || []).filter((x) => x.state === "running").map((x) => x.key));
+    const works = new Set((p.sessions || []).filter((x) => x.live).map((x) => x.key));
     const rows = (p.items || []).filter((x) => x.group === "wait")
       .map((x) => ({ key: x.key, title: x.title, ...(x.stage ? { stage: label(x.stage) } : {}), ...(x.note ? { note: x.note } : {}), ...(works.has(x.key) ? { live: true } : {}) }));
     const done = (p.items || []).filter((x) => x.state === "done" && (x.closedAt || "").startsWith("2026-12-10")).map((x) => x.title);

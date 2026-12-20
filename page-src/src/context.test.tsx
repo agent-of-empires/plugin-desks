@@ -41,11 +41,11 @@ async function openCard(key: string) {
 }
 
 describe("the item's context", () => {
-  it("sits above the body and the ask, open, with about, origin, now and the session's status", async () => {
+  it("sits beside the body and the ask, open, with about, origin, now and the session's status", async () => {
     const { main } = await openCard("w17");
     const ctx = main.getByRole("region", { name: "Context" });
     const body = main.getByText((_, el) => el?.hasAttribute("data-body") ?? false);
-    expect(ctx.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([!!ctx.closest("aside"), !!body.closest("aside")]).toEqual([true, false]);
     expect(ctx.querySelector("details")!.open).toBe(true);
     expect(ctx.querySelector('[data-ctx="about"]')!.textContent).toContain("caches it for an hour");
     expect(ctx.querySelector('[data-ctx="origin"]')!.textContent).toContain("Your message");

@@ -15,13 +15,13 @@ test("the list sits beside the open card", async ({ page }) => {
   expect(Math.abs(main.y - nav.y)).toBeLessThan(40);
 });
 
-test("groups: Needs you, In progress by stage, Done folded", async ({ page }) => {
+test("groups: Needs you, In progress with the stage on each row, Done folded", async ({ page }) => {
   const { frame } = await open(page);
   const need = frame.getByRole("region", { name: "Needs you" });
   await expect(need.locator("[data-key]")).toHaveCount(5);
   const wait = frame.getByRole("region", { name: "In progress" });
-  await expect(wait.getByRole("group")).toHaveText([/^Idea/, /^Build/, /^Review/, /^Merge/]);
-  await expect(wait.getByRole("group", { name: "Build" }).locator("[data-key]")).toHaveCount(2);
+  await expect(wait.getByRole("group")).toHaveCount(0);
+  await expect(wait.locator("[data-stage]")).toHaveText(["Idea", "Build", "Review"]); // the two sent ones say Sent
   const done = frame.getByRole("region", { name: "Done" });
   await expect(done.locator("[data-key]")).toHaveCount(0);
   await done.getByRole("button", { name: /Done/ }).click();
@@ -67,7 +67,7 @@ test("Parked is its own group, folded, and an open card on a parked item stays i
 test("a row: ref, title, stage, author and the orchestrator's note; Sent for an answer not read yet", async ({ page }) => {
   const { frame } = await open(page);
   const w2 = frame.locator('nav [data-key="w2"]');
-  await expect(w2.locator("[data-ref]")).toHaveText("widgets#52");
+  await expect(w2.locator("[data-ref]")).toHaveText("#52"); // every row is of one repository
   await expect(w2).toContainText(FULL.w2.title!);
   await expect(w2.locator("[data-chip]")).toHaveCount(0);
   await expect(w2.locator("[data-stage]")).toHaveText("Plan");

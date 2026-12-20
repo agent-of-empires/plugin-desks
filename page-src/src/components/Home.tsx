@@ -32,7 +32,7 @@ function Row({ d, it, meta }: { d: Desk; it: Item; meta: ReactNode }) {
         className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11"
       >
         <b className="max-w-[9rem] flex-none truncate font-mono text-xs font-medium text-text-secondary tabular-nums">{refOf(it)}</b>
-        <span className="min-w-0 flex-1 truncate text-[13px] text-text-primary">{titleOf(it)}</span>
+        <span className="min-w-0 flex-1 truncate text-note text-text-primary">{titleOf(it)}</span>
         <span className="max-w-[45%] flex-none truncate text-xs text-text-muted">{meta}</span>
       </button>
     </li>
@@ -74,7 +74,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="m-0 text-base font-semibold text-text-primary">{h.title}</h2>
-            <p className="m-0 mt-0.5 text-[13px] text-text-secondary">{h.line}</p>
+            <p className="m-0 mt-0.5 text-note text-text-secondary">{h.line}</p>
             <p className="m-0 mt-1 text-xs text-text-secondary">
               {st.label}
               {st.sub ? `${st.sub.startsWith("since") ? " " : ", "}${st.sub}` : ""}.
@@ -89,7 +89,7 @@ export function HomeView({ d, className }: { d: Desk; className?: string }) {
         {p?.ctx?.setup ? (
           <SetUp d={d} />
         ) : nothing ? (
-          <p data-empty className="m-0 px-2 text-[13px] text-text-secondary">
+          <p data-empty className="m-0 px-2 text-note text-text-secondary">
             Nothing here yet. Ask the orchestrator for new work.
           </p>
         ) : (

@@ -57,14 +57,14 @@ export function Pager({ d, list, className }: { d: Desk; list: DeskList; classNa
 
 const GAP = 4;
 const TAB =
-  "inline-flex h-7 flex-none items-center justify-center gap-1.5 rounded-lg border px-2 text-[13px] whitespace-nowrap tap:h-11 tap:min-w-11";
+  "inline-flex h-7 flex-none items-center justify-center gap-1.5 rounded-lg border px-2 text-note whitespace-nowrap tap:h-11 tap:min-w-11";
 const PLAIN = "border-transparent text-text-secondary";
 const HERE = "border-surface-600 bg-surface-800 text-text-primary";
 const CLICK = "cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45";
 const HOVER = "hover:bg-surface-800 hover:text-text-primary";
 
 export const Count = ({ n }: { n: number }) => (
-  <b className="rounded-full bg-status-warning/15 px-1.5 font-mono text-[11px] leading-[18px] font-semibold text-status-warning tabular-nums">
+  <b className="rounded-full bg-status-warning/15 px-1.5 font-mono text-2xs leading-[18px] font-semibold text-status-warning tabular-nums">
     {n > 99 ? "99+" : n}
   </b>
 );
@@ -88,7 +88,7 @@ export function TabBar({ d }: { d: Desk }) {
   if (!tabs.length) return null; // the choice of desks has its own heading
   if (tabs.length === 1)
     return (
-      <div data-tabs className="flex flex-none items-center gap-2 px-3 pt-2 pb-2 text-[13px] font-semibold text-text-primary max-sm:px-2.5">
+      <div data-tabs className="flex flex-none items-center gap-2 px-3 pt-2 pb-2 text-note font-semibold text-text-primary max-sm:px-2.5">
         {tabs[0].id !== MANAGE && <DeskIcon name={tabs[0].icon} />}
         <span aria-hidden className="truncate">{tabs[0].title}</span>
       </div>

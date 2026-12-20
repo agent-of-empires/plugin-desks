@@ -19,7 +19,7 @@ export function RulesHistory({ d, className }: { d: Desk; className?: string }) 
   const shown = ins?.version?.id ?? null;
   return (
     <aside aria-label="History" className={clsx("flex min-h-0 flex-col", className)}>
-      <h3 className="m-0 flex-none px-1 pb-2 text-[13px] font-semibold text-text-primary">History</h3>
+      <h3 className="m-0 flex-none px-1 pb-2 text-note font-semibold text-text-primary">History</h3>
       {!list.length ? (
         <Note className="px-1">No changes yet. Each change is kept here, the last 50.</Note>
       ) : (
@@ -57,7 +57,7 @@ function Version({ d, v, current, open }: { d: Desk; v: RulesVersion; current: b
           <span>{when(v.at)}</span>
           {current && <Chip className="ml-auto">in use</Chip>}
         </span>
-        <span className="text-[13px] text-text-primary [overflow-wrap:anywhere]">{v.why || WHAT[v.kind] || "Changed"}</span>
+        <span className="text-note text-text-primary [overflow-wrap:anywhere]">{v.why || WHAT[v.kind] || "Changed"}</span>
       </button>
       {open && (
         <div className="space-y-2 px-2 pb-2">

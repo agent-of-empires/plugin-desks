@@ -434,6 +434,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
     orch: ORCH_STATES[orch],
     sessions: [
       { id: "sess-w1", title: "w1 Ship the theme fix", key: "w1", role: "work", state: "idle", since: "2026-12-10T12:00:00Z" },
+      { id: "sess-w8", title: "w8", key: "w8", role: "work", state: "running", live: true, since: "2026-12-10T12:00:00Z" },
       { id: "orch-2", title: "Build orchestrator", role: "orchestrator", state: "idle" },
     ],
     desk: structuredClone(DESK),
@@ -557,7 +558,7 @@ export function uiBody(
   });
   const waiting = Object.entries(bodies)
     .filter(([id]) => on.includes(id))
-    .flatMap(([id, b]) => (b.items || []).filter((x) => x.state === "open").map((x) => ({ desk: id, key: x.key, title: x.title, num: x.num, repo: x.repo, ask: x.note })));
+    .flatMap(([id, b]) => (b.items || []).filter((x) => x.state === "open").map((x) => ({ desk: id, key: x.key, title: x.title, num: x.num, repo: x.repo, at: x.updatedAt, ask: x.note })));
   const desks = { rows, from: 0, total: rows.length, cards: waiting.length, need: waiting.length };
   const of = (id: string) => (on.includes(id) ? bodies[id] : { v: 1, off: true, id, title: bodies[id].desk?.title, turnOn: true });
   const payload = {

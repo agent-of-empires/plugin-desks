@@ -115,7 +115,7 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
           {rest.map(({ m, i }) => {
             const Icon = ICON[m.kind] || FileIcon;
             return (
-              <li key={i} data-media-item={m.kind} className="flex items-start gap-2 text-[13px]">
+              <li key={i} data-media-item={m.kind} className="flex items-start gap-2 text-note">
                 <Icon size={14} aria-hidden className="mt-0.5 flex-none text-text-secondary" />
                 <span className="min-w-0 flex-1">
                   {!m.caption && <span className="block truncate text-text-primary">{mediaName(m)}</span>}
@@ -157,7 +157,7 @@ function Words({ m }: { m: MediaItem }) {
   return (
     <>
       {m.caption && (
-        <span data-media-caption className="block text-[13px] text-text-primary">
+        <span data-media-caption className="block text-note text-text-primary">
           {m.caption}
         </span>
       )}

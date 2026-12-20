@@ -17,7 +17,7 @@ function Tool({ className, ...rest }: ComponentProps<"button">) {
       type="button"
       {...rest}
       className={clsx(
-        "inline-flex h-9 min-w-9 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-35 tap:h-11 tap:min-w-11",
+        "inline-flex h-9 min-w-9 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-note font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-35 tap:h-11 tap:min-w-11",
         className,
       )}
     />
@@ -236,7 +236,7 @@ function Shown({
           </>
         )}
       </div>
-      <div className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 pt-2 pb-[calc(0.5rem+var(--safe-bottom))] text-[13px]">
+      <div className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 pt-2 pb-[calc(0.5rem+var(--safe-bottom))] text-note">
         <span className="max-h-24 min-w-0 flex-1 overflow-auto">
           {nameOf(m)}
           {(m.note || m.why) && <span className="block text-xs text-white/75">{[m.note, m.why].filter(Boolean).join(" ")}</span>}

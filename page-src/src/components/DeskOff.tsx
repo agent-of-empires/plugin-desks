@@ -16,7 +16,7 @@ export function DeskOff({ d, className }: { d: Desk; className?: string }) {
         className,
       )}
     >
-      <div data-off className="flex max-w-md min-w-0 flex-col items-center gap-3 text-center text-[13px] text-text-secondary">
+      <div data-off className="flex max-w-md min-w-0 flex-col items-center gap-3 text-center text-note text-text-secondary">
         {off?.why ? (
           <p className="m-0 max-w-full wrap-anywhere select-text">
             The {title} has not started. {off.why}

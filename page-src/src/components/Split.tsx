@@ -38,7 +38,7 @@ function Rail({ d }: { d: Desk }) {
         <span
           data-rail-need
           title={`${need} need${need === 1 ? "s" : ""} you`}
-          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-status-warning/45 px-1 font-mono text-[11px] text-status-warning"
+          className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-status-warning/45 px-1 font-mono text-2xs text-status-warning"
         >
           <span className="sr-only">Needs you: </span>
           {need}

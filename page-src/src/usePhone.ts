@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
 
 // The page's three layouts. index.css has the same queries as the `phone` and `stack` variants
 // (usePhone.test.ts compares them); neither matches on a frame 720px wide or more with a mouse,
@@ -39,6 +39,22 @@ export function watchWide(cb: (wide: boolean) => void) {
 }
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+// as the last box measured had it: the next one starts with that, or its layout would move under its scroll place
+let hadRoom = true;
+/** Whether the box is at least this many rem wide, also where nothing can be measured. */
+export function useRoom(box: RefObject<HTMLElement | null>, rem: number) {
+  const [room, setRoom] = useState(hadRoom);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setRoom((hadRoom = el.clientWidth >= rem * parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    measure();
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [box, rem]);
+  return room;
+}
 /** A mouse that can rest on something: a tooltip is in reach. */
 export const useHover = () => useMedia("(hover: hover) and (pointer: fine)");
 /** How many columns of desks fit beside what waits. */

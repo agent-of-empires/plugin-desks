@@ -43,7 +43,7 @@ export function InstructionsView({
           Cards
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 className="m-0 text-[13px] font-semibold text-text-primary">
+          <h2 className="m-0 text-note font-semibold text-text-primary">
             Desk instructions
           </h2>
           <p
@@ -107,7 +107,7 @@ export function InstructionsView({
       {prop && (
         <section
           aria-label="Proposed change"
-          className="mx-3 mt-3 flex-none space-y-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-[13px] max-sm:mx-2"
+          className="mx-3 mt-3 flex-none space-y-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-note max-sm:mx-2"
         >
           <p className="m-0">
             <span className="font-medium text-text-primary">Proposed {when(prop.at)}, not in use yet</span>
@@ -155,7 +155,7 @@ export function InstructionsView({
             )}
           >
             {changed && (
-              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-[13px]">
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-note">
                 <p className="m-0 min-w-0 flex-1 basis-48">The text before the change of {when(changed.at)}. Not in use.</p>
                 <Button small disabled={!s.connected} onClick={() => d.showVersion(changed.id)}>
                   Back to the change

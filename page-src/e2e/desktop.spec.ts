@@ -135,16 +135,22 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(pr.body).toContain("Fixes #7.");
   expect(pr.body).toContain(NOTE);
 
-  // "this one", typed in the orchestrator's session: the card open on the page, answered on its feed
+  // "this one", typed in the orchestrator's session beside the page: the card open there, answered on its feed
   const merging = await card(4, "the Merge card");
   expect(merging.pr).toBe(101);
   await openItem(frame);
   await viewing(KEY);
+  if (toggled) await toggle.click();
+  await ask.click();
+  await session.click();
+  await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
   const about = (name: string) => frame.getByRole("main", { name: "Card" }).getByText(name, { exact: true }).click();
   await about("Anything else");
   await viewing(undefined);
   await about("This card");
   await viewing(KEY);
+  await page.getByRole("button", { name: "Close session" }).click();
+  if (toggled) await toggle.click();
   tellOrchestrator("This one: Squash it, please.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text.startsWith("Noted: Squash")), "the reply on its feed");
   await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Squash it, please.");
