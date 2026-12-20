@@ -193,7 +193,7 @@ def box(s, folded):
     """A desk: what it needs, the first card that can be answered here, what else waits, what is in progress and what
     it finished today. Every box has a way to its desk."""
     desk = s["desk"]
-    out = {"kind": "section", "boxed": True, "title": desk.title, "icon": desk.icon}
+    out = {"kind": "section", "boxed": True, "title": desk.name, "icon": desk.icon}
     if s["setup"]:
         return {**out, "badges": [{"text": "Not set up", "tone": LOUD}], "children": [
             {"kind": "row", "label": "Tell the orchestrator how you work", "value": "Set up", "href": page_href(desk)}]}

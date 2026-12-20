@@ -1,9 +1,7 @@
 // The open desk's status, with its menu.
 import clsx from "clsx";
-import {
-  ChevronDown, FileText, LoaderCircle, MessageSquare, Pause, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight, type LucideIcon,
-} from "lucide-react";
-import { useCallback, useRef, useState, type ComponentProps } from "react";
+import { ChevronDown, FileText, LoaderCircle, type LucideIcon, MessageSquare, Pause, PencilLine, Play, Power, Settings2, Sparkles, SquareArrowOutUpRight } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { age, deskStatus, deskTitle, draftsText, HOME, manyDesks, MANAGE, pauseOf, when } from "../model";
 import type { Payload } from "../types";
 import { useAsk } from "../useAsk";
@@ -12,6 +10,7 @@ import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
 import { useUnsent } from "../useUnsent";
 import { AskBox } from "./AskDesk";
+import { useRename } from "./Rename";
 import { Button, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -180,10 +179,14 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
   const offMsg = d.s.msgs.power || p.ctx?.msgs?.power;
   const off = d.ro || !d.s.connected;
   const { busy: pausing, refused: pauseMsg } = pauseOf(d.s, d.s.desk);
+  const stop = useRef(() => {});
   const close = useCallback(() => {
     setOpen(false);
     setConfirm(false);
+    stop.current();
   }, []);
+  const rename = useRename(d, d.s.desk, deskTitle(p), close);
+  useEffect(() => void (stop.current = rename.stop));
   const go = (then: () => void) => () => {
     close();
     then();
@@ -267,6 +270,11 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
               <Item icon={FileText} onClick={go(() => d.dispatch({ type: "page", page: "instructions" }))}>
                 Instructions
               </Item>
+              {rename.box || (
+                <Item icon={PencilLine} disabled={off} onClick={rename.start}>
+                  Rename
+                </Item>
+              )}
               <hr className="my-1 border-0 border-t border-surface-700" />
               <Item icon={Power} busy={!!d.s.busy.power} disabled={off || !!d.s.busy.power} onClick={() => setConfirm(true)}>
                 Turn off

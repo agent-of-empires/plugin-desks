@@ -10,6 +10,7 @@ import json
 import re
 import string
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 
 from .desk import SHARED, STAGE_GROUPS, Desk, File, Role, stage_fields
@@ -47,6 +48,36 @@ def path(root, did):
     return Path(root) / did / "definition.json"
 
 
+def name_path(root, did):
+    """Beside the definition, so that a plugin update and a change to the desk leave the name alone, and a removed desk keeps it."""
+    return Path(root) / did / "name.json"
+
+
+def name_in(folder):
+    """The name the maintainer gave the desk of this folder, or ""."""
+    try:
+        name = json.loads((Path(folder) / "name.json").read_text(encoding="utf-8"))["name"]
+        line("name", name, LABEL_MAX)
+        return name
+    except (OSError, ValueError, RecursionError, KeyError, TypeError):
+        return ""
+
+
+def names(templates, registry, did=None):
+    """Every name a desk has or had from the start, but for the desk `did`: another can't take it."""
+    return {n.casefold() for i, d in [*templates.items(), *registry.items()] if i != did for n in (d.title, d.name)}
+
+
+def rename(root, desk, name):
+    """The desk by this name; its own title takes the name away again."""
+    if name == desk.title:
+        name_path(root, desk.id).unlink(missing_ok=True)
+        name = ""
+    else:
+        write_json(name_path(root, desk.id), {"v": VERSION, "name": name})
+    return replace(desk, renamed=name)
+
+
 def load(root, did, templates):
     """(the Desk, the file's content), or None when the desk has no definition."""
     try:
@@ -55,7 +86,8 @@ def load(root, did, templates):
         return None
     except (OSError, ValueError, RecursionError) as e:
         raise Bad(f"it can't be read ({e})") from None
-    return desk_of(data, did, templates), data
+    desk, name = desk_of(data, did, templates), name_in(Path(root) / did)
+    return replace(desk, renamed=name) if name else desk, data
 
 
 def save(root, did, data):

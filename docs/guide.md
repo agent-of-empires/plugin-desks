@@ -59,8 +59,10 @@ read, and a card with room has what led to it, the updates and the history besid
 
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
 
-The status at the top of a desk's cards opens its menu: Pause, Instructions
-and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
+The status at the top of a desk's cards opens its menu: Pause, Instructions, Rename
+and Turn off, and with one desk Manage desks. **Rename** gives any desk another name to read, also the Build and Review desks; its
+cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Where the page draws the
+tabs itself, a right click on a tab, or on a phone a press and hold, has it too. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a box per desk that is on: what needs you and for how long, what is in
@@ -256,7 +258,7 @@ orchestrator has read it, the card has *Undo*.
 **Ask.** `a` asks about the open card, or on the list the orchestrator of the selected row's desk; each desk's *Ask* also stands at the end of the list.
 
 **A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, Pause, the notifications, its instructions
-(read, approve or discard a change, restore an earlier version), Turn off and Remove. *Manage desks*, at the end of the list, adds a desk, has one
+(read, approve or discard a change, restore an earlier version), Rename, Turn off and Remove. *Manage desks*, at the end of the list, adds a desk, has one
 designed and brings a removed one back. Each of these says what it does, and `y` does it.
 
 **Pictures and video.** A terminal shows none: the card gives each one's name, size and file, to open there or to copy with `scp`.

@@ -171,8 +171,8 @@ class Designer:
         if not desk or not desk.own or did in self.host.held:
             raise No("Only a desk of your own can be edited, and only while its definition can be read.")
         if any(x.get("desk") == did for x in self.designs):
-            raise No(f"A change to the {desk.title} is being designed already.")
-        self.begin({"title": desk.title, "icon": desk.icon, "desk": did, "notes": [text(note, "What should change", WORDS_MAX)]})
+            raise No(f"A change to the {desk.name} is being designed already.")
+        self.begin({"title": desk.name, "icon": desk.icon, "desk": did, "notes": [text(note, "What should change", WORDS_MAX)]})
 
     def begin(self, x):
         x = {"n": self.next, "notes": [], **x}
@@ -438,9 +438,9 @@ class Designer:
             prefix = desk.item_prefix
         else:
             did, desk, prefix = slug(title), None, "w"
-        others = {i: d.title.casefold() for i, d in {**host.templates, **host.registry}.items() if d is not desk}
-        if not (desk and title == desk.title) and (slug(title) in others or title.casefold() in others.values()
-                                                   or slug(title) in definition.RESERVED):
+        ids = {i for i in (*host.templates, *host.registry) if not desk or i != desk.id}
+        if not (desk and title == desk.title) and (slug(title) in ids or slug(title) in definition.RESERVED
+                                                   or title.casefold() in definition.names(host.templates, host.registry, desk and desk.id)):
             raise definition.Bad(f'"title" is {shown(title)}, and there is a desk by that name; give it another')
         name = re.sub(r"\s+desk$", "", title, flags=re.I)
         data = {"version": definition.VERSION, "enabled": True, "id": did, "prefix": SHARED,

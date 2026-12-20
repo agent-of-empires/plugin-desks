@@ -113,6 +113,7 @@ def label(root, name, did, templates):
     if not isinstance(title, str) or not isinstance(icon, str):
         desk = templates.get(did)
         title, icon = (desk.title, desk.icon) if desk else (did, "layout-grid")
+    title = definition.name_in(Path(root) / REMOVED / name) or title
     return {"title": title[:definition.LABEL_MAX], "icon": icon[:40]}
 
 

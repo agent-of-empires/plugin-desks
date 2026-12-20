@@ -15,7 +15,7 @@ export type Open = {
   /** what it is about, where the sheet lets you choose */
   about?: string;
 };
-export type Question = Omit<Open, "line" | "value"> & { value?: string };
+export type Question = Omit<Open, "line" | "value"> & { line?: boolean; value?: string };
 
 let opener: ((all: Open[]) => void) | null = null;
 export const setOpener = (o: typeof opener) => (opener = o);

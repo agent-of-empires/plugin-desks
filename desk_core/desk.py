@@ -73,6 +73,12 @@ class Desk:
     about: str = ""  # one line on what it does
     item_prefix: str = "w"  # an item key the core makes: "w12"
     convert: Optional[Callable] = None  # convert(store data): a store from before in today's shape, at load
+    renamed: str = ""  # what the maintainer calls it (definition.rename)
+
+    @property
+    def name(self):
+        """What the maintainer reads. The orchestrator, its session, folder and group keep the title."""
+        return self.renamed or self.title
 
     @property
     def own(self):
@@ -93,5 +99,5 @@ class Desk:
 
     def schema(self):
         """The page's view of the desk (docs/framework.md "The page schema")."""
-        return {"id": self.id, "title": self.title, "icon": self.icon, "prefix": self.prefix,
+        return {"id": self.id, "title": self.name, "icon": self.icon, "prefix": self.prefix,
                 "stages": [stage_fields(s) for s in self.stages]}

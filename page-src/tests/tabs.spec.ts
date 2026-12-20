@@ -165,7 +165,7 @@ for (const { name, ...size } of [SIZES[0], SIZES[2]])
     const { frame } = await open(page, { ...size, ...desks(5) });
     const panel = await menu(frame);
     await expect(panel.getByRole("toolbar").getByRole("button")).toHaveText([
-      "Pause", "Instructions", "Turn off",
+      "Pause", "Instructions", "Rename", "Turn off",
     ]);
     await shot(page, `desk-menu-${size.width}`);
     await panel.getByRole("button", { name: "Pause" }).click();

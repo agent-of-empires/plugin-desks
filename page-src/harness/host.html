@@ -143,7 +143,7 @@ function deskList() {
     const need = waiting().filter((c) => c.desk === m.id).length;
     const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
-      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
+      id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(m.unnamed ? { unnamed: m.unnamed } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
     };
   });
@@ -452,6 +452,13 @@ function onRequest({ data: m }) {
         if (!H.setRefused) H.desks.on = enabled ? [...on, desk] : on;
         else if (H.desks.on.includes(desk)) say("power", H.setRefused);
         else H.desks.msg = { [desk]: { msg: H.setRefused, msgAt: Date.now() / 1000 } };
+        if (p) p.ctx.rev += 1;
+      }
+      if (m.params.method === "desk.rename") {
+        const { desk, name } = m.params.params;
+        const row = H.desks.meta.find((x) => x.id === desk);
+        if (H.desks.renameRefused) row.unnamed = { msg: H.desks.renameRefused, msgAt: Date.now() / 1000 };
+        else Object.assign(row, { title: name, unnamed: undefined });
         if (p) p.ctx.rev += 1;
       }
       if (m.params.method === "desk.pause" && p) {
