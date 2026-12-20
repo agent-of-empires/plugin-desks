@@ -184,7 +184,7 @@ export async function menu(frame: FrameLocator) {
 
 /** The way from an open ask box, or the phone's sheet, to the orchestrator's session. */
 export const toSession = (scope: FrameLocator | Locator) =>
-  scope.locator("[data-ask-desk], [data-sheet]").getByRole("button", { name: "Open session" });
+  scope.locator("[data-ask-desk], [data-sheet]").getByRole("button", { name: /^Open (session|orchestrator)$/ });
 
 /** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
 export async function tap(page: Page, on: Locator) {

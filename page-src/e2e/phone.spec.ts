@@ -49,7 +49,7 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   await shot(page, "phone-3-parked");
 
   // Ask in the card bar: a question about the card answered last, answered under it on the feed
-  await frame.locator("[data-card-bar]").getByRole("button", { name: "Ask about this card" }).tap();
+  await frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }).tap();
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await expect(sheet.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("Why parked?");
@@ -61,8 +61,9 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   await expect(updates.locator("[data-re]")).toContainText('About "Why parked?"');
   await shot(page, "phone-4-asked");
 
-  // the button beside it asks the desk: an item of its own, its answer a card, opened and ended from the phone
+  // the sheet's switch asks the desk: an item of its own, its answer a card, opened and ended from the phone
   await frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }).tap();
+  await sheet.getByText("Anything else").tap();
   await expect(sheet.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("What is parked?");
   await shot(page, "ask-3-phone-sheet");

@@ -361,6 +361,7 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await bar.getByRole("button", { name: "Previous card" }).click();
   await title(frame, "Review desk");
   await bar.getByRole("button", { name: "Ask the Review orchestrator" }).click();
+  await frame.locator("[data-sheet]").getByText("Anything else").click();
   await toSession(frame).click();
   await expect.poll(() => opened(page)).toHaveLength(1);
   await bar.getByRole("button", { name: "Back to all desks" }).click();

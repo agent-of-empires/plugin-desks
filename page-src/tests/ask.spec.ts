@@ -1,6 +1,6 @@
 // A question about a card, on a phone and a desktop: Ask in the phone's card bar opens the text sheet, a desktop asks in
 // a box under the card; either sends one `ask` action about the open card and answers nothing. And a question to the
-// desk itself, about no card: beside its status, and on a phone also from the bar under a card.
+// desk itself, about no card: beside its status, and in the phone's sheet with its switch on Anything else.
 import { expect, test } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
 import { actions, DESK_META, loaded, open, tap, type Opts } from "./harness";
@@ -12,9 +12,10 @@ test("phone: Ask in the card bar, the question typed in the sheet, Send", async 
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true } });
   await loaded(frame);
   const bar = frame.locator("[data-card-bar]");
-  await expect(frame.getByRole("button", { name: "Ask about this card" })).toHaveCount(1); // the bar's; no box under the card
-  await tap(page, bar.getByRole("button", { name: "Ask about this card" }));
+  await expect(frame.getByRole("button", { name: "Ask about this card" })).toHaveCount(0); // no box under the card
+  await tap(page, bar.getByRole("button", { name: "Ask the Build orchestrator" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await expect(sheet.getByRole("radio", { name: "This card" })).toBeChecked();
   await expect(sheet.getByRole("textbox")).toBeFocused();
   await page.keyboard.type(QUESTION);
   await tap(page, sheet.getByRole("button", { name: "Send" }));
@@ -38,15 +39,18 @@ test("desktop: Ask about this card opens a box under the card; Send question", a
   expect(errors).toEqual([]);
 });
 
-test("phone: the bar asks the desk from the sheet, clear of its keyboard, with a small way to the session", async ({ page }) => {
+test("phone: the sheet's switch asks the desk, clear of its keyboard, with a small way to the orchestrator", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true } });
   await loaded(frame);
   await tap(page, frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await tap(page, sheet.getByText("Anything else"));
   await expect(sheet).toContainText("Ask the Build orchestrator. The answer comes back as a card.");
   await expect(sheet.getByRole("textbox")).toBeFocused();
-  const link = (await sheet.getByRole("button", { name: "Open session" }).boundingBox())!;
-  expect(Math.min(link.width, link.height)).toBeGreaterThanOrEqual(44);
+  for (const on of [sheet.getByRole("button", { name: "Open orchestrator" }), sheet.locator("label").first()]) {
+    const b = (await on.boundingBox())!;
+    expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+  }
   for (const part of [sheet.getByRole("textbox"), sheet.getByRole("button", { name: "Send" })]) {
     const b = (await part.boundingBox())!;
     expect(b.y + b.height).toBeLessThanOrEqual(UPRIGHT.height - keysOf(UPRIGHT));
@@ -91,7 +95,7 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
 /** Where the page asks or opens the orchestrator, for each way it shows a desk. */
 const ONE: [string, Opts, RegExp, string?][] = [
   ["phone, the list", { ...UPRIGHT, extra: { strip: true } }, /^Ask the Build orchestrator$/, "Ask"],
-  ["phone, a card", { ...UPRIGHT, link: "w1", extra: { strip: true } }, /^Ask the Build orchestrator$/, ""],
+  ["phone, a card", { ...UPRIGHT, link: "w1", extra: { strip: true } }, /^Ask the Build orchestrator$/, "Ask"],
   ["narrow window, a card under the list", { width: 600, height: 844, link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
   ["one desk", { meta: DESK_META.slice(0, 1), on: ["build"], link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
   ["paused", { payload: "paused", link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
@@ -117,9 +121,10 @@ for (const [name, o, label, text] of ONE)
     expect(errors).toEqual([]);
   });
 
-test("phone: the button beside the status asks from the sheet", async ({ page }) => {
+test("phone: the button beside the status asks from the sheet, with no card to choose", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, extra: { strip: true } });
   await tap(page, frame.getByRole("button", { name: "Ask the Build orchestrator" }));
+  await expect(frame.locator("[data-sheet]").getByRole("radio")).toHaveCount(0);
   await expect(frame.locator("[data-sheet]").getByRole("textbox")).toBeFocused();
   await page.keyboard.type(QUESTION);
   await tap(page, frame.locator("[data-sheet]").getByRole("button", { name: "Send" }));
