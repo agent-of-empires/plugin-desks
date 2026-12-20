@@ -201,7 +201,7 @@ label:has(> input[type="checkbox"]),
   display: inline-block;
   max-width: 100%;
   height: auto;
-  max-height: min(20rem, 50dvh);
+  max-height: min(320px, 50dvh);
   object-fit: contain;
   object-position: left;
   vertical-align: bottom;
