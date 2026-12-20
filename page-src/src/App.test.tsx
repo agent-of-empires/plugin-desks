@@ -351,6 +351,13 @@ describe("the desk", () => {
       }
       await t.user.click(within(document.querySelector<HTMLElement>("[data-list-line]")!).getByRole("button", { name: "Previous card" }));
       expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+      // left with the arrow keys, the card is no longer the one All cards was pressed on
+      await t.user.click(screen.getByRole("button", { name: "All cards" }));
+      await t.user.keyboard("{ArrowDown}");
+      expect(await main().findByText(FULL.w2.title!)).toBeTruthy();
+      await t.user.click(within(document.querySelector<HTMLElement>("[data-list-line]")!).getByRole("button", { name: "Previous card" }));
+      expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+      expect(list()).toBeNull();
       act(() => t.push("selection", { sessionId: null }));
       expect(list()).toBeTruthy();
     } finally {

@@ -53,8 +53,8 @@ function Latest({ d, p }: { d: Desk; p: Payload }) {
   if (!rows.length) return null;
   return (
     <Box title="Latest">
-      {rows.map(({ key, at, by, text, it }, i) => (
-        <li key={i}>
+      {rows.map(({ key, at, by, text, it }) => (
+        <li key={`${key} ${at} ${text}`}>
           <button type="button" aria-label={`${refOf(it)} ${titleOf(it)}: ${text}`} onClick={() => d.dispatch({ type: "select", key, view: true })} className={ROW}>
             <span className="flex items-center gap-2 text-xs text-text-secondary">
               <span

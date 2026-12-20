@@ -168,3 +168,23 @@ test("Home tells the worker no card is open", async ({ page }) => {
   await row(frame, "home").click();
   await expect.poll(async () => (await actions(page, "focus")).at(-1)).toEqual({ key: null });
 });
+
+test("beside a session: the keyboard goes on from the list to its line and back, and the list's edge has its width after it", async ({ page }) => {
+  const select = (id: string | null) => page.evaluate((x) => (window as unknown as { __select: (id: string | null) => void }).__select(x), id);
+  const { frame, errors } = await open(page, { link: "w1", width: 1240, height: 900, extra: { split: { on: true, side: "beside", width: 640, session: ORCH } } });
+  await loaded(frame);
+  const all = frame.getByRole("button", { name: "All cards" });
+  await all.focus();
+  await page.keyboard.press("Enter");
+  await expect(row(frame, "w1")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(row(frame, "w2")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(all).toBeFocused();
+  await select(null);
+  await expect(nav(frame)).toBeVisible();
+  const width = Math.round((await nav(frame).boundingBox())!.width);
+  expect(width).toBeGreaterThan(224);
+  await expect(frame.getByRole("separator", { name: "Resize the card list" })).toHaveAttribute("aria-valuenow", String(width));
+  expect(errors).toEqual([]);
+});

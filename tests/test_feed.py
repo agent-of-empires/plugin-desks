@@ -67,6 +67,9 @@ class Feed(Case):
         whole = state.build(data, latest=lines)
         self.assertEqual(whole["latest"], lines)
         self.assertNotIn("latest", state.build(data, latest=lines, limit=state.size(whole) - 1))
+        full = state.build(data, latest=lines, recent=["w1"])
+        tight = state.build(data, latest=lines, recent=["w1"], limit=state.size(full) - 1)
+        self.assertEqual((list(tight["details"]), "latest" in tight), (["w1"], False))  # a card's details come first
 
     def test_the_change_note_for_a_running_orchestrator(self):
         note = changes.since(7, "review")[0]

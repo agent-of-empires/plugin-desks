@@ -610,6 +610,20 @@ class OnePage(Desks):
             self.assertEqual((len(page["items"]), page["omitted"]), (90, 0))
             self.assertTrue(page["items"][89]["note"].endswith("a note on it "))
 
+    def test_the_last_lines_give_way_before_a_desk_does(self):
+        self.host.start()
+        rand = random.Random(1)
+        noise = lambda n: "".join(rand.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=n))
+        made = {did: {"v": 1, "desk": {"id": did}, "noise": noise(30_000), "latest": [{"text": noise(8_000)}]} for did in self.host.workers}
+        for did, w in self.host.workers.items():
+            p = mock.patch.object(w, "payload", lambda room, did=did: made[did])
+            p.start()
+            self.addCleanup(p.stop)
+        self.host.built.clear()
+        entry = self.look("laptop", "build")
+        self.assertEqual(sorted(entry["bodies"]), ["build", "notes"])
+        self.assertNotIn("latest", page_of(entry, "build"))
+
     def test_desks_too_large_even_packed_take_turns(self):
         self.host.start()
         noise = lambda did: {"v": 1, "desk": {"id": did}, "noise": "".join(random.Random(did).choices("abcdefghijklmnopqrstuvwxyz0123456789", k=50_000))}

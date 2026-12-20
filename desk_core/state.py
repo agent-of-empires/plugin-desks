@@ -249,9 +249,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if spare:
             make_room(payload, limit, spare)
         else:
+            add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
             if latest and size({**payload, "latest": latest}) <= limit:
                 payload["latest"] = latest
-            add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
         return payload
     payload["items"] = short(payload["items"])
     if size(payload) > limit:
