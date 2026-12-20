@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.9.0...v0.10.0) (2026-12-20)
+
+
+### Features
+
+* show the pictures of a card's text ([#95](https://github.com/agent-of-empires/plugin-desks/issues/95)) ([e0285f5](https://github.com/agent-of-empires/plugin-desks/commit/e0285f509285aba16195c7ebc1b7662af9069a0b))
+* take long text in every box and never cut it ([#92](https://github.com/agent-of-empires/plugin-desks/issues/92)) ([f4e9d54](https://github.com/agent-of-empires/plugin-desks/commit/f4e9d5438af70ec261a2d49075929a160532581a))
+
+
+### Bug Fixes
+
+* let the browser open a card's links and sessions where aoe allows it ([#94](https://github.com/agent-of-empires/plugin-desks/issues/94)) ([7ee0c7d](https://github.com/agent-of-empires/plugin-desks/commit/7ee0c7d49ac37fea48da62911bfbe8693ac1200d))
+
 ## [0.9.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.8.0...v0.9.0) (2026-12-20)
 
 
