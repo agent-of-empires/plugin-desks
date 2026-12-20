@@ -442,7 +442,8 @@ push or turn the address beside it. An item's own links follow the same rule: in
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 *Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
-A work session opens with `newTab: true` from a card, and in place on a phone. The host's
+From a card a work session opens in a new tab: the page opens `/session/<id>` itself where `context` has `webLinks: true`,
+and asks an older aoe with `newTab: true`, which Safari blocks. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
 does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
