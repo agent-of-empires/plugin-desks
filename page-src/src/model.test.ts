@@ -4,6 +4,7 @@ import {
   type Action,
   ALL,
   askedAbout,
+  askedText,
   replyGroups,
   saidOf,
   updatesOf,
@@ -208,6 +209,26 @@ describe("one page, several desks", () => {
     expect([after({ ...typed, desk: "build w1" }), after({ ...typed, desk: "build gone" })]).toEqual([true, false]);
     const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
+  });
+
+  it("a question the desk refuses stays, also once its word for it is gone, and a newer one is never overwritten", () => {
+    const s = entry(onBuild, shows("build"));
+    const ask = (text: string, sent?: boolean): Action => ({ type: "typed", desk: "build w1", text, sent });
+    const told = (x: DeskState, at?: number) => {
+      const ctx = { ...s.payload!.ctx, ...(at ? { msgs: { "ask:w1": "Nothing sent" }, msgAt: { "ask:w1": at } } : {}) };
+      return entry(x, build({ ...s.payload!, ctx } as Payload));
+    };
+    const left = (x: DeskState) => [askedText(x, "w1"), unsent(x, 20_000)];
+    const typed = reducer(s, ask("Why?"));
+    const sent = reducer(typed, ask("Why?", true));
+    expect(left(told(sent))).toEqual(["", false]);
+    expect(left(told(told(sent, 5)))).toEqual(["Why?", true]);
+    // the refusal was here before the page knew that the question went out
+    expect(left(told(reducer(told(typed, 5), ask("Why?", true))))).toEqual(["Why?", true]);
+    // sent again: the old refusal says nothing about this one
+    const again = [ask("Why?"), ask("Why?", true)].reduce(reducer, told(sent, 5));
+    expect(left(told(told(again, 5)))).toEqual(["", false]);
+    expect(left([ask("And CI?"), ask("Why?", true)].reduce(reducer, typed))).toEqual(["And CI?", true]);
   });
 
   it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {
