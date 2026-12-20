@@ -15,7 +15,7 @@ const CAP = { v: 1, items: [], focus: null, orch: { status: "idle" }, sessions: 
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
   { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: loaded },
   {
-    on: "a new desk's form", fields: ["Name", "What it does for you", /^Repositories/],
+    on: "a new desk's form", fields: ["Name", "What it does for you"],
     opts: { desk: "manage", desks: { starters: STARTERS } },
     to: (frame) => frame.getByRole("checkbox", { name: /Build your own/ }).check(),
   },

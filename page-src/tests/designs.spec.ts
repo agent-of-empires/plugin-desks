@@ -29,17 +29,13 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await expect(go).toBeDisabled(); // nothing is asked for yet
     await all.getByLabel("Name").fill("Release desk");
     await all.getByLabel("What it does for you").fill("Prepares a release every other week and asks me before it tags.");
-    await all.getByLabel(/^Repositories/).fill("acme");
-    await expect(all.getByText("Write each as owner/name")).toBeVisible();
-    await expect(go).toBeDisabled();
-    await all.getByLabel(/^Repositories/).fill("acme/widgets, https://github.com/acme/docs");
     await all.getByRole("button", { name: "rocket" }).click();
     await shot(page, `onboard-own-${size.width}`, size.width < 500 ? 1150 : undefined);
     expect(await pageFrame(page).evaluate(FITS)).toBe(true);
     await go.click();
     await expect(all.getByRole("region", { name: "Being designed" })).toContainText("Release desk");
     await expect(all.getByRole("region", { name: "Your desks" })).toContainText("Build desk");
-    const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", repos: ["acme/widgets", "acme/docs"], icon: "rocket" };
+    const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", icon: "rocket" };
     await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
     // the form is empty for the next one
     await all.getByRole("checkbox", { name: /Build your own/ }).check();

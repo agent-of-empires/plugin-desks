@@ -89,12 +89,11 @@ def named(it):
 
 
 def typed(p):
-    """What a form in the terminal sends, as the page's form does: words become a number or a list of repositories."""
+    """What a form in the terminal sends, as the page's form does: words become a number or a desk to design."""
     if p["method"] == "cap.set" and str(p.get("n") or "").strip().isdecimal():
         return {**p, "n": int(str(p["n"]).strip()[:9])}
     if p["method"] == "desk.add" and "name" in p:
-        repos = [re.sub(r"^https://github\.com/|(\.git)?/?$", "", x) for x in re.split(r"[\s,]+", str(p.get("repos") or "")) if x]
-        return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{**{k: p.get(k) for k in ("name", "purpose", "icon")}, "repos": [*dict.fromkeys(repos)]}]}
+        return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{k: p.get(k) for k in ("name", "purpose", "icon")}]}
     return p
 
 

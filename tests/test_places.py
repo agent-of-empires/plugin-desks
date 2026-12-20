@@ -115,11 +115,9 @@ class Places(Designs):
 
     def test_a_desk_of_your_own_from_the_form_to_its_start(self):
         self.assertIn("write something first", self.press("manage", "manage", "Design the desk", purpose="x"))
-        self.assertIn("owner/name", self.press("manage", "manage", "Design the desk", name="Release desk", purpose="x", repos="nope"))
-        self.assertEqual(self.press("manage", "manage", "Design the desk", name="Release desk", purpose="Releases.",
-                                    repos="acme/widgets, https://github.com/acme/docs.git acme/widgets", icon="tag"), "ok")
+        self.assertEqual(self.press("manage", "manage", "Design the desk", name="Release desk", purpose="Releases.", icon="tag"), "ok")
         (x,) = self.host.designer.designs
-        self.assertEqual(x["form"], {"name": "Release desk", "purpose": "Releases.", "repos": ["acme/widgets", "acme/docs"], "icon": "tag"})
+        self.assertEqual(x["form"], {"name": "Release desk", "purpose": "Releases.", "icon": "tag"})
         self.ended()
         self.write(DRAFT)
         key = f"design.{x['n']}"

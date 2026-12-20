@@ -28,12 +28,13 @@ or post anything only after your answer. You change those lines like any other.
 the Build desk, the Review desk or both, fill in **Build your own**, or do all of it. There is no limit on
 the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
 
-**Build your own.** Say what the desk is called and what it does for you; repositories and an icon are
-optional. A *Desk designer* session (in the sidebar group *Desks*, run with the orchestrator session
-settings) drafts its stages, what its sessions are told, its orchestrator's rules and the questions it
-asks you first. Read the draft on the page or in the terminal, then start the desk, ask for a change, start over or drop it.
-Nothing runs from a draft before you approve it. **Edit** on a desk of your own drafts a change the same
-way and keeps its cards, instructions and history. The Build and Review desks have no Edit: their text comes with the plugin.
+**Build your own.** Say what the desk is called and what it does for you, and choose an icon if you like. Which
+repositories it works in is the first thing its orchestrator asks you, with your aoe projects to choose from. A *Desk
+designer* session (in the sidebar group *Desks*, run with the orchestrator session settings) drafts its stages, what
+its sessions are told, its orchestrator's rules and the questions it asks you first. Read the draft on the page or in
+the terminal, then start the desk, ask for a change, start over or drop it. Nothing runs from a draft before you
+approve it. **Edit** on a desk of your own drafts a change the same way and keeps its cards, instructions and history.
+The Build and Review desks have no Edit: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest

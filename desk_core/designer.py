@@ -19,7 +19,7 @@ from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
-NAME_MAX, REPOS_MAX = definition.LABEL_MAX, 50
+NAME_MAX = definition.LABEL_MAX
 PURPOSE_OLD = 4000
 NOTE_TOLD = 1000  # characters of a change the designer is told in the message itself
 DRAFT = ("title", "icon", "about", "stages", "roles", "rules", "setup")
@@ -47,7 +47,7 @@ draft.json is one JSON object with these fields and no others:
 - "stages": 1 to 12 of {{"id", "label"}}, in the page's order: the steps an item goes through. An id is lower case letters, digits and hyphens. A stage where an item waits on someone else may also have "group": "waiting", and one for work nobody started "group": "queued": the page lists those items in groups of their own, out of the in-progress count. Say in "rules" when to use them.
 - "roles": one or two of {{"name", "brief", "branch", "files"}}. "name" is "work" or "review": the kinds of session there are. "brief" (at most 8000 characters, or "" when the orchestrator writes it each time) is what the session reads first; it may use {fills} and no other field, and a brace of the text itself is written twice. "branch" is the branch a new session works on, with {{key}} and {{slug}}, or "" for none. "files" is 1 to 8 of {{"name", "urgent"}}: what the session hands back as <name>.json in its folder. The brief says what goes in each and when; "urgent": true wakes the orchestrator at once.
 - "rules": at most 12000 characters, the desk's part of the orchestrator's brief: where its work comes from, what to do with each file a session writes, when to ask the maintainer. Write a command as {{P}}.card.put, as the examples do.
-- "setup": at most 8000 characters: the questions the orchestrator asks the maintainer before the desk starts work, numbered; then a line that is only ---; then what the instructions they agree on must hold. Put what you were told (the repositories, the rhythm) in the questions as the proposed answer. The number of sessions at a time is 3 until they change it in the desk's menu on the Desks page, under its status.
+- "setup": at most 8000 characters: the questions the orchestrator asks the maintainer before the desk starts work, numbered; then a line that is only ---; then what the instructions they agree on must hold, with the repositories. The first question asks which repositories the desk works in, and offers the registered aoe projects from {{P}}.state, the ones you were told of first, and none; a repository that is no project has to be registered with `aoe project add` before a session can start in it. Put what you were told (such as the rhythm) in the questions as the proposed answer. The number of sessions at a time is 3 until they change it in the desk's menu on the Desks page, under its status.
 
 Beside this brief are the two desks the plugin comes with, build.json and review.json, in the same form. Take from them how a brief, the rules and the setup read; keep only what this job needs, and prefer a short draft.
 
@@ -62,7 +62,6 @@ ASK_NEW = """\
 What the maintainer asked for, in their words:
 - Name: {name}
 - What it does for them: {purpose}
-- Repositories: {repos}
 - Icon: {icon}"""
 ASK_EDIT = """\
 This is a change to a desk they have, the {title}. current.json is what it is now. It keeps its items, history and instructions: the setup questions are asked only if it is not set up yet. Keep what they did not ask to change. What should change, in their words:
@@ -95,12 +94,8 @@ def form(f):
     name = text(f.get("name"), "The name", NAME_MAX)
     if not definition.LINE.fullmatch(name):
         raise No('The name is one line that does not start with "-".')
-    repos = f.get("repos") or []
-    if not isinstance(repos, list) or len(repos) > REPOS_MAX or not all(
-            isinstance(r, str) and re.fullmatch(r"[\w.-]{1,39}/[\w.-]{1,100}", r) for r in repos):
-        raise No(f"The repositories: at most {REPOS_MAX}, each as owner/name.")
     icon = f.get("icon")
-    return {"name": name, "purpose": text(f.get("purpose"), "What it does", WORDS_MAX), "repos": repos,
+    return {"name": name, "purpose": text(f.get("purpose"), "What it does", WORDS_MAX),
             "icon": icon if isinstance(icon, str) and definition.ICON.fullmatch(icon) else ""}
 
 
@@ -279,8 +274,7 @@ class Designer:
             ask = ASK_EDIT.format(title=x["title"], note="\n".join(f"- {n}" for n in x["notes"]))
         else:
             f = x["form"]
-            ask = ASK_NEW.format(name=f["name"], purpose=f["purpose"], repos=", ".join(f["repos"]) or "none named",
-                                 icon=f["icon"] or "you choose")
+            ask = ASK_NEW.format(name=f["name"], purpose=f["purpose"], icon=f["icon"] or "you choose")
             if x["notes"]:
                 ask += "\nAnd after reading an earlier draft, which is gone:\n" + "\n".join(f"- {n}" for n in x["notes"])
         body = BRIEF.format(folder=at, ask=ask, icons=", ".join(ICONS),
