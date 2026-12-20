@@ -60,9 +60,10 @@ The status at the top of a desk's cards opens its menu: Pause, Instructions
 and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
-The dashboard overview's *Desks* section counts what needs you across the desks that are on,
-with a row per desk opening it, lists the top three with their desk, and pauses or
-resumes every orchestrator at once.
+The dashboard overview's *Desks* section has a box per desk that is on: what needs you and for how long, what is in
+progress, and what the desk finished today. A card that is only a short text and buttons is answered right there; until the
+orchestrator has read the answer, **Undo** takes it back. Every other card opens on its desk: one with questions, drafted
+replies, pictures, links or a long text, or whose PR needs something first. A last button pauses or resumes every orchestrator at once.
 
 **On and off.** **Turn off** is in the desk's menu, under its status, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator

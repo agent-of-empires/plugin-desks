@@ -265,9 +265,8 @@ deep_link = true
 placement = "sidebar"
 split_view = true
 
-# The other way in besides the sidebar row: a section on the dashboard overview with the
-# Needs you count across desks and the top items, each opening the page on its desk
-# (api_version >= 13). The home pane is not a page, so it has no placement.
+# The other way in besides the sidebar row: a section on the dashboard overview with a box per
+# desk, where a short card can be answered (api_version >= 13). The home pane is not a page, so it has no placement.
 
 [[ui]]
 slot = "home-pane"

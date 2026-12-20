@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from desk_core import commands, definition, roster
+from desk_core import commands, definition, roster, slots
 from desk_core import worker as W
 from desk_core.errors import CommandError
 from desk_core.host import Host
@@ -460,30 +460,79 @@ class SideBySide(Desks):
         with self.assertRaises(LookupError):
             self.host.provider_call("provider.desk.nope", {"desk": "notes"})
 
-    def test_the_home_pane_counts_across_desks_and_each_row_opens_its_desk(self):
+    def box(self, did):
+        title = self.host.workers[did].desk.title
+        return next(b for b in self.home_pane()["blocks"] if b.get("title") == title)
+
+    def told(self, did):
+        """What its box says in words, without aoe's missing projects."""
+        return [c.get("detail") or c.get("text") for c in self.box(did)["children"] if c["kind"] in ("callout", "note")][1:]
+
+    def button(self, did, label):
+        """The button as aoe sends its click."""
+        blocks = [x for b in self.box(did)["children"] for x in b.get("children", [])]
+        b = next(x for x in blocks if x.get("label") == label)
+        return b["method"], {**b["params"], "origin": "dashboard"}
+
+    def test_the_homepage_has_a_box_per_desk(self):
         self.put_card("build", "A build item")
-        self.put_card("notes", "A note item")
+        it = self.b.store.items["w1"]
+        it["card"].update({"body": "Two things.\n\n- one\n- two", "at": iso(datetime.now(timezone.utc) - timedelta(minutes=70))})
+        self.n.store.items["w9"] = {"key": "w9", "title": "Sort the list", "state": "active", "stage": "Start", "note": "Step 2 of 3."}
+        self.b.push()
         pane = self.home_pane()
-        self.assertEqual(pane["title"], "Desks")
-        self.assertEqual(pane["blocks"][0], {"kind": "note", "text": "2 need you", "tone": "warn"})
-        desks = [(b["label"], b["value"], b["href"]) for b in pane["blocks"] if b["kind"] == "row" and not b.get("prefix")]
-        self.assertEqual(desks, [("Build desk", "1 needs you", "/plugins/agent-of-empires.desks/desks?link=build"),
-                                 ("Notes desk", "1 needs you", "/plugins/agent-of-empires.desks/desks?link=notes")])
-        rows = [b for b in pane["blocks"] if b.get("prefix")]
-        self.assertEqual([(r["value"], r["href"]) for r in rows],
-                         [("Build · Start", "/plugins/agent-of-empires.desks/desks?link=build.w1"),
-                          ("Notes · Start", "/plugins/agent-of-empires.desks/desks?link=notes.w1")])
+        self.assertEqual([b.get("title") or b["label"] for b in pane["blocks"]], ["Build desk", "Notes desk", "Pause all"])
+        build, notes = self.box("build"), self.box("notes")
+        self.assertEqual((build["badges"][0]["text"], notes["badges"][0]["text"]), ("1 needs you", "Nothing needs you"))
+        row = build["children"][1]  # a list is read on the desk
+        self.assertEqual((row["label"], row["value"], row["href"]), ("A build item", "1h", "/plugins/agent-of-empires.desks/desks?link=build.w1"))
+        way = notes["children"][1]
+        self.assertEqual((way["title"], way["value"], way["collapsed"]), ("In progress", "1", False))
+        self.assertEqual((way["children"][0]["label"], way["children"][0]["sublabel"]), ("Sort the list", "Step 2 of 3."))
         pause = pane["blocks"][-1]
-        self.assertEqual((pause["label"], pause["params"]), ("Pause all", {"paused": True, "desk": "*"}))
         self.host.handle("desk.pause", {**pause["params"], "origin": "dashboard"})
         self.assertTrue(self.b.paused() and self.n.paused())
         self.assertEqual(self.home_pane()["blocks"][-1]["label"], "Resume all")
 
-    def test_one_desk_on_keeps_its_own_count_row(self):
-        self.choose("notes")
+    def test_a_short_card_is_answered_on_the_homepage_and_taken_back_there(self):
         self.put_card("notes", "A note item")
-        head = self.home_pane()["blocks"][0]
-        self.assertEqual((head["label"], head["href"]), ("1 needs you", "/plugins/agent-of-empires.desks/desks?link=notes"))
+        click = self.button("notes", "Start")
+        self.assertIn("/plugins/agent-of-empires.desks/desks?link=notes.w1", [c.get("href") for c in self.box("notes")["children"]])
+        self.host.handle(*click)
+        it = self.n.store.items["w1"]
+        self.assertEqual((it["state"], it["answer"]["button"]), ("answered", "Start"))
+        self.assertEqual(self.told("notes")[0], "Sent: Start")
+        self.host.handle(*self.button("notes", "Undo"))
+        self.assertEqual((it["state"], it["answer"]), ("open", None))
+        self.host.handle(*click)
+        self.n.provider_call("provider.notes.events", {})  # the orchestrator reads it: no Undo any more
+        self.n.push()
+        self.assertNotIn("Undo", json.dumps(self.home_pane()))
+
+    def test_a_click_on_the_homepage_that_is_refused_says_why_there(self):
+        self.put_card("notes", "A note item")
+        method, params = self.button("notes", "Start")
+        self.host.handle(method, {**params, "origin": "token"})
+        self.assertIn("signed-in", self.told("notes")[0])
+        self.n.store.items["w1"]["card"]["n"] = 2  # the orchestrator replaced it meanwhile
+        self.host.handle(method, params)
+        self.assertIn("the card changed", self.told("notes")[0])
+        self.assertIsNone(self.n.store.items["w1"].get("answer"))
+        self.host.handle(*self.button("notes", "Start"))
+        self.assertEqual(self.told("notes")[0], "Sent: Start")
+
+    def test_the_homepage_answers_only_a_card_it_shows_whole(self):
+        self.put_card("notes", "A note item")
+        it = self.n.store.items["w1"]
+        it.update({"repo": REPO, "pr": 5, "watch": {"pr": f"{REPO}#5", "state": "open", "ci": "success"}})
+        card, read = it["card"], dict(it["watch"])
+        for on, card_is, watch_is in (
+                (True, {}, {}), (True, {"body": "Its **checks** pass. Merge it?"}, {}),
+                (False, {"body": "x" * 281}, {}), (False, {"body": "See [the plan](https://x.test/p)."}, {}),
+                (False, {"body": "1. one\n2. two"}, {}), (False, {"outdated": True}, {}), (False, {"media": [{}]}, {}),
+                (False, {"replies": [{"i": 1, "body": "Thanks"}]}, {}), (False, {}, {"ci": "failure"}), (False, {}, {"conflict": True})):
+            it.update({"card": {**card, **card_is}, "watch": {**read, **watch_is}})
+            self.assertEqual(slots.whole_text(it) is not None, on, (card_is, watch_is))
 
 
 class OnePage(Desks):
@@ -654,7 +703,9 @@ class OnePage(Desks):
         w.push()
         entry = self.entry()
         self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you"}))
-        self.assertEqual(self.home_pane()["blocks"][0]["text"], "3 need you")
+        setup, stopped = self.home_pane()["blocks"][:2]
+        self.assertEqual(setup["badges"][0]["text"], "Not set up")
+        self.assertIn("stopped: Retry", stopped["children"][0]["text"])
         self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", None), ("stopped", "Its sign-in expired")])
         self.choose()
         self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you"})
@@ -778,7 +829,7 @@ class OnePage(Desks):
         desks = sent["page"]["desks"]
         self.assertEqual((desks["from"], desks["total"], desks["need"]), (0, 300, 201))
         self.assertTrue(20 < len(desks["rows"]) < 300)
-        labels = [b.get("label") for b in sent["home-pane"]["blocks"]]
+        labels = [b.get("title") or b.get("label") for b in sent["home-pane"]["blocks"]]
         self.assertIn(last.desk.title, labels)  # stopped: shown before the ones that are fine
         self.assertIn("+288 more desks", labels)
         seen = []
