@@ -7,6 +7,8 @@ export type OpenUrl = (url: string) => Promise<boolean>;
 /** "browser": the dashboard lets a link open by itself. null: this dashboard can't open one, and a link is only text
  *  with its address as the tooltip. */
 export const LinksCtx = createContext<OpenUrl | "browser" | null>(null);
+/** Whether the dashboard lets the page load https images; elsewhere an image is its text. */
+export const ImagesCtx = createContext(false);
 
 /** An absolute web address as it will be opened, else null: mailto, a path and the rest open nothing. */
 export function webUrl(href: unknown): URL | null {

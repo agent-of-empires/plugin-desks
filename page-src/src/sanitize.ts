@@ -18,7 +18,7 @@ export const SCHEMA: Schema = {
   ],
   attributes: {
     a: ["href", "title"],
-    img: ["src", "alt", "title"],
+    img: ["src", "alt", "title", "width", "height"],
     th: ["colSpan", "rowSpan"],
     td: ["colSpan", "rowSpan"],
     details: ["open"],
@@ -59,9 +59,10 @@ const UNSEEN = /(?![\u200c\u200d])\p{Cf}/gu;
 const BLANK = /[\s\u115f\u1160\u2800\u3164\uffa0]+/g;
 const oneLine = (s: string) => s.replace(UNSEEN, "").replace(BLANK, " ");
 
-/** A link's content as one run of inline text, with single spaces. */
+/** A link's content as one run of inline text, with single spaces and one image at most: more are their text. */
 function inline(kids: El[]): El[] {
   let space = true; // none at the start
+  let images = 0;
   const walk = (l: El[], open: string[]): El[] =>
     l.flatMap((c): El[] => {
       if (c.type === "text") {
@@ -74,7 +75,8 @@ function inline(kids: El[]): El[] {
       const tag = c.tagName!;
       if (tag === "img") {
         space = false;
-        return [{ ...c, properties: { ...c.properties, alt: oneLine(String(c.properties?.alt || "")).trim() } }];
+        const alt = oneLine(String(c.properties?.alt || "")).trim();
+        return [images++ ? { type: "text", value: `[${alt || "image"}]` } : { ...c, properties: { ...c.properties, alt } }];
       }
       if (IN_LINK.includes(tag) && !open.includes(tag)) {
         const children = walk(c.children || [], [...open, tag]);

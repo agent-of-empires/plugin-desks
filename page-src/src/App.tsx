@@ -18,7 +18,7 @@ import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
 import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
-import { LinksCtx } from "./links";
+import { ImagesCtx, LinksCtx } from "./links";
 import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
@@ -222,6 +222,7 @@ export default function App({ store }: { store: DeskStore }) {
   const banner = <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />;
   return (
     <LinksCtx value={s.ctx.webLinks ? "browser" : s.links ? store.openUrl : null}>
+      <ImagesCtx value={!!s.ctx.webImages}>
       <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
         {/* the page moved on by itself: said, since focus does not follow */}
@@ -262,6 +263,7 @@ export default function App({ store }: { store: DeskStore }) {
         </div>
       </div>
       <TextSheet />
+    </ImagesCtx>
     </LinksCtx>
   );
 }

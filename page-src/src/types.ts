@@ -537,6 +537,8 @@ export interface Context {
   inlineMedia?: boolean;
   /** aoe lets a link of the page open its tab by itself */
   webLinks?: boolean;
+  /** aoe lets the page load `https:` images */
+  webImages?: boolean;
 }
 
 /** The page on a desk that is off or held back: no payload. */

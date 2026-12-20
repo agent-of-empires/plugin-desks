@@ -128,3 +128,30 @@ test("an item's link in its own repository stays short", async ({ page }) => {
   const head = main.getByRole("heading", { level: 3 });
   await expect(head.locator(".md-real")).toHaveCount(0);
 });
+
+test("a body's https images load without naming the desk, stay small, and keep a link's address beside them", async ({ page }) => {
+  const asked: (string | undefined)[] = [];
+  await page.route("https://pictures.example/**", (r) => {
+    if (r.request().url().endsWith("gone.svg")) return r.abort();
+    asked.push(r.request().headers().referer);
+    const bars = Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${60 + i * 120}" width="${780 - (i % 4) * 130}" height="60" rx="14" fill="#93c5fd"/>`);
+    return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1800"><rect width="900" height="1800" fill="#1e3a5f"/>${bars.join("")}</svg>` });
+  });
+  const img = '<img src="https://pictures.example/a.svg" alt="The settings page">';
+  const body = `The screen after the fix:\n\n${img}\n\n<a href="https://evil.example/">acme ${img.repeat(3)}</a>\n\n![A lost picture](https://pictures.example/gone.svg)`;
+  const full = structuredClone(FULL);
+  full.w3.card!.body = body;
+  const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, webImages: true });
+  const main = await loaded(frame);
+  const imgs = main.locator(".draft-md img");
+  await imgs.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => imgs.first().evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(900);
+  await imgs.nth(1).scrollIntoViewIfNeeded();
+  await expect(main.getByRole("link", { name: "[A lost picture]" })).toHaveAttribute("href", "https://pictures.example/gone.svg");
+  await expect(imgs).toHaveCount(2);
+  for (const i of [0, 1]) expect((await imgs.nth(i).boundingBox())!.height).toBeLessThanOrEqual(320);
+  const real = (await main.getByText("(evil.example)").boundingBox())!;
+  expect(real.y + real.height).toBeLessThan((await imgs.nth(1).boundingBox())!.y + 30);
+  expect(new Set(asked)).toEqual(new Set([undefined]));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

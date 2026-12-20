@@ -197,6 +197,15 @@ label:has(> input[type="checkbox"]),
 .draft-md > * + * {
   margin-top: 0.5rem;
 }
+.draft-md img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  max-height: min(320px, 50dvh);
+  object-fit: contain;
+  object-position: left;
+  vertical-align: top;
+}
 .draft-md ul {
   list-style: disc;
   padding-left: 1.25rem;
