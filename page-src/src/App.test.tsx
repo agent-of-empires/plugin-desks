@@ -125,6 +125,48 @@ describe("a new version of the page", () => {
     }
   });
 
+  it("sends a clicked answer first, and takes nothing more once it has asked", async () => {
+    const root = document.body.appendChild(Object.assign(document.createElement("div"), { id: "root" }));
+    const t = await openCard("w2");
+    main().getByRole("textbox", { name: /^Reply on/ }).focus();
+    act(() => t.push("context", { pageUpdated: true }));
+    await t.user.click(main().getByRole("button", { name: "Approve plan" }));
+    await act(() => t.store.poll());
+    expect(sent(t.calls, "answer")).toHaveLength(1);
+    expect([reloads(t.calls), root.hasAttribute("inert")]).toEqual([0, false]); // on its way
+    act(() => t.store.dispatch({ type: "busy", key: "w2", busy: null }));
+    await act(() => t.store.poll());
+    expect([reloads(t.calls), root.hasAttribute("inert")]).toEqual([1, true]);
+    root.remove();
+  });
+
+  it.each(["a session limit that is not saved", "a question put away with Cancel"])("waits for %s", async (what) => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx, cap: 3 };
+    const t = await openCard("w2", p);
+    const ask = () => t.user.click(main().getByRole("button", { name: "Ask about this card" }));
+    const question = () => main().getByRole("textbox", { name: /^Your question about/ });
+    const limit = () => screen.getByRole("spinbutton");
+    const asks = what.startsWith("a question");
+    if (asks) {
+      await ask();
+      await t.user.type(question(), "Why?");
+      await t.user.click(main().getByRole("button", { name: "Cancel" }));
+    } else {
+      await menu(t.user);
+      await t.user.type(limit(), "5");
+      await t.user.tab();
+    }
+    act(() => t.push("context", { pageUpdated: true }));
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(0);
+    if (asks) await ask();
+    await t.user.clear(asks ? question() : limit());
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(1);
+  });
+
   it("is nothing to ask for on an aoe that does not tell", async () => {
     const t = await setup(deskPayload());
     act(() => t.push("context", { readOnly: false }));

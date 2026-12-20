@@ -182,7 +182,7 @@ describe("one page, several desks", () => {
     expect([s.cur, s.ctx.pageUpdated]).toEqual(["w2", true]);
   });
 
-  it("knows what is half written: on every desk, until it is sent or its card is closed", () => {
+  it("holds what it could still show: on every desk, until the card is closed", () => {
     const s = entry(onBuild, shows("build"));
     const w1 = draftKey(s.payload!.items!.find((it) => it.key === "w1")!);
     const after = (...actions: Action[]) => unsent(actions.reduce(reducer, s), 20_000);
@@ -190,6 +190,18 @@ describe("one page, several desks", () => {
     expect([after(), after(draft(w1)), after(draft(w1), draft(w1, "")), after(draft("w1@99"))]).toEqual([false, true, false, false]);
     expect(after(draft(w1), { type: "desk", id: "review" })).toBe(true);
     expect(after({ type: "desk", id: MANAGE }, draft("new:name"))).toBe(true);
+    // another device answered, the desk took the answer, the list had no room for the card, the desk was turned off
+    const then = (change: (p: Payload) => unknown) => {
+      const p = structuredClone(s.payload!);
+      return unsent(entry(reducer(s, draft(w1)), build(change(p) ?? p)), 20_000);
+    };
+    const card = (p: Payload) => p.items!.find((it) => it.key === "w1")!;
+    const less = (p: Payload) => p.items!.filter((it) => it.key !== "w1");
+    expect(then((p) => void (card(p).state = "answered"))).toBe(true);
+    expect(then((p) => void (card(p).state = "active"))).toBe(false);
+    expect(then((p) => ({ ...p, items: less(p), omitted: 1 }))).toBe(true);
+    expect(then((p) => ({ ...p, items: less(p) }))).toBe(false);
+    expect(then(() => ({ v: 1, off: true, id: "build" }))).toBe(true);
     expect(after({ type: "form", key: w1, qid: "q", value: { picks: ["A"], other: "" } })).toBe(true);
     expect(after({ type: "reply", key: w1, i: 0, value: { body: "No" } })).toBe(true);
     const typed: Action = { type: "typed", desk: "review", text: "Why?" };

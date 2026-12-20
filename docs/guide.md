@@ -132,9 +132,9 @@ turn that on first: with it off, the session opens in place of the desk. A card'
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
 cannot tell that it was blocked. On a phone the card's button is *Session*, in the bar under it, and sessions open in place of the desk.
 
-**After an update** of the plugin, an open page loads its new version by itself, within seconds, once nothing you wrote is unsent: an
-answer, a reply or a question, on any desk. It then opens where its address says, not on the card you had open. An older aoe does not
-tell the page: reload it.
+**After an update** of the plugin, an open page loads its new version by itself, within seconds, once it holds nothing you wrote or picked, on
+any desk. An answer you sent counts until the orchestrator read it, so an Undo still has your words. The new version opens where its
+address says, not on the card you had open. An older aoe does not tell the page: reload it.
 
 **The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
 started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the

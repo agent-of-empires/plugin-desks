@@ -739,20 +739,25 @@ export function askOf(s: DeskState, desk: string) {
   };
 }
 
-/** Whether something is half written on any desk, or on its way to the worker. What was sent stays in the state, for
- *  Undo, so an answer counts only while its card is open. */
+/** Whether the page holds something written or picked, on any desk, that it could still show: until the card is closed
+ *  an Undo brings it back, whoever answered. Also while something is on its way to the worker. */
 export function unsent(s: DeskState, now = Date.now()): boolean {
-  if (Object.keys(s.typed).some((desk) => askOf(s, desk).text.trim())) return true;
+  // a question just sent comes back when the desk refuses it
+  const asks = Object.keys(s.typed).map((desk) => askOf(s, desk));
+  if (asks.some((a) => a.text.trim() || a.sent)) return true;
   return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
     const p = bodyOf(s, desk) ?? x.payload;
-    const open = arr(p?.items).filter((it) => it.state === "open").map(draftKey);
+    // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
+    const gone = (k: string) => {
+      const it = p?.items?.find((c) => k.startsWith(`${c.key}@`));
+      return it ? draftKey(it) !== k || (it.state !== "open" && it.state !== "answered") : !!p?.items && !p.omitted;
+    };
     const written = [
       ...Object.entries(x.drafts || {}).filter(([, text]) => text.trim()),
       ...Object.entries(x.forms || {}).filter(([, form]) => Object.values(form).some((a) => a.picks.length || a.other.trim())),
       ...Object.entries(x.edits || {}).filter(([, mine]) => Object.keys(mine).length),
     ];
-    // the forms of Manage desks belong to no card
-    return written.some(([k]) => !p || !k.includes("@") || open.includes(k)) || Object.values(x.busy || {}).some((b) => now - b.at < 15000);
+    return written.some(([k]) => !gone(k)) || Object.values(x.busy || {}).some((b) => now - b.at < 15000);
   });
 }
 

@@ -6,6 +6,7 @@ import { ALL, arr, MANAGE } from "../model";
 import { clearForm, formOf } from "../newDesk";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
+import { useUnsent } from "../useUnsent";
 import { Designs, EditDesk, NewDesk } from "./Designs";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
@@ -89,6 +90,7 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
   const on = (id: string) => picked[id] ?? first;
   const chosen = starters.filter((x) => on(x.id)).map((x) => x.id);
   const [own, setOwn] = useState(false);
+  useUnsent(own || Object.keys(picked).length > 0);
   const form = own ? formOf(d) : null;
   const start = chosen.length > 1 ? `Start ${chosen.length} desks` : chosen.length ? "Start the desk" : "";
   const busy = d.s.busy[MANAGE]?.action === "desk.add";
