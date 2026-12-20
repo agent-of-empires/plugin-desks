@@ -31,7 +31,7 @@ from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_F
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
-from .orchestrator import Orchestrator, clip
+from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
 from .state import GROUPS, asks_note, waits_note, build, clip, group_of, ordered
 from .store import HISTORY_MAX, Store, write_text
@@ -407,7 +407,10 @@ class Worker:
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = lambda: orch_settings(self.settings)
         o.title = lambda: self.desk.orch_title
-        o.home = str(self.store.path.parent / "orchestrator")
+        data = self.store.path.parent
+        if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it
+            o.st["home"] = "orchestrator" if (data / "orchestrator").is_dir() else folder_name(self.desk)
+        o.home = str(data / o.st["home"])
         o.prompted = self.orch_prompted
         o.wake = self.wake
         return o
