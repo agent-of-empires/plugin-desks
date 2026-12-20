@@ -21,6 +21,8 @@ const LEAD = [8, 250] as const;
 export interface Pic {
   /** blob: URL, once it is whole */
   url?: string;
+  /** a long text, once it is whole */
+  text?: string;
   /** 0 to 1 */
   got: number;
   failed?: boolean;
@@ -34,6 +36,7 @@ interface File_ {
   /** the ranges that came, in order and apart */
   have: [number, number][];
   url?: string;
+  text?: string;
   tries: number;
   failed?: boolean;
   gone?: boolean;
@@ -52,6 +55,8 @@ export interface Pictures {
   /** what the open card shows, the most wanted first, and whether the worker is still making some of it;
    *  null when it closes */
   show(refs: PicRef[] | null, waiting?: boolean): void;
+  /** ask for a long text, also again when that failed */
+  read(ref: PicRef): void;
   /** ask again for one that failed */
   retry(ref: PicRef): void;
   /** the piece in an entry the store read, and the shown desk's media */
@@ -107,6 +112,7 @@ export function createPictures(o: {
   const subs = new Set<() => void>();
   const asked = new Map<string, number>();
   let want: PicRef[] = [];
+  const texts = new Map<string, PicRef>(); // asked for, before any picture
   let version = 0;
   let clock = 0;
   let lead = LEAD_MS;
@@ -125,12 +131,12 @@ export function createPictures(o: {
     if (!f) files.set(ref.id, (f = { ref, desk: o.desk(), bytes: null, have: [], tries: 0, used: 0 }));
     return f;
   };
-  const next = () => want.map(fileOf).find((f) => !f.url && !f.failed);
+  const next = () => [...texts.values(), ...want].map(fileOf).find((f) => !f.url && f.text === undefined && !f.failed);
   const missing = (f: File_) => (f.have[0]?.[0] === 0 ? f.have[0][1] : 0);
   const gotOf = (f: File_) => f.have.reduce((n, [a, b]) => n + b - a, 0);
 
   const trim = () => {
-    const kept = new Set(want.map((r) => r.id));
+    const kept = new Set([...texts.keys(), ...want.map((r) => r.id)]);
     const old = [...files.values()].filter((f) => !kept.has(f.ref.id)).sort((a, b) => a.used - b.used);
     let total = [...files.values()].reduce((n, f) => n + (f.bytes || f.url ? f.ref.size : 0), 0);
     for (const f of old) {
@@ -155,7 +161,8 @@ export function createPictures(o: {
     f.bytes.set(b, p.at);
     f.have = joined(f.have, p.at, p.at + b.length);
     if (f.have[0][0] === 0 && f.have[0][1] === f.ref.size) {
-      f.url = URL.createObjectURL(new Blob([f.bytes], { type: f.ref.type }));
+      if (f.ref.type === "text/plain") f.text = new TextDecoder().decode(f.bytes);
+      else f.url = URL.createObjectURL(new Blob([f.bytes], { type: f.ref.type }));
       f.bytes = null;
       f.have = [];
       trim();
@@ -202,6 +209,13 @@ export function createPictures(o: {
     running = false;
     if (pieces && o.can()) o.act("media.stop", { page }).catch(() => {});
   };
+  const retry = (ref: PicRef) => {
+    const f = fileOf(ref);
+    f.failed = f.gone = false;
+    f.tries = 0;
+    changed();
+    void run();
+  };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => void run());
 
   return {
@@ -213,7 +227,7 @@ export function createPictures(o: {
     get(ref) {
       if (!ref) return null;
       const f = files.get(ref.id);
-      return { url: f?.url, got: f ? (f.url ? 1 : gotOf(f) / ref.size) : 0, failed: f?.failed };
+      return { url: f?.url, text: f?.text, got: f ? (f.url ? 1 : gotOf(f) / ref.size) : 0, failed: f?.failed };
     },
     media(key, n, now) {
       const had = cards.get(at(key));
@@ -247,13 +261,12 @@ export function createPictures(o: {
       }
       void run();
     },
-    retry(ref) {
-      const f = fileOf(ref);
-      f.failed = f.gone = false;
-      f.tries = 0;
-      changed();
-      void run();
+    read(ref) {
+      texts.set(ref.id, ref);
+      fileOf(ref).desk = o.desk();
+      retry(ref);
     },
+    retry,
     take(p, media) {
       if (media?.key) {
         const id = at(media.key);
@@ -272,7 +285,7 @@ export function createPictures(o: {
         return changed();
       }
       const f = p.id ? files.get(p.id) : undefined;
-      if (f && !f.url) put(f, p);
+      if (f && !f.url && f.text === undefined) put(f, p);
     },
   };
 }

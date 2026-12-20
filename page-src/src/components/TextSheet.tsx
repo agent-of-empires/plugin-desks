@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { createPortal, flushSync } from "react-dom";
 import { Button, FIELD, Note, Switch } from "./ui";
 
+import { overLine, tooMany } from "../model";
 import { setOpener, type Open } from "../sheet";
 import { useUnsent } from "../useUnsent";
 
@@ -28,6 +29,7 @@ export function TextSheet() {
   const [field, setField] = useState<Open | null>(null);
   const [all, setAll] = useState<Open[]>([]);
   const [gone, setGone] = useState(false);
+  const [over, setOver] = useState(0);
   const [height, setHeight] = useState(room);
   const box = useRef<HTMLTextAreaElement>(null);
   useUnsent(!!field);
@@ -49,6 +51,7 @@ export function TextSheet() {
       // drawn and focused inside the tap, or iOS opens no keyboard
       flushSync(() => {
         setGone(false);
+        setOver(tooMany(o.value));
         setHeight(room());
         setAll(all);
         setField(o);
@@ -69,7 +72,7 @@ export function TextSheet() {
           value: el.value,
           line,
           done: "Done",
-          box: { maxLength: el.maxLength, placeholder: el.placeholder, numeric: el.type === "number" },
+          box: { placeholder: el.placeholder, numeric: el.type === "number" },
           // the card may have changed while the sheet was open
           put: (text) => {
             if (!el.isConnected || asks(el) !== was) return false;
@@ -115,10 +118,13 @@ export function TextSheet() {
     // what was typed stays; only text the other question started with gives way
     if (el.value === field.value) el.value = o.value;
     setField(o);
+    setOver(tooMany(el.value));
     // in the same tap, or iOS puts its keyboard away
     el.focus({ preventScroll: true });
   };
-  const done = () => (field.put(box.current!.value) ? close() : setGone(true));
+  // a draft may be too long still: only what goes out from here waits
+  const held = !!field.sends && !!over;
+  const done = () => !held && (field.put(box.current!.value) ? close() : setGone(true));
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") close();
@@ -137,14 +143,14 @@ export function TextSheet() {
         className="float-control mx-auto grid max-h-full min-h-[118px] max-w-2xl landscape:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
       >
         <Button onClick={close}>Cancel</Button>
-        <Button main className="col-start-3" onClick={done}>
+        <Button main className="col-start-3" disabled={held} onClick={done}>
           {field.done}
         </Button>
         <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-[13px] landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
           {all.length > 1 && (
             <Switch name="sheet-about" label="What your question is about" options={all.map((o) => ({ label: o.about!, on: o === field, pick: () => pick(o) }))} />
           )}
-          <div className={clsx("min-w-0 flex-1 items-center gap-2", gone ? "hidden" : "flex", all.length > 1 && "min-h-11")}>
+          <div className={clsx("min-w-0 flex-1 items-center gap-2", gone || over ? "hidden" : "flex", all.length > 1 && "min-h-11")}>
             <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary landscape:line-clamp-2">{field.asks}</p>
             {field.link && (
               <Button
@@ -159,12 +165,17 @@ export function TextSheet() {
               </Button>
             )}
           </div>
+          {!!over && (
+            <p role="alert" data-too-long className="m-0 text-status-error-text">
+              {overLine(over)}
+            </p>
+          )}
           {gone && <Note className="text-status-error-text">This field is no longer on the page. Copy your text, then press Cancel.</Note>}
         </div>
         <textarea
           ref={box}
           defaultValue={field.value}
-          maxLength={was.maxLength === undefined || was.maxLength < 0 ? undefined : was.maxLength}
+          onInput={(e) => setOver(tooMany(e.currentTarget.value))}
           placeholder={was.placeholder}
           inputMode={was.numeric ? "numeric" : undefined}
           enterKeyHint={line ? "done" : undefined}

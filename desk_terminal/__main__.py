@@ -419,6 +419,9 @@ class App:
     def boxed(self, key, calm):
         box = self.box
         if isinstance(box, Editor):
+            if key == "send" and box.over:
+                self.note = f"Not sent: {box.over:,} characters too many. Shorten it, or send it in two parts."
+                return
             if key in ("back", "send"):
                 self.keep()
             if key == "send" and box.do["act"] in ("ask", "reply"):

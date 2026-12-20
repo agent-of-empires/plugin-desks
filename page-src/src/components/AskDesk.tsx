@@ -2,10 +2,10 @@
 // ask_desk). On a desktop a box under the button, on a phone the text sheet. Each has a way to the session itself.
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { ASK_MAX, askOf } from "../model";
+import { askOf, tooMany } from "../model";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
-import { Button, FIELD } from "./ui";
+import { Button, FIELD, TooLong } from "./ui";
 
 const COMES = "The answer comes back as a card on this desk.";
 
@@ -16,14 +16,13 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
   const sending = !!d.s.busy[key];
   const type = (t: string) => d.dispatch({ type: "typed", desk, text: t });
   const send = async () => {
-    if (text.trim() && !sending && (await d.askDesk(desk, text.trim()))) close();
+    if (text.trim() && !tooMany(text) && !sending && (await d.askDesk(desk, text.trim()))) close();
   };
   return (
     <div data-ask-about data-ask-desk={desk} className={clsx("grid gap-2", className)}>
       <textarea
         autoFocus
         value={text}
-        maxLength={ASK_MAX}
         rows={2}
         onChange={(e) => type(e.target.value)}
         onKeyDown={(e) => {
@@ -39,8 +38,9 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         placeholder={`A question for the ${name}`}
         className={clsx(FIELD, "min-h-12 font-[inherit]")}
       />
+      <TooLong text={text} />
       <span className="flex flex-wrap items-center gap-2">
-        <Button small main disabled={!text.trim() || sending} onClick={() => void send()}>
+        <Button small main disabled={!text.trim() || !!tooMany(text) || sending} onClick={() => void send()}>
           Send question
         </Button>
         <Button small onClick={close}>

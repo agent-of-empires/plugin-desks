@@ -15,10 +15,12 @@ function worker(sizes: Record<string, number>, piece = 3000) {
     online: true,
     desk: "build",
     deaf: false,
+    of: "" as string | undefined,
     pics: null as unknown as ReturnType<typeof createPictures>,
   };
   w.pics = createPictures({
-    act: async (method, p) => {
+    act: async (method, p, desk) => {
+      if (method === "media.want") w.of = desk;
       w.asked.push(method === "media.want" ? `${p.id}@${p.at}` : method);
       if (w.deaf) return;
       if (method === "media.stop") w.up = undefined;
@@ -41,6 +43,30 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => vi.useRealTimers());
+
+it("a long text comes whole, before the pictures, over the pieces of the entry", async () => {
+  const w = worker({ words1: 7000, a: 9000 });
+  w.pics.show([ref("a")]);
+  const text = { ...ref("words1", 7000), type: "text/plain" };
+  w.pics.read(text);
+  await vi.runAllTimersAsync();
+  expect(w.pics.get(text)!.text).toBe("x".repeat(7000));
+  expect(w.asked.findLastIndex((x) => x.startsWith("words1"))).toBeLessThan(w.asked.indexOf("a@3000"));
+  expect(blobs).toHaveLength(1);
+});
+
+it("a text that failed on one desk is asked of the desk that shows it now", async () => {
+  const w = worker({ words1: 2000 });
+  const text = { ...ref("words1", 2000), type: "text/plain" };
+  w.deaf = true;
+  w.pics.read(text);
+  await vi.runAllTimersAsync();
+  expect(w.pics.get(text)!.failed).toBe(true);
+  [w.deaf, w.desk] = [false, "review"];
+  w.pics.read(text);
+  await vi.runAllTimersAsync();
+  expect([w.pics.get(text)!.text, w.of]).toEqual(["x".repeat(2000), "review"]);
+});
 
 describe("the large pictures", () => {
   it("come one after the other, the most wanted first, and asking stops with the last", async () => {

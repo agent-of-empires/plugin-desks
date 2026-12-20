@@ -91,6 +91,16 @@ class Bounds(Case):
 
 
 class Media(Case):
+    def test_long_older_answers_never_cost_the_open_card_its_answer(self):
+        four = [{"header": f"Q{i}", "question": "?", "picks": [], "other": "😀" * 601} for i in range(4)]
+        it = {"key": "w1", "title": "T", "state": "open", "card": {"n": 9, "body": "Merge it?", "buttons": ["Merge"]},
+              "feed": [{"at": iso(W.now()), "by": "session", "text": "Done"}],
+              "history": [{"n": n, "body": "Old", "buttons": ["OK"], "answer": {"answers": four}} for n in range(1, 4)]}
+        f = S.build({"items": {"w1": it}, "orch": {}}, "w1")["focus"]
+        self.assertEqual((f["card"]["body"], f["card"].get("cut"), f.get("cut")), ("Merge it?", None, None))
+        self.assertEqual(([h["n"] for h in f["history"]], len(f["feed"])), ([3], 1))  # the oldest made way
+        self.assertTrue(all(x["more"] for h in f["history"] for x in h["answer"]["others"]))
+
     def test_a_card_shows_files_from_its_sessions_folder(self):
         self.started()
         d = self.w.aoe_dir / "artifacts" / "S1"

@@ -10,6 +10,8 @@ import {
   answerOf,
   answerParams,
   askedAbout,
+  askedText,
+  askKey,
   ARM_MS,
   ASKED_SHOWN,
   arr,
@@ -30,7 +32,6 @@ import {
   repliesLine,
   replyEdits,
   replyLink,
-  replyMax,
   replyGroups,
   replyName,
   replyWhere,
@@ -39,6 +40,7 @@ import {
   stateWord,
   THIS_CARD,
   titleOf,
+  tooMany,
   unanswered,
   watchAttention,
   when,
@@ -50,13 +52,13 @@ import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { useHover, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
-import { useUnsent } from "../useUnsent";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
 import { Updates } from "./Updates";
+import { Words } from "./Words";
 import { openSheet } from "../sheet";
 
 /** What the PR needs now and by whom; a tap shows all the desk knows of the item's PRs. */
@@ -238,7 +240,6 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
           <input
             type="text"
             value={a.other}
-            maxLength={1000}
             aria-label={`${q.header}: your own answer`}
             placeholder="Your own answer"
             data-ask={q.text}
@@ -250,6 +251,7 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
             }}
             className="mt-1.5 block h-8 w-full rounded-lg border border-surface-700 bg-surface-900 px-2.5 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:text-base"
           />
+          {a.otherOn && <TooLong text={a.other} className="mt-1" />}
         </div>
       </div>
     </fieldset>
@@ -444,7 +446,6 @@ function Reply({ c, r, e, off, set, grouped }: {
         asks: `Edit ${name}`,
         value: text,
         done: "Done",
-        box: { maxLength: replyMax(r) },
         put: (v) => {
           set(r, { body: v });
           return true;
@@ -501,7 +502,6 @@ function Reply({ c, r, e, off, set, grouped }: {
           autoFocus
           value={text}
           rows={Math.min(8, Math.max(2, text.split("\n").length))}
-          maxLength={replyMax(r)}
           disabled={off}
           onChange={(ev) => set(r, { body: ev.target.value })}
           onBlur={() => (pressed ? addEventListener("click", () => setEditing(false), { once: true }) : setEditing(false))}
@@ -529,6 +529,7 @@ function Reply({ c, r, e, off, set, grouped }: {
           </CutText>
         </div>
       )}
+      {!e.skip && <TooLong text={text} className="mt-1.5" />}
     </li>
   );
 }
@@ -592,11 +593,12 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
         disabled={ro}
         className={FIELD}
       />
+      <TooLong text={reply} />
       <div data-actions className="flex flex-wrap items-center gap-2">
         {qs.length > 0
           ? btn("Submit", true, "submit", undefined, ok)
           : bs.length
-            ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk))
+            ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk && !tooMany(reply)))
             : btn("Send", true, "submit", undefined, ok)}
         {bs.length > 0 && reply.trim() && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
@@ -644,7 +646,12 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
                 {arr(a.answers).map((x) => (
                   <li key={x.id} data-sent-answer={x.id} className="text-text-primary [overflow-wrap:anywhere]">
                     <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">{x.header}</span>
-                    {[...arr(x.picks), ...(x.other ? [`Other: ${x.other}`] : [])].join(", ")}
+                    {[...arr(x.picks), ...(x.other && !x.more ? [`Other: ${x.other}`] : [])].join(", ")}
+                    {x.more && (
+                      <Words d={d} more={x.more} what={`your answer to ${x.header}`}>
+                        Other: {x.other}
+                      </Words>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -666,9 +673,9 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
             </ul>
           )}
           {a.text && (
-            <p data-sent-text className="m-0 mt-1 whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
+            <Words d={d} more={a.more} what="your words" data-sent-text className="mt-1 text-text-primary select-text">
               Your words: {a.text}
-            </p>
+            </Words>
           )}
         </>
       )}
@@ -730,9 +737,22 @@ function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
                 {said.changed[0].toUpperCase() + said.changed.slice(1)}
               </p>
             )}
+            {arr(h.answer!.others).map((x) => (
+              <div key={x.header} data-record-other className="border-l-2 border-accent-500/60 pl-2">
+                <Words d={d} more={x.more} what={`your answer to ${x.header} on card ${h.n}`}>
+                  {x.header}: {x.text}
+                </Words>
+              </div>
+            ))}
             {said.text && (
               <div data-record-text className="border-l-2 border-accent-500/60 pl-2">
-                <CutText what={`your words on card ${h.n}`}>{said.text}</CutText>
+                {h.answer!.more ? (
+                  <Words d={d} more={h.answer!.more} what={`your words on card ${h.n}`}>
+                    {said.text}
+                  </Words>
+                ) : (
+                  <CutText what={`your words on card ${h.n}`}>{said.text}</CutText>
+                )}
               </div>
             )}
           </Labeled>
@@ -880,20 +900,17 @@ export function CardView({ d, s }: { d: Desk; s: Item }) {
 function AskAbout({ d, c }: { d: Desk; c: Item }) {
   const phone = usePhone();
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const text = askedText(d.s, c.key);
+  const setText = (t: string) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text: t });
   const [sending, setSending] = useState(false);
-  useUnsent(!!text.trim());
   if (phone || d.ro) return null;
   const n = askedAbout(c);
   const send = async () => {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || tooMany(text) || sending) return;
     setSending(true);
     const ok = await d.ask(c.key, n, text.trim());
     setSending(false);
-    if (ok) {
-      setText("");
-      setOpen(false);
-    }
+    if (ok) setOpen(false);
   };
   if (!open)
     return (
@@ -909,7 +926,6 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
       <textarea
         autoFocus
         value={text}
-        maxLength={1000}
         rows={2}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -922,8 +938,9 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
         placeholder={`A question for the orchestrator. It answers under the card${c.card ? "; the card stays open" : ""}.`}
         className={clsx(FIELD, "min-h-12 font-[inherit]")}
       />
+      <TooLong text={text} />
       <span className="flex gap-2">
-        <Button small main disabled={!text.trim() || sending} onClick={() => void send()}>
+        <Button small main disabled={!text.trim() || !!tooMany(text) || sending} onClick={() => void send()}>
           Send question
         </Button>
         <Button small onClick={() => setOpen(false)}>

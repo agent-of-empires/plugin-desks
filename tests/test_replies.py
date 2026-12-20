@@ -93,7 +93,7 @@ class Replies(Case):
         self.assertIn("Reply 2 is empty", self.answer(button="Post all", replies=[{"i": 2, "body": "  "}]))
         self.assertIn("not on the card", self.answer(button="Post all", replies=[{"i": 9, "body": "x"}]))
         self.assertIn("not on the card", self.answer(button="Post all", replies=[{"i": True, "body": "x"}]))
-        self.assertIn("at most 4000", self.answer(button="Post all", replies=[{"i": 1, "body": "z" * 4001}]))
+        self.assertIn("Reply 1 has 20,001 characters", self.answer(button="Post all", replies=[{"i": 1, "body": "z" * 20_001}]))
         self.assertIn("Press one of the card's buttons", self.answer(replies=[{"i": 1, "body": "z"}]))
         self.assertIsNone(self.item().get("answer"))
         # edits on a card with no replies are refused, not dropped

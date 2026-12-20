@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { goesTo, webUrl } from "../links";
-import { dueText, when } from "../model";
+import { dueText, overLine, tooMany, when } from "../model";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -144,6 +144,17 @@ export function CutText({ on = true, what, beside, className, children, ...rest 
         </span>
       )}
     </>
+  );
+}
+
+/** Under a field whose text is too long to send. */
+export function TooLong({ text, max, className }: { text: string; max?: number; className?: string }) {
+  const over = tooMany(text, max);
+  if (!over) return null;
+  return (
+    <p role="alert" data-too-long className={clsx("m-0 text-xs text-status-error-text", className)}>
+      {overLine(over, max)}
+    </p>
   );
 }
 

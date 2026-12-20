@@ -183,6 +183,13 @@ class Draft(Designs):
         self.write({**DRAFT, "about": "Not on Fridays."})
         self.assertEqual(self.all()["design"]["draft"]["about"], "Not on Fridays.")
 
+    def test_a_long_change_is_a_file_the_session_reads(self):
+        self.ready()
+        text = "No tags on Fridays.\n" * 900
+        self.do("design.change", n=1, text=text)
+        (path,) = re.findall(r"read (\S+/change\.md)\.", self.told()[-1])
+        self.assertEqual(Path(path).read_text(), text)
+
     def test_a_turn_that_ends_with_no_new_draft_says_so(self):
         self.do("desk.add", starters=[], forms=[FORM])
         self.ended()
@@ -236,6 +243,14 @@ class Draft(Designs):
         again.load()
         self.assertEqual([(x["n"], x["state"]) for x in again.designs], [(1, "ready"), (2, "failed")])
         self.assertEqual(again.approve(1, rev)[0], "release")
+
+    def test_an_older_desks_can_read_a_design_with_a_long_purpose(self):
+        purpose = "x" * 20_000
+        self.do("desk.add", starters=[], forms=[{**FORM, "purpose": purpose}])
+        x = json.loads((self.root / "designs.json").read_text())["designs"][0]
+        self.assertEqual((len(x["form"]["purpose"]), x["purpose"]), (4000, purpose))  # 0.9.0 takes no longer one
+        self.restart()
+        self.assertEqual(self.host.designer.designs[0]["form"]["purpose"], purpose)
 
     def test_a_design_file_that_can_not_be_used_is_set_aside_and_the_desks_run(self):
         self.ready()

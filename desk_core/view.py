@@ -25,19 +25,18 @@ marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a c
 import re
 
 from . import places, slots, state
-from .card import OTHER, REPLY_BODY_MAX, REPLY_MAX, REVIEW_TEXT_MAX, part, picked
+from .card import OTHER, WORDS_MAX, part, picked
 from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
-from .worker import ASK_MAX, DESIGN_ACTIONS
+from .worker import DESIGN_ACTIONS
 
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
 AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "cap.set", "notify.set", "instructions.approve",
            "instructions.discard", "instructions.restore"}
 ACTS = AT_WORK | {"desk.set", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
-OTHER_MAX = 1000
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
          "stopped": "Its orchestrator stopped: your question waits until you retry it.",
@@ -196,7 +195,7 @@ def orchestrator(host, w):
     """A desk's orchestrator: to ask, once the desk is set up, and its session."""
     sid, title = w.store.data["orch"]["session"], w.desk.orch_title
     if not w.setting_up():
-        yield {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": ASK_MAX, "hint": " ".join(
+        yield {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
             ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
     if sid:
         yield {"text": f"{title}: open its session", "open": session(w, sid)}
@@ -259,7 +258,7 @@ def about(w, it):
     """A question about the card, or about the item's last one when none is open (askedAbout in model.ts)."""
     n = (it.get("card") or {}).get("n") or max((h["n"] for h in it.get("history") or [] if h.get("n")), default=None)
     title = f"Ask about this {'card' if it.get('card') else 'item' if n is None else 'item' + chr(39) + 's last card'}"
-    return {"text": title, "open": {"act": "ask", "desk": w.desk.id, "key": it["key"], **({"card": n} if n else {}), "title": title, "max": ASK_MAX,
+    return {"text": title, "open": {"act": "ask", "desk": w.desk.id, "key": it["key"], **({"card": n} if n else {}), "title": title, "max": WORDS_MAX,
                                     "hint": "The answer comes in the updates here" + ("; the card stays open." if it.get("card") and not it.get("answer") else ".")}}
 
 
@@ -281,7 +280,7 @@ def ask(w, it, c, page):
                          **do("pick", q=q["id"], label=o["label"], **multi)})
             rows += [{**r, "style": "dim", "indent": 6 + r.get("indent", 0), "more": True} for r in text_rows(o.get("text"))]
         if not answer:
-            rows.append({"text": OTHER, "indent": 2, **do("other", q=q["id"], title=f"{q['header']}: {q['text']}", max=OTHER_MAX,
+            rows.append({"text": OTHER, "indent": 2, **do("other", q=q["id"], title=f"{q['header']}: {q['text']}", max=WORDS_MAX,
                                                          hint="Your own answer. Empty it to take it back.", **multi)})
         out.append({"title": f"{i}. {q['header']}: {q['text']}", "note": "pick any" if q.get("multi") else "", "rows": rows})
     out.append({"title": "Drafts", "rows": [r for d in c.get("replies") or [] for r in draft(it, d, do)]})
@@ -294,7 +293,7 @@ def ask(w, it, c, page):
                  for b in best_first(c.get("buttons") or [])]
         word = "Send the answer" if c.get("questions") else "Send the reply alone" if sends else "Send the reply"
         out.append({"title": "Your answer", "rows": [
-            {"text": "Your reply", **do("reply", title="Your reply", send=f"Send this answer? {named(it)}", max=REPLY_MAX, hint="In your own words, beside an answer or instead of one.")},
+            {"text": "Your reply", **do("reply", title="Your reply", send=f"Send this answer? {named(it)}", max=WORDS_MAX, hint="In your own words, beside an answer or instead of one.")},
             *sends, {"text": f"[ {word} ]", **do("send", title=f"Send this answer? {named(it)}")}]})
     if it["card"].get("media"):
         out.append({"title": "Pictures and video", "rows": [r for m in it["card"]["media"] for r in picture(w, it, m)]})
@@ -325,9 +324,8 @@ def draft(it, d, do):
         where.append(d["path"] + (f":{d['line']}" if d.get("line") else ""))
     link = d.get("commentUrl") or (f"https://github.com/{it['repo']}/pull/{d['pr']}#discussion_r{d['inReplyTo']}"
                                    if d.get("inReplyTo") and it.get("repo") else "")
-    most = REVIEW_TEXT_MAX if d.get("kind") == "review" else REPLY_BODY_MAX
     acts = [] if not do("edit") else [
-        {"text": f"Edit {part(d).lower()}", "indent": 2, **do("edit", i=d["i"], title=part(d), max=most, hint="It is posted as you leave it.")},
+        {"text": f"Edit {part(d).lower()}", "indent": 2, **do("edit", i=d["i"], title=part(d), max=WORDS_MAX, hint="It is posted as you leave it.")},
         {"text": f"Skip {part(d).lower()}", "indent": 2, **do("skip", i=d["i"])}]
     return [{"text": " · ".join([part(d), *where]), "style": "head"},
             *([{"text": f"What it answers: {link}", "open": {"url": link}}] if web(link) else []),

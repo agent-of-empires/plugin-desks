@@ -12,7 +12,7 @@ from .errors import CommandError
 BODY_MAX = 2000  # characters of the stored body
 QUESTIONS, OPTIONS, BUTTONS = (1, 4), (2, 4), (1, 4)
 HEADER_MAX, TEXT_MAX, LABEL_MAX, DESC_MAX, BUTTON_MAX = 12, 300, 60, 200, 40
-REPLY_MAX = 4000  # the maintainer's own words on an answer
+WORDS_MAX = 20_000  # characters of one text the maintainer writes, wherever they do; a longer one is refused, never cut
 MEDIA_PICK = 4
 # a session's drafted replies on one card (replies.json): how many, each one's text, all of them
 REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
@@ -20,6 +20,15 @@ REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
 # page gets it (bytes of JSON), so that the page never has to cut it
 REVIEW_TEXT_MAX, REVIEW_SENT = 8000, 36 * 1024
 OTHER = "Other"
+SUMMARY_MAX = 300  # characters of an answer in a line
+
+
+def too_long(text, what="your text", most=WORDS_MAX):
+    """Why a text the maintainer wrote is not taken, or None."""
+    if len(text) <= most:
+        return None
+    return (f"{what[0].upper()}{what[1:]} has {len(text):,} characters, and {most:,} is the most. Nothing was sent: "
+            f"shorten it{', or send it in two parts' if most == WORDS_MAX else ''}.")
 
 
 def one_line(v, n, what):
@@ -291,9 +300,8 @@ def replies_answer(card, got):
         b = str(e.get("body") or "").strip()
         if not b:
             return None, f"{part(by_i[i])} is empty: write it, or skip it."
-        most = REVIEW_TEXT_MAX if by_i[i].get("kind") == "review" else REPLY_BODY_MAX
-        if len(b) > most:
-            return None, f"{part(by_i[i])}: at most {most} characters ({len(b)} written)."
+        if why := too_long(b, part(by_i[i])):
+            return None, why
         if b != by_i[i]["body"]:
             out[i] = {"i": i, "body": b}
         else:
@@ -305,7 +313,9 @@ def answer_of(card, p):
     """The maintainer's answer as the card keeps it, or (None, why not) in their words. p: the
     page's {button?, answers?: {q1: {picks, other?}}, text?}. A reply in their own words is an
     answer on its own; otherwise every question needs one, or a button is pressed."""
-    text = str(p.get("text") or "").strip()[:REPLY_MAX]
+    text = str(p.get("text") or "").strip()
+    if why := too_long(text, "your reply"):
+        return None, why
     out = {**({"text": text} if text else {})}
     if card.get("buttons"):
         b = str(p.get("button") or "")
@@ -325,7 +335,9 @@ def answer_of(card, p):
     for q in card.get("questions") or []:
         a = got.get(q["id"]) if isinstance(got.get(q["id"]), dict) else {}
         picks = a.get("picks") or []
-        other = str(a.get("other") or "").strip()[:1000]
+        other = str(a.get("other") or "").strip()
+        if why := too_long(other, f"your answer to {q['header']}"):
+            return None, why
         labels = [o["label"] for o in q["options"]]
         if not isinstance(picks, list) or not all(isinstance(x, str) and x in labels for x in picks):
             return None, "Nothing sent: an answer is not one of the card's options; reload the page."
@@ -370,7 +382,7 @@ def summary(a):
     if a.get("text") and not parts:
         parts.append("Reply: " + " ".join(a["text"].split()))
     s = "; ".join(parts)
-    return s if len(s) <= 300 else s[:299] + "…"
+    return s if len(s) <= SUMMARY_MAX else s[:SUMMARY_MAX - 1] + "…"
 
 
 def session_text(card, a):

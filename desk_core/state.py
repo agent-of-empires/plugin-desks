@@ -2,11 +2,12 @@
 the focused item in full (its context, its card, its feed and its cards' records),
 kept under the host's 64 KiB payload cap (docs/framework.md "The page schema")."""
 import base64
+import hashlib
 import json
 import re
 import zlib
 
-from .card import summary as answer_line
+from .card import SUMMARY_MAX, picked, summary as answer_line
 from .due import public as due_public
 from .prline import shown as pr_line
 from .watch import quote
@@ -20,6 +21,8 @@ SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
 LEAST = 2 * 1024  # of the entry, for a piece of a picture
 HISTORY_SHOWN = 12
+WORDS_SHOWN = 600  # characters of a text of the maintainer's that the page has at once; it asks for the rest
+WORDS_ID = "words"
 
 
 def size(obj):
@@ -135,6 +138,41 @@ def is_review(card):
     return any(r.get("kind") for r in card.get("replies") or [])
 
 
+def words_id(text):
+    return WORDS_ID + hashlib.sha256(text.encode(errors="replace")).hexdigest()[:24]
+
+
+def folded(x, field="text"):
+    """{text}, long, as the page gets it: how it begins, and under "more" what to ask for to have it whole (Worker.words)."""
+    text = x.get(field) or ""
+    if len(text) <= WORDS_SHOWN:
+        return x
+    return {**x, field: text[:WORDS_SHOWN].rstrip() + "…",
+            "more": {"id": words_id(text), "type": "text/plain", "size": len(text.encode(errors="replace"))}}
+
+
+def answer_words(a):
+    """The maintainer's texts in an answer."""
+    return [a.get("text"), *(x.get("other") for x in a.get("answers") or [])]
+
+
+def own_words(it):
+    """Every text of the maintainer's on an item."""
+    said = [it.get("answer"), *(h.get("answer") for h in list(it.get("history") or []))]
+    return [t for t in (*(x.get("text") for x in list(it.get("feed") or []) if x.get("by") == "you"),
+                        *(t for a in said if a for t in answer_words(a))) if t]
+
+
+def for_page(f):
+    """A full item with the maintainer's long texts folded: the page has one entry for every desk."""
+    f = {**f, "feed": [folded(x) if x.get("by") == "you" else x for x in f["feed"]],
+         "history": [{**h, "answer": folded(h["answer"])} if h.get("answer") else h for h in f["history"]]}
+    if f.get("answer"):
+        a = folded(f["answer"])
+        f["answer"] = {**a, **({"answers": [folded(x, "other") for x in a["answers"]]} if a.get("answers") else {})}
+    return f
+
+
 def record(h):
     """A closed card's record for the page: its answer in a line."""
     out = {k: h[k] for k in ("n", "at", "body", "questions", "buttons", "closed", "closedAt") if h.get(k)}
@@ -144,6 +182,9 @@ def record(h):
     if a:
         out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "review", "from") if a.get(k)},
                          "summary": a.get("summary") or answer_line(a)}
+        others = [x for x in a.get("answers") or [] if x.get("other")]
+        if others and len("; ".join(picked(a))) > SUMMARY_MAX:  # cut in the summary
+            out["answer"]["others"] = [folded({"header": x["header"], "text": x["other"]}) for x in others]
     if h.get("reports"):
         out["reports"] = h["reports"][-5:]
     return out
@@ -202,7 +243,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["ctx"] = ctx
     payload.update(extra or {})
     if focus_key in items:
-        payload["focus"] = full(items[focus_key], data.get("sessions"), desk)
+        payload["focus"] = for_page(full(items[focus_key], data.get("sessions"), desk))
     if size(payload) <= limit:
         add_media(payload, media, limit)
         if spare:
@@ -229,9 +270,11 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
         shrink(f)
+    for k in ("history", "feed"):  # the oldest first: an older answer never costs the card its own
+        while f and f.get("card") and f[k] and size(payload) > limit:
+            f[k] = f[k][1:]
     if f and is_review(f.get("card") or {}) and size(payload) > limit:
         # a drafted review is never cut (card.REVIEW_SENT): the rest of the item makes way
-        f["feed"], f["history"] = [], []
         if f.get("context"):
             f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
     if f and (f.get("card") or {}).get("replies") and size(payload) > limit:
@@ -304,7 +347,7 @@ def add_details(payload, order, focus_key, recent, limit, sessions, desk=None):
     for k in want:
         if k == focus_key or k in details or len(details) >= DETAILS_MAX:
             continue
-        details[k] = full(by_key[k], sessions, desk)
+        details[k] = for_page(full(by_key[k], sessions, desk))
         payload["details"] = details
         if size(payload) > limit:
             del details[k]

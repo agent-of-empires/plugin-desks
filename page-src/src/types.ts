@@ -87,7 +87,8 @@ export interface Answer {
   at?: string;
   button?: string;
   text?: string;
-  answers?: { id: string; header: string; question: string; picks: string[]; other?: string }[];
+  more?: PicRef;
+  answers?: { id: string; header: string; question: string; picks: string[]; other?: string; more?: PicRef }[];
   /** the replies they edited or skipped */
   replies?: ReplyEdit[];
   /** a drafted review as they left it: "review text edited; comment 2 skipped" */
@@ -101,6 +102,8 @@ export interface FeedEntry {
   at: string;
   by: "you" | "orch";
   text: string;
+  /** the maintainer's own words when they are long: `text` is how they begin, and this is all of them */
+  more?: PicRef;
   /** the card a report is about */
   card?: number;
   /** a question the maintainer asked on the page */
@@ -120,7 +123,7 @@ export interface HistoryRecord {
   buttons?: CardButton[];
   /** how many drafted replies it showed */
   replies?: number;
-  answer?: { at?: string; button?: string; summary?: string; text?: string; review?: string; from?: "terminal" };
+  answer?: { at?: string; button?: string; summary?: string; text?: string; more?: PicRef; others?: { header: string; text: string; more?: PicRef }[]; review?: string; from?: "terminal" };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;
   reports?: { at: string; text: string }[];
@@ -213,7 +216,7 @@ export interface Item {
   history?: HistoryRecord[];
 }
 
-/** A large form of a picture, which the page asks the worker for (pictures.ts). */
+/** A large form of a picture, or a long text, which the page asks the worker for (pictures.ts). */
 export interface PicRef {
   id: string;
   type: string;

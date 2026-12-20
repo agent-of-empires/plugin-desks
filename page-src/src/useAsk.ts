@@ -1,4 +1,4 @@
-import { ASK_MAX, askOf, ELSE, type AskAt } from "./model";
+import { askOf, ELSE, type AskAt } from "./model";
 import { openSheet, type Question } from "./sheet";
 import type { Desk } from "./useDesk";
 import { usePhone } from "./usePhone";
@@ -17,7 +17,8 @@ export function useAsk(d: Desk, desk: string, at: AskAt, toggle?: () => void) {
     asks: `Ask the ${a.name}. ${a.waits || "The answer comes back as a card."}`,
     value: a.text,
     done: "Send",
-    box: { maxLength: ASK_MAX, placeholder: "Your question" },
+    box: { placeholder: "Your question" },
+    sends: true,
     link: session && { label: "Open orchestrator", go: session },
     put: (text) => {
       if (text.trim()) void d.askDesk(desk, text.trim());

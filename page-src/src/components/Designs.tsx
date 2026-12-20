@@ -3,13 +3,13 @@
 import clsx from "clsx";
 import { useState } from "react";
 import { ICONS } from "../icons";
-import { arr, MANAGE } from "../model";
-import { reposIn, type, typed } from "../newDesk";
+import { arr, MANAGE, tooMany } from "../model";
+import { NAME_MAX, reposIn, type, typed } from "../newDesk";
 import type { ManageBody, Design, DeskDraft } from "../types";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
 import { DeskIcon } from "./Tabs";
-import { Button, Chip, FIELD, Fold, Msg, Note } from "./ui";
+import { Button, Chip, FIELD, Fold, Msg, Note, TooLong } from "./ui";
 
 const LINE = clsx(FIELD, "h-9 min-h-0! tap:h-11");
 export function NewDesk({ d }: { d: Desk }) {
@@ -21,30 +21,29 @@ export function NewDesk({ d }: { d: Desk }) {
         Name
         <input
           value={typed(d, "new:name")}
-          maxLength={40}
           disabled={d.ro}
           placeholder="Release desk"
           onChange={(e) => type(d, "new:name", e.target.value)}
           className={LINE}
         />
+        <TooLong text={typed(d, "new:name")} max={NAME_MAX} />
       </label>
       <label className="grid gap-1">
         What it does for you
         <textarea
           value={typed(d, "new:purpose")}
           rows={4}
-          maxLength={2000}
           disabled={d.ro}
           placeholder="Prepares a release every other week: collects what was merged, drafts the notes, checks the builds, and asks me before it tags."
           onChange={(e) => type(d, "new:purpose", e.target.value)}
           className={FIELD}
         />
+        <TooLong text={typed(d, "new:purpose")} />
       </label>
       <label className="grid gap-1">
         Repositories, if it has any
         <input
           value={typed(d, "new:repos")}
-          maxLength={2000}
           disabled={d.ro}
           placeholder="acme/widgets, acme/docs"
           aria-invalid={!repos}
@@ -93,19 +92,19 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
       <textarea
         value={typed(d, key)}
         rows={3}
-        maxLength={2000}
         disabled={d.ro}
         aria-label={`What should change on the ${title}`}
         placeholder="What should change? Its name, what it does, its stages, how its sessions work…"
         onChange={(e) => type(d, key, e.target.value)}
         className={FIELD}
       />
+      <TooLong text={note} />
       <Note className="text-xs">The designer drafts the change and you approve it. Cards, instructions and history stay as they are.</Note>
       <div className="flex gap-2">
         <Button
           small
           main
-          disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || !note}
+          disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || !note || !!tooMany(note)}
           onClick={async () => {
             if (!(await d.changeDesks("design.start", { note }, id))) return;
             type(d, key, "");
@@ -228,13 +227,13 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
             <textarea
               value={typed(d, key)}
               rows={2}
-              maxLength={4000}
               disabled={d.ro}
               aria-label={`Ask for a change to the ${x.title}`}
               placeholder="Something to change first? Say it here"
               onChange={(e) => type(d, key, e.target.value)}
               className={FIELD}
             />
+            <TooLong text={note} />
           </>
         ) : (
           <div>
@@ -268,7 +267,7 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
               </Button>
               <Button
                 main={!!note}
-                disabled={inert || !note}
+                disabled={inert || !note || !!tooMany(note)}
                 pending={busy("design.change")}
                 onClick={async () => {
                   if (await act("design.change", { text: note })) type(d, key, "");

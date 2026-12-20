@@ -46,8 +46,7 @@ def wrap(s, width):
 def wrapped(s, width):
     """The same, each with what was dropped before it."""
     out, gap, width = [], "", max(2, width)
-    while cells(s) > width:
-        n = head(s, width)
+    while (n := head(s, width)) < len(s):
         cut = n if s[n] == " " else s.rfind(" ", 1, n)
         if cut <= len(s) - len(s.lstrip()):
             cut = n

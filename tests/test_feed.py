@@ -10,7 +10,8 @@ from desk_core.config import Config
 from desk_core.store import Store
 from desk_core.worker import PAGE_ACTIONS, Worker
 from desks.review import DESK as REVIEW
-from tests.base import CONTEXT, Case
+from desk_core.state import build
+from tests.base import CONTEXT, Case, ask
 from tests.helpers import FakeGh, page_of
 
 
@@ -171,6 +172,39 @@ class Questions(Case):
         self.run_("card.put", key=key, body="Ask me then.", buttons=["Got it"])
         self.assertEqual((it["card"]["n"], it["feed"][0]["answered"]), (2, 1))
 
+    def test_a_long_text_is_whole_for_the_orchestrator_and_the_page_gets_the_rest_when_it_asks(self):
+        long = ("Schöne Grüße 😀, dictated.\n" * 1000)[:20_000].strip()
+        self.run_("card.put", title="Add a thing", body="Which one?", questions=[ask("Pick", "Which?", "a", "b")], **CONTEXT)
+        for i in range(29):
+            self.assertEqual(self.ask("w1", text=f"{i} {long[:19_000]}"), "")
+        self.assertEqual(self.ask("w1", text=long), "")
+        self.assertEqual(self.item()["feed"][-1]["text"], long)
+        self.assertEqual(self.read()["events"][-1]["text"], long)
+        self.assertEqual(self.answer(text=f"2 {long[2:]}", answers={"q1": {"picks": [], "other": f"1 {long[2:]}"}}), "")
+
+        def rest(x):
+            size, b = self.w.picture_part(x["more"]["id"], 0, 1 << 20)
+            self.assertEqual((size, b), (x["more"]["size"], self.w.picture(x["more"]["id"])))
+            return b.decode()
+        p = build(self.w.store.data, "w1")
+        self.assertEqual((len(p["items"]), p["focus"]["card"].get("cut"), len(p["focus"]["feed"])), (1, None, 30))
+        self.assertEqual(rest(p["focus"]["feed"][-1]), long)
+        a = p["focus"]["answer"]
+        self.assertEqual((rest(a), rest(a["answers"][0])), (f"2 {long[2:]}", f"1 {long[2:]}"))
+
+        (got,) = self.read()["answers"]
+        self.assertEqual((got["text"], got["answers"][0]["other"]), (f"2 {long[2:]}", f"1 {long[2:]}"))
+        self.assertIn(f"1 {long[2:]}\n\n2 {long[2:]}", self.item()["feed"][-1]["text"])
+        a = build(self.w.store.data, "w1")["focus"]["history"][-1]["answer"]
+        self.assertEqual((rest(a), rest(a["others"][0])), (f"2 {long[2:]}", f"1 {long[2:]}"))
+        self.assertIsNone(self.w.picture("words0"))
+
+    def test_an_answer_too_long_is_refused_whole_and_never_cut(self):
+        self.run_("card.put", title="Add a thing", body="Which one?", questions=[ask("Pick", "Which?", "a", "b")], **CONTEXT)
+        for kw in ({"text": "x" * 20_001}, {"answers": {"q1": {"picks": [], "other": "x" * 20_001}}}):
+            self.assertIn("20,001 characters", self.answer(**kw))
+            self.assertIsNone(self.item().get("answer"))
+
     def test_a_question_the_browser_sends_again_is_taken_once(self):
         """Firefox repeats a request whose answer was cut off, up to ten times."""
         self.assertIn("signed-in", self.ask_desk("What is queued?", id="a", origin="token"))
@@ -197,8 +231,8 @@ class Questions(Case):
 
     def test_a_question_of_the_desk_that_is_refused_makes_no_item(self):
         self.assertIn("signed-in", self.ask_desk("?", origin="token"))
-        self.assertIn("1 to 1000", self.ask_desk(" "))
-        self.assertIn("1 to 1000", self.ask_desk("x" * 1001))
+        self.assertIn("first", self.ask_desk(" "))
+        self.assertIn("20,001 characters", self.ask_desk("x" * 20_001))
         self.w.setting_up = lambda: True
         self.assertIn("not set up", self.ask_desk("?"))
         self.assertEqual((dict(self.w.store.items), self.w.store.data["orch"]["events"]), ({}, []))
@@ -217,8 +251,8 @@ class Questions(Case):
     def test_what_is_refused(self):
         key = self.run_("card.put", title="t", body="b", buttons=["Go"], **CONTEXT)["key"]
         self.w.store.data["orch"]["events"] = []
-        for kw, why in (({"text": "?", "origin": "token"}, "signed-in"), ({"text": " "}, "1 to 1000"),
-                        ({"text": "x" * 1001}, "1 to 1000"), ({"text": "?", "card": 2}, "card changed")):
+        for kw, why in (({"text": "?", "origin": "token"}, "signed-in"), ({"text": " "}, "first"),
+                        ({"text": "x" * 20_001}, "20,001 characters"), ({"text": "?", "card": 2}, "card changed")):
             with self.subTest(why=why):
                 self.w.msgs.pop(f"ask:{key}", None)
                 self.w.ask({"key": key, "origin": "dashboard", "card": 1, **kw})

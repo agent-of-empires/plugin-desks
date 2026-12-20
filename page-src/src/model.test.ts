@@ -4,6 +4,7 @@ import {
   type Action,
   ALL,
   askedAbout,
+  askedText,
   replyGroups,
   saidOf,
   updatesOf,
@@ -41,7 +42,6 @@ import {
   reducer,
   refOf,
   replyLink,
-  replyMax,
   replyName,
   replyWhere,
   watchAttention,
@@ -50,6 +50,7 @@ import {
   stageLabel,
   stateWord,
   subgroups,
+  tooMany,
   unanswered,
   type DeskState,
   unsent,
@@ -206,8 +207,33 @@ describe("one page, several desks", () => {
     expect(after({ type: "reply", key: w1, i: 0, value: { body: "No" } })).toBe(true);
     const typed: Action = { type: "typed", desk: "review", text: "Why?" };
     expect([after(typed), after(typed, { ...typed, sent: true })]).toEqual([true, false]);
+    expect([after({ ...typed, desk: "build w1" }), after({ ...typed, desk: "build gone" })]).toEqual([true, false]);
     const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
+  });
+
+  it("a question the desk refuses stays, also once its word for it is gone, and a newer one is never overwritten", () => {
+    const s = entry(onBuild, shows("build"));
+    const ask = (text: string, sent?: boolean): Action => ({ type: "typed", desk: "build w1", text, sent });
+    const told = (x: DeskState, at?: number) => {
+      const ctx = { ...s.payload!.ctx, ...(at ? { msgs: { "ask:w1": "Nothing sent" }, msgAt: { "ask:w1": at } } : {}) };
+      return entry(x, build({ ...s.payload!, ctx } as Payload));
+    };
+    const left = (x: DeskState) => [askedText(x, "w1"), unsent(x, 20_000)];
+    const typed = reducer(s, ask("Why?"));
+    const sent = reducer(typed, ask("Why?", true));
+    expect(left(told(sent))).toEqual(["", false]);
+    expect(left(told(told(sent, 5)))).toEqual(["Why?", true]);
+    // the refusal was here before the page knew that the question went out
+    expect(left(told(reducer(told(typed, 5), ask("Why?", true))))).toEqual(["Why?", true]);
+    // sent again: the old refusal says nothing about this one
+    const again = [ask("Why?"), ask("Why?", true)].reduce(reducer, told(sent, 5));
+    expect(left(told(told(again, 5)))).toEqual(["", false]);
+    expect(left([ask("And CI?"), ask("Why?", true)].reduce(reducer, typed))).toEqual(["And CI?", true]);
+  });
+
+  it("an emoji is one character of a text, as the worker counts", () => {
+    expect([tooMany("x".repeat(19_999) + "😀"), tooMany("x".repeat(20_000) + "😀")]).toEqual([0, 1]);
   });
 
   it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {
@@ -583,10 +609,10 @@ describe("a review round's replies on one card", () => {
       { i: 2, kind: "inline", pr: 12, path: "README.md", body: "Say so." },
     ];
     const it: Item = { ...card, card: { ...card.card!, replies: parts } };
-    expect(parts.map((r) => [replyName(r), replyWhere(r), replyMax(r)])).toEqual([
-      ["Review text", "", 8000],
-      ["Comment 1", "src/a.py:10", 4000],
-      ["Comment 2", "README.md", 4000],
+    expect(parts.map((r) => [replyName(r), replyWhere(r)])).toEqual([
+      ["Review text", ""],
+      ["Comment 1", "src/a.py:10"],
+      ["Comment 2", "README.md"],
     ]);
     expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { body: " " }).edits)).toEqual({ msg: "Review text is empty: write it, or skip it." });
     expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { skip: true }).edits)).toEqual({

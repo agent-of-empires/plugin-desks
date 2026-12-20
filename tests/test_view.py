@@ -253,7 +253,7 @@ class Act(Shown):
         self.assertEqual(self.act("ask", text="What is next?"), {"ok": True})
         new = next(x for x in self.w.store.items.values() if x["title"] == "What is next?")
         self.assertIn("From: You asked in the terminal", texts(self.view(desk="build", key=new["key"])["sections"], "About"))
-        self.assertIn("1 to 1000", self.act("ask", text="x" * 1001))
+        self.assertIn("20,001 characters", self.act("ask", text="x" * 20_001))
 
     def test_nothing_else_and_only_on_a_desk_that_is_there(self):
         before = copy.deepcopy(self.w.store.data)

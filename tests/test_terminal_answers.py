@@ -476,11 +476,11 @@ class Field(unittest.TestCase):
             e.key("\x1b[B")
         self.assertEqual(e.row(e.layout()), len(e.layout()) - 1)
 
-    def test_what_does_not_fit_is_said(self):
+    def test_what_is_too_long_stays_and_is_said(self):
         e = self.field("abc", 5)
         e.insert("defg")
-        self.assertEqual((e.text, e.over), ("abcde", 2))
-        self.assertIn("2 did not fit", "".join(e.drawn(60, 5, {k: "" for k in ("rule", "name", "off", "dim", "warn")})))
+        self.assertEqual((e.text, e.over), ("abcdefg", 2))
+        self.assertIn("2 too many", "".join(e.drawn(60, 5, {k: "" for k in ("rule", "name", "off", "dim", "warn")})))
 
 
 AOE = """#!{py}
