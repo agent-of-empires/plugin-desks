@@ -32,24 +32,30 @@ test("the card's session button opens the session in place of the desk", async (
   expect(await opened(page, true)).toEqual([]);
 });
 
-test("360 px: the bar holds everything in one line at its touch size", async ({ page }) => {
+test("360 px: the bar holds everything in one line at its touch size, the count gives way to wider fonts", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, width: 360, desk: null });
   const row = frame.locator("[data-card-bar] > div");
   await frame.locator("[data-rows] button, main button").filter({ hasText: "Ship the theme fix" }).first().click();
   await loaded(frame);
-  await row.locator("span").filter({ hasText: / of / }).evaluate((e) => (e.textContent = "12 of 120"));
+  const count = row.locator("span > span").filter({ hasText: / of / });
+  await count.evaluate((e) => (e.textContent = "12 of 120"));
   const buttons = row.getByRole("button");
   await expect(buttons).toHaveText(["All", "Ask", "Session", "", ""]);
-  let end = 0;
-  for (const b of await buttons.all()) {
-    const at = (await b.boundingBox())!;
-    expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
-    expect(at.x).toBeGreaterThanOrEqual(end);
-    end = at.x + at.width;
+  for (const wider of ["0", "0.06em", "0.2em"]) { // this machine's font, about 10% wider, far wider
+    await row.evaluate((e, by) => [e, ...e.querySelectorAll<HTMLElement>("*")].forEach((x) => ((x as HTMLElement).style.letterSpacing = by)), wider);
+    let end = 0;
+    for (const b of await buttons.all()) {
+      const at = (await b.boundingBox())!;
+      expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+      expect(at.x).toBeGreaterThanOrEqual(end);
+      end = at.x + at.width;
+    }
+    expect(end).toBeLessThanOrEqual(360 - 8);
+    const [text, room] = [(await count.boundingBox())!, (await count.locator("..").boundingBox())!];
+    const whole = text.y < room.y + room.height;
+    if (whole) expect(text.x + text.width).toBeLessThanOrEqual(room.x + room.width + 0.5); // never cut
+    if (wider === "0.2em") expect(whole).toBe(false);
   }
-  expect(end).toBeLessThanOrEqual(360 - 8);
-  const count = (await row.locator("span").filter({ hasText: / of / }).boundingBox())!;
-  expect(count.x + count.width).toBeLessThanOrEqual((await buttons.nth(1).boundingBox())!.x);
 });
 
 test("a card with no session has no Session button", async ({ page }) => {

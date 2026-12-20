@@ -57,6 +57,7 @@ function CardBar({ d }: { d: Desk }) {
       <Icon size={15} aria-hidden />
     </Button>
   );
+  const tight = "min-w-11 @max-[24rem]:px-2!";
   return (
     <div data-card-bar className="@container hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
       {err && (
@@ -64,16 +65,17 @@ function CardBar({ d }: { d: Desk }) {
           {err}
         </p>
       )}
-      <div className="flex items-center gap-1.5 px-2 py-1.5">
-        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className="tap:px-2.5">
+      <div className="flex items-center gap-1 px-2 py-1.5 *:[button]:flex-none @min-[24rem]:gap-1.5">
+        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
           <ArrowLeft size={15} aria-hidden />
           <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
         </Button>
-        <span className="mr-auto font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums">
-          {at >= 0 ? `${at + 1} of ${q.length}` : ""}
+        {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
+        <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
+          <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
         </span>
         {questions.length > 0 && (
-          <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className="min-w-11 tap:px-2.5">
+          <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className={tight}>
             Ask
           </Button>
         )}
@@ -84,7 +86,7 @@ function CardBar({ d }: { d: Desk }) {
         )}
         {session && (
           // a phone has no room for tabs: it opens in place of the page
-          <Button small aria-label="Open session" onClick={() => d.openSession(session)} className="tap:px-2.5">
+          <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
             Session
           </Button>
         )}
