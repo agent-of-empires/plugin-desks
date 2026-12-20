@@ -427,7 +427,9 @@ listings, long files in parts) and to read the brief once.
   The structured orchestrator's own stall shows on the page the same way. A history that cannot be read keeps what was
   raised and decides nothing; text it does not recognize is no alert. Not detected: a pending approval, which the orchestrator does not answer either (the maintainer answers
   it in the session) and a session that is silent.
-  This reading is untested against a live ACP session.
+  Tried live, with a structured Claude orchestrator: a prompt that failed (network cut), an agent that was signed out, and a
+  restart of the daemon, after which the old notice was not raised again. Not tried live: a usage or billing limit, and a
+  stall of a structured work session.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
