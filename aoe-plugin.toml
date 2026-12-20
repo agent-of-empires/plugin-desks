@@ -11,7 +11,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   (sessions.message.send).
 # process.spawn, net: run gh (who is signed in, the quota left, each item's PR for the GitHub watch, which issues and PRs changed), git
 #   remote get-url to find each registered project's repository, and the aoe CLI to create the orchestrator's
-#   terminal session and to read a stopped session's last pane lines (stall alerts).
+#   terminal session, to read a stopped session's last pane lines (stall alerts), and `aoe acp status` and
+#   `aoe acp history` to read a structured (ACP) session's recent notices instead.
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.
 # browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
@@ -324,6 +325,12 @@ type = "dynamic_select"
 option_source = "acp.modes"
 depends_on = ["orchestrator_agent"]
 advanced = true
+
+[[settings]]
+key = "orchestrator_acp"
+label = "Orchestrator session: use the ACP view"
+description = "Start the orchestrator and the sessions it suggests in aoe's structured (ACP) view instead of the terminal. Off: the terminal view. The desk designer follows it too. A view change replaces an orchestrator at its next Idle or Stopped moment, so one that waits on an approval stays until it is answered. The mode setting applies to the terminal view only."
+type = "bool"
 
 [[settings]]
 key = "orchestrator_dir"

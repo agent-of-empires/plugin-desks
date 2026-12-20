@@ -81,6 +81,7 @@ export interface DeskStore {
   setCap(n: number): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
+  setView(view: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** the blocked banner's Retry: a new orchestrator session */
@@ -526,15 +527,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "pause", desk, msg });
     },
     async setCap(n) {
+      const { desk } = state;
       dispatch({ type: "msg", key: "cap", text: null });
       try {
         await act("cap.set", { n });
       } catch (e) {
-        dispatch({ type: "msg", key: "cap", text: "Could not send that: " + errText(e) });
+        dispatch({ type: "msg", key: "cap", text: "Could not send that: " + errText(e), desk });
       }
       setTimeout(poll, 300);
     },
     async setNotify(on) {
+      const { desk } = state;
       const key = "notify";
       if (state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
@@ -542,13 +545,29 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       try {
         await act("notify.set", { on });
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
         return;
       }
-      follow(key, () => !state.busy[key], 15_000);
+      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async setView(view) {
+      const { desk } = state;
+      const key = "view";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: view } });
+      try {
+        await act("view.set", { view });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
+        return;
+      }
+      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
     async setOn(on) {
+      const { desk } = state;
       const key = "power";
       if (state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
@@ -557,15 +576,16 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       try {
         await act("desk.set", { enabled: on });
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
         return;
       }
-      follow(key, () => !state.busy[key], 15_000);
+      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
     showVersion,
     async restoreInstructions(id) {
       before = false;
+      const { desk } = state;
       const key = INSTRUCTIONS;
       if (state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
@@ -573,9 +593,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       try {
         await act("instructions.restore", { id });
       } catch (e) {
-        dispatch({ type: "msg", key, text: "Could not restore: " + errText(e) });
+        dispatch({ type: "msg", key, text: "Could not restore: " + errText(e), desk });
       }
-      dispatch({ type: "busy", key, busy: null });
+      dispatch({ type: "busy", key, busy: null, desk });
       setTimeout(() => poll(), 300);
     },
     async decideProposal(id, approve) {

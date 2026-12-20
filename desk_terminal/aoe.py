@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -181,5 +182,12 @@ def attach(session, profile=None):
     for name in run("tmux", "list-sessions", "-F", "#{session_name}").splitlines():
         if name.endswith(f"_{session[:8]}"):  # aoe's preview leaves the window at the preview's size
             run("tmux", "set-window-option", "-t", f"={name}:", "window-size", "latest")
-    aoe(*(["-p", profile] if profile else []), "session", "attach", session)
+    flag = ["-p", profile] if profile else []
+    try:
+        aoe(*flag, "session", "attach", session)
+    except Failed as e:
+        if "structured view" not in str(e):  # aoe refuses it only for a structured session
+            raise
+        # `acp attach` is a full-screen TUI, and run() gives it no terminal: it gets a tmux window of its own
+        run("tmux", "new-window", "-n", f"acp-{session[:8]}", shlex.join([os.environ.get("AOE_BIN") or "aoe", *flag, "acp", "attach", session]))
     return ""

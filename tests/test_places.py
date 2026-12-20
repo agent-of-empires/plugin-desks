@@ -51,6 +51,33 @@ class Places(Designs):
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
 
+    def test_the_view_row_converts_after_a_confirm_and_survives_a_restart(self):
+        self.assertEqual(self.w.view(), "terminal")
+        self.assertNotIn("[ Orchestrator view: the global setting", "".join(self.texts("build", "desk")))
+        do = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Orchestrator view: ACP"))
+        self.assertIn("restarts at its next idle moment", " ".join(do["say"]))
+        self.assertIn("running sessions are untouched", " ".join(do["say"]))
+        self.assertEqual(self.press("build", "desk", "Orchestrator view: ACP"), "ok")
+        self.assertEqual((self.w.store.data["view"], self.w.view()), ("acp", "acp"))
+        self.assertTrue(self.w.orch_session_settings()["acp"])
+        self.assertNotIn("[ Orchestrator view: ACP", "".join(self.texts("build", "desk")))
+        self.restart()
+        self.assertEqual(self.host.workers["build"].view(), "acp")
+        self.assertEqual(self.press("build", "desk", "Orchestrator view: the global setting"), "ok")
+        self.assertIsNone(self.host.workers["build"].store.data["view"])
+
+    def test_no_view_row_while_the_desk_is_set_up(self):
+        self.w.store.data["instructions"] = None
+        self.assertTrue(self.w.setting_up())
+        self.assertNotIn("view.set", [r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r])
+        self.assertNotIn("Orchestrator view", "".join(self.texts("build", "desk")))
+
+    def test_the_view_rows_say_a_convert_waits_for_the_running_orchestrator(self):
+        self.w.store.data["orch"].update(session="S", settings={"acp": False})
+        self.w.store.data["view"] = "acp"
+        say = " ".join(next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Orchestrator view: the global"))["say"])
+        self.assertIn("It is the terminal now, and it switches to ACP at its next idle moment.", say)
+
     def test_all_desks_pause_and_resume(self):
         self.assertEqual(self.press("manage", "manage", "Pause all"), "ok")
         self.assertTrue(all(w.paused() for w in self.host.workers.values()))
@@ -81,6 +108,20 @@ class Places(Designs):
         got = [x[0] for x in view.places.warnings(self.w)]
         for i, want in enumerate(("Your text waits.", "GitHub quota low", "Disk low: 2 GB", "No registered projects")):
             self.assertIn(want, got[i])
+
+    def test_a_failed_prompt_being_retried_shows_one_notice_not_two(self):
+        self.w.no_projects = None
+        o, data = self.w.orch.st, self.w.store.data
+        o.update(session="S", status="unavailable", briefed=True, settings={"acp": True},
+                 reason="A prompt failed (API error); the session stays usable")
+        self.w.orch.host_status = "Error"
+        for kind, rows in (("error", ["Orchestrator unavailable · retrying"]),
+                           ("quota", ["Orchestrator unavailable · retrying", "Orchestrator stalled on a usage or billing limit"])):
+            data["orchStall"] = {"session": "S", "kind": kind, "line": "x", "at": "2026-12-18T10:00:00Z"}
+            self.assertEqual([x[0] for x in view.places.warnings(self.w)], rows, kind)
+        self.w.orch.host_status = "Idle"  # no longer a retry: the error shows as its own stall
+        data["orchStall"]["kind"] = "error"
+        self.assertIn("Orchestrator stalled on an error", [x[0] for x in view.places.warnings(self.w)])
 
     def test_a_change_to_the_instructions_is_approved_or_discarded_in_the_terminal(self):
         self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
@@ -175,10 +216,11 @@ class Places(Designs):
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])
         for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.add", {"starters": ["review"]}),
-                          ("notify.set", {"on": True}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
+                          ("notify.set", {"on": True}), ("view.set", {"view": "acp"}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
         self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)
         self.assertFalse(self.w.store.data["notify"])
+        self.assertIsNone(self.w.store.data["view"])
 
     def test_the_groups_stay_as_the_desk_keeps_them(self):
         for i in range(2):

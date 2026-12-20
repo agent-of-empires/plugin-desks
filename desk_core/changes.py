@@ -107,6 +107,8 @@ JSON
     (34, """\
 - Fewer wake-ups: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, contradictions and changed issues or PRs come with the next message, or after 20 minutes. All else comes as fast as before.
 - To merge as soon as CI passes, record the approval ({P}.approval.put), or put the item's "waits" on checks ("on": "checks"): passing CI wakes you then.""", None),
+    (35, """\
+- The maintainer may run sessions in aoe's structured (ACP) view: the maintainer's setting or the desk's view decides which one, and sessions then start with aoe add --structured-view instead of --terminal-view: the plan's `aoe add` line decides the view flag, even where the desk instructions name the other. A structured session has no pane: use its "history" line (aoe acp history <id> --last 20) in place of "capture"; in a session_stalled event the "capture" line is that history. When it stops, the desk reads an error notice there and sends a session_stalled event. It does not see approvals: a structured session that stays Waiting is for the maintainer to answer in the session, so tell them on its card. A work session started with --structured-view runs in aoe's default permission mode, not auto. Run these lines as the desk gives them, with their -p.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

@@ -21,7 +21,7 @@ SANDBOX = os.environ.get("DESK_E2E_NO_SANDBOX") != "1"
 # The orchestrator's session settings (the manifest's "Orchestrator session"): setting key -> the
 # field of the normalized dict a running session is compared with.
 ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "orchestrator_mode": "mode",
-                 "orchestrator_dir": "dir"}
+                 "orchestrator_dir": "dir", "orchestrator_acp": "acp"}
 
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
@@ -70,12 +70,15 @@ def cap_in(text):
 
 
 def orch_settings(raw):
-    """{agent, model, mode, dir} with blank and unset values left out, so a setting left blank
-    compares equal to one never saved (config.get returns null for those)."""
+    """{agent, model, mode, dir, acp} with blank, unset and false values left out, so a setting left blank
+    or off compares equal to one never saved (config.get returns null for those)."""
     out = {}
     for key, fld in ORCH_SETTINGS.items():
         v = (raw or {}).get(key)
-        if isinstance(v, str) and v.strip():
+        if fld == "acp":
+            if v is True:
+                out[fld] = True
+        elif isinstance(v, str) and v.strip():
             out[fld] = v.strip()
     return out
 

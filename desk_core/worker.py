@@ -49,6 +49,7 @@ REFRESH_MINUTES = 15
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
+VIEWS = ("terminal", "acp")  # the views an orchestrator can have
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
@@ -58,7 +59,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "view.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -198,6 +199,7 @@ class Worker:
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
+        self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
 
     @property
@@ -381,16 +383,35 @@ class Worker:
         """Whether a start with these options is in a sandbox: as it says, else as the desk suggests."""
         return self.cfg["sandbox"] if opts.get("sandbox") is None else opts["sandbox"]
 
+    def view(self, s=None):
+        """"acp" or "terminal": the view for a session of the desk. From the settings `s` of a running
+        session when given; else the desk's own choice, else the global setting, else the terminal."""
+        if s is None:
+            if self.store.data.get("view") in VIEWS:
+                return self.store.data["view"]
+            s = orch_settings(self.settings)
+        return "acp" if s.get("acp") else "terminal"
+
+    def view_now(self):
+        """The view that runs now: the recorded orchestrator's, else the one the desk is set to."""
+        return self.orch_view() if self.store.data["orch"].get("session") else self.view()
+
+    def orch_session_settings(self):
+        """What the orchestrator is started with: the global settings, with the view the desk resolves."""
+        s = {k: v for k, v in orch_settings(self.settings).items() if k != "acp"}
+        return {**s, "acp": True} if self.view() == "acp" else s
+
     def suggest_add(self, project, title, branch=None, base=None, opts=None):
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
         opts = opts or {}
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
+        acp = self.view() == "acp"
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
-               "-t", title, "-g", self.desk.group, "--terminal-view", *(["--tool", tool] if tool else []),
-               *(["-s"] if sandbox else []),
-               # never -y: every session runs in a mode that judges each action
-               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") else []),
+               "-t", title, "-g", self.desk.group, "--structured-view" if acp else "--terminal-view",
+               *(["--tool", tool] if tool else []), *(["-s"] if sandbox else []),
+               # never -y: in the terminal view every session runs in a mode that judges each action
+               *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
@@ -403,13 +424,14 @@ class Worker:
         o.paused = self.paused
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
-        o.session_settings = lambda: orch_settings(self.settings)
+        o.session_settings = self.orch_session_settings
         o.title = lambda: self.desk.orch_title
         data = self.store.path.parent
         if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it
             o.st["home"] = "orchestrator" if (data / "orchestrator").is_dir() else folder_name(self.desk)
         o.home = str(data / o.st["home"])
         o.prompted = self.orch_prompted
+        o.run_aoe = lambda args, timeout=60: self.run_aoe(args, timeout)
         o.wake = self.wake
         return o
 
@@ -487,6 +509,8 @@ class Worker:
             self.set_cap(params)
         elif method == "notify.set":
             self.set_notify(params)
+        elif method == "view.set":
+            self.set_view(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -982,6 +1006,24 @@ class Worker:
             self.save()
         self.push()
 
+    def set_view(self, params):
+        """The view of this desk's orchestrator: "terminal", "acp", or null for the global setting. It is also the
+        conversion: the orchestrator is replaced when it is next Idle or Stopped; work sessions are left as they are."""
+        value = params.get("view")
+        value = None if value == "default" else value
+        if not by_hand(params):
+            self.msg("view", not_signed_in(params, "Change the orchestrator's view"))
+        elif value is not None and value not in VIEWS:
+            self.msg("view", "Not changed: the view is the terminal, ACP, or the global setting.")
+        else:
+            self.store.data["view"] = value
+            log(f"orchestrator view: {value or 'the global setting'}")
+            if (self.store.data["orch"].get("blocked") or {}).get("code") == "create_failed":
+                self.orch.retry()
+            self.orch.ensure()
+            self.save()
+        self.push()
+
     def set_folds(self, params):
         f = dict(self.store.data["listFolds"])
         for g, v in (params.get("folded") or {}).items():
@@ -1019,7 +1061,7 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "view": data.get("view"), "viewNow": self.view_now(), "viewTarget": self.view(), "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if self.desk.own:
             ctx["cap"] = self.session_cap()[0]
@@ -1030,8 +1072,8 @@ class Worker:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
                                                       for x in loose[:LOOSE_SHOWN]]}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
-        st = data.get("orchStall")
-        if st and st.get("session") == data["orch"]["session"]:
+        st = self.orch_stall()
+        if st:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
         prop = data.get("proposed")
         if prop:
@@ -1201,7 +1243,7 @@ class Worker:
         return got
 
     def orch_status(self, status):
-        """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane for a stall."""
+        """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane (or an ACP one's history) for a stall."""
         self.orch.on_status(status)
         if status == self.orch_seen_status:
             return
@@ -1211,9 +1253,25 @@ class Worker:
         else:
             self.store.data["orchStall"] = None
 
+    def orch_stall(self):
+        """The orchestrator's stall to show: the current session's, and not an error one while a failed prompt is retried
+        (the unavailable notice says so)."""
+        st = self.store.data.get("orchStall")
+        if not st or st.get("session") != self.store.data["orch"]["session"]:
+            return None
+        return None if st["kind"] == "error" and self.orch.retrying() else st
+
+    def orch_view(self):
+        """The view the running orchestrator was started in, from the settings it was started with."""
+        return self.view(self.store.data["orch"].get("settings") or {})
+
     def orch_prompted(self):
         """Whether the orchestrator's pane shows a prompt or an error now, read afresh: aoe's status is up
-        to a poll old. True too when aoe can't say, so that nothing is typed unseen."""
+        to a poll old. True too when aoe can't say, so that nothing is typed unseen. An ACP orchestrator has no
+        pane: it is typed into while it runs (sessions.message.send sends, steers or queues). Only a Running status asks this
+        (Orchestrator.nudge); a Waiting or Error status already holds the send back there, so it needs no pane read."""
+        if self.orch_view() == "acp":
+            return False
         prof = self.cfg.get("profile")
         code, out, err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture",
                                        self.store.data["orch"]["session"], "--json"], timeout=20)
@@ -1223,38 +1281,122 @@ class Worker:
             log(f"orchestrator: its pane can't be read, so nothing is typed while it runs ({clip(err or out, 200)})")
             return True
 
+    def is_acp(self, sid, prof):
+        """Whether a work session is a structured (ACP) one. Neither sessions.list nor aoe session show names the
+        view, and `aoe acp status` exits 0 for any id, so the probe reads its JSON: a structured session has a
+        `highest_seq` above 0 (a terminal one, or one with no events yet, says 0). Only a yes is kept
+        per session; a 0, a failed call or a text not understood is asked again at the next check, which then reads
+        the pane as before."""
+        known = self.acp_known.get((prof, sid))
+        if known is None:
+            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
+            try:
+                seq = json.loads(out)["highest_seq"] if code == 0 else 0
+            except (ValueError, KeyError, TypeError):
+                seq = 0
+            if not isinstance(seq, int) or seq <= 0:
+                return False
+            known = self.acp_known[(prof, sid)] = True
+            if rec := self.store.data["sessions"].get(sid):
+                rec["acp"] = True  # kept in the store: a restarted worker has no acp_known yet
+        return known
+
+    @property
+    def acp_said(self):
+        return self.store.data["acpSaid"]
+
+    def acp_stall(self, sid, prof):
+        """A structured session's stall, from its transcript in place of a pane: an error notice among the last
+        entries (stall.scan_acp). A stall dict, None for no stall, False when the history could not be read
+        (any failure of aoe), so that the caller keeps what it knew, as with a failed pane capture."""
+        base = [*(["-p", prof] if prof else []), "acp", "history", sid, "--no-autostart"]
+        code, notices, _err = self.run_aoe([*base, "--role", "notice"], timeout=20)
+        if code != 0:
+            return False
+        limited = self.acp_rate_limit(sid, prof, base)
+        if limited:  # a quota read that failed (False) falls through to the notice scan
+            return limited
+        # with no notice to show, a quota read that failed is an unread history, not a quiet one
+        if not notices.strip():
+            return None if limited is None else False
+        code, recent, _err = self.run_aoe([*base, "--last", "10"], timeout=20)
+        if code != 0:
+            return False
+        return stall.scan_acp(notices, recent) or (None if limited is None else False)
+
+    def acp_rate_limit(self, sid, prof, base):
+        """A quota stop of a structured session: aoe writes it as a RateLimit frame that the notice read does not list.
+        The read starts at the last one raised (--since is exclusive, so a seq before it), else 40 events before the
+        end. A stall dict, None for none, False when it could not be read."""
+        since = self.acp_said.get(f"{sid}:rl")
+        if since is not None:
+            since = max(since - 1, 0)  # the frame itself must come back, or its stall would read as cleared
+        else:
+            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
+            try:
+                since = max(json.loads(out)["highest_seq"] - 40, 0) if code == 0 else None
+            except (ValueError, KeyError, TypeError):
+                since = None
+            if not isinstance(since, int):
+                return False
+        code, out, _err = self.run_aoe([*base, "--json", "--since", str(since)], timeout=20)
+        if code != 0:
+            return False
+        try:
+            return stall.scan_rate_limit(out)
+        except ValueError:
+            return False
+
     def check_stall(self, sid, orch=False):
-        """Stall alerts: the bottom of a stopped session's pane, read for a quota or API error. A new one
+        """Stall alerts: the bottom of a stopped session's pane (a structured one's history), read for a quota or API error. A new one
         is a session_stalled event that wakes the orchestrator; the orchestrator's own is shown on the
         page instead, since a stalled orchestrator reads no events."""
         rec = None if orch else self.store.data["sessions"].get(sid)
         if not sid or (not orch and rec is None):
             return
         prof = (self.cfg.get("profile") or "") if orch else self.profile_of(sid)
-        code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,
-                                        "-n", str(stall.CAPTURE_LINES), "--strip-ansi"], timeout=20)
-        if code != 0:
-            return
-        hit = stall.scan(out)
+        acp = self.orch_view() == "acp" if orch else self.is_acp(sid, prof)
         old = (self.store.data.get("orchStall") if orch else rec.get("stall")) or {}
         if orch and old.get("session") != sid:
             old = {}
+        if acp:
+            hit = self.acp_stall(sid, prof)
+            if hit is False:
+                return  # unread: keep what was raised, so the same notice is not new again
+            # a notice's position and a quota frame's seq are different scales: each has its own marker
+            mark, n = (f"{sid}:rl", hit["rl"]) if hit and "rl" in hit else (sid, hit and hit["pos"])
+            if hit and n <= self.acp_said.get(mark, 0):
+                return  # said already: the session recovered, and this is the old notice still in the history
+            if orch and hit and hit["kind"] == "auth":
+                self.orch.signed_out(hit["line"])
+                return
+        else:
+            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,
+                                            "-n", str(stall.CAPTURE_LINES), "--strip-ansi"], timeout=20)
+            if code != 0:
+                return
+            hit = stall.scan(out)
         if not hit:
             if orch:
                 self.store.data["orchStall"] = None
             else:
                 rec.pop("stall", None)
             return
-        if (old.get("kind"), old.get("line")) == (hit["kind"], hit["line"]):
+        if not acp and (old.get("kind"), old.get("line")) == (hit["kind"], hit["line"]):
             return  # told already
         at = iso(now())
         if orch:
             self.store.data["orchStall"] = {"session": sid, **hit, "at": at}
+            if acp:
+                self.acp_said[mark] = n
             log(f"orchestrator stalled ({hit['kind']}): {hit['line']}")
             return
         rec["stall"] = {**hit, "at": at}
+        if acp:
+            self.acp_said[mark] = n
+        how = (f"acp history {sid} --last 20" if acp else f"session capture {sid} -n 40 --strip-ansi")
         self.event({"type": "session_stalled", "key": rec.get("key"), "session": sid, "stall": hit["kind"], "line": hit["line"],
-                    "capture": f"aoe {self.spflag(sid)}session capture {sid} -n 40 --strip-ansi"}, urgent=True)
+                    "capture": f"aoe {self.spflag(sid)}{how}"}, urgent=True)
 
     def refresh(self, force, quiet=False):
         """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
@@ -1536,11 +1678,27 @@ class Worker:
                 continue
             if sid in data["sessions"] and not s.get("stale"):
                 data["sessions"][sid]["worktree"] = aoe_worktree(s)
-            if sid in data["sessions"] and s.get("status"):
+            # sessions.list reads the disk, and aoe never stores a structured session's live status there:
+            # only session.status.changed tells it
+            if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
                 self.session_status(sid, s["status"], s)
-            if sid and sid == o["session"] and s.get("status"):
+            if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
+            elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.host_status is None:
+                # the read at start failed, and an idle session says nothing more: try its history again
+                if st := self.acp_orch_status():
+                    self.orch_status(st)
         self.forget_gone(sessions, listed_then)
+
+    def structured_row(self, sid, o):
+        """Whether sid is a structured session by what is known: the ACP orchestrator, a work session
+        is_acp found (also kept in its record), or one whose stall was read from a history.
+        No probe: that spawns aoe once per row."""
+        if sid == o["session"] and self.orch_view() == "acp":
+            return True
+        rec = self.store.data["sessions"].get(sid) or {}
+        return ((self.profile_of(sid), sid) in self.acp_known or bool(rec.get("acp"))
+                or any(k in (rec.get("stall") or {}) for k in ("pos", "rl")))
 
     def forget_gone(self, sessions, listed_then):
         data, o = self.store.data, self.store.data["orch"]
@@ -1571,14 +1729,49 @@ class Worker:
         self.forget_gone(sessions, {"session": o["session"], "old": set(o["old"]),
                                     "sessions": set(self.store.data["sessions"])})
         row = next((s for s in sessions if o["session"] and s.get("id") == o["session"] and not s.get("trashed")), None)
-        if row and row.get("status"):
-            self.orch_status(row["status"])
+        # sessions.list reads the disk, where aoe keeps no live status of a structured session: read its history
+        st = (self.acp_orch_status() if self.orch_view() == "acp" else row.get("status")) if row else None
+        if st:
+            self.orch_status(st)
+
+    def acp_orch_status(self):
+        """The structured orchestrator's status from the tail of its history (stall.acp_status), or None when
+        aoe can not be read: its status then stays unknown until the next session.status.changed. An Idle that
+        a second read a second later does not repeat is unknown too: a turn that began meanwhile (a restart
+        can read a history a prompt behind) must not read as idle, since an idle one may be retired."""
+        sid = self.store.data["orch"]["session"]
+        st = self.acp_orch_read()
+        if st != "Idle":
+            return st
+        with self.lock.released():
+            self.orch.sleep(1)
+        if self.store.data["orch"]["session"] != sid:
+            return None
+        return st if self.acp_orch_read() == "Idle" else None
+
+    def acp_orch_read(self):
+        sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
+        base = [*(["-p", prof] if prof else []), "acp"]
+        code, out, _err = self.run_aoe([*base, "status", sid, "--no-autostart", "--json"], timeout=20)
+        try:
+            since = max(json.loads(out)["highest_seq"] - 60, 0) if code == 0 else None
+        except (ValueError, KeyError, TypeError):
+            since = None
+        if not isinstance(since, int):
+            return None
+        code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
+        try:
+            return stall.acp_status(out) if code == 0 else None
+        except ValueError:
+            return None
 
     def gone(self, sid, how, trashed=False):
         """A session left aoe's listing or its trash. A trashed one is kept in "trashed", its record
         whole, until purged or restored: its container still holds the disk, so it counts and
         to_purge lists it."""
         s = self.store.data["sessions"].pop(sid, None)
+        self.acp_said.pop(sid, None)
+        self.acp_said.pop(f"{sid}:rl", None)
         trash = self.store.data["trashed"]
         if trashed and s:
             trash[sid] = {**s, "at": iso(now())}

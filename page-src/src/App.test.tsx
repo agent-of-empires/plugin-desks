@@ -428,6 +428,43 @@ describe("the desk", () => {
     expect([box.checked, box.disabled]).toEqual([true, true]);
   });
 
+  it("the view control sends view.set after a confirm and follows the desk", async () => {
+    const t = await setup(deskPayload());
+    const m = await menu(t.user);
+    const pick = m.getByRole("combobox", { name: "Orchestrator view" }) as HTMLSelectElement;
+    expect(pick.value).toBe("default");
+    expect(m.getByText("Now: Terminal")).toBeTruthy(); // the global setting, and the view it gives
+    await t.user.selectOptions(pick, "acp");
+    expect(pick.value).toBe("acp"); // the pick shows while it waits for the confirm
+    expect(sent(t.calls, "view.set")).toEqual([]);
+    await t.user.click(m.getByRole("button", { name: "Cancel" }));
+    expect([pick.value, sent(t.calls, "view.set")]).toEqual(["default", []]);
+    await t.user.selectOptions(pick, "acp");
+    expect(m.getByText(/restarts at its next idle moment/)).toBeTruthy();
+    await t.user.click(m.getByRole("button", { name: "Change the view" }));
+    expect(sent(t.calls, "view.set")).toEqual([{ view: "acp" }]);
+    expect([pick.value, pick.disabled]).toEqual(["acp", true]);
+  });
+
+  it("the view control says the orchestrator has not switched yet while a convert waits", async () => {
+    const data = deskPayload();
+    data.ctx = { ...data.ctx, view: "acp", viewNow: "terminal", viewTarget: "acp" } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    expect((m.getByRole("combobox", { name: "Orchestrator view" }) as HTMLSelectElement).value).toBe("acp");
+    expect(m.getByText("Now: Terminal")).toBeTruthy();
+    expect(m.getByText("Switches at the next idle moment")).toBeTruthy();
+  });
+
+  it("the view control is not offered while the desk is being set up", async () => {
+    const data = deskPayload();
+    data.ctx = { ...data.ctx, setup: true } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    expect(m.queryByRole("combobox", { name: "Orchestrator view" })).toBeNull();
+    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+  });
+
   it("read-only: no focus action, nothing to send", async () => {
     const t = await setup(deskPayload("w2"), { readOnly: true, link: "w2" });
     await main().findByText(/three steps/);

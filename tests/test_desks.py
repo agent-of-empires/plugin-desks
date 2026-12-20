@@ -282,6 +282,7 @@ class Late(Desks):
         self.ended(self.w)
         self.assertEqual([a[-1] for a, _ in self.run], ["orch-9"])
         self.assertIsNone(again.store.data["orch"]["session"])
+        again.orch.ran = again.orch.session_settings()  # what its own create would have started with
         self.ended(again, "ID: orch-10")
         self.assertEqual((again.store.data["orch"]["session"], len(self.run)), ("orch-10", 1))
 

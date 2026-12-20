@@ -8,6 +8,7 @@ import pty
 import queue
 import re
 import select
+import shlex
 import signal
 import stat
 import subprocess
@@ -584,6 +585,32 @@ class Aoe(unittest.TestCase):
             self.assertEqual([c.args for c in run.call_args_list[-2:]],
                              [("tmux", "set-window-option", "-t", "=aoe_plan_abcdef12:", "window-size", "latest"),
                               (os.environ.get("AOE_BIN") or "aoe", "-p", "work", "session", "attach", "abcdef123456")])
+
+    def test_a_structured_session_opens_with_acp_attach_and_any_other_refusal_stays(self):
+        refused = aoe.Failed("structured view sessions are managed by `aoe serve`; cannot `aoe session attach`")
+
+        def calls(error):
+            def fake(*a):
+                if "display-message" in a:
+                    return "1\n"
+                if "session" in a and "attach" in a and error:
+                    raise error
+                return ""
+            with mock.patch.dict(os.environ, {"TMUX_PANE": "%1"}), mock.patch.object(aoe, "run", side_effect=fake) as run:
+                try:
+                    out = aoe.attach("abcdef123456", "work")
+                except aoe.Failed as e:
+                    out = e
+                opened.extend(c.args for c in run.call_args_list if "new-window" in c.args)
+                return out, [c.args[1:] for c in run.call_args_list if c.args[0] != "tmux"]
+        opened = []
+        out, seen = calls(refused)
+        self.assertEqual((out, seen), ("", [("-p", "work", "session", "attach", "abcdef123456")]))  # then a tmux window, below
+        (window,) = opened
+        self.assertEqual(window[:4], ("tmux", "new-window", "-n", "acp-abcdef12"))
+        self.assertEqual(shlex.split(window[4]), [os.environ.get("AOE_BIN") or "aoe", "-p", "work", "acp", "attach", "abcdef123456"])
+        out, seen = calls(aoe.Failed("session not found"))
+        self.assertEqual((str(out), seen), ("session not found", [("-p", "work", "session", "attach", "abcdef123456")]))
 
 
 class Whisper(unittest.TestCase):

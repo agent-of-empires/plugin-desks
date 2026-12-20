@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from desks.build import DESK
-from desk_core.config import Config
+from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
@@ -195,6 +195,71 @@ class Settings(unittest.TestCase):
         for mode, want in (("plan", "plan"), ("bypassPermissions", "auto")):
             argv = add_argv(self.w.cfg, {"mode": mode}, "/h", "T", "G")
             self.assertEqual(argv[argv.index("--extra-args") + 1], f"--permission-mode {want}")
+
+    def test_add_argv_structured_when_acp_setting_on(self):
+        self.values = {"orchestrator_acp": True, "orchestrator_model": "opus", "orchestrator_mode": "plan",
+                       "orchestrator_dir": "/home/me/harness"}
+        self.w.read_settings()
+        self.w.orch.refresh()
+        (argv,) = self.spawned
+        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
+                                    "--tool", "claude", "--model", "opus", "-l"])
+        self.assertEqual(self.w.view(), "acp")
+        self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
+        self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
+
+    def test_desk_value_beats_global_and_global_beats_terminal(self):
+        self.w.read_settings()
+        self.assertEqual(self.w.view(), "terminal")
+        self.values = {"orchestrator_acp": True}
+        self.w.read_settings()
+        self.assertEqual(self.w.view(), "acp")  # the global setting beats the terminal
+        self.w.store.data["view"] = "terminal"
+        self.assertEqual(self.w.view(), "terminal")  # the desk beats the global setting
+        self.assertNotIn("acp", self.w.orch_session_settings())
+        self.assertIn("--terminal-view", self.w.suggest_add("/p", "T")["aoe add"])
+        self.w.store.data["view"] = "acp"
+        self.values = {}
+        self.w.read_settings()
+        self.assertEqual(self.w.view(), "acp")
+        self.assertTrue(self.w.orch_session_settings()["acp"])
+        self.assertIn("--structured-view", self.w.suggest_add("/p", "T")["aoe add"])
+        self.assertEqual(self.w.view({}), "terminal")  # a running orchestrator's own settings decide
+
+    def test_a_view_change_replaces_only_an_idle_orchestrator(self):
+        self.w.read_settings()
+        self.w.orch.refresh()
+        self.w.handle("session.status.changed", {"session_id": "O1", "to": "Running"})
+        self.w.handle("view.set", {"origin": "dashboard", "view": "acp"})
+        self.assertEqual(len(self.spawned), 1)  # it is working: the change waits
+        self.w.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
+        self.w.orch.ensure()
+        self.assertEqual(len(self.spawned), 2)
+        self.assertIn("--structured-view", self.spawned[1])
+        self.assertEqual(self.w.orch_view(), "acp")
+
+    def test_a_view_change_needs_a_signed_in_click_and_a_known_view(self):
+        for origin, view in (("token", "acp"), ("dashboard", "pane")):
+            self.w.handle("view.set", {"origin": origin, "view": view})
+            self.assertIsNone(self.w.store.data["view"])
+            self.assertIn("view", self.w.msgs)
+        self.w.msgs.clear()
+        self.w.handle("view.set", {"origin": "dashboard", "view": "acp"})
+        self.w.handle("view.set", {"origin": "dashboard", "view": "default"})
+        self.assertIsNone(self.w.store.data["view"])
+
+    def test_add_argv_default_stays_terminal(self):
+        for acp in (None, False, "", "true"):  # only a real true turns it on
+            with self.subTest(acp=acp):
+                self.values = {"orchestrator_acp": acp}
+                self.w.read_settings()
+                self.assertEqual(self.w.view(), "terminal")
+                self.assertNotIn("--structured-view", self.w.suggest_add("/p", "T")["aoe add"])
+        from desk_core.orchestrator import add_argv
+        self.assertEqual(orch_settings({"orchestrator_acp": False}), {})
+        argv = add_argv(self.w.cfg, {}, "/h", "T", "G")
+        self.assertIn("--terminal-view", argv)
+        self.assertNotIn("--structured-view", argv)
 
     def test_a_change_event_rereads_and_replaces_the_idle_session(self):
         self.w.read_settings()

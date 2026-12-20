@@ -32,6 +32,7 @@ def empty():
         "sessions": {},   # session id -> a session the desk started and tracks
         "trashed": {},    # sessions in aoe's trash, their records kept (and counted) until purged or restored
         "relays": [],     # answers read and not yet in their card's session: {session, key, card, text}
+        "acpSaid": {},    # session id -> how many notices a structured session's history held at the last one raised; "<id>:rl" -> the seq of the last quota frame raised
         "orch": None,     # the orchestrator's state (orchestrator.empty_state)
         "status": {"lastPass": None},
         "look": {},       # the look for new work (look.py): {repos: {repo: {etag, at}}, told}
@@ -45,6 +46,7 @@ def empty():
         "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
         "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
         "notify": False,  # whether the maintainer wants a notification for each new card
+        "view": None,     # "terminal" or "acp": this desk's orchestrator view; None: the global setting
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }
