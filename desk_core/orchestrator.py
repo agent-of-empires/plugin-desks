@@ -511,7 +511,7 @@ class Orchestrator:
             self.st["blocked"] = {**info, "at": iso(self.clock())}
             self.st.update({"status": "blocked", "reason": clip(why, 400)})
         else:
-            self.st.update({"status": "unavailable", "reason": clip(why, 400)})
+            self.st.update({"status": "unavailable", "reason": clip(why.rstrip("."), 400)})
         self.save()
 
     def retry(self):
@@ -544,6 +544,12 @@ class Orchestrator:
             self.forget()
             self.st.update({"status": "starting", "reason": "The orchestrator session is gone; a new one starts"})
 
+    def worked(self):
+        """Whether this session ran a desk command. A typed brief proves nothing: a first-run question of its agent
+        may have taken the text and ended the session."""
+        seen, started = self.st.get("seen"), self.st["genStarted"]
+        return bool(seen and started and seen >= started)
+
     def on_status(self, status):
         """A status of the current session, from session.status.changed or sessions.list."""
         if not self.st["session"]:
@@ -557,11 +563,14 @@ class Orchestrator:
         elif status == "Waiting":
             self.st.update({"status": "waiting", "reason": WAITING})
         elif status == "Error":
+            info = {"code": "session_error", "reason": "The orchestrator session went to Error", "hint": "open the session in aoe to read why"}
+            if not self.worked():
+                info.update(reason="The orchestrator session ended before it read its brief.",
+                            hint=f'open "{self.st["title"]}" in aoe, restart it and answer what it asks, such as whether to trust its folder')
             self.retire("This orchestrator session went to Error.")
-            self.failed({"code": "session_error", "reason": "The orchestrator session went to Error",
-                         "hint": "open the session in aoe to read why"})
+            self.failed(info)
         elif status in ("Idle", "Stopped"):
-            if self.st["briefed"]:
+            if self.st["briefed"] and self.worked():
                 self.st.update({"fails": 0, "failure": None})
             self.st.update({"status": "idle", "reason": ""})
             self.ensure()

@@ -90,7 +90,8 @@ when only a background command of its still runs, and during a turn the harness 
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
 tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
-failed creates or sessions in a row stop it until Retry. A session that fails, or that the maintainer archives or
+failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
+brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
 removes in aoe, is replaced by a new one with the full brief and the memory. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,

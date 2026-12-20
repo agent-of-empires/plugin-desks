@@ -157,6 +157,7 @@ class Create(Desk):
         self.assertTrue(self.w.orch.retry())
         self.assertEqual((self.o["session"], self.o["blocked"]), ("O7", None))
         self.assertTrue(self.w.orch.public()["failure"])  # until the session works
+        self.w.provider_call("provider.build.brief", {})
         self.status("Idle")
         self.assertIsNone(self.w.orch.public()["failure"])
 
@@ -240,6 +241,24 @@ class Status(Desk):
         self.clock.tick(seconds=61)
         self.w.tick()
         self.assertEqual(self.o["session"], "O2")
+
+    def test_sessions_that_end_on_their_brief_stop_the_desk_after_two(self):
+        self.w.provider_call("provider.build.state", {})  # a command of an earlier session is none of theirs
+        for n in (1, 2):
+            self.clock.tick(seconds=61)
+            self.create = (0, f"ID: O{n}", "")
+            self.w.orch.refresh()
+            self.assertTrue(self.o["briefed"])  # typed into "Trust this folder?", whose "No, exit" the Enter picked
+            self.status("Idle")
+            self.assertEqual(self.o["fails"], n - 1)
+            self.status("Error")
+        self.assertEqual((self.o["status"], self.o["fails"], self.o["old"]), ("blocked", 2, ["O1", "O2"]))
+        said = self.w.orch.public()["failure"]
+        self.assertIn("ended before it read its brief", said["reason"])
+        self.assertIn('open "Build orchestrator" in aoe', said["hint"])
+        self.clock.tick(hours=1)
+        self.w.tick()
+        self.assertEqual(len(self.spawned), 2)
 
     def test_a_removed_session_is_replaced_without_counting_as_a_failure(self):
         self.started()

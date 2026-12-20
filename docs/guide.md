@@ -374,7 +374,8 @@ listings, long files in parts) and to read the brief once.
   session's question file wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why, changed issues and PRs. Two failed creates or
-  sessions in a row stop it until you click Retry.
+  sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
+  whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
   orchestrator starts the session its own way, as your instructions say (the aoe profile,
   sandbox or not, the harness and its flags, the model), then attaches it with that profile,
