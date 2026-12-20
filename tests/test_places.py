@@ -238,11 +238,25 @@ class Places(Designs):
         self.assertFalse(definition.name_path(self.root, "build").exists())  # its own name again
 
     def test_a_name_that_is_taken_or_none_changes_nothing(self):
-        for name, why in (("notes DESK", "Another desk has that name"), ("", "1 to 40"), ("-x", "1 to 40"), ("x" * 41, "1 to 40")):
+        # U+2800 shows nothing, and the name's file is not read with it
+        for name, why in (("notes DESK", "Another desk has that name"), ("", "1 to 40"), ("-x", "1 to 40"), ("x" * 41, "1 to 40"), ("Ships\u2800", "1 to 40")):
             with self.subTest(name):
                 self.assertIn(why, self.press("build", "desk", "Rename", name=name))
-        self.assertIn("1 to 40", self.host.desk_row("build")["unnamed"]["msg"])
         self.assertEqual(self.host.registry["build"].name, "Build desk")
+
+    def test_each_rename_of_a_page_has_its_own_answer(self):
+        for name, by in (("notes desk", "p.n1"), ("Ships", "p.n2")):
+            self.host.handle("desk.rename", {"desk": "build", "name": name, "by": by, "origin": "dashboard"})
+        self.assertEqual(self.host.front()["desks"]["named"], {"p.n1": "Another desk has that name.", "p.n2": ""})
+
+    def test_a_removed_desk_stays_away_while_another_has_its_name(self):
+        self.assertEqual(self.press("build", "desk", "Rename", name="Ships"), "ok")
+        self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
+        self.assertEqual(self.press("notes", "desk", "Rename", name="ships"), "ok")
+        self.assertIn("another desk is called Ships now", self.press("manage", "manage", "Bring back the Ships"))
+        self.assertNotIn("build", self.host.registry)
+        self.assertEqual(self.press("notes", "desk", "Rename", name="Notes desk"), "ok")
+        self.assertEqual(self.press("manage", "manage", "Bring back the Ships"), "ok")
 
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])

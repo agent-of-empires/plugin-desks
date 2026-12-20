@@ -1,5 +1,5 @@
 // Another name for a desk, typed where Rename was clicked: under its tab or in its status menu. Only the name changes.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { arr, tooMany } from "../model";
 import { NAME_MAX } from "../newDesk";
 import { openSheet } from "../sheet";
@@ -13,6 +13,7 @@ export function useRename(d: Desk, id: string, title: string, close: () => void)
   const [text, setText] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [no, setNo] = useState("");
+  const turn = useRef(0); // an answer that comes once its box is closed is not for the next one
   const off = d.ro || !d.s.connected;
   const save = async (typed: string) => {
     const name = typed.trim().replace(/\s+/g, " ");
@@ -20,7 +21,9 @@ export function useRename(d: Desk, id: string, title: string, close: () => void)
     if (name === title) return close();
     if (arr(d.s.desks?.rows).some((r) => r.id !== id && r.title.toLowerCase() === name.toLowerCase())) return setNo("Another desk has that name.");
     setSending(true);
+    const mine = turn.current;
     const why = await d.renameDesk(id, name);
+    if (mine !== turn.current) return;
     setSending(false);
     if (why) setNo(why);
     else close();
@@ -42,7 +45,8 @@ export function useRename(d: Desk, id: string, title: string, close: () => void)
       });
   };
   const box = text !== null && (
-    <div data-rename className="grid gap-2 px-2 py-1.5">
+    // Ctrl/Cmd+Enter in here is not for the open card's button
+    <div data-rename className="grid gap-2 px-2 py-1.5" onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
       <input
         autoFocus={!phone}
         value={text}
@@ -71,5 +75,10 @@ export function useRename(d: Desk, id: string, title: string, close: () => void)
       </span>
     </div>
   );
-  return { start, box, stop: () => setText(null) };
+  const stop = () => {
+    turn.current++;
+    setText(null);
+    setSending(false);
+  };
+  return { start, box, stop };
 }

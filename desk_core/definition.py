@@ -57,10 +57,18 @@ def name_in(folder):
     """The name the maintainer gave the desk of this folder, or ""."""
     try:
         name = json.loads((Path(folder) / "name.json").read_text(encoding="utf-8"))["name"]
-        line("name", name, LABEL_MAX)
-        return name
+        return name if named(name) else ""
     except (OSError, ValueError, RecursionError, KeyError, TypeError):
         return ""
+
+
+def named(name):
+    """Whether a desk can have this name."""
+    try:
+        line("name", name, LABEL_MAX)
+        return True
+    except Bad:
+        return False
 
 
 def names(templates, registry, did=None):

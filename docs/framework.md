@@ -511,10 +511,10 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies, piece?}`
 (`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
 
-- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?, unnamed?}], from, total, cards, need, drafts?, designs?}` is the list for the
+- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
-  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one. `unnamed` is
-  `{msg, msgAt}`, why the last new name was not taken.
+  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one. `named` has the
+  token of a page's rename (`by`) with why it was not taken, or "".
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.

@@ -84,6 +84,14 @@ def as_desk(did):
         NAME[0] = before
 
 
+def last(d, token, v):
+    """Keep it as the newest, with the few before it."""
+    d.pop(token, None)
+    d[token] = v
+    for old in list(d)[:-PAGES]:
+        del d[old]
+
+
 class Host:
     def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
@@ -113,7 +121,8 @@ class Host:
         self.enabled = {}  # desk id -> on or off, as its definition says
         self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
-        self.unnamed = {}  # desk id -> why its last new name was not taken, {msg, msgAt}
+        self.unnamed = {}  # desk id -> why its last new name was not taken, {msg}
+        self.named = {}  # the token of a page's rename -> why not, or ""; the last few
         self.pages = {}  # an open page's token -> (the desk it shows, when it last said so), the latest last
         self.acks = {}  # the token of a page's click -> the desk it led to, the last few
         self.built = {}  # desk id -> (its Worker, its part of the page as last built, that as packed, with and without `latest`)
@@ -270,11 +279,8 @@ class Host:
         if not isinstance(by, str) or not 0 < len(by) <= 40:
             return
         page = by.split(".")[0]
-        for d, k, v in ((self.pages, page, (did, time.time())), (self.acks, by, did)):
-            d.pop(k, None)
-            d[k] = v
-            for old in list(d)[:-PAGES]:
-                del d[old]
+        last(self.pages, page, (did, time.time()))
+        last(self.acks, by, did)
 
     def remove_desk(self, params):
         """The desk goes: its orchestrator session is archived, its folder is kept under removed/. Sessions its
@@ -324,6 +330,9 @@ class Host:
             return self.say(not_signed_in(params, "Bring a desk back"))
         if did in self.registry:
             return self.say(f"Not brought back: the {self.registry[did].name} has its place. Remove that one first.")
+        title = next((r["title"] for r in roster.removed(self.root, self.templates) if r["folder"] == name), "")
+        if title.casefold() in definition.names(self.templates, self.registry, did):
+            return self.say(f"Not brought back: another desk is called {title} now. Rename that one first.")
         try:
             if did is None:
                 raise OSError("no removed desk by that name")
@@ -414,17 +423,17 @@ class Host:
 
     def rename_desk(self, params):
         """Another name for a desk, on the page and in the terminal view; its orchestrator goes on as it was."""
-        did, name = params.get("desk"), params.get("name")
+        did, name, by = params.get("desk"), params.get("name"), params.get("by")
         desk = self.registry.get(did)
-        if not desk:
-            return log(f"desk.rename: no desk {shown(did)}")
         self.unnamed.pop(did, None)
         name = " ".join(name.split()) if isinstance(name, str) else ""
         why = None
-        if not by_hand(params):
+        if not desk:
+            why = "That desk is gone."
+        elif not by_hand(params):
             why = not_signed_in(params, "Rename a desk")
-        elif not name or not definition.LINE.fullmatch(name) or len(name) > definition.LABEL_MAX:
-            why = f'A name has 1 to {definition.LABEL_MAX} characters and does not start with "-".'
+        elif not definition.named(name):
+            why = f'A name has 1 to {definition.LABEL_MAX} characters, all of them visible, and does not start with "-".'
         elif name.casefold() in definition.names(self.templates, self.registry, did):
             why = "Another desk has that name."
         else:
@@ -434,10 +443,13 @@ class Host:
                 why = f"The name could not be saved: {e}."
         if why:
             log(f"{did}: not renamed: {why}")
-            self.unnamed[did] = {"msg": why, "msgAt": time.time()}
+            if desk:
+                self.unnamed[did] = {"msg": why}
         elif did in self.workers:
             w = self.workers[did]
             w.desk = w.orch.desk = desk
+        if isinstance(by, str) and 0 < len(by) <= 40:
+            last(self.named, by, why or "")
         self.built.pop(did, None)
         self.apply()
 
@@ -853,9 +865,7 @@ class Host:
         """A desk on its tab and on the overview: how many cards need the maintainer, what is under way, and in a
         word what else is to say ("why" a desk does not work)."""
         desk, w = self.registry[did], self.workers.get(did)
-        no = self.unnamed.get(did)
-        row = {"id": did, "title": desk.name, "icon": desk.icon, **({"own": True} if desk.own else {}),
-               **({"unnamed": no} if no and time.time() - no["msgAt"] < SAID_FOR else {})}
+        row = {"id": did, "title": desk.name, "icon": desk.icon, **({"own": True} if desk.own else {})}
         if not w:
             return {**row, **({"state": "held", "why": state.clip(self.held[did][0], 200)} if did in self.held else {"state": "off"})}
         need, way, st = [] if w.setting_up() else w.needs_you(), w.under_way(), w.orch.st
@@ -905,6 +915,7 @@ class Host:
         cards = sum(r.get("need", 0) for r in rows)
         need = cards + sum(r.get("state") in STUCK for r in rows) + len(drafts)
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
+                          **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}

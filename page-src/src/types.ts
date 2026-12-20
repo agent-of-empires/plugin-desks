@@ -407,8 +407,6 @@ export interface DeskRow {
   late?: number;
   /** the maintainer's own desk, not a starter: its definition can be edited */
   own?: boolean;
-  /** why its last new name was not taken */
-  unnamed?: { msg: string; msgAt: number };
 }
 
 /** Every desk, or the part of them from `from` on that fits the page. */
@@ -424,6 +422,8 @@ export interface DeskList {
   drafts?: number;
   /** the first of them */
   designs?: Pick<Design, "title" | "icon" | "state">[];
+  /** the token of a page's rename, and why it was not taken, or "" */
+  named?: Record<string, string>;
 }
 
 /** A card that waits for the maintainer, in a line. */
