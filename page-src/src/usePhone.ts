@@ -39,6 +39,8 @@ export function watchWide(cb: (wide: boolean) => void) {
 }
 export const usePhone = () => useMedia(PHONE);
 export const useStacked = () => useMedia(STACK);
+/** Whether the page is that narrow because a session is open beside it. */
+export const useBeside = (d: { s: { pane: { session?: string | null } } }) => useStacked() && !!d.s.pane.session;
 // as the last box measured had it: the next one starts with that, or its layout would move under its scroll place
 let hadRoom = true;
 /** Whether the box is at least this many rem wide, also where nothing can be measured. */

@@ -366,6 +366,9 @@ with Undo; then Updates (the feed's lines that no card record shows, read-only: 
 rest folded), then its records. On a desktop the link and title are a bar over the card and the buttons a bar under it, and from 46rem
 the context, the updates and the records are a column beside the ask; with no card to answer the updates take the ask's place.
 
+With no card open, a desktop has the desk's home beside the list: the payload's `latest` (the last lines of the items' updates, at most
+two of one item, left out when the entry is full), what ended lately and what is set aside.
+
 **Pictures.** `card.put` copies each picked image and video into the desk's store (`media/<item>/`, named
 on the pick as `kept`), so it outlives the session, and looks at each before it answers: its reply's
 `warnings` name each file that can't be shown or is shortened, and why (`desk_core.media`). ffmpeg
@@ -460,7 +463,7 @@ an aoe with a Split view button in its header leaves out.
 **Three layouts.** `page-src/src/index.css` defines them as the variants `phone` and `stack`, and
 `usePhone.ts` has the same queries for code (a test compares the two). Phone: one full-width view at
 a time, the list or the card. Stack: the list above the card, when the page is narrower than 720 px
-with a mouse, as next to a pane. Wide: the list beside the card.
+with a mouse, as next to a pane; beside a session an open card folds the list to a line, until *All cards*. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
 from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a

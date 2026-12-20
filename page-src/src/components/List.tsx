@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
-import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -135,9 +135,7 @@ function Items({ d }: { d: Desk }) {
   const subs = subgroups(p);
   const waits = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c.at]));
   const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
-  // a number with no repository could be of any
-  const repos = new Set(arr(p.items).filter((it) => it.num || it.repo).map((it) => it.repo || ""));
-  const bare = !phone && repos.size === 1 && !repos.has("");
+  const bare = !phone && oneRepo(p);
   const done = s.progress[s.desk]?.done;
   return (
     <>

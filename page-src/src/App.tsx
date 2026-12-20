@@ -102,7 +102,7 @@ function CardBar({ d }: { d: Desk }) {
 function Detail({ d, className }: { d: Desk; className?: string }) {
   const e = d.sel.entry;
   if (d.s.payload && d.sel.key === HOME)
-    return <HomeView d={d} className={className} />;
+    return <HomeView d={d} />;
   let body;
   if (!d.s.payload) body = <Note className="p-5">Loading…</Note>;
   else if (e) body = <CardView key={`${d.s.desk}:${e.key}`} d={d} s={e.item} />;

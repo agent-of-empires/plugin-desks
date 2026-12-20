@@ -139,9 +139,13 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   return { frame, errors };
 }
 
-/** A desk's cards, by its tab: with nothing left to answer the page is on All. */
+/** A desk's cards, by its tab: with nothing left to answer the page is on All. Beside a session the list is a line. */
 export async function toCards(frame: FrameLocator, desk: "build" | "review" = "build") {
-  await frame.getByRole("tab", { name: desk === "build" ? /^Build desk/ : /^Review desk/ }).click();
+  const tab = frame.getByRole("tab", { name: desk === "build" ? /^Build desk/ : /^Review desk/ });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  const line = frame.locator("[data-list-line]");
+  if (await line.count()) await line.getByRole("button", { name: "All cards" }).click();
   return frame.getByRole("navigation", { name: "Cards" });
 }
 

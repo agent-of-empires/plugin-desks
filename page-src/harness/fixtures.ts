@@ -422,6 +422,13 @@ export const GROUPED = ["w1", "w2", "w8", "w10", "w40", "w41", "w42", "w30", "w1
 /** A desk with items in every group. */
 export const groupedPayload = (focus: string | null = null) => deskPayload(focus, 1, "idle", GROUPED);
 
+/** The last lines of the items' updates, as `latest` in desk_core/state.py picks them. */
+export const latestOf = (keys: string[], full = FULL): Payload["latest"] =>
+  keys
+    .flatMap((key) => (full[key].feed || []).slice(-2).map(({ at, by, text }) => ({ key, at, by, text: text.slice(0, 200) })))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 6);
+
 export function deskPayload(focus: string | null = null, rev = 1, orch: keyof typeof ORCH_STATES = "idle", keys = ORDER): Payload {
   const f = focus ? FULL[focus] : undefined;
   return {
@@ -438,6 +445,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
       { id: "orch-2", title: "Build orchestrator", role: "orchestrator", state: "idle" },
     ],
     desk: structuredClone(DESK),
+    latest: latestOf(keys),
     ...(f && MEDIA[f.key] ? { media: structuredClone(MEDIA[f.key]) } : {}),
   };
 }

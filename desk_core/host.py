@@ -115,7 +115,7 @@ class Host:
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
         self.pages = {}  # an open page's token -> (the desk it shows, when it last said so), the latest last
         self.acks = {}  # the token of a page's click -> the desk it led to, the last few
-        self.built = {}  # desk id -> (its Worker, its part of the page as last built, that packed once it was)
+        self.built = {}  # desk id -> (its Worker, its part of the page as last built, that as packed, with and without `latest`)
         self.list_from = 0  # the first desk in the page's part of the list
         self.front_sent = None
         self.progress_seen = None  # what is in progress at its fullest, whichever was sent
@@ -962,31 +962,37 @@ class Host:
         had = self.built.get(did)
         if not had or had[0] is not w or state.size(had[1]) > room:
             with as_desk(did):
-                self.built[did] = had = [w, w.payload(room), None]
+                self.built[did] = had = [w, w.payload(room), {}]
         return had[1]
 
-    def packed(self, did, body):
+    def packed(self, did, body, lean):
+        """The body, packed when that is smaller; lean: without its `latest`."""
         had = self.built.get(did)
-        if not had or had[1] is not body:
-            return state.pack(body)
-        had[2] = had[2] or state.pack(body)
-        return had[2]
+        made = had[2] if had and had[1] is body else {}
+        if lean not in made:
+            if lean:
+                body = {k: v for k, v in body.items() if k != "latest"}
+            made[lean] = min(body, state.pack(body), key=state.size)
+        return made[lean]
 
     def bodies(self, viewed, room):
         """The desks the open pages show, and the others while they fit, so that a page has them at once. All as
-        they are when that fits, with the room a piece of a picture asked for, else packed. One that does not fit
-        packed is left out: its page asks for it, and so the two take turns."""
+        they are when that fits, with the room a piece of a picture asked for, else packed, without their `latest` when
+        that leaves one out. One that does not fit even so is left out: its page asks for it, and so the two take turns."""
         spare = max((self.pieces.reserve(did) for did in viewed), default=0)
         plain = {did: self.body(did, room - 100) for did in dict.fromkeys([*viewed, *self.registry])}
         if state.size(plain) <= room - spare:
             return plain
-        out = {}
-        for did, body in plain.items():
-            best = min(body, self.packed(did, body), key=state.size)
-            size = state.size({did: best})
-            if size <= room:
-                out[did] = best
-                room -= size
+        for lean in (False, True):
+            out, left = {}, room
+            for did, body in plain.items():
+                best = self.packed(did, body, lean)
+                size = state.size({did: best})
+                if size <= left:
+                    out[did] = best
+                    left -= size
+            if len(out) == len(plain):
+                break
         return out
 
     def push_page(self):

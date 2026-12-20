@@ -499,6 +499,8 @@ export interface Payload {
   instructions?: Instructions;
   /** the focused item's media pick */
   media?: Media;
+  /** the last lines of every item's updates, the newest first; left out when the entry is full */
+  latest?: { key: string; at: string; by?: "you" | "orch"; text: string }[];
 }
 
 export interface Instructions {

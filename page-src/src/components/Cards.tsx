@@ -54,7 +54,7 @@ import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../t
 import { useAsk, useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { useHover, usePhone, useRoom } from "../usePhone";
+import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -851,7 +851,7 @@ function About({ d }: { d: Desk }) {
 }
 
 /** The card's place among those that wait, as the list beside it has them, and the ones before and after. */
-function Place({ d, k }: { d: Desk; k: string }) {
+export function Place({ d, k, className }: { d: Desk; k: string; className?: string }) {
   const all = inAll(d.s);
   const q = all ? queueOf(d.s) : d.all.filter((e) => e.group === "need").map((e) => ({ desk: d.s.desk, key: e.key }));
   const at = placeIn(q, d.s.desk, k);
@@ -869,7 +869,7 @@ function Place({ d, k }: { d: Desk; k: string }) {
     </Button>
   );
   return (
-    <span data-place className="hidden items-center text-xs text-text-secondary tabular-nums @[34rem]:flex">
+    <span data-place className={clsx("flex-none items-center text-xs whitespace-nowrap text-text-secondary tabular-nums", className)}>
       {step(-1, "Previous card", ChevronLeft)}
       {at + 1} of {q.length}
       {step(1, "Next card", ChevronRight)}
@@ -880,6 +880,7 @@ function Place({ d, k }: { d: Desk; k: string }) {
 /** Over the card beside the list: what it is, its place, and what can be done with it. A question opens under it. */
 function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
   const [asking, setAsking] = useState(false);
+  const folded = useBeside(d) && !d.s.layout.collapsed; // the line over the card has its place
   const { asks, name, orch } = useAsk(d, d.s.desk, "card");
   const onAll = inAll(d.s);
   const n = askedAbout(c);
@@ -896,7 +897,7 @@ function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean })
           <Facts d={d} s={s} c={c} waits={waits} desk={onAll} />
         </div>
         <div className="flex flex-none items-center gap-1.5">
-          <Place d={d} k={s.key} />
+          {(onAll || !folded) && <Place d={d} k={s.key} className="hidden @[34rem]:flex" />}
           {full && !d.ro && (
             <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
               <MessageSquare size={14} aria-hidden />
@@ -939,6 +940,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
   const all = useRef<HTMLElement>(null);
   const room = useRoom(all, 46);
+  const tight = useBeside(d); // the question first: what it is about is being talked over
   const left = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   const news = !!F && updatesOf(F).length > 0;
   // with no card to answer, the updates are what there is to read
@@ -953,7 +955,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           <div ref={left} className="scroll-box min-h-0 flex-1 px-5 pt-2 pb-4">
             <div className="max-w-[46rem]">
               <Notes d={d} s={s} c={c} />
-              {F && !beside && <Context d={d} c={F} />}
+              {F && !beside && !tight && <Context d={d} c={F} />}
               {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
               {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
               {!F && <Skeleton />}
@@ -961,6 +963,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
               {asks && <Ask d={d} c={F!} apart />}
               {sent && <Sent d={d} s={s} c={c} />}
               {msg && !asks && <Msg className="mt-2">{msg}</Msg>}
+              {F && !beside && tight && <Context d={d} c={F} />}
               {F && (read || !beside) && <Updates d={d} c={F} whole={read && beside} />}
               {F && !beside && <History d={d} c={F} />}
             </div>

@@ -1,16 +1,19 @@
 // The card list's column. On a desktop the list keeps the width it was dragged to, with a handle
 // on its right edge, or hides to a narrow strip; the worker keeps both per desk (the page's frame
 // has no storage). Stacked, it sits above the card, at most a third of the height, or hides to a
-// thin row. On a phone the list is a full-width view, and neither shows.
+// thin row; beside a session an open card leaves it one line, until All cards is pressed. On a phone the
+// list is a full-width view, and neither shows.
 import clsx from "clsx";
 import { PanelLeftOpen, PanelTopOpen } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { toggleList } from "../listLayout";
 import { clampWidth, LIST_MIN, LIST_SNAP, listMax } from "../model";
 import type { Desk } from "../useDesk";
-import { useStacked } from "../usePhone";
+import { useBeside, useStacked } from "../usePhone";
+import { Place } from "./Cards";
 import { ListPane } from "./List";
 import { DeskHead } from "./Status";
+import { Button } from "./ui";
 
 const STEP = 16;
 const BIG_STEP = 64;
@@ -130,6 +133,25 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   const [live, setLive] = useState<number | null>(null);
   // dragged narrower than LIST_SNAP: letting go hides the list, and it dims to say so
   const [snap, setSnap] = useState(false);
+  // All cards was pressed: picking a card, also the same one, folds the list again
+  const [listed, setListed] = useState(false);
+  const [on, setOn] = useState(d.sel.key);
+  if (on !== d.sel.key) {
+    setOn(d.sel.key);
+    setListed(false);
+  }
+  const line = useBeside(d) && !!d.sel.entry && !collapsed && !listed;
+  // the keyboard's focus goes on from the list to the line in its place, and back
+  const focused = useRef(false);
+  const focus = {
+    onFocus: (e: FocusEvent) => void (focused.current = e.target.matches(":focus-visible")),
+    onBlur: () => void (focused.current = false),
+  };
+  const goOn = useCallback((el: HTMLElement | null) => {
+    if (!el || !focused.current) return;
+    focused.current = false;
+    if (document.activeElement === document.body) el.querySelector<HTMLElement>("[data-all-cards], nav [aria-current]")?.focus();
+  }, []);
   // the list's laid-out width (the default is CSS's, and the frame bounds a saved one)
   const [shown, setShown] = useState(0);
   useEffect(() => {
@@ -138,7 +160,7 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
     const ro = new ResizeObserver(() => setShown(nav.getBoundingClientRect().width));
     ro.observe(nav);
     return () => ro.disconnect();
-  }, [collapsed]);
+  }, [collapsed, line]);
   // the stacked list is short: the open card's row is scrolled into it
   const stacked = useStacked();
   useEffect(() => {
@@ -148,9 +170,28 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   // else the default as laid out
   const now = width !== null ? clampWidth(width, frameWidth()) : Math.round(shown) || LIST_MIN;
   const w = live ?? width;
+  if (line)
+    return (
+      <div key="line" ref={goOn} data-list-line {...focus} className="flex flex-none items-center gap-2 px-1 pt-1">
+        <DeskHead d={d} />
+        <Place d={d} k={d.sel.key} className="ml-auto flex" />
+        <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
+          All cards
+        </Button>
+      </div>
+    );
   const style = w !== null ? ({ "--list-w": `${w}px` } as CSSProperties) : undefined;
   return (
-    <div ref={box} className={clsx("contents", live !== null && "select-none")}>
+    <div
+      key="list"
+      ref={(el) => {
+        box.current = el;
+        goOn(el);
+      }}
+      {...focus}
+      onClick={(e) => (e.target as Element).closest("nav [data-key]") && setListed(false)}
+      className={clsx("contents", live !== null && "select-none")}
+    >
       <ListPane
         d={d}
         style={style}
