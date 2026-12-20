@@ -425,6 +425,20 @@ class Status(Desk):
         self.w.tick()
         self.assertEqual((self.o["session"], len(self.sent())), (None, sent))
 
+    def test_a_sign_out_read_from_a_replaced_session_does_not_fail_the_new_one(self):
+        self.acp()
+        self.started()
+        notice = "[notice] agent startup failed: Authentication required\n"
+
+        def run(args, timeout=60):
+            if "--role" in args:  # the lock is free here: a view change replaces the session
+                self.w.orch.retire("The view changed.")
+                self.o.update({"session": "O2", "briefed": True})
+            return 0, "" if "--since" in args else notice, ""
+        self.w.run_aoe = run
+        self.w.check_stall("O1", orch=True)
+        self.assertEqual((self.o["session"], self.o["old"], self.o["fails"], self.o["failure"]), ("O2", ["O1"], 0, None))
+
     def test_an_acp_error_after_the_brief_is_a_failed_prompt_and_keeps_the_session(self):
         self.acp()
         self.started()

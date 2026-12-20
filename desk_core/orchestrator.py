@@ -581,7 +581,7 @@ class Orchestrator:
         """The agent is signed out: retire the session, whose brief stays unsent, and fail. A new session fails the same way and
         blocks the desk until Retry, which a sign in precedes."""
         self.retire("The agent is signed out.")
-        self.failed({"code": "agent_auth", "reason": line, "hint": "sign in to the agent (claude login), then Retry"})
+        self.failed({"code": "agent_auth", "reason": line, "hint": "sign in to the agent (claude auth login), then Retry"})
 
     def forget(self):
         self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None})

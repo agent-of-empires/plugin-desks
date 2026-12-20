@@ -1363,6 +1363,8 @@ class Worker:
             hit = self.acp_stall(sid, prof)
             if hit is False:
                 return  # unread: keep what was raised, so the same notice is not new again
+            if orch and self.orch.st["session"] != sid:
+                return  # replaced while its history was read, without the lock: not the new session's failure
             # a notice's position and a quota frame's seq are different scales: each has its own marker
             mark, n = (f"{sid}:rl", hit["rl"]) if hit and "rl" in hit else (sid, hit and hit["pos"])
             if hit and n <= self.acp_said.get(mark, 0):
