@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { useState } from "react";
 import { ICONS } from "../icons";
 import { arr, MANAGE, tooMany } from "../model";
-import { NAME_MAX, reposIn, type, typed } from "../newDesk";
+import { NAME_MAX, type, typed } from "../newDesk";
 import type { ManageBody, Design, DeskDraft } from "../types";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
@@ -13,7 +13,6 @@ import { Button, Chip, FIELD, Fold, Msg, Note, TooLong } from "./ui";
 
 const LINE = clsx(FIELD, "h-9 min-h-0! tap:h-11");
 export function NewDesk({ d }: { d: Desk }) {
-  const repos = reposIn(typed(d, "new:repos"));
   const icon = typed(d, "new:icon");
   return (
     <div data-new className="grid gap-3 px-3 pt-1 pb-3">
@@ -34,23 +33,11 @@ export function NewDesk({ d }: { d: Desk }) {
           value={typed(d, "new:purpose")}
           rows={4}
           disabled={d.ro}
-          placeholder="Prepares a release every other week: collects what was merged, drafts the notes, checks the builds, and asks me before it tags."
+          placeholder="Prepares a release of acme/widgets every other week: collects what was merged, drafts the notes, checks the builds, and asks me before it tags."
           onChange={(e) => type(d, "new:purpose", e.target.value)}
           className={FIELD}
         />
         <TooLong text={typed(d, "new:purpose")} />
-      </label>
-      <label className="grid gap-1">
-        Repositories, if it has any
-        <input
-          value={typed(d, "new:repos")}
-          disabled={d.ro}
-          placeholder="acme/widgets, acme/docs"
-          aria-invalid={!repos}
-          onChange={(e) => type(d, "new:repos", e.target.value)}
-          className={LINE}
-        />
-        {!repos && <span className="text-xs text-status-error-text">Write each as owner/name, with a comma between them.</span>}
       </label>
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="mb-1 p-0">Icon (the designer picks one if you don't)</legend>

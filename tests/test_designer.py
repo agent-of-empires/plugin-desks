@@ -10,7 +10,7 @@ from desk_core import definition, designer, orchestrator
 from desk_core.rpc import HostError
 from tests.test_desks import Desks
 
-FORM = {"name": "Release desk", "purpose": "A release every other week; ask me before it tags.", "repos": ["acme/widgets"], "icon": "rocket"}
+FORM = {"name": "Release desk", "purpose": "A release every other week; ask me before it tags.", "icon": "rocket"}
 DRAFT = {
     "title": "Release desk", "icon": "rocket", "about": "A release every other week, from what was merged to the tag.",
     "stages": [{"id": "notes", "label": "Notes"}, {"id": "tag", "label": "Tag"}],
@@ -82,7 +82,7 @@ class Draft(Designs):
         self.assertEqual(self.designs(), [(1, "working")])
         at = self.aoe / "artifacts" / "D1"
         brief = (at / "brief.md").read_text()
-        for part in (FORM["purpose"], "acme/widgets", "{P}.card.put", "{maintainer}", "{key}", "nothing on GitHub"):
+        for part in (FORM["purpose"], "The first question asks which repositories", "{P}.card.put", "{maintainer}", "{key}", "nothing on GitHub"):
             self.assertIn(part, brief)
         self.assertNotIn("{{", brief)
         self.assertEqual(sorted(p.name for p in at.iterdir()), ["brief.md", "build.json", "notes.json"])
@@ -99,8 +99,7 @@ class Draft(Designs):
         self.assertEqual(sorted(re.findall(r'"?([a-z][a-z-]*)"?: [A-Z]', table)), sorted(designer.ICONS))
 
     def test_a_form_that_can_not_be_used_adds_nothing(self):
-        for f in ({}, {**FORM, "name": " "}, {**FORM, "name": "-x"}, {**FORM, "name": "x" * 41}, {**FORM, "purpose": ""},
-                  {**FORM, "repos": ["acme"]}, {**FORM, "repos": "acme/widgets"}, "x"):
+        for f in ({}, {**FORM, "name": " "}, {**FORM, "name": "-x"}, {**FORM, "name": "x" * 41}, {**FORM, "purpose": ""}, "x"):
             with self.subTest(f):
                 self.assertIn("Nothing added", self.do("desk.add", starters=[], forms=[f]) and self.all()["msg"])
         self.assertEqual((self.ran, self.designs()), ([], []))

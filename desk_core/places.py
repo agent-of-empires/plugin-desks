@@ -246,9 +246,8 @@ def manage(host):
     out.append({"title": "Build your own", "rows": [
         {"text": "Say what it is for, and a designer session drafts the desk. You read the draft here and approve it before the desk starts.", "style": "dim"},
         field(MANAGE, MANAGE, "name", "Name", NAME_MAX, "Such as: Release desk."),
-        field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches, what it does, and what it asks you first."),
-        field(MANAGE, MANAGE, "repos", "Repositories, if it has any", WORDS_MAX, "Each as owner/name, with a comma between them."),
-        do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "repos": "repos", "icon": "icon"})]})
+        field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches and where, what it does, and what it asks you first."),
+        do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "icon": "icon"})]})
     out.append({"title": "An icon for it, if you want to choose", "fold": True, "rows": icon})
     back = []
     for r in away:
