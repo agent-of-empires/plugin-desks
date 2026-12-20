@@ -3,7 +3,7 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
-import { useEffect, useState, useRef, type ComponentProps } from "react";
+import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { webUrl } from "../links";
 import {
   age,
@@ -51,7 +51,7 @@ import {
 } from "../model";
 import { AskBox } from "./AskDesk";
 import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
-import { useAsk } from "../useAsk";
+import { useAsk, useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { useHover, usePhone, useRoom } from "../usePhone";
@@ -940,7 +940,6 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   const all = useRef<HTMLElement>(null);
   const room = useRoom(all, 46);
   const left = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
-  const right = useScroll<HTMLElement>(`${d.s.desk}:about`, s.key);
   const news = !!F && updatesOf(F).length > 0;
   // with no card to answer, the updates are what there is to read
   const read = !asks && !sent && news;
@@ -974,19 +973,30 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           )}
         </div>
         {beside && (
-          <aside
-            ref={right}
-            data-aside
-            aria-label="About the item"
-            className="scroll-box min-h-0 w-[clamp(17rem,34cqw,27rem)] flex-none border-l border-surface-700 px-4 pt-1 pb-4"
-          >
+          <Beside box={`${d.s.desk}:about`} what={s.key}>
             <Context d={d} c={F} />
             {!read && <Updates d={d} c={F} />}
             <History d={d} c={F} />
-          </aside>
+          </Beside>
         )}
       </div>
     </article>
+  );
+}
+
+/** The side of a wide card, which comes and goes with the room and the whole item: its own component, so that its scroll
+ *  position is kept from when it shows. */
+function Beside({ box, what, children }: { box: string; what: string; children: ReactNode }) {
+  const ref = useScroll<HTMLElement>(box, what);
+  return (
+    <aside
+      ref={ref}
+      data-aside
+      aria-label="About the item"
+      className="scroll-box min-h-0 w-[clamp(17rem,34cqw,27rem)] flex-none border-l border-surface-700 px-4 pt-1 pb-4"
+    >
+      {children}
+    </aside>
   );
 }
 
@@ -1041,7 +1051,8 @@ export function CardView(p: { d: Desk; s: Item }) {
 }
 
 /** A question for the orchestrator, beside the card on a desktop (a phone has Ask in the bar under the card): about the
- *  card, or, where the `desk` takes one, about anything else. What was typed goes along to a box that is empty. */
+ *  card, or, where the `desk` takes one, about anything else. What was typed goes along to a box that is empty, but not
+ *  while it is being sent: it could be sent twice. */
 function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk: boolean; close: () => void }) {
   const [other, setOther] = useState(false);
   const [mine, general] = [askKey(d.s.desk, c.key), d.s.desk];
@@ -1061,6 +1072,7 @@ function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk
           <Switch
             name="ask-about"
             label="What your question is about"
+            disabled={!!d.s.busy[`ask:${c.key}`] || !!d.s.busy[`askdesk:${general}`]}
             options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, to]) => ({ label, on: other === to, pick: () => pick(to) }))}
           />
         )}
@@ -1074,13 +1086,10 @@ function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk
 function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () => void }) {
   const text = askedText(d.s, c.key);
   const { orch } = askOf(d.s, d.s.desk);
-  const [sending, setSending] = useState(false);
+  const sending = !!d.s.busy[`ask:${c.key}`];
+  const done = useCloseSent(close);
   const send = async () => {
-    if (!text.trim() || tooMany(text) || sending) return;
-    setSending(true);
-    const ok = await d.ask(c.key, n, text.trim());
-    setSending(false);
-    if (ok) close();
+    if (text.trim() && !tooMany(text) && !sending) done(await d.ask(c.key, n, text.trim()));
   };
   return (
     <div data-ask-about className="grid gap-2">

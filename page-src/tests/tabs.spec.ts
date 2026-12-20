@@ -94,6 +94,17 @@ for (const size of SIZES)
     expect(await actions(page, "desk.open", "review")).toHaveLength(1);
   });
 
+test("the side of a wide card, which comes with the whole item, keeps its place too", async ({ page }) => {
+  const { frame } = await open(page, { width: 1440, height: 420, link: "w1", extra: { focusDelay: 500 } });
+  await loaded(frame);
+  const side = card(frame).locator("[data-aside]");
+  await side.evaluate((el) => (el.scrollTop = 40));
+  await tabs(frame).nth(2).click();
+  await expect(frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RP}"]`)).toBeVisible();
+  await tabs(frame).nth(1).click();
+  await expect.poll(() => side.evaluate((el) => el.scrollTop)).toBe(40);
+});
+
 test("another window on another desk changes nothing here", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
   await loaded(frame);

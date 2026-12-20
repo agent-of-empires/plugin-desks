@@ -99,13 +99,17 @@
 html {
   color-scheme: dark;
 }
+:root {
+  --md-small: 0.8125rem; /* code and tables in a card's text */
+}
 /* With a mouse, and never in the phone layout, every size is one larger: aoe's own (its DESIGN.md). */
 @media (pointer: fine) and (width >= 720px), (pointer: fine) and (height >= 600px) {
   :root {
     --text-2xs: 12px;
-    --text-xs: 13px;
+    --text-xs: 0.8125rem;
     --text-note: 14px;
     --text-title: 16px;
+    --md-small: 0.875rem;
   }
 }
 /* Where aoe draws its phone layout, which paints its header and the strip under the clock in this
@@ -242,7 +246,7 @@ label:has(> input[type="checkbox"]),
 }
 .draft-md code {
   font-family: var(--font-mono);
-  font-size: var(--text-note);
+  font-size: var(--md-small);
   background: var(--color-surface-800);
   border-radius: 4px;
   padding: 0 0.25rem;
@@ -309,7 +313,7 @@ label:has(> input[type="checkbox"]),
 }
 .draft-md table {
   border-collapse: collapse;
-  font-size: var(--text-note);
+  font-size: var(--md-small);
 }
 .draft-md th,
 .draft-md td {

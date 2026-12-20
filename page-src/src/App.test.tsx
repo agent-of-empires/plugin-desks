@@ -194,6 +194,26 @@ describe("the desk", () => {
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("what was done today stays when the last work ends, and a number of no known repository keeps the names of the others", async () => {
+    const p = deskPayload();
+    p.items = p.items!.filter((it) => it.group !== "wait");
+    const t = await setup(p);
+    const call = t.bridge.call;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const r = await call<T>(method, params);
+      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Plan"] } } } });
+      return r;
+    };
+    await act(() => t.store.poll());
+    expect(screen.queryByRole("region", { name: "In progress" })).toBeNull();
+    expect(screen.getByText("Done today:").parentElement!.textContent).toBe("Done today: Plan");
+    expect(row("w1").textContent).not.toContain("widgets#");
+    delete p.items.find((it) => it.num && it.key !== "w1")!.repo;
+    p.ctx = { ...p.ctx, rev: 99 };
+    await act(() => t.store.poll());
+    expect(row("w1").textContent).toContain("widgets#");
+  });
+
   it("says when a card is outdated and still takes the answer", async () => {
     FULL.w31.card!.outdated = true;
     try {
@@ -1008,6 +1028,30 @@ describe("Split view", () => {
     await t.user.click(main().getByRole("button", { name: "Send question" }));
     expect(sent(t.calls, "ask")).toMatchObject([{ text: "What is queued?" }]);
     expect(sent(t.calls, "ask")[0]).not.toHaveProperty("key");
+  });
+
+  it("a question on its way can't go along to Anything else, and closes only the box it was sent from", async () => {
+    const p = deskPayload();
+    const t = await openCard("w1", p);
+    const call = t.bridge.call;
+    let answer = () => {};
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      if ((params as { method?: string } | undefined)?.method === "ask") await new Promise<void>((ok) => (answer = ok));
+      return call<T>(method, params);
+    };
+    const toggle = () => t.user.click(main().getByRole("button", { name: "Ask about this card" }));
+    const other = () => main().getByRole("radio", { name: "Anything else" }) as HTMLInputElement;
+    await toggle();
+    await t.user.type(main().getByRole("textbox", { name: /^Your question about / }), "Why this one?{Control>}{Enter}{/Control}");
+    expect(other().disabled).toBe(true);
+    // the desk's next update comes before the answer
+    p.ctx = { ...p.ctx, rev: 99 };
+    await act(() => t.store.poll());
+    expect(other().disabled).toBe(true);
+    await toggle();
+    await toggle(); // closed and opened again
+    await act(async () => answer());
+    expect(other().disabled).toBe(false);
   });
 
   it("the card's bar: how long it waits, as its row says, its place in the list, and the card after it", async () => {

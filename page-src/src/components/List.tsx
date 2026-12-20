@@ -135,7 +135,9 @@ function Items({ d }: { d: Desk }) {
   const subs = subgroups(p);
   const waits = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c.at]));
   const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
-  const bare = !phone && new Set(arr(p.items).map((it) => it.repo).filter(Boolean)).size === 1;
+  // a number with no repository could be of any
+  const repos = new Set(arr(p.items).filter((it) => it.num || it.repo).map((it) => it.repo || ""));
+  const bare = !phone && repos.size === 1 && !repos.has("");
   const done = s.progress[s.desk]?.done;
   return (
     <>
@@ -178,7 +180,9 @@ function Items({ d }: { d: Desk }) {
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
-        if (!n && (name !== "need" || p.ctx?.setup)) return null;
+        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} className="px-2 pt-1.5" /> : null;
+        // what was done today stays when the last work ends
+        if (!n && (name !== "need" || p.ctx?.setup)) return today;
         const folded = !!s.folded[name];
         const rows = d.list.filter((e) => e.group === name);
         const list = (l: Entry[]) => (
@@ -231,7 +235,7 @@ function Items({ d }: { d: Desk }) {
               ) : (
                 list(rows)
               ))}
-            {!phone && !folded && name === "wait" && done && <DoneToday done={done} className="px-2 pt-1.5" />}
+            {!folded && today}
             {!folded && name === "done" && (p.omitted || 0) > 0 && (
               <p data-omitted className="m-0 px-2 pt-1 text-xs text-text-muted">
                 showing the latest {n}

@@ -453,8 +453,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const k = `ask:${key}`;
       if (!summary(key) || isReadOnly(state)) return false;
       const typed = { type: "typed", desk: askKey(state.desk, key), text } as const;
+      const desk = state.desk;
       dispatch(typed);
       dispatch({ type: "msg", key: k, text: null });
+      dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk });
       try {
         await question({ key, ...(card ? { card } : {}), text });
         dispatch({ ...typed, sent: true });
@@ -462,6 +464,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       } catch (e) {
         dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
         return false;
+      } finally {
+        dispatch({ type: "busy", key: k, busy: null, desk });
       }
     },
     async askDesk(desk, text) {

@@ -4,6 +4,7 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import { askOf, tooMany } from "../model";
 import type { Desk } from "../useDesk";
+import { useCloseSent } from "../useAsk";
 import { OpenSession } from "./OpenSession";
 import { Button, FIELD, TooLong } from "./ui";
 
@@ -14,9 +15,10 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
   const { name, orch, text, waits } = askOf(d.s, desk);
   const key = `askdesk:${desk}`;
   const sending = !!d.s.busy[key];
+  const done = useCloseSent(close);
   const type = (t: string) => d.dispatch({ type: "typed", desk, text: t });
   const send = async () => {
-    if (text.trim() && !tooMany(text) && !sending && (await d.askDesk(desk, text.trim()))) close();
+    if (text.trim() && !tooMany(text) && !sending) done(await d.askDesk(desk, text.trim()));
   };
   return (
     <div data-ask-about data-ask-desk={desk} className={clsx("grid gap-2", className)}>

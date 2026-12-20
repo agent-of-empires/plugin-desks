@@ -52,9 +52,9 @@ up. When the names don't fit, the other desks are icons, and the ones left over 
 manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
 header. With one desk there are no tabs: its page is the overview.
 
-A desk's own list says how long each card has waited, and on what is in progress the stage, with a green dot while its
-session works. On a desktop the card's buttons stay in view while you read, and a card with room has what led to it, the
-updates and the history beside the question.
+A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
+was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
+read, and a card with room has what led to it, the updates and the history beside the question.
 
 The status at the top of a desk's cards opens its menu: Pause, Instructions
 and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send

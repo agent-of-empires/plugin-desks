@@ -966,6 +966,7 @@ function step(s: DeskState, a: Action): DeskState {
         // a message the worker wrote since the last revision (a refusal) answers the click too
         const said = (k: string) => (p.ctx?.msgAt?.[k] ?? 0) !== (s.payload?.ctx?.msgAt?.[k] ?? 0);
         for (const [k, b] of Object.entries(busy)) {
+          if (/^ask(desk)?:/.test(k)) continue; // a question is on its way until its answer, which clears it
           const old = a.now - b.at > 15000;
           if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];

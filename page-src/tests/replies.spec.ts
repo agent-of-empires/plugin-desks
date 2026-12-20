@@ -90,9 +90,9 @@ for (const size of SIZES)
     const replies = full.w20.card!.replies!;
     replies[0].body = PARAGRAPHS;
     replies[0].quote!.text = "Two profiles read one cache. ".repeat(40);
-    // over the length that may be cut, and three lines of a computer's card
-    replies[1].body = "Good catch, it is a setting now. ".repeat(8).trim();
-    const { frame } = await open(page, { link: "w20", width: size.width, height: size.height, data: { payload: payloadFor("replies"), full } });
+    // over the length that may be cut; its three lines have room on a wide card in any font, and wrap on a phone
+    replies[1].body = Array(3).fill("Good catch, it is a setting now. The default is still the old value of 60 seconds.").join("\n");
+    const { frame } = await open(page, { link: "w20", width: size.name === "phone" ? size.width : 1600, height: size.height, data: { payload: payloadFor("replies"), full } });
     const main = await loaded(frame);
     await drafts(main);
     const first = main.locator("[data-reply-item='1']");
