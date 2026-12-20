@@ -3,7 +3,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ShortLink } from "./components/ui";
 import { Markdown, type Folds } from "./components/Markdown";
-import { LinksCtx } from "./links";
+import { ImagesCtx, LinksCtx } from "./links";
 import { hasFolds } from "./sanitize";
 
 const html = (text: string) => render(<Markdown text={text} />).container.querySelector(".draft-md")!;
@@ -139,6 +139,33 @@ describe("the body sanitizer", () => {
     const a = container.querySelector("a")!;
     expect([a.target, a.rel]).toEqual(["_blank", "noopener noreferrer"]);
     expect(fireEvent.click(a)).toBe(true);
+  });
+
+  it("an https image loads where aoe allows it, and a broken one shows its link", () => {
+    const text = '<img src="https://a.example/a.png" alt="shot" width="900" height="600">\n\n![plain](http://a.example/b.png) [![badge](https://a.example/c.png)![two](https://a.example/d.png)](https://example.com/)';
+    const view = (web: boolean) =>
+      render(
+        <LinksCtx value="browser">
+          <ImagesCtx value={web}>
+            <Markdown text={text} />
+          </ImagesCtx>
+        </LinksCtx>,
+      ).container;
+    const old = view(false);
+    expect([old.querySelectorAll("img").length, old.querySelector('[title="https://a.example/a.png"]')?.textContent]).toEqual([0, "[shot]"]);
+    const c = view(true);
+    const [shot, badge, ...more] = [...c.querySelectorAll("img")];
+    expect(more).toEqual([]);
+    expect(["loading", "referrerpolicy", "width", "height"].map((a) => shot.getAttribute(a))).toEqual(["lazy", "no-referrer", "900", "600"]);
+    fireEvent.error(shot);
+    fireEvent.error(badge);
+    expect(c.querySelectorAll("img")).toHaveLength(0);
+    expect([...c.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["[shot]", "https://a.example/a.png"],
+      ["[plain]", "http://a.example/b.png"],
+      ["[badge][two]", "https://example.com/"],
+    ]);
+    expect(c.textContent).toContain("[shot] (a.example)");
   });
 
   it("a fold keeps its open state in the store, its markup's open as the default", () => {

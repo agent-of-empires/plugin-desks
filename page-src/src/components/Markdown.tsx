@@ -1,6 +1,6 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { LinksCtx, goesTo, webUrl } from "../links";
+import { ImagesCtx, LinksCtx, goesTo, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
 import { WebLink } from "./WebLink";
 
@@ -38,6 +38,22 @@ type Node = { value?: string; tagName?: string; properties?: { alt?: unknown }; 
 const textOf = (n: Node | undefined): string =>
   n?.value ?? (n?.tagName === "img" ? `[${n.properties?.alt || "image"}]` : (n?.children || []).map(textOf).join(""));
 
+const InLinkCtx = createContext(false);
+
+/** An image of a body, or its text where it can't load. A broken one links to its address, unless it is in a link. */
+function WebImage({ src, alt, title, width, height }: { src?: string; alt?: string; title?: string; width?: number | string; height?: number | string }) {
+  const allowed = useContext(ImagesCtx);
+  const inLink = useContext(InLinkCtx);
+  const [broken, setBroken] = useState(false);
+  const text = `[${alt || "image"}]`;
+  if (!allowed) return <span title={src}>{text}</span>;
+  if (!broken && webUrl(src)?.protocol === "https:")
+    return (
+      <img src={src} alt={alt || "image"} title={title} width={width} height={height} loading="lazy" referrerPolicy="no-referrer" draggable={false} onError={() => setBroken(true)} />
+    );
+  return inLink ? text : <Anchor href={src} text={text}>{text}</Anchor>;
+}
+
 /** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
  *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes. */
 function Anchor({ href, text, children }: { href?: string; text: string; children: ReactNode }) {
@@ -45,7 +61,7 @@ function Anchor({ href, text, children }: { href?: string; text: string; childre
   const to = webUrl(href);
   const real = to && goesTo(text, to);
   return (
-    <>
+    <InLinkCtx value>
       {to && open ? (
         <WebLink url={to.href} className="md-link">
           {children}
@@ -56,7 +72,7 @@ function Anchor({ href, text, children }: { href?: string; text: string; childre
         </span>
       )}
       {real && <span className="md-real"> ({real})</span>}
-    </>
+    </InLinkCtx>
   );
 }
 
@@ -67,8 +83,9 @@ const COMPONENTS: Components = {
         {children}
       </Anchor>
     ),
-  // images cannot load: their text, with the address as the tooltip
-  img: ({ alt, src }) => <span title={typeof src === "string" ? src : undefined}>[{alt || "image"}]</span>,
+  img: ({ src, alt, title, width, height }) => (
+      <WebImage key={String(src)} src={typeof src === "string" ? src : undefined} alt={alt} title={title} width={width} height={height} />
+    ),
   table: ({ children }) => (
       <div className="md-table">
         <table>{children}</table>
