@@ -20,6 +20,7 @@ from .rpc import HostError, log
 from .store import set_aside, write_json
 
 NAME_MAX, REPOS_MAX = definition.LABEL_MAX, 50
+PURPOSE_OLD = 4000
 NOTE_TOLD = 1000  # characters of a change the designer is told in the message itself
 DRAFT = ("title", "icon", "about", "stages", "roles", "rules", "setup")
 OPEN = ("working", "asks", "fixing", "ready")  # it has a session whose draft is read
@@ -103,8 +104,19 @@ def form(f):
             "icon": icon if isinstance(icon, str) and definition.ICON.fullmatch(icon) else ""}
 
 
+def stored(x):
+    """A design for designs.json. Desks up to 0.9.0 sets the whole file aside over a purpose longer than PURPOSE_OLD, so
+    `form` has its start and `purpose` all of it."""
+    whole = x.get("form", {}).get("purpose", "")
+    if len(whole) <= PURPOSE_OLD:
+        return x
+    return {**x, "form": {**x["form"], "purpose": whole[:PURPOSE_OLD - 1] + "…"}, "purpose": whole}
+
+
 def kept(x):
     """A design of designs.json, with what the code below takes from it; anything else is an error."""
+    if "purpose" in x:
+        x["form"]["purpose"] = x.pop("purpose")
     ok = (type(x["n"]) is int and isinstance(x["title"], str) and x["state"] in ("starting", "failed", *OPEN) and type(x["try"]) is int
           and all(isinstance(n, str) for n in x["notes"]) and (isinstance(x["desk"], str) if "desk" in x else form(x["form"]))
           and (x["state"] not in OPEN or isinstance(x["session"], str)))
@@ -145,7 +157,7 @@ class Designer:
 
     def save(self):
         try:
-            write_json(self.path, {"v": 1, "next": self.next, "titles": self.titles, "designs": self.designs})
+            write_json(self.path, {"v": 1, "next": self.next, "titles": self.titles, "designs": [stored(x) for x in self.designs]})
         except OSError as e:
             log(f"designs.json not written: {e}")
 

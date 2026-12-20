@@ -244,6 +244,14 @@ class Draft(Designs):
         self.assertEqual([(x["n"], x["state"]) for x in again.designs], [(1, "ready"), (2, "failed")])
         self.assertEqual(again.approve(1, rev)[0], "release")
 
+    def test_an_older_desks_can_read_a_design_with_a_long_purpose(self):
+        purpose = "x" * 20_000
+        self.do("desk.add", starters=[], forms=[{**FORM, "purpose": purpose}])
+        x = json.loads((self.root / "designs.json").read_text())["designs"][0]
+        self.assertEqual((len(x["form"]["purpose"]), x["purpose"]), (4000, purpose))  # 0.9.0 takes no longer one
+        self.restart()
+        self.assertEqual(self.host.designer.designs[0]["form"]["purpose"], purpose)
+
     def test_a_design_file_that_can_not_be_used_is_set_aside_and_the_desks_run(self):
         self.ready()
         file = self.root / "designs.json"
