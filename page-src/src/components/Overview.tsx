@@ -14,7 +14,7 @@ import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
 import { DeskIcon, Pager } from "./Tabs";
-import { Button, DueChip, Msg, Note } from "./ui";
+import { Button, DoneToday, DueChip, Msg, Note } from "./ui";
 
 /** The phone's frame round what waits: an edge in the colour of what needs the maintainer. */
 const NEEDS =
@@ -81,7 +81,7 @@ function Line({ first, second, end, onClick, disabled, flat, here, ...rest }: {
         className={flat ? clsx(FLAT, here ? HERE : "text-text-primary hover:bg-surface-900") : ROW}
         {...rest}
       >
-        <span className={clsx("flex items-center gap-2 text-[13px]", !here && "text-text-primary")}>
+        <span className={clsx("flex items-center gap-2 text-note", !here && "text-text-primary")}>
           {first}
           {end}
         </span>
@@ -316,7 +316,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
       <div className="mx-auto max-w-[820px] px-3 pt-4 pb-8 max-sm:px-2 max-sm:pt-2">
         {need > 0 ? (
           <section data-needs className={NEEDS}>
-            <h2 className="m-0 border-b border-status-warning/25 bg-status-warning/10 py-2.5 pr-3 pl-4 text-[15px] font-semibold text-text-primary">
+            <h2 className="m-0 border-b border-status-warning/25 bg-status-warning/10 py-2.5 pr-3 pl-4 text-title font-semibold text-text-primary">
               {needText(need)}
             </h2>
             <Waits d={d} className="m-0 list-none divide-y divide-surface-700 p-0 pl-[3px]" />
@@ -325,7 +325,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
           <section data-calm className="flex items-center gap-3 rounded-xl border border-surface-700 bg-surface-900 px-3 py-3">
             <CircleCheck size={20} aria-hidden className="flex-none text-status-running" />
             <div className="min-w-0">
-              <h2 className="m-0 text-[15px] font-semibold text-text-primary">{needText(0)}</h2>
+              <h2 className="m-0 text-title font-semibold text-text-primary">{needText(0)}</h2>
               <Note className="pt-0.5">{quietLine(d.s.quiet)}</Note>
             </div>
           </section>
@@ -371,8 +371,8 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
           <Waits d={d} flat className={FLAT_LIST} />
         ) : (
           <>
-            <Note className="px-2 pt-1 text-[13px]">{needText(0)}.</Note>
-            <Note className="px-2 pt-0.5 pb-1 text-[13px]">{quietLine(d.s.quiet)}</Note>
+            <Note className="px-2 pt-1 text-note">{needText(0)}.</Note>
+            <Note className="px-2 pt-0.5 pb-1 text-note">{quietLine(d.s.quiet)}</Note>
           </>
         )}
         {card && (
@@ -390,7 +390,7 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
                       className={clsx(FLAT, "flex! min-w-0 items-center gap-2 hover:bg-surface-900")}
                     >
                       <DeskIcon name={r.icon} size={13} className="text-text-secondary" />
-                      <b title={r.title} className="min-w-0 truncate text-[13px] font-medium text-text-primary">{r.title}</b>
+                      <b title={r.title} className="min-w-0 truncate text-note font-medium text-text-primary">{r.title}</b>
                       <StateDot r={r} />
                       <StateWord r={r} />
                       {!!r.way && <span className="ml-auto flex-none text-xs text-text-muted">{r.way} under way</span>}
@@ -448,7 +448,6 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
   const more = (r.way || 0) - rows.length;
   const late = r.late || 0;
   const done = p?.done;
-  const doneMore = done ? done.n - done.titles.length : 0;
   const open = (
     <button
       type="button"
@@ -458,7 +457,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
       className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
     >
       <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
-      <b title={r.title} className="min-w-0 truncate text-[13px] font-semibold text-text-primary">{r.title}</b>
+      <b title={r.title} className="min-w-0 truncate text-note font-semibold text-text-primary">{r.title}</b>
       <StateDot r={r} />
       <StateWord r={r} />
       {!narrow && <span className="ml-auto flex-none text-xs text-text-secondary">Open desk</span>}
@@ -500,7 +499,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
         <ul aria-label="In progress" className="m-0 list-none p-0">
           {rows.map((x) => (
             <li key={x.key} data-way={x.key} className="border-t border-surface-700 px-3 py-2">
-              <span className="flex items-center gap-2 text-[13px]">
+              <span className="flex items-center gap-2 text-note">
                 <span
                   data-live={!!x.live}
                   title={x.live ? "Its session works" : "No session works on it now"}
@@ -522,12 +521,7 @@ function DeskBox({ d, r, at, p, narrow }: { d: Desk; r: DeskRow; at: number; p?:
           )}
         </ul>
       )}
-      {whole && done && (
-        <p data-done title={done.titles.join(", ")} className="m-0 truncate border-t border-surface-700 px-3 py-2 text-xs text-text-secondary">
-          <b className="font-medium">Done today:</b> {done.titles.join(", ")}
-          {doneMore > 0 && ` +${doneMore} more`}
-        </p>
-      )}
+      {whole && done && <DoneToday done={done} className="border-t border-surface-700 px-3 py-2" />}
       {narrow && whole && <DeskActions d={d} r={r} />}
     </section>
   );

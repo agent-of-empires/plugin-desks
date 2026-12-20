@@ -14,7 +14,7 @@ const SHOWN = 3;
 function Line({ d, e, waits, open }: { d: Desk; e: FeedEntry; waits?: boolean; open?: boolean }) {
   const you = e.by === "you";
   return (
-    <li data-feed={e.by} data-ask={e.ask || undefined} data-re={e.re || undefined} className={clsx("min-w-0 text-[13px]", e.re && "ml-3")}>
+    <li data-feed={e.by} data-ask={e.ask || undefined} data-re={e.re || undefined} className={clsx("min-w-0 text-note", e.re && "ml-3")}>
       <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs">
         <span className="font-medium text-text-primary">{e.ask ? "You asked" : you ? "You" : e.re ? "Orchestrator, answering" : "Orchestrator"}</span>
         <time dateTime={e.at} className="text-text-muted tabular-nums">
@@ -44,11 +44,11 @@ function Line({ d, e, waits, open }: { d: Desk; e: FeedEntry; waits?: boolean; o
   );
 }
 
-/** The last few lines; the rest under a fold. */
-export function Updates({ d, c }: { d: Desk; c: Item }) {
+/** The last few lines; the rest under a fold. `whole`: all of them, where they are what there is to read. */
+export function Updates({ d, c, whole }: { d: Desk; c: Item; whole?: boolean }) {
   const all = updatesOf(c);
   if (!all.length) return null;
-  const cut = Math.max(0, all.length - SHOWN);
+  const cut = whole ? 0 : Math.max(0, all.length - SHOWN);
   const key = `${c.key}:earlier`;
   const list = (x: FeedEntry[]) => (
     <ol className="m-0 list-none space-y-2.5 p-0">
@@ -58,7 +58,7 @@ export function Updates({ d, c }: { d: Desk; c: Item }) {
     </ol>
   );
   return (
-    <section aria-label="Updates" className="mt-6 max-w-2xl space-y-2 border-t border-surface-700 pt-4">
+    <section aria-label="Updates" className={clsx("max-w-2xl space-y-2", whole ? "mt-3" : "mt-6 border-t border-surface-700 pt-4 aside:mt-3 aside:pt-3")}>
       <h4 className="m-0 text-xs font-medium text-text-secondary">Updates</h4>
       {cut > 0 && (
         <div className="[&>details]:border-t-0">

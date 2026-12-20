@@ -26,6 +26,17 @@ const FILL: Record<Intent, string> = {
   say: "border-accent-500 bg-accent-500 text-text-on-accent enabled:hover:brightness-110",
 };
 
+/** What a desk finished today: the titles that fit, and how many more. */
+export function DoneToday({ done, className }: { done: { n: number; titles: string[] }; className?: string }) {
+  const more = done.n - done.titles.length;
+  return (
+    <p data-done title={done.titles.join(", ")} className={clsx("m-0 truncate text-xs text-text-secondary", className)}>
+      <b className="font-medium">Done today:</b> {done.titles.join(", ")}
+      {more > 0 && ` +${more} more`}
+    </p>
+  );
+}
+
 /** One of a few, side by side, as radios: Tab and the arrow keys work as anywhere. */
 export function Switch({ name, label, options, disabled }: {
   name: string;
@@ -83,7 +94,7 @@ export function Button({
         "disabled:cursor-default disabled:opacity-45",
         small
           ? "h-7 px-2.5 text-xs tap:h-11 tap:px-3.5"
-          : "h-8 px-3 text-[13px] tap:h-11 tap:px-4",
+          : "h-8 px-3 text-note tap:h-11 tap:px-4",
         main
           ? FILL[tone]
           : "border-surface-700 bg-surface-800 text-text-primary enabled:hover:border-surface-600 enabled:hover:bg-surface-700",
@@ -184,7 +195,7 @@ export function Chip({
     <span
       data-chip
       className={clsx(
-        "mr-2 inline-flex h-[18px] items-center rounded-full border px-2 align-[1px] font-mono text-[11px] leading-none font-medium whitespace-nowrap",
+        "mr-2 inline-flex h-[18px] items-center rounded-full border px-2 align-[1px] font-mono text-2xs leading-none font-medium whitespace-nowrap",
         TONE[tone],
         className,
       )}
@@ -313,7 +324,7 @@ export function Fold({
       }}
       className="border-t border-surface-700 first:border-t-0"
     >
-      <summary onClick={held ? (e) => e.preventDefault() : undefined} className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary onClick={held ? (e) => e.preventDefault() : undefined} className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-note font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className={clsx("flex-none transition-transform", open && "rotate-90")} />
         {label}
         {chips && <span className="ml-1 inline-flex items-center gap-1">{chips}</span>}
@@ -333,7 +344,7 @@ export function Note({
   title?: string;
 }) {
   return (
-    <p className={clsx("m-0 text-[13px] text-text-secondary", className)} title={title}>
+    <p className={clsx("m-0 text-note text-text-secondary", className)} title={title}>
       {children}
     </p>
   );
@@ -359,7 +370,7 @@ export function Msg({
   return (
     <p
       className={clsx(
-        "m-0 text-[13px] font-medium whitespace-pre-wrap text-status-error-text",
+        "m-0 text-note font-medium whitespace-pre-wrap text-status-error-text",
         className,
       )}
     >
@@ -374,7 +385,7 @@ export const DueChip = ({ at, late }: { at: string; late?: boolean }) => (
     data-due={late ? "late" : "open"}
     title={when(at)}
     className={clsx(
-      "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-[11px] leading-none",
+      "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-2xs leading-none",
       late ? "border-status-error-text/50 text-status-error-text" : "border-surface-600 text-text-secondary",
     )}
   >
@@ -456,7 +467,7 @@ export function Popover({
       // not yet placed: unseen, but a field in it can take the focus
       style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
-        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-[13px] text-text-primary",
+        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary",
         className,
         "max-sm:w-auto",
       )}

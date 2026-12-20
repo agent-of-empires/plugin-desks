@@ -14,7 +14,7 @@ import { Button, Msg, Note } from "./ui";
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-2 *:w-full [&>button]:w-auto">
-      <h3 className="m-0 text-[13px] font-semibold text-text-primary">{title}</h3>
+      <h3 className="m-0 text-note font-semibold text-text-primary">{title}</h3>
       {children}
     </section>
   );
@@ -118,7 +118,7 @@ function Add({ d, all, first }: { d: Desk; all: ManageBody; first: boolean }) {
               <DeskIcon name={x.icon} className="text-text-secondary" />
               {x.title}
             </span>
-            <span className="mt-0.5 block text-[13px] text-text-secondary">{x.about}</span>
+            <span className="mt-0.5 block text-note text-text-secondary">{x.about}</span>
             {arr(all.removed).some((r) => r.id === x.id) && (
               <span className="mt-0.5 block text-xs text-status-warning">Starts empty. Bring the removed one back to keep its cards.</span>
             )}
@@ -205,7 +205,7 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
       aria-label="Manage desks"
       data-desk={MANAGE}
       className={clsx(
-        "card-shadow scroll-box scroll-end min-h-0 min-w-0 flex-1 rounded-xl border border-surface-700 bg-surface-900 text-[13px] text-text-secondary",
+        "card-shadow scroll-box scroll-end min-h-0 min-w-0 flex-1 rounded-xl border border-surface-700 bg-surface-900 text-note text-text-secondary",
         className,
       )}
     >

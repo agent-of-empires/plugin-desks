@@ -1319,7 +1319,8 @@ class Worker:
         data, o = self.store.data, self.store.data["orch"]
         out = [{"id": sid, "title": s.get("title"), "key": s.get("key"), "role": s.get("role"), "since": s.get("created"),
                 "state": s.get("state"), "profile": self.profile_of(sid) or "default", "tool": s.get("tool") or "",
-                "sandbox": bool(s.get("sandbox")), "purge": self.purge_cmd(sid)} for sid, s in data["sessions"].items()]
+                "sandbox": bool(s.get("sandbox")), "purge": self.purge_cmd(sid),
+                **({"live": True} if s.get("lastStatus") == WORKS else {})} for sid, s in data["sessions"].items()]
         if o["session"]:
             out.append({"id": o["session"], "title": o.get("title") or self.desk.orch_title,
                         "state": "running" if o["status"] == "thinking" else "idle", "role": "orchestrator"})

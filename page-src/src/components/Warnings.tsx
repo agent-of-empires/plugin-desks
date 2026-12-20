@@ -15,7 +15,7 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
       aria-label="Warnings"
       data-warnings={alert ? "alert" : "warn"}
       className={clsx(
-        "mx-2 mb-2 flex-none rounded-lg border px-3 py-1.5 text-[13px]",
+        "mx-2 mb-2 flex-none rounded-lg border px-3 py-1.5 text-note",
         alert ? "border-status-error/40 bg-status-error/10" : "border-status-warning/40 bg-status-warning/10",
       )}
     >

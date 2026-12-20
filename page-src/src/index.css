@@ -34,7 +34,14 @@
   }
 }
 
+/* The notes beside a card (components/Cards.tsx): no boxes, and labels over what they label. */
+@custom-variant aside (&:is([data-aside] *));
+
 @theme {
+  --text-2xs: 11px;
+  --text-note: 13px;
+  --text-title: 15px;
+
   --shadow-md: 0 0 0 1px rgb(255 255 255 / 0.03), 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.55);
 
   --color-brand-100: #fdecce;
@@ -91,6 +98,19 @@
 
 html {
   color-scheme: dark;
+}
+:root {
+  --md-small: 0.8125rem; /* code and tables in a card's text */
+}
+/* With a mouse, and never in the phone layout, every size is one larger: aoe's own (its DESIGN.md). */
+@media (pointer: fine) and (width >= 720px), (pointer: fine) and (height >= 600px) {
+  :root {
+    --text-2xs: 12px;
+    --text-xs: 0.8125rem;
+    --text-note: 14px;
+    --text-title: 16px;
+    --md-small: 0.875rem;
+  }
 }
 /* Where aoe draws its phone layout, which paints its header and the strip under the clock in this
    colour. Its limit is 768px, and a phone on its side gets its desktop layout. desk.html has the same query. */
@@ -226,7 +246,7 @@ label:has(> input[type="checkbox"]),
 }
 .draft-md code {
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--md-small);
   background: var(--color-surface-800);
   border-radius: 4px;
   padding: 0 0.25rem;
@@ -293,7 +313,7 @@ label:has(> input[type="checkbox"]),
 }
 .draft-md table {
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: var(--md-small);
 }
 .draft-md th,
 .draft-md td {
@@ -315,7 +335,7 @@ label:has(> input[type="checkbox"]),
 }
 .draft-md kbd {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   border: 1px solid var(--color-surface-600);
   border-bottom-width: 2px;
   border-radius: 4px;

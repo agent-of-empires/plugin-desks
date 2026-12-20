@@ -23,7 +23,7 @@ const DOT: Record<string, string> = {
 };
 
 const ITEM =
-  "flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-[13px] text-text-primary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent tap:min-h-11";
+  "flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-note text-text-primary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent tap:min-h-11";
 
 function Item({ icon: Icon, busy, children, ...rest }: ComponentProps<"button"> & { icon: LucideIcon; busy?: boolean }) {
   return (
@@ -138,7 +138,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
         aria-label={`Desk status: ${st.label}${st.sub ? `, ${st.sub}` : ""}. Details`}
         data-status={st.tone}
         onClick={() => (open ? close() : setOpen(true))}
-        className="inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-[13px] hover:bg-surface-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11"
+        className="inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-note hover:bg-surface-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11"
       >
         {st.tone === "busy" ? (
           <LoaderCircle size={12} className="flex-none animate-spin text-accent-500 motion-reduce:animate-none" aria-hidden />

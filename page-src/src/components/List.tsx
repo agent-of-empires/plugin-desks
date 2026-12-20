@@ -1,16 +1,16 @@
-// The left pane: the items by group, one compact row each; In progress is split by stage. The
+// The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
-import { GROUPS, HOME, homeOf, manyDesks, noteOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
-import { DueChip, Note, ShortLink } from "./ui";
+import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
 /** The row's chip: Sent for an answer the orchestrator has not read, and Dropped. */
 function StateChip({ e }: { e: Entry }) {
@@ -20,7 +20,7 @@ function StateChip({ e }: { e: Entry }) {
     <span
       data-chip={st}
       className={clsx(
-        "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-[11px] leading-none",
+        "inline-flex h-[18px] flex-none items-center rounded-full border px-1.5 font-mono text-2xs leading-none",
         st === "answered" ? "border-status-warning/45 text-status-warning" : "border-surface-600 text-text-muted",
       )}
     >
@@ -32,8 +32,12 @@ function StateChip({ e }: { e: Entry }) {
 // the row last scrolled into view: each selection scrolls its row in once, then the list is the user's
 let scrolled = "";
 
-function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
+/** `at`: since when it waits for the maintainer. `live`: whether a session of it works, for a row in progress beside
+ *  the card, which has its stage on the right. `bare`: its number alone, where every row is of one repository. */
+function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; at?: string; live?: boolean; bare?: boolean }) {
+  const phone = usePhone();
   const it = e.item;
+  const way = live !== undefined;
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
   const stage = stageLabel(d.s.payload, it.stage);
@@ -58,6 +62,15 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
         )}
       >
         <span className="flex items-center gap-2">
+          {way && (
+            <span
+              data-live={live}
+              title={live ? "Its session works" : "No session works on it now"}
+              className={clsx("size-2 flex-none rounded-full", live ? "bg-status-running" : "bg-surface-600")}
+            >
+              {live && <span className="sr-only">Its session works: </span>}
+            </span>
+          )}
           <b
             data-ref
             className={clsx(
@@ -65,23 +78,25 @@ function Row({ d, e, sel }: { d: Desk; e: Entry; sel: boolean }) {
               sel ? "text-text-primary" : "text-text-secondary",
             )}
           >
-            {refOf(it)}
+            {bare && it.num ? `#${it.num}` : refOf(it)}
           </b>
-          <span className="min-w-0 flex-1 truncate text-[13px]">{titleOf(it)}</span>
+          <span title={phone ? undefined : titleOf(it)} className="min-w-0 flex-1 truncate text-note">{titleOf(it)}</span>
           <StateChip e={e} />
+          {at && <span title="How long it waits" className="flex-none text-xs text-text-muted tabular-nums">{age(at)}</span>}
+          {way && stage && it.state !== "answered" && <span data-stage className="max-w-[35%] flex-none truncate text-xs text-text-secondary">{stage}</span>}
           {it.due && <DueChip at={it.due.at} late={it.due.late} />}
         </span>
-        <span className={clsx("mt-0.5 block truncate text-xs", sel ? "text-text-secondary" : "text-text-muted")}>
-          {stage && <span data-stage>{stage}</span>}
+        <span className={clsx("mt-0.5 block truncate text-xs", sel || !phone ? "text-text-secondary" : "text-text-muted", way && "pl-4")}>
+          {!way && stage && <span data-stage>{stage}</span>}
           {by && (
             <>
-              {stage && " · "}
+              {!way && stage && " · "}
               <span data-author>{by}</span>
             </>
           )}
           {note && (
             <>
-              {(stage || by) && " · "}
+              {((!way && stage) || by) && " · "}
               <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
@@ -100,7 +115,7 @@ function Loose({ n, rows }: { n: number; rows: { repo: string; num: number; titl
       <ul className="m-0 list-none p-0">
         {rows.map((x) => (
           <li key={`${x.repo}#${x.num}`} className="py-1.5">
-            <span className="block truncate text-[13px] text-text-primary">{x.title}</span>
+            <span className="block truncate text-note text-text-primary">{x.title}</span>
             <ShortLink url={`https://github.com/${x.repo}/pull/${x.num}`} className="tap:min-h-11" />
           </li>
         ))}
@@ -118,6 +133,12 @@ function Items({ d }: { d: Desk }) {
   const home = sel.key === HOME;
   const h = homeOf(p);
   const subs = subgroups(p);
+  const waits = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c.at]));
+  const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
+  // a number with no repository could be of any
+  const repos = new Set(arr(p.items).filter((it) => it.num || it.repo).map((it) => it.repo || ""));
+  const bare = !phone && repos.size === 1 && !repos.has("");
+  const done = s.progress[s.desk]?.done;
   return (
     <>
       <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
@@ -150,7 +171,7 @@ function Items({ d }: { d: Desk }) {
           )}
         >
           <House size={14} aria-hidden className="flex-none text-text-secondary" />
-          <span className="text-[13px] font-medium">Home</span>
+          <span className="text-note font-medium">Home</span>
           <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">
             {p.ctx?.setup ? "Set up" : h.need.length ? h.title : "All clear"}
           </span>
@@ -159,13 +180,23 @@ function Items({ d }: { d: Desk }) {
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
-        if (!n && (name !== "need" || p.ctx?.setup)) return null;
+        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} className="px-2 pt-1.5" /> : null;
+        // what was done today stays when the last work ends
+        if (!n && (name !== "need" || p.ctx?.setup)) return today;
         const folded = !!s.folded[name];
         const rows = d.list.filter((e) => e.group === name);
         const list = (l: Entry[]) => (
           <ul className="m-0 list-none space-y-px p-0">
             {l.map((e) => (
-              <Row key={e.key} d={d} e={e} sel={!phone && e.key === sel.key} />
+              <Row
+                key={e.key}
+                d={d}
+                e={e}
+                sel={!phone && e.key === sel.key}
+                at={!phone && name === "need" ? waits.get(e.key) : undefined}
+                live={!phone && name === "wait" ? works.has(e.key) : undefined}
+                bare={bare}
+              />
             ))}
           </ul>
         );
@@ -186,7 +217,7 @@ function Items({ d }: { d: Desk }) {
             {!folded &&
               (!rows.length ? (
                 <Note className="px-2 pb-1 text-xs">Nothing needs you.</Note>
-              ) : name === "wait" ? (
+              ) : phone && name === "wait" ? (
                 subs.map((sg) => {
                   const l = rows.filter((e) => e.sub === sg.id);
                   if (!l.length) return null;
@@ -194,7 +225,7 @@ function Items({ d }: { d: Desk }) {
                   if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
                   return (
                     <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
-                      <h3 className="m-0 px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-muted">
+                      <h3 className="m-0 px-2 pt-1 pb-0.5 text-2xs font-medium text-text-muted">
                         {sg.label} <span className="font-mono">{l.length}</span>
                       </h3>
                       {list(l)}
@@ -204,6 +235,7 @@ function Items({ d }: { d: Desk }) {
               ) : (
                 list(rows)
               ))}
+            {!folded && today}
             {!folded && name === "done" && (p.omitted || 0) > 0 && (
               <p data-omitted className="m-0 px-2 pt-1 text-xs text-text-muted">
                 showing the latest {n}

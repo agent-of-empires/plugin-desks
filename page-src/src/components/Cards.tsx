@@ -2,8 +2,8 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
-import { useEffect, useState, useRef, type ComponentProps } from "react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
+import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { webUrl } from "../links";
 import {
   age,
@@ -12,6 +12,7 @@ import {
   askedAbout,
   askedText,
   askKey,
+  askOf,
   ARM_MS,
   ASKED_SHOWN,
   arr,
@@ -28,6 +29,8 @@ import {
   inAll,
   manyDesks,
   msgOf,
+  placeIn,
+  queueOf,
   refOf,
   repliesLine,
   replyEdits,
@@ -42,15 +45,16 @@ import {
   titleOf,
   tooMany,
   unanswered,
+  updatesOf,
   watchAttention,
   when,
 } from "../model";
 import { AskBox } from "./AskDesk";
 import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
-import { useAsk } from "../useAsk";
+import { useAsk, useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { useHover, usePhone } from "../usePhone";
+import { useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -67,10 +71,10 @@ function PrLine({ d, at, w }: { d: Desk; at: string; w: PrWatch }) {
   const open = !!d.s.open[key];
   const hot = watchAttention(w);
   const line = { "data-watch": hot ? "attention" : w.state, title: w.error ? `The last read failed: ${w.error}` : w.at ? `Read ${when(w.at)}` : undefined };
-  const look = clsx("m-0 mt-1 text-[13px] [overflow-wrap:anywhere]", hot ? "text-status-error-text" : "text-text-secondary");
+  const look = clsx("m-0 mt-1 text-note [overflow-wrap:anywhere]", hot ? "text-status-error-text" : "text-text-secondary");
   if (!w.more) return <p {...line} className={look}>{w.todo}</p>;
   return (
-    <div className="text-[13px]">
+    <div className="text-note">
       <button
         type="button"
         {...line}
@@ -92,68 +96,72 @@ function PrLine({ d, at, w }: { d: Desk; at: string; w: PrWatch }) {
   );
 }
 
-/** The header: the item's link, its PR's when that is another one, and its title, then its stage, state, card and session. */
-function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
+/** The item's link, its PR's when that is another one, and its title. */
+function Title({ s, c }: { s: Item; c: Item }) {
   const ref = refOf(s);
-  const stage = stageLabel(d.s.payload, c.stage || s.stage);
-  const st = s.state || "open";
-  const word = stateWord(s);
-  const phone = usePhone();
-  const many = manyDesks(d.s);
   return (
-    <header>
-      <h3 className="m-0 text-[15px] leading-snug font-semibold text-balance text-text-primary select-text">
-        {webUrl(s.url)?.protocol === "https:" ? (
-          <ShortLink url={s.url} label={ref} names={`${s.repo}#${s.num}`} className="mr-1 align-baseline" />
-        ) : (
-          <span data-ref className="mr-1 font-mono text-xs font-medium text-text-secondary">
-            {ref}
-          </span>
-        )}{" "}
-        {c.prUrl && <ShortLink url={c.prUrl} repo={s.repo} className="mr-1 align-baseline" />}
-        <span>{titleOf(s)}</span>
-      </h3>
-      <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-text-secondary">
-        {many && (
-          <span data-desk-mark className="inline-flex items-center gap-1">
-            <DeskIcon name={d.s.payload?.desk?.icon} size={13} />
-            {deskTitle(d.s.payload)} ·
-          </span>
-        )}
-        {stage && (
-          <span data-stage className="font-medium text-text-primary">
-            {stage}
-          </span>
-        )}
-        {word !== stage && (
-          <span data-state={st}>
-            {stage && "· "}
-            {word}
-          </span>
-        )}
-        {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
-        {s.author && <span data-author>· {s.author}</span>}
-        {s.session && !s.sessionGone && !phone && (
-          // a phone has it in the bar under the card
-          <OpenSession d={d} id={s.session} newTab className="ml-1.5">
-            Open session
-          </OpenSession>
-        )}
-      </p>
+    <>
+      {webUrl(s.url)?.protocol === "https:" ? (
+        <ShortLink url={s.url} label={ref} names={`${s.repo}#${s.num}`} className="mr-1 align-baseline" />
+      ) : (
+        <span data-ref className="mr-1 font-mono text-xs font-medium text-text-secondary">
+          {ref}
+        </span>
+      )}{" "}
+      {c.prUrl && <ShortLink url={c.prUrl} repo={s.repo} className="mr-1 align-baseline" />}
+      <span>{titleOf(s)}</span>
+    </>
+  );
+}
+
+/** Its stage, state, card and author. `waits`: since when the card waits, which says its state; `desk`: whether to name it. */
+function Facts({ d, s, c, waits, desk }: { d: Desk; s: Item; c: Item; waits?: string; desk: boolean }) {
+  const stage = stageLabel(d.s.payload, c.stage || s.stage);
+  const word = stateWord(s);
+  return (
+    <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-note text-text-secondary">
+      {desk && (
+        <span data-desk-mark className="inline-flex items-center gap-1">
+          <DeskIcon name={d.s.payload?.desk?.icon} size={13} />
+          {deskTitle(d.s.payload)} ·
+        </span>
+      )}
+      {stage && (
+        <span data-stage className="font-medium text-text-primary">
+          {stage}
+        </span>
+      )}
+      {word !== stage && !waits && (
+        <span data-state={s.state || "open"}>
+          {stage && "· "}
+          {word}
+        </span>
+      )}
+      {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
+      {s.author && <span data-author>· {s.author}</span>}
+      {waits && <span data-waits-for>· waits {age(waits)}</span>}
+    </p>
+  );
+}
+
+/** What its PR needs, what its session asks, and how it ended. */
+function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
+  return (
+    <>
       {c.watch && <PrLine d={d} at={c.key} w={c.watch} />}
       {s.asks && (
         // the session's own words: shown as written, never as Markdown or a link
-        <p data-asks className="m-0 mt-1 text-[13px] whitespace-pre-wrap text-status-warning [overflow-wrap:anywhere]">
+        <p data-asks className="m-0 mt-1 text-note whitespace-pre-wrap text-status-warning [overflow-wrap:anywhere]">
           <span className="font-medium">Its session asks</span>
           {s.asks.at ? ` (${when(s.asks.at)})` : ""}: {s.asks.text}
         </p>
       )}
-      {s.result && ["done", "dropped", "active"].includes(st) && (
-        <p data-result className="m-0 mt-2 text-[13px] whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
+      {s.result && ["done", "dropped", "active"].includes(s.state || "open") && (
+        <p data-result className="m-0 mt-2 text-note whitespace-pre-wrap text-text-primary select-text [overflow-wrap:anywhere]">
           {s.result}
         </p>
       )}
-    </header>
+    </>
   );
 }
 
@@ -205,11 +213,11 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
   return (
     <fieldset data-question={q.id} disabled={off} className="m-0 min-w-0 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm text-text-primary">
-        <span data-header className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 align-[1px] text-[11px] font-medium text-text-secondary">
+        <span data-header className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 align-[1px] text-2xs font-medium text-text-secondary">
           {q.header}
         </span>
         <span className="font-medium">{q.text}</span>
-        {multi && <span className="ml-1.5 text-[13px] text-text-secondary">Pick any</span>}
+        {multi && <span className="ml-1.5 text-note text-text-secondary">Pick any</span>}
       </legend>
       <div className="grid gap-1.5">
         {[...q.options.filter((o) => o.rec), ...q.options.filter((o) => !o.rec)].map((o) => {
@@ -227,7 +235,7 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
                   {o.label}
                   {o.rec && <Chip className="mr-0">Recommended</Chip>}
                 </span>
-                {o.text && <span className="block text-[13px] text-text-secondary">{o.text}</span>}
+                {o.text && <span className="block text-note text-text-secondary">{o.text}</span>}
               </span>
             </label>
           );
@@ -267,7 +275,7 @@ function Ago({ at }: { at?: string }) {
   const hover = useHover();
   if (!when(at)) return null;
   return (
-    <time dateTime={at} title={when(at)} className="block font-normal text-text-muted tabular-nums max-sm:ml-1.5 max-sm:inline">
+    <time dateTime={at} title={when(at)} className="block font-normal text-text-muted tabular-nums max-sm:ml-1.5 max-sm:inline aside:ml-1.5 aside:inline">
       {hover ? `${age(at)} ago` : when(at)}
     </time>
   );
@@ -276,8 +284,8 @@ function Ago({ at }: { at?: string }) {
 /** A line of the Context or the History: its label, with when it was, and what it says. */
 function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { label?: string; at?: string }) {
   return (
-    <div {...rest} className="flex gap-3 max-sm:flex-col max-sm:gap-0.5">
-      <dt className="w-14 flex-none pt-px text-xs font-medium text-text-secondary max-sm:w-auto">
+    <div {...rest} className="flex gap-3 max-sm:flex-col max-sm:gap-0.5 aside:flex-col aside:gap-0.5">
+      <dt className="w-14 flex-none pt-px text-xs font-medium text-text-secondary max-sm:w-auto aside:w-auto">
         {label}
         <Ago at={at} />
       </dt>
@@ -286,19 +294,21 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
   );
 }
 
+const hasContext = ({ context: x, due, waits }: Item) => !!(x?.about || x?.origin || x?.now || due || waits);
+
 /** The item's context at the top of its card: what the work is, where it came from, and what
  *  is happening now (the orchestrator's line, each session's aoe status). Open unless the
  *  maintainer folded it on this item. */
 function Context({ d, c }: { d: Desk; c: Item }) {
+  if (!hasContext(c)) return null;
   const x = c.context || {};
   const { due, waits } = c;
-  if (!(x.about || x.origin || x.now || due || waits)) return null;
   const key = `${c.key}:context-folded`;
   const sessions = arr(x.sessions);
   return (
-    <section aria-label="Context" data-context className={clsx(BOX, "mt-3 bg-surface-850")}>
+    <section aria-label="Context" data-context className={clsx(BOX, "mt-3 bg-surface-850 aside:mt-1 aside:border-0 aside:bg-transparent aside:px-0")}>
       <Fold open={!d.s.open[key]} onToggle={(o) => d.dispatch({ type: "toggle", key, open: !o })} label="Context">
-        <dl className="m-0 grid min-w-0 gap-2.5 text-[13px]">
+        <dl className="m-0 grid min-w-0 gap-2.5 text-note">
           {x.about && (
             <Labeled data-ctx="about" label="About">
               <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
@@ -366,7 +376,7 @@ function Replies({ d, c, off, blocked }: { d: Desk; c: Item; off: boolean; block
         open={opened || blocked}
         held={blocked}
         onToggle={toggle}
-        label={<h4 className="m-0 min-w-0 text-[13px] font-medium">{repliesLine(rs, mine)}</h4>}
+        label={<h4 className="m-0 min-w-0 text-note font-medium">{repliesLine(rs, mine)}</h4>}
       >
         <div className="grid gap-2">
           {groups.map((g) => {
@@ -381,7 +391,7 @@ function Replies({ d, c, off, blocked }: { d: Desk; c: Item; off: boolean; block
             if (!g.name) return <div key="top">{list}</div>;
             return (
               <section key={g.name} aria-label={g.name} data-reply-group={g.name} className="grid gap-1.5">
-                <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-[13px]">
+                <p className="m-0 flex items-center gap-2 border-b border-surface-700 pb-1 text-note">
                   <span className="min-w-0 font-mono text-text-primary [overflow-wrap:anywhere]">{g.name}</span>
                   <span className="text-xs text-text-secondary">{g.parts.length === 1 ? "1 comment" : `${g.parts.length} comments`}</span>
                   <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary tap:min-h-11">
@@ -459,7 +469,7 @@ function Reply({ c, r, e, off, set, grouped }: {
       data-skipped={e.skip || undefined}
       className={clsx("rounded-lg border px-3 py-2", e.skip ? "border-surface-700 opacity-60" : "border-surface-700 bg-surface-850")}
     >
-      <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
+      <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-note text-text-secondary">
         <span className="font-medium text-text-primary">{replyName(r)}</span>
         {where && <span data-reply-where className="[overflow-wrap:anywhere]">{where}</span>}
         {link && !phone && <ShortLink url={link} label="what it answers" />}
@@ -515,7 +525,7 @@ function Reply({ c, r, e, off, set, grouped }: {
             on={long}
             what={name}
             data-reply-text={r.i}
-            className="text-[13px]"
+            className="text-note"
             beside={
               !e.skip && (
                 <Button small data-reply-edit={r.i} aria-label={`Edit ${name}`} disabled={off} onClick={edit}>
@@ -534,14 +544,53 @@ function Reply({ c, r, e, off, set, grouped }: {
   );
 }
 
-/** The open card's ask: the form and Submit, the named buttons (and, once a reply is typed, a
- *  button that sends it alone), or Send; a reply box always.
- *  Ctrl+Enter presses the filled button (App.tsx). */
-function Ask({ d, c }: { d: Desk; c: Item }) {
+/** The open card's ask: the form, the drafted replies, and a reply box always; under it its buttons, unless they are
+ *  `apart`, under the scrolled card. */
+function Ask({ d, c, apart }: { d: Desk; c: Item; apart?: boolean }) {
   const { s: st, ro } = d;
   const k = c.key;
   const dk = draftKey(c);
   const reply = st.drafts[dk] || "";
+  const qs = arr(c.card?.questions);
+  const off = !!st.busy[k] || ro || !st.connected;
+  const only = !qs.length && !buttonsOf(c).length;
+  return (
+    <section aria-label="Your answer" data-ask className={clsx("mt-4 grid gap-3", !apart && "max-w-2xl")}>
+      {c.card?.outdated && (
+        <p data-outdated className="m-0 text-note text-status-warning">
+          Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
+        </p>
+      )}
+      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={"msg" in replyEdits(c, st.edits)} />}
+      {qs.length > 0 && (
+        <div data-form className="grid gap-5">
+          {qs.map((q) => (
+            <FormQ key={q.id} d={d} k={dk} q={q} off={off} />
+          ))}
+        </div>
+      )}
+      <textarea
+        value={reply}
+        rows={only ? 3 : 2}
+        onChange={(e) => d.dispatch({ type: "draft", key: dk, text: e.target.value })}
+        placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
+        aria-label={`Reply on ${refOf(c)}`}
+        data-reply={k}
+        disabled={ro}
+        className={FIELD}
+      />
+      <TooLong text={reply} />
+      {!apart && <Actions d={d} c={c} />}
+    </section>
+  );
+}
+
+/** Submit, the named buttons (and, once a reply is typed, a button that sends it alone), or Send.
+ *  Ctrl+Enter presses the filled button (App.tsx). */
+function Actions({ d, c }: { d: Desk; c: Item }) {
+  const { s: st, ro } = d;
+  const k = c.key;
+  const reply = st.drafts[draftKey(c)] || "";
   const qs = arr(c.card?.questions);
   const bs = buttonsOf(c);
   const busy = st.busy[k];
@@ -567,33 +616,8 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
       {label}
     </Button>
   );
-  const only = !qs.length && !bs.length;
   return (
-    <section aria-label="Your answer" data-ask className="mt-4 grid max-w-2xl gap-3">
-      {c.card?.outdated && (
-        <p data-outdated className="m-0 text-[13px] text-status-warning">
-          Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
-        </p>
-      )}
-      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={!repliesOk} />}
-      {qs.length > 0 && (
-        <div data-form className="grid gap-5">
-          {qs.map((q) => (
-            <FormQ key={q.id} d={d} k={dk} q={q} off={off} />
-          ))}
-        </div>
-      )}
-      <textarea
-        value={reply}
-        rows={only ? 3 : 2}
-        onChange={(e) => d.dispatch({ type: "draft", key: dk, text: e.target.value })}
-        placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
-        aria-label={`Reply on ${refOf(c)}`}
-        data-reply={k}
-        disabled={ro}
-        className={FIELD}
-      />
-      <TooLong text={reply} />
+    <>
       <div data-actions className="flex flex-wrap items-center gap-2">
         {qs.length > 0
           ? btn("Submit", true, "submit", undefined, ok)
@@ -602,12 +626,12 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
             : btn("Send", true, "submit", undefined, ok)}
         {bs.length > 0 && reply.trim() && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
-          <p data-replies-left className="m-0 text-[13px] text-text-secondary">
+          <p data-replies-left className="m-0 text-note text-text-secondary">
             {edits.msg}
           </p>
         )}
         {left.length > 0 && !reply.trim() && !off && (
-          <p data-form-left className="m-0 text-[13px] text-text-secondary">
+          <p data-form-left className="m-0 text-note text-text-secondary">
             {qs.length > 1 ? `Answer each question or write a reply: ${left.join(", ")} left.` : "Pick an answer or write a reply."}
           </p>
         )}
@@ -617,7 +641,7 @@ function Ask({ d, c }: { d: Desk; c: Item }) {
           Sending…
         </p>
       )}
-    </section>
+    </>
   );
 }
 
@@ -629,7 +653,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const busy = d.s.busy[s.key];
   const said = saidWhere(a);
   return (
-    <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-[13px]">
+    <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
       {!a ? (
         <p className="m-0 font-medium text-text-primary">Sent.</p>
       ) : (
@@ -645,7 +669,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
               <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
                 {arr(a.answers).map((x) => (
                   <li key={x.id} data-sent-answer={x.id} className="text-text-primary [overflow-wrap:anywhere]">
-                    <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">{x.header}</span>
+                    <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-2xs font-medium text-text-secondary">{x.header}</span>
                     {[...arr(x.picks), ...(x.other && !x.more ? [`Other: ${x.other}`] : [])].join(", ")}
                     {x.more && (
                       <Words d={d} more={x.more} what={`your answer to ${x.header}`}>
@@ -708,7 +732,7 @@ function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
   const said = h.answer && saidOf(h.answer);
   const closed = h.closed && h.closed !== "answered" ? CLOSED[h.closed] || [h.closed, ""] : null;
   return (
-    <li data-record={h.n} className="border-t border-surface-700 py-3 text-[13px] first:border-t-0 first:pt-0 last:pb-0">
+    <li data-record={h.n} className="border-t border-surface-700 py-3 text-note first:border-t-0 first:pt-0 last:pb-0">
       <dl className="m-0 grid min-w-0 gap-2">
         <Labeled data-asked label="Asked" at={h.at}>
           <span className="float-right ml-2 text-xs text-text-muted">Card {h.n}</span>
@@ -784,11 +808,11 @@ function History({ d, c }: { d: Desk; c: Item }) {
   // a choice for either start: a fold opened on an item at work is no reason to open it under the next card
   const key = `${c.key}:history${folds ? "" : "-folded"}`;
   return (
-    <section aria-label="History" data-history className={clsx(BOX, "mt-6 max-w-2xl")}>
+    <section aria-label="History" data-history className={clsx(BOX, "mt-6 max-w-2xl aside:mt-3 aside:rounded-none aside:border-x-0 aside:border-b-0 aside:px-0")}>
       <Fold
         open={!!d.s.open[key] === folds}
         onToggle={(o) => d.dispatch({ type: "toggle", key, open: o === folds })}
-        label={<h4 className="m-0 min-w-0 truncate text-[13px] font-medium">{historyLine(l)}</h4>}
+        label={<h4 className="m-0 min-w-0 truncate text-note font-medium">{historyLine(l)}</h4>}
       >
         <ol className="m-0 list-none p-0">
           {l.slice().reverse().map((h, i) => (
@@ -800,152 +824,306 @@ function History({ d, c }: { d: Desk; c: Item }) {
   );
 }
 
-/** What the orchestrator takes "this" to mean. It stays in view above the scrolling card, so it is
- *  seen while typing in the split pane. It sends nothing to the orchestrator. Not on a phone, where
- *  the orchestrator covers the desk and the card's bar has no room for it. */
+/** What the orchestrator takes "this" to mean, while a session is open beside the page: over the scrolled card, so it
+ *  is seen while typing there. It sends nothing to the orchestrator. */
 function About({ d }: { d: Desk }) {
-  const { act, asks, name, open } = useAsk(d, d.s.desk, "card");
-  const orch = d.s.payload?.orch?.session;
-  // beside what waits on All, where the progress is behind it and no status shows; a desk's own page asks beside that
-  const onAll = inAll(d.s);
-  const close = onAll && (
-    <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
-      <X size={14} aria-hidden />
+  const { asks } = useAsk(d, d.s.desk, "card");
+  const aside = d.s.aside === d.sel.key;
+  if (!d.s.pane.session || !(asks || d.s.payload?.orch?.session)) return null;
+  return (
+    <div className="flex-none border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary">
+      <div
+        role="radiogroup"
+        aria-labelledby="about-label"
+        data-about-switch
+        title="Sends nothing. It sets what the orchestrator takes “this” to mean when you type to it, until you open another card."
+        className="flex flex-wrap items-center gap-x-2.5 gap-y-1"
+      >
+        <span id="about-label">To the orchestrator, “this” is</span>
+        <Switch
+          name="about"
+          disabled={d.ro}
+          options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, on]) => ({ label, on: aside === on, pick: () => d.dispatch({ type: "aside", on }) }))}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The card's place among those that wait, as the list beside it has them, and the ones before and after. */
+function Place({ d, k }: { d: Desk; k: string }) {
+  const all = inAll(d.s);
+  const q = all ? queueOf(d.s) : d.all.filter((e) => e.group === "need").map((e) => ({ desk: d.s.desk, key: e.key }));
+  const at = placeIn(q, d.s.desk, k);
+  if (at < 0 || q.length < 2) return null;
+  const step = (by: 1 | -1, label: string, Icon: typeof ChevronLeft) => (
+    <Button
+      small
+      aria-label={label}
+      title={label}
+      disabled={!q[at + by]}
+      onClick={() => d.dispatch(all ? { type: "step", by } : { type: "select", key: q[at + by].key, view: true })}
+      className="border-transparent! bg-transparent! px-1!"
+    >
+      <Icon size={15} aria-hidden />
     </Button>
   );
-  const bar = "flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-surface-700 px-5 py-1.5 text-xs text-text-secondary max-sm:px-4 phone:hidden";
-  if (!orch && !asks) return close && <div className={clsx(bar, "justify-end")}>{close}</div>;
-  const aside = d.s.aside === d.sel.key;
-  const { session } = d.s.pane;
+  return (
+    <span data-place className="hidden items-center text-xs text-text-secondary tabular-nums @[34rem]:flex">
+      {step(-1, "Previous card", ChevronLeft)}
+      {at + 1} of {q.length}
+      {step(1, "Next card", ChevronRight)}
+    </span>
+  );
+}
+
+/** Over the card beside the list: what it is, its place, and what can be done with it. A question opens under it. */
+function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const { asks, name, orch } = useAsk(d, d.s.desk, "card");
+  const onAll = inAll(d.s);
+  const n = askedAbout(c);
+  const waits = s.state === "open" ? d.s.waiting.find((x) => x.desk === d.s.desk && x.key === s.key)?.at : undefined;
+  const refused = msgOf(d.s, `ask:${s.key}`);
+  const what = c.card ? "card" : n ? "item's last card" : "item";
   return (
     <>
-      <div className={bar}>
-        <div
-          role="radiogroup"
-          aria-labelledby="about-label"
-          data-about-switch
-          title="Sends nothing. It sets what the orchestrator takes “this” to mean when you type to it, until you open another card."
-          className="mr-auto flex flex-wrap items-center gap-x-2.5 gap-y-1"
-        >
-          <span id="about-label">To the orchestrator, “this” is</span>
-          <Switch
-            name="about"
-            disabled={d.ro}
-            options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, on]) => ({ label, on: aside === on, pick: () => d.dispatch({ type: "aside", on }) }))}
-          />
+      <header className="flex flex-none flex-wrap items-start gap-x-3 gap-y-2 border-b border-surface-700 px-5 py-2.5">
+        <div className="min-w-[min(100%,15rem)] flex-1">
+          <h3 title={titleOf(s)} className="m-0 line-clamp-2 text-title leading-snug font-semibold text-text-primary select-text">
+            <Title s={s} c={c} />
+          </h3>
+          <Facts d={d} s={s} c={c} waits={waits} desk={onAll} />
         </div>
-        {!onAll ? null : asks ? (
-          <Button small aria-label={`Ask the ${name}`} aria-expanded={open === "card"} onClick={act}>
-            <MessageSquare size={14} aria-hidden />
-            Ask the orchestrator
-          </Button>
-        ) : (
-          orch && (
+        <div className="flex flex-none items-center gap-1.5">
+          <Place d={d} k={s.key} />
+          {full && !d.ro && (
+            <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
+              <MessageSquare size={14} aria-hidden />
+              <span>
+                Ask<span className="hidden @[46rem]:inline"> about this {what}</span>
+              </span>
+            </Button>
+          )}
+          {/* a desk's own page has it beside the desk's status */}
+          {onAll && orch && d.ro && (
             <OpenSession d={d} id={orch}>
               {/* the split pane shows another session, such as another desk's orchestrator */}
-              {session ? `Show the ${name}` : "Open orchestrator"}
+              {d.s.pane.session ? `Show the ${name}` : "Open orchestrator"}
             </OpenSession>
-          )
-        )}
-        {close}
-      </div>
-      {onAll && open === "card" && (
-        <AskBox
-          d={d}
-          desk={d.s.desk}
-          close={() => d.dispatch({ type: "asking", at: null })}
-          className="flex-none border-b border-surface-700 px-5 py-2.5 phone:hidden"
-        />
-      )}
+          )}
+          {s.session && !s.sessionGone && (
+            <OpenSession d={d} id={s.session} newTab label="Open session">
+              <span>
+                <span className="hidden @[40rem]:inline">Open </span>
+                <span className="@max-[40rem]:capitalize">session</span>
+              </span>
+            </OpenSession>
+          )}
+          {onAll && (
+            <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
+              <X size={14} aria-hidden />
+            </Button>
+          )}
+        </div>
+      </header>
+      {full && asking && !d.ro && <AskPanel d={d} c={c} n={n} desk={asks} close={() => setAsking(false)} />}
+      {refused && <Msg className="flex-none border-b border-surface-700 px-5 py-2">{refused}</Msg>}
     </>
   );
 }
 
-export function CardView({ d, s }: { d: Desk; s: Item }) {
+/** The card on a desktop: its bar, what it asks with the buttons in view under it, and beside that, where there is
+ *  room, what there is to know about the item. Each side scrolls on its own. */
+function WideCard({ d, s }: { d: Desk; s: Item }) {
+  const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
+  const all = useRef<HTMLElement>(null);
+  const room = useRoom(all, 46);
+  const left = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
+  const news = !!F && updatesOf(F).length > 0;
+  // with no card to answer, the updates are what there is to read
+  const read = !asks && !sent && news;
+  const beside = room && !!F && (hasContext(F) || arr(F.history).length > 0 || (news && !read)) && (asks || sent || read || !!F.card?.body);
+  return (
+    <article ref={all} aria-label={`${refOf(s)} ${titleOf(s)}`} className="@container flex min-h-0 flex-1 flex-col">
+      <About d={d} />
+      <TopBar d={d} s={s} c={c} full={!!F} />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div ref={left} className="scroll-box min-h-0 flex-1 px-5 pt-2 pb-4">
+            <div className="max-w-[46rem]">
+              <Notes d={d} s={s} c={c} />
+              {F && !beside && <Context d={d} c={F} />}
+              {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
+              {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
+              {!F && <Skeleton />}
+              {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
+              {asks && <Ask d={d} c={F!} apart />}
+              {sent && <Sent d={d} s={s} c={c} />}
+              {msg && !asks && <Msg className="mt-2">{msg}</Msg>}
+              {F && (read || !beside) && <Updates d={d} c={F} whole={read && beside} />}
+              {F && !beside && <History d={d} c={F} />}
+            </div>
+          </div>
+          {asks && (
+            <div className="grid flex-none gap-2 border-t border-surface-700 px-5 py-3">
+              <Actions d={d} c={F!} />
+              {msg && <Msg>{msg}</Msg>}
+            </div>
+          )}
+        </div>
+        {beside && (
+          <Beside box={`${d.s.desk}:about`} what={s.key}>
+            <Context d={d} c={F} />
+            {!read && <Updates d={d} c={F} />}
+            <History d={d} c={F} />
+          </Beside>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** The side of a wide card, which comes and goes with the room and the whole item: its own component, so that its scroll
+ *  position is kept from when it shows. */
+function Beside({ box, what, children }: { box: string; what: string; children: ReactNode }) {
+  const ref = useScroll<HTMLElement>(box, what);
+  return (
+    <aside
+      ref={ref}
+      data-aside
+      aria-label="About the item"
+      className="scroll-box min-h-0 w-[clamp(17rem,34cqw,27rem)] flex-none border-l border-surface-700 px-4 pt-1 pb-4"
+    >
+      {children}
+    </aside>
+  );
+}
+
+/** What of the item is here to show, and whether its card takes an answer. */
+function partsOf(d: Desk, s: Item) {
   const F = d.full(s.key);
   const c = F || s;
   const st = s.state || "open";
-  const shown = c.card || s.card; // an item too long for the entry comes without its card
   const cut = !!F?.card?.cut;
-  const asks = !!F?.card && !cut && st === "open";
-  const sent = st === "answered";
-  const msg = msgOf(d.s, s.key);
+  return {
+    F,
+    c,
+    cut,
+    shown: c.card || s.card, // an item too long for the entry comes without its card
+    asks: !!F?.card && !cut && st === "open",
+    sent: st === "answered",
+    msg: msgOf(d.s, s.key),
+  };
+}
+
+function PhoneCard({ d, s }: { d: Desk; s: Item }) {
+  const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
   const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   return (
-    <>
-      <About d={d} />
-      <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
-        <article aria-label={`${refOf(s)} ${titleOf(s)}`}>
-          <Head d={d} s={s} c={c} />
-          {F && <Context d={d} c={F} />}
-          {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
-          {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
-          {!F && <Skeleton />}
-          {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
-          {asks && <Ask d={d} c={F} />}
-          {sent && <Sent d={d} s={s} c={c} />}
-          {msg && <Msg className="mt-2">{msg}</Msg>}
-          {F && <AskAbout d={d} c={F} />}
-          {msgOf(d.s, `ask:${s.key}`) && <Msg className="mt-2">{msgOf(d.s, `ask:${s.key}`)}</Msg>}
-          {F && <Updates d={d} c={F} />}
-          {F && <History d={d} c={F} />}
-        </article>
-      </div>
-    </>
+    <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
+      <article aria-label={`${refOf(s)} ${titleOf(s)}`}>
+        <header>
+          <h3 className="m-0 text-title leading-snug font-semibold text-balance text-text-primary select-text">
+            <Title s={s} c={c} />
+          </h3>
+          <Facts d={d} s={s} c={c} desk={manyDesks(d.s)} />
+          <Notes d={d} s={s} c={c} />
+        </header>
+        {F && <Context d={d} c={F} />}
+        {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
+        {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
+        {!F && <Skeleton />}
+        {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
+        {asks && <Ask d={d} c={F!} />}
+        {sent && <Sent d={d} s={s} c={c} />}
+        {msg && <Msg className="mt-2">{msg}</Msg>}
+        {msgOf(d.s, `ask:${s.key}`) && <Msg className="mt-2">{msgOf(d.s, `ask:${s.key}`)}</Msg>}
+        {F && <Updates d={d} c={F} />}
+        {F && <History d={d} c={F} />}
+      </article>
+    </div>
   );
 }
 
-/** A question about the card for the orchestrator, beside the card on a desktop (a phone has Ask in the bar under the
- *  card). It answers on the item's feed; the card stays as it is. */
-function AskAbout({ d, c }: { d: Desk; c: Item }) {
-  const phone = usePhone();
-  const [open, setOpen] = useState(false);
-  const text = askedText(d.s, c.key);
-  const setText = (t: string) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text: t });
-  const [sending, setSending] = useState(false);
-  if (phone || d.ro) return null;
-  const n = askedAbout(c);
-  const send = async () => {
-    if (!text.trim() || tooMany(text) || sending) return;
-    setSending(true);
-    const ok = await d.ask(c.key, n, text.trim());
-    setSending(false);
-    if (ok) setOpen(false);
+export function CardView(p: { d: Desk; s: Item }) {
+  return usePhone() ? <PhoneCard {...p} /> : <WideCard {...p} />;
+}
+
+/** A question for the orchestrator, beside the card on a desktop (a phone has Ask in the bar under the card): about the
+ *  card, or, where the `desk` takes one, about anything else. What was typed goes along to a box that is empty, but not
+ *  while it is being sent: it could be sent twice. */
+function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk: boolean; close: () => void }) {
+  const [other, setOther] = useState(false);
+  const [mine, general] = [askKey(d.s.desk, c.key), d.s.desk];
+  const pick = (to: boolean) => {
+    const texts = [askedText(d.s, c.key), askOf(d.s, general).text];
+    const [from, into] = to ? texts : texts.reverse();
+    if (from.trim() && !into.trim()) {
+      d.dispatch({ type: "typed", desk: to ? general : mine, text: from });
+      d.dispatch({ type: "typed", desk: to ? mine : general, text: "" });
+    }
+    setOther(to);
   };
-  if (!open)
-    return (
-      <div className="mt-4">
-        <Button small onClick={() => setOpen(true)}>
-          <MessageSquare size={14} aria-hidden />
-          Ask about this {c.card ? "card" : n ? "item's last card" : "item"}
-        </Button>
-      </div>
-    );
   return (
-    <div data-ask-about className="mt-4 grid max-w-2xl gap-2">
+    <div className="flex-none border-b border-surface-700 px-5 py-2.5 text-xs">
+      <div className="grid max-w-[46rem] gap-2">
+        {desk && (
+          <Switch
+            name="ask-about"
+            label="What your question is about"
+            disabled={!!d.s.busy[`ask:${c.key}`] || !!d.s.busy[`askdesk:${general}`]}
+            options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, to]) => ({ label, on: other === to, pick: () => pick(to) }))}
+          />
+        )}
+        {desk && other ? <AskBox d={d} desk={general} close={close} /> : <AskAbout d={d} c={c} n={n} close={close} />}
+      </div>
+    </div>
+  );
+}
+
+/** A question about the card. It answers on the item's feed; the card stays as it is. */
+function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () => void }) {
+  const text = askedText(d.s, c.key);
+  const { orch } = askOf(d.s, d.s.desk);
+  const sending = !!d.s.busy[`ask:${c.key}`];
+  const done = useCloseSent(close);
+  const send = async () => {
+    if (text.trim() && !tooMany(text) && !sending) done(await d.ask(c.key, n, text.trim()));
+  };
+  return (
+    <div data-ask-about className="grid gap-2">
       <textarea
         autoFocus
         value={text}
         rows={2}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text: e.target.value })}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             if (!e.repeat) void send();
-          } else if (e.key === "Escape") setOpen(false);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            close();
+          }
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
-        placeholder={`A question for the orchestrator. It answers under the card${c.card ? "; the card stays open" : ""}.`}
+        placeholder={`A question for the orchestrator. Its answer comes under Updates${c.card ? "; the card stays open" : ""}.`}
         className={clsx(FIELD, "min-h-12 font-[inherit]")}
       />
       <TooLong text={text} />
-      <span className="flex gap-2">
+      <span className="flex flex-wrap items-center gap-2">
         <Button small main disabled={!text.trim() || !!tooMany(text) || sending} onClick={() => void send()}>
           Send question
         </Button>
-        <Button small onClick={() => setOpen(false)}>
+        <Button small onClick={close}>
           Cancel
         </Button>
+        {orch && (
+          <OpenSession d={d} id={orch} className="ml-auto" buttonClass="border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!">
+            Open orchestrator
+          </OpenSession>
+        )}
       </span>
     </div>
   );

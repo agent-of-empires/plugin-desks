@@ -15,10 +15,10 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
         className,
       )}
     >
-      <h3 className="m-0 text-[13px] font-semibold text-text-primary">
+      <h3 className="m-0 text-note font-semibold text-text-primary">
         Set up your desk
       </h3>
-      <p className="m-0 text-[13px] text-text-secondary">
+      <p className="m-0 text-note text-text-secondary">
         The orchestrator asks a few questions in its session and writes the
         desk's instructions with you. Nothing starts until you agree to them.
       </p>

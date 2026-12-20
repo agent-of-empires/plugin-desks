@@ -319,6 +319,8 @@ export interface DeskSession {
   role?: string;
   since?: string;
   state?: string;
+  /** its agent works now */
+  live?: boolean;
   repo?: string;
   num?: number;
   item?: string;

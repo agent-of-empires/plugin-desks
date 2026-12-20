@@ -710,7 +710,7 @@ class OnePage(Desks):
         live = lambda: self.entry()["progress"]["notes"]["rows"][0].get("live", False)
         for status, want in (("Running", True), ("Waiting", False)):
             w.session_status("s1", status)
-            self.assertEqual(live(), want)
+            self.assertEqual((live(), w.session_lines()[0].get("live", False)), (want, want))
 
     def test_the_progress_is_shortened_before_a_desk_goes_without_its_body(self):
         self.many(12)

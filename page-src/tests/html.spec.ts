@@ -11,13 +11,14 @@ const SIZES = [
 
 for (const theme of ["dark", "light"] as const)
   for (const size of SIZES) {
-    test(`${theme} ${size.name}: the context above an HTML body, folds and a table that scrolls`, async ({ page }) => {
+    test(`${theme} ${size.name}: the context by an HTML body, folds and a table that scrolls`, async ({ page }) => {
       const { frame, errors } = await open(page, { payload: "html", link: "w17", theme, width: size.width, height: size.height });
       const main = await loaded(frame);
       const ctx = main.getByRole("region", { name: "Context" });
       await expect(ctx.locator('[data-ctx="about"]')).toContainText("caches it for an hour");
       const [c, b] = [(await ctx.boundingBox())!, (await main.locator("[data-body]").boundingBox())!];
-      expect(c.y + c.height).toBeLessThanOrEqual(b.y);
+      if (size.name === "phone") expect(c.y + c.height).toBeLessThanOrEqual(b.y);
+      else expect(c.x).toBeGreaterThanOrEqual(b.x + b.width);
       await expect(main.locator("[data-callout=warn]")).toBeVisible();
       const summary = main.getByText("CI runs, 3 jobs");
       if (size.name === "phone") expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);

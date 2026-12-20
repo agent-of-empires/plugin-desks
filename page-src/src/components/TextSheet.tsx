@@ -146,7 +146,7 @@ export function TextSheet() {
         <Button main className="col-start-3" disabled={held} onClick={done}>
           {field.done}
         </Button>
-        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-[13px] landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
+        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
           {all.length > 1 && (
             <Switch name="sheet-about" label="What your question is about" options={all.map((o) => ({ label: o.about!, on: o === field, pick: () => pick(o) }))} />
           )}

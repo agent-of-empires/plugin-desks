@@ -274,8 +274,8 @@ test("aoe's split view beside the page: the card goes on in the narrow frame, an
   await frame.locator('[data-key="build:w2"]').click();
   const main = await loaded(frame);
   await main.getByRole("textbox").last().fill("half a thought");
-  await main.getByRole("button", { name: "Ask the Build orchestrator" }).first().click();
-  await toSession(main).click();
+  await main.getByRole("button", { name: "Ask about this card" }).click();
+  await main.locator("[data-ask-about]").getByRole("button", { name: "Open orchestrator" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
   await title(frame, "Build desk");
   await expect(card(frame).getByRole("textbox").last()).toHaveValue("half a thought");

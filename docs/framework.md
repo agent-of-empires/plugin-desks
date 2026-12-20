@@ -358,12 +358,13 @@ old sections and event types go. Nothing else in the code reads the old shapes.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, subgrouped by stage), Waiting and Queued (`active` in a stage
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
 the desk gives that `group`), Parked (`parked: true` or the stage `parked`, and not open, answered or ended) and
 Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's link, title, stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
-rest folded), then its records.
+rest folded), then its records. On a desktop the link and title are a bar over the card and the buttons a bar under it, and from 46rem
+the context, the updates and the records are a column beside the ask; with no card to answer the updates take the ask's place.
 
 **Pictures.** `card.put` copies each picked image and video into the desk's store (`media/<item>/`, named
 on the pick as `kept`), so it outlives the session, and looks at each before it answers: its reply's
