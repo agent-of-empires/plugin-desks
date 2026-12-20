@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deskPayload, FULL, groupedPayload, parkedPayload, payloadFor, PLUGIN, reviewPayload, RM, RP, summary, uiBody } from "../harness/fixtures";
 import {
+  type Action,
   ALL,
   askedAbout,
   replyGroups,
@@ -51,6 +52,7 @@ import {
   subgroups,
   unanswered,
   type DeskState,
+  unsent,
 } from "./model";
 import type { CardReply, DeskList, DeskRow, FormAnswer, Frame, Item, Payload } from "./types";
 
@@ -171,6 +173,29 @@ describe("one page, several desks", () => {
     expect(s.payload).toBeNull(); // looked for in what comes next
     expect(reducer(s, { type: "link", link: null }).desk).toBe(ALL); // aoe's Desks row
     expect(reducer(s, { type: "context", ctx: { readOnly: true, link: null } }).desk).toBe("review");
+  });
+
+  it("a push that repeats the link leaves the reader where they are", () => {
+    let s = entry(reducer(initialState, { type: "context", ctx: { link: "build.w1" } }), shows("build"));
+    s = reducer(s, { type: "select", key: "w2", view: true });
+    s = reducer(s, { type: "context", ctx: { pageUpdated: true, link: "build.w1" } });
+    expect([s.cur, s.ctx.pageUpdated]).toEqual(["w2", true]);
+  });
+
+  it("knows what is half written: on every desk, until it is sent or its card is closed", () => {
+    const s = entry(onBuild, shows("build"));
+    const w1 = draftKey(s.payload!.items!.find((it) => it.key === "w1")!);
+    const after = (...actions: Action[]) => unsent(actions.reduce(reducer, s), 20_000);
+    const draft = (key: string, text = "Looks"): Action => ({ type: "draft", key, text });
+    expect([after(), after(draft(w1)), after(draft(w1), draft(w1, "")), after(draft("w1@99"))]).toEqual([false, true, false, false]);
+    expect(after(draft(w1), { type: "desk", id: "review" })).toBe(true);
+    expect(after({ type: "desk", id: MANAGE }, draft("new:name"))).toBe(true);
+    expect(after({ type: "form", key: w1, qid: "q", value: { picks: ["A"], other: "" } })).toBe(true);
+    expect(after({ type: "reply", key: w1, i: 0, value: { body: "No" } })).toBe(true);
+    const typed: Action = { type: "typed", desk: "review", text: "Why?" };
+    expect([after(typed), after(typed, { ...typed, sent: true })]).toEqual([true, false]);
+    const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
+    expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
   });
 
   it("each desk keeps what was typed, selected and sent on it, also where two have an item of one name", () => {

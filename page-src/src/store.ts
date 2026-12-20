@@ -16,6 +16,7 @@ import {
   pauseOf,
   reducer,
   selOf,
+  unsent,
   type Action,
   type DeskState,
   type GroupName,
@@ -29,6 +30,8 @@ import { isPhone, isWide, watchWide } from "./usePhone";
 export const POLL_MS = 3000;
 /** How long a page waits before it asks again for a desk the worker does not send it. */
 export const ASK_MS = 10_000;
+/** How long a page waits before it asks a second and last time for its new version. */
+export const RELOAD_RETRY_MS = 10_000;
 export const NOT_PUBLISHED =
   "The desks worker has not published yet. Check that the plugin is enabled and its worker is running.";
 
@@ -84,6 +87,10 @@ export interface DeskStore {
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
 export const fullItem = (s: DeskState, key: string): Item | null => fullOf(s, key);
+
+/** A text field has the focus, or a box for a question or the phone's text sheet is open: their text is not in the state. */
+const writing = () =>
+  !!document.activeElement?.matches('textarea, input:not([type="checkbox"], [type="radio"])') || !!document.querySelector("[data-ask-about], [data-sheet]");
 
 export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // the frame has no storage, so the lines for when nothing waits start anywhere
@@ -225,6 +232,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
   };
 
+  // After an update of the plugin the page loads its new version, once nothing is half written
+  let reloads = 0;
+  let refusedAt = 0;
+  const syncVersion = () => {
+    if (!state.ctx.pageUpdated) reloads = 0;
+    else if (reloads < 2 && Date.now() - refusedAt >= RELOAD_RETRY_MS && !writing() && !unsent(state)) {
+      reloads++;
+      refusedAt = Infinity; // until it is refused
+      bridge.call("reload").catch(() => {
+        refusedAt = Date.now();
+      });
+    }
+  };
+
   // a page action of this desk: the worker routes it by `desk`
   const act = (method: string, params: Record<string, unknown>, desk = state.desk) =>
     bridge.call("action", { method, params: { ...params, desk } });
@@ -250,6 +271,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     syncFocus();
     syncPane();
     syncTabs();
+    syncVersion();
   };
 
   // `quiet`: read for a picture's next piece, many a second: the desk itself only when it changed, and never

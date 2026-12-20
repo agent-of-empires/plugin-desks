@@ -739,6 +739,23 @@ export function askOf(s: DeskState, desk: string) {
   };
 }
 
+/** Whether something is half written on any desk, or on its way to the worker. What was sent stays in the state, for
+ *  Undo, so an answer counts only while its card is open. */
+export function unsent(s: DeskState, now = Date.now()): boolean {
+  if (Object.keys(s.typed).some((desk) => askOf(s, desk).text.trim())) return true;
+  return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
+    const p = bodyOf(s, desk) ?? x.payload;
+    const open = arr(p?.items).filter((it) => it.state === "open").map(draftKey);
+    const written = [
+      ...Object.entries(x.drafts || {}).filter(([, text]) => text.trim()),
+      ...Object.entries(x.forms || {}).filter(([, form]) => Object.values(form).some((a) => a.picks.length || a.other.trim())),
+      ...Object.entries(x.edits || {}).filter(([, mine]) => Object.keys(mine).length),
+    ];
+    // the forms of Manage desks belong to no card
+    return written.some(([k]) => !p || !k.includes("@") || open.includes(k)) || Object.values(x.busy || {}).some((b) => now - b.at < 15000);
+  });
+}
+
 /** Pause and Resume of a desk. `can`, for the overview: not on a desk that takes no question, nor to pause a
  *  stopped one. */
 export function pauseOf(s: DeskState, desk: string) {
@@ -834,7 +851,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, connected: true };
     case "context": {
       const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
-      return "link" in a.ctx ? jump(x, a.ctx.link) : x;
+      // every push repeats the link: only another one moves the page
+      return x.ctx.link !== s.ctx.link ? jump(x, x.ctx.link) : x;
     }
     // a tab, or a row of the overview: the desk's list on a phone, with the card it had beside it elsewhere
     case "desk": {
@@ -860,6 +878,7 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, asked: a.by };
     // none: aoe's Desks row, while the page was open on a link
     case "link":
+      s = { ...s, ctx: { ...s.ctx, link: a.link } };
       return a.link ? jump(s, a.link) : step(s, { type: "desk", id: ALL });
     case "selection":
       return { ...s, pane: a.pane };
