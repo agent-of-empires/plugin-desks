@@ -257,8 +257,8 @@ class WorkerContract(Started):
         self.act(host, "notify.set", on=True)  # told from the next card on
         self.page(host, lambda p: p["ctx"]["notify"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
-                  and m["params"]["payload"]["blocks"][0]["label"] == "1 needs you"
-                  and m["params"]["payload"]["blocks"][1]["href"] == "/plugins/agent-of-empires.desks/desks?link=build.w1")
+                  and m["params"]["payload"]["blocks"][0]["badges"][0]["text"] == "1 needs you"
+                  and [b["label"] for b in m["params"]["payload"]["blocks"][0]["children"][1]["children"]] == ["Start", "Not now"])
 
         # the answer: the button and the reply go to the orchestrator at once
         self.idle(host, "orch-1")

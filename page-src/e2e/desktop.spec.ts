@@ -176,7 +176,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(errors).toEqual([]);
 });
 
-test("a question from All is an item at once, and its answer a card; Got it ends it", async ({ page }) => {
+test("a question from All is an item at once, and its answer a card; Got it on aoe's homepage ends it", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   const sessions = hostSessions().length;
   await frame.getByRole("tab", { name: /^All desks/ }).click();
@@ -198,7 +198,19 @@ test("a question from All is an item at once, and its answer a card; Got it ends
   await expect(card.getByRole("region", { name: "Updates" })).toContainText(QUESTION);
   await expect(card.locator("[data-waits]")).toHaveCount(0);
   await shot(page, "ask-2-answer-card");
-  await press(frame, "Got it");
+
+  // answered on aoe's homepage: paused, the answer waits there, so that Undo is there for as long as the test needs
+  await page.goto(new URL(page.url()).origin);
+  const home = page.getByTestId("plugin-home-panes");
+  await home.getByRole("button", { name: "Pause all" }).or(home.getByRole("button", { name: "Pause", exact: true })).click();
+  await home.getByRole("button", { name: "Got it" }).click();
+  await expect(home).toContainText("Sent: Got it");
+  await shot(page, "ask-3-homepage-sent");
+  await home.getByRole("button", { name: "Undo" }).click();
+  await expect(home.getByRole("button", { name: "Got it" })).toBeVisible();
+  expect(store().items[ASKED]).toMatchObject({ state: "open", answer: null });
+  await home.getByRole("button", { name: "Got it" }).click();
+  await home.getByRole("button", { name: /^Resume/ }).click();
   const done = await until(ASKED, (x) => x.state === "done", "the question done");
   expect(done.history?.map((h) => h.answer?.button)).toEqual(["Got it"]);
   expect(errors).toEqual([]);
