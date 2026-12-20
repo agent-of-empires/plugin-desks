@@ -104,6 +104,9 @@ JSON
 - An item that waits names for what: {P}.item.put "waits": {{"for": "dana's review", "on": "people" or "checks"}}, "on" people when left out; "waits": {{}} when it is over. A wait_old event comes after 24 hours on people and 2 hours on checks: ask again, or tell the maintainer.""", None),
     (33, """\
 - The compile line is gone, with {P}.line.put and its events: keep the list of heavy builds in your memory again. A session's ask for a build comes with its session_status event, when it stops.""", None),
+    (34, """\
+- Fewer wake-ups: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, contradictions and changed issues or PRs come with the next message, or after 20 minutes. All else comes as fast as before.
+- To merge as soon as CI passes, record the approval ({P}.approval.put), or put the item's "waits" on checks ("on": "checks"): passing CI wakes you then.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

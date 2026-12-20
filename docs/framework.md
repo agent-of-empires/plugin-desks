@@ -74,14 +74,17 @@ every refresh (about 15 minutes), the look for new work and the GitHub watch bel
 request a repository (the registered projects' and the live items'), the last 50 updated issues and
 PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
 event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
-out. With nothing changed the message waits, at most 2 hours, for what this look does not see (a repository
-that is no project, a label on a watched PR, a duty by the clock); events that waited go out on their own. When no repository could
+out with the next message (20 minutes at most, below). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
+that is no project, a label on a watched PR, a duty by the clock). When no repository could
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
 
 **Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
-("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An answer and an urgent
+("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
+with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
+a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
+on why, `changed`, `contradictions`, and a closed session with nothing left to purge. An answer and an urgent
 event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
@@ -168,10 +171,8 @@ afresh once; what that finds from before its last read raises nothing. After the
 [{what: pushed | review | review_comment | comment | ci | conflict | left_queue | auto_merge_waiting | merged | closed | reopened, by?, state?, id?,
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
 login are left out: the sessions post as them. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
-An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A merge, a close, a CI failure and a
-change request wake the orchestrator at once; the rest go in the next batch, except what says little
-on its own: a push that left no open card behind rides along with the next message, and comments by
-bots only (`bot: true`) wait at most for the next look for new work. A merged
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure and a
+change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,

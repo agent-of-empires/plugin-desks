@@ -17,14 +17,14 @@ TOLD_MAX = 20  # of them in one event
 
 
 def due(w):
-    """One look: True when the refresh message goes out. When nothing could be read it does, as
-    before this look existed."""
+    """One look: whether the refresh message goes out, now (True) or, for what changed, with the next message
+    ("wait"). When nothing could be read it does, as before this look existed."""
     st, live = w.store.data["look"], [it for it in w.store.items.values() if it.get("state") not in ENDED]
     repos = {r.lower(): r for r in [*(p.get("repo") for p in w.projects), *(it.get("repo") for it in live)] if r}
     # the watch tells what is new on these
     watched = {(repo.lower(), n) for it in live for repo, n in follows(it)}
     seen = st["repos"] = {k: v for k, v in (st.get("repos") or {}).items() if k in repos}
-    read, found = False, False
+    read, found = False, None
     for key, repo in repos.items() if not low(w) else ():
         was = seen.get(key) or {}
         try:
@@ -45,13 +45,13 @@ def due(w):
             continue
         new = [r for r in rows if (r.get("updated_at") or "") > was["at"] and (key, r.get("number")) not in watched]
         if new:
-            found = True
+            found = found or "wait"
             w.event({"type": "changed", "repo": repo, "items": [line(r) for r in new[:TOLD_MAX]],
                      **({"more": len(new) - TOLD_MAX} if len(new) > TOLD_MAX else {})}, wake=False)
     if read and not found and time.time() - (st.get("told") or 0) < QUIET_MAX:
         return False
     st["told"] = time.time()
-    return True
+    return found or True
 
 
 def read_loose(w):

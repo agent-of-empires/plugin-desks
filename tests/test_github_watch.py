@@ -188,14 +188,14 @@ class Watch(Watched):
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
             watch.tick(self.w)
         (e,) = self.w.store.data["orch"]["events"]
-        self.assertEqual((e["new"][0]["state"], "now" in e), ("success", False))
+        self.assertEqual((e["new"][0]["state"], "now" in e, "quiet" in e), ("success", False, True))
         self.w.orch.take()
         self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True)
         self.clock += watch.WATCH_EVERY
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
             watch.tick(self.w)
         (e,) = self.w.store.data["orch"]["events"]
-        self.assertEqual((e["new"], e.get("now")), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], True))
+        self.assertEqual((e["new"], "quiet" in e), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], True))
 
     def test_a_merged_or_closed_pr_is_read_no_more(self):
         self.poll()

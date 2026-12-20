@@ -1,11 +1,12 @@
-"""What wakes the orchestrator and when: an event that says nothing useful on its own waits for a message
-that something else causes, or for the next look for new work."""
+"""What wakes the orchestrator and when: an event that says little on its own waits for a message that something
+else causes, for 20 minutes at most."""
+import json
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from tests.base import Case
 from tests.helpers import REPO
-from tests.test_github_watch import Watched, comment, pr, review
+from tests.test_github_watch import Watched, checks, comment, pr, review
 
 P = f"repos/{REPO}"
 
@@ -61,10 +62,26 @@ class Quiet(Awake, Case):
         self.assertIn("Desk: 2 events", self.typed()[0])
         self.assertEqual(self.types(), [("session_status", "Idle"), ("session_restored", None)])
 
-    def test_an_idle_with_no_file_wakes_it_at_once(self):
+    def test_an_idle_alone_waits_20_minutes_from_the_first_one_also_over_a_restart(self):
         self.w.session_status("S1", "Idle")
-        self.assertEqual(len(self.tick()), 1)
+        self.assertEqual([self.tick(6), self.tick(6)], [[], []])
+        self.w.session_status("S1", "Running")
+        self.w.session_status("S1", "Idle")  # a status that flips does not put it off
+        self.w.orch.st = self.w.store.data["orch"] = json.loads(json.dumps(self.w.orch.st))
+        self.w.last_refresh = self.at.timestamp()
+        self.assertEqual(self.tick(7), [])
+        (said,) = self.tick(1)
+        self.assertTrue(said.startswith("Desk: 1 event."), said)
         self.assertEqual(self.types(), [("session_status", "Idle")])
+        self.w.session_status("S1", "Running")
+        self.w.session_status("S1", "Idle")
+        self.assertEqual(self.tick(6), [])  # what it was told counts no more
+
+    def test_an_idle_does_not_quiet_an_error_it_was_not_told(self):
+        self.w.session_status("S1", "Error")
+        self.calls.clear()
+        self.w.session_status("S1", "Idle")
+        self.assertEqual(len(self.tick(6)), 1)
 
     def test_a_trashed_session_wakes_it_to_purge_and_a_deleted_one_waits(self):
         self.listed[:] = [{**s, "trashed": True} if s["id"] == "S1" else s for s in self.listed]
@@ -149,26 +166,35 @@ class QuietGithub(Awake, Watched):
     def setUp(self):
         super().setUp()
         self.awake()
-        self.tick(6)
+        self.gh.routes[f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"] = []
+        self.tick(15)  # the first look has nothing to compare with
+        self.tick(0)  # and the watch's first read of #12
         self.read()
 
-    def test_bot_comments_wait_and_a_bots_change_request_does_not(self):
+    def test_bots_wait_20_minutes_and_a_bots_change_request_does_not(self):
         self.gh.routes[f"{P}/issues/12/comments?per_page=100"] = [comment(9, "coderabbit[bot]", "Summary")]
         self.assertEqual(self.tick(6), [])
-        self.assertEqual(len(self.tick(6)), 1)  # 15 minutes are up: the look for new work takes it along
-        (ev,) = [e for e in self.read()["events"] if e["type"] == "github"]
-        self.assertTrue(ev["new"][0]["bot"])
-        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(2, "coderabbit[bot]", "CHANGES_REQUESTED")]
-        self.assertEqual(len(self.tick(6)), 1)
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(2, "coderabbit[bot]", "APPROVED")]
+        self.assertEqual([len(self.tick(6)) for _ in range(4)], [0, 0, 0, 1])
+        evs = [e for e in self.read()["events"] if e["type"] == "github"]
+        self.assertEqual([e["new"][0]["bot"] for e in evs], [True, True])
+        self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(3, "coderabbit[bot]", "CHANGES_REQUESTED")]
+        self.assertEqual(len(self.tick(6) + self.tick(6)), 1)  # the tick of a look reads no PR
 
-    def test_a_push_wakes_it_only_when_it_left_a_card_behind(self):
-        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+    def test_a_push_a_merge_and_passing_ci_come_with_the_next_message(self):
+        ci, done = f"{P}/commits/h2/check-runs?per_page=100", checks(("test", "completed", "success"))
+        self.gh.routes.update({f"{P}/pulls/12": pr(head="h2"), ci: done})
         self.assertEqual(self.tick(6), [])
-        self.assertEqual([e["new"][0]["what"] for e in self.read()["events"]], ["pushed"])
-        self.run_("card.put", key="w1", body="Merge?", buttons=["Merge"])
-        self.item()["card"]["head"] = "h2"
-        self.gh.routes[f"{P}/pulls/12"] = pr(head="h3")
-        self.w.last_refresh = self.at.timestamp()
+        self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True, head="h2")
+        self.assertEqual(self.tick(6), [])
+        self.w.event({"type": "session_restored", "session": "S9"})
+        (said,) = self.typed()
+        self.assertTrue(said.startswith("Desk: 3 events."), said)
+        self.assertEqual([x["what"] for e in self.read()["events"] for x in e.get("new", [])], ["pushed", "ci", "merged"])
+
+    def test_passing_ci_wakes_it_when_the_item_waits_for_checks(self):
+        self.run_("item.put", key="w1", waits={"for": "CI, then the merge", "on": "checks"})
+        self.gh.routes[f"{P}/commits/h1/check-runs?per_page=100"] = checks(("test", "completed", "success"))
         self.assertEqual(len(self.tick(6)), 1)
 
     def test_a_persons_comment_still_wakes_it_in_the_next_batch(self):
@@ -206,7 +232,8 @@ class Look(Awake, Watched):
 
     def test_a_changed_issue_is_told_with_the_refresh_and_not_judged(self):
         self.changed(row(40, "2026-12-15T12:20:00Z", "Crash on start"), row(12, "2026-12-15T11:00:00Z", is_pr=True))
-        (said,) = self.day(15)
+        self.assertEqual(self.day(30), [])  # found by the look 15 minutes in
+        (said,) = self.day(5)
         self.assertRegex(said, r"^Desk refresh \d\d:\d\d: look for new work .* Desk: 1 event\.")
         out = self.read()
         (ev,) = out["events"]
@@ -223,10 +250,14 @@ class Look(Awake, Watched):
         self.gh.fail = {f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"}
         self.assertEqual(len(self.day(60)), 4)
 
-    def test_events_that_waited_go_without_a_refresh(self):
-        self.w.session_status("S1", "Idle")
-        (said,) = self.day(15)
-        self.assertTrue(said.startswith("Desk: 1 event."), said)
+    def test_a_changed_issue_goes_along_with_what_wakes_it(self):
+        self.changed(row(40, "2026-12-15T12:20:00Z"))
+        self.assertEqual(self.day(15), [])
+        self.w.session_status("S1", "Error")
+        (said,) = self.typed()
+        self.assertRegex(said, r"^Desk refresh .* Desk: 2 events\.")
+        self.read()
+        self.assertEqual(self.day(60), [])
 
     def test_a_restart_looks_at_once(self):
         self.calls.clear()

@@ -76,4 +76,4 @@ def check(w):
     new = [{"key": r["key"], "what": what} for r in rows if (what := [x for x in r["what"] if x not in told.get(r["key"], [])])]
     w.store.data["look"]["wrong"] = {r["key"]: r["what"] for r in rows}
     if new:
-        w.event({"type": "contradictions", "items": new})
+        w.event({"type": "contradictions", "items": new}, wake=False)
