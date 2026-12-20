@@ -482,10 +482,24 @@ class Status(Desk):
         self.assertIn(self.w.orch.events_cmd(), self.sent()[0])
         self.assertIn(self.w.orch.cmd("state"), self.sent()[0])
         self.assertEqual((self.w.orch.host_status, self.w.orch.assumed), ("Error", False))
+        self.assertEqual(self.o["status"], "unavailable")  # the notice stays until aoe reports the session
         self.w.tick()
         self.assertEqual(len(self.sent()), 1)  # the next try waits ERROR_RETRY again
         self.status("Running")
         self.assertEqual(self.o["status"], "thinking")
+
+    def test_the_retrying_notice_stays_after_the_recovery_text_until_aoe_reports_idle(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.clock.tick(seconds=31)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual((self.o["status"], self.w.orch.host_status), ("unavailable", "Error"))
+        self.assertTrue(self.o["nudged"])
+        self.status("Idle")
+        self.assertEqual(self.o["status"], "idle")
 
     def test_the_recovery_text_goes_once_per_retry_and_not_after_the_error(self):
         self.acp()

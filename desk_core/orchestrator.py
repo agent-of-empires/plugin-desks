@@ -803,7 +803,9 @@ class Orchestrator:
             return
         if self.st["session"] != sid:
             return
-        self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock()), "status": "thinking", "reason": ""})
+        self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock())})
+        if not self.retrying():  # a kept Error stays "unavailable" until aoe reports Running or Idle (on_status)
+            self.st.update({"status": "thinking", "reason": ""})
         if self.host_status != "Error":  # from a kept Error aoe's own report says when the turn runs
             self.host_status, self.assumed = "Running", True
         if kind == "brief":

@@ -123,6 +123,15 @@ class Places(Designs):
         data["orchStall"]["kind"] = "error"
         self.assertIn("Orchestrator stalled on an error", [x[0] for x in view.places.warnings(self.w)])
 
+    def test_a_retry_after_the_recovery_text_still_shows_the_notice(self):
+        self.w.no_projects = None
+        o, data = self.w.orch.st, self.w.store.data
+        o.update(session="S", status="unavailable", briefed=True, settings={"acp": True}, nudged="2026-12-18T10:01:00Z",
+                 reason="A prompt failed (API error); the session stays usable")
+        self.w.orch.host_status = "Error"
+        data["orchStall"] = {"session": "S", "kind": "error", "line": "x", "at": "2026-12-18T10:00:00Z"}
+        self.assertEqual([x[0] for x in view.places.warnings(self.w)], ["Orchestrator unavailable · retrying"])
+
     def test_a_change_to_the_instructions_is_approved_or_discarded_in_the_terminal(self):
         self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
         self.assertIn("+Never force push.", self.texts("build", "instructions", "Change"))
