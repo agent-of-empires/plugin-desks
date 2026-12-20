@@ -5,7 +5,7 @@ import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PL
 import App from "./App";
 import type { Bridge, Listener } from "./bridge";
 import { draftKey, repliesLine } from "./model";
-import { ASK_MS, createDeskStore } from "./store";
+import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
 import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
 
@@ -90,6 +90,90 @@ const openCard = async (key: string, p = deskPayload(), ctx?: Record<string, unk
 };
 const option = (q: string, label: string) =>
   main().getByText((_, el) => el?.getAttribute("data-question") === q).querySelector(`[data-option="${label}"] input`) as HTMLInputElement;
+
+describe("a new version of the page", () => {
+  const reloads = (calls: Call[]) => calls.filter((c) => c.method === "reload").length;
+
+  it("loads once nothing is half written, and asks once more when it is refused", async () => {
+    const t = await openCard("w2");
+    const call = t.bridge.call;
+    t.bridge.call = async <T,>(method: string, params?: object) => {
+      const r = await call<T>(method, params);
+      if (method === "reload") throw { code: "failed" };
+      return r;
+    };
+    const reply = main().getByRole("textbox", { name: /^Reply on/ });
+    await t.user.type(reply, "Looks");
+    act(() => t.push("context", { pageUpdated: true }));
+    await t.user.click(document.body);
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(0); // written, and no longer in focus
+    await t.user.clear(reply);
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(0); // about to write
+    const now = vi.spyOn(Date, "now");
+    try {
+      const at = Date.now();
+      for (const [wait, n] of [[0, 1], [RELOAD_RETRY_MS - 1000, 1], [RELOAD_RETRY_MS + 1000, 2], [9 * RELOAD_RETRY_MS, 2]]) {
+        reply.blur();
+        now.mockReturnValue(at + wait);
+        await act(() => t.store.poll());
+        expect(reloads(t.calls)).toBe(n);
+      }
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("sends a clicked answer first, and takes nothing more once it has asked", async () => {
+    const root = document.body.appendChild(Object.assign(document.createElement("div"), { id: "root" }));
+    const t = await openCard("w2");
+    main().getByRole("textbox", { name: /^Reply on/ }).focus();
+    act(() => t.push("context", { pageUpdated: true }));
+    await t.user.click(main().getByRole("button", { name: "Approve plan" }));
+    await act(() => t.store.poll());
+    expect(sent(t.calls, "answer")).toHaveLength(1);
+    expect([reloads(t.calls), root.hasAttribute("inert")]).toEqual([0, false]); // on its way
+    act(() => t.store.dispatch({ type: "busy", key: "w2", busy: null }));
+    await act(() => t.store.poll());
+    expect([reloads(t.calls), root.hasAttribute("inert")]).toEqual([1, true]);
+    root.remove();
+  });
+
+  it.each(["a session limit that is not saved", "a question put away with Cancel"])("waits for %s", async (what) => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx, cap: 3 };
+    const t = await openCard("w2", p);
+    const ask = () => t.user.click(main().getByRole("button", { name: "Ask about this card" }));
+    const question = () => main().getByRole("textbox", { name: /^Your question about/ });
+    const limit = () => screen.getByRole("spinbutton");
+    const asks = what.startsWith("a question");
+    if (asks) {
+      await ask();
+      await t.user.type(question(), "Why?");
+      await t.user.click(main().getByRole("button", { name: "Cancel" }));
+    } else {
+      await menu(t.user);
+      await t.user.type(limit(), "5");
+      await t.user.tab();
+    }
+    act(() => t.push("context", { pageUpdated: true }));
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(0);
+    if (asks) await ask();
+    await t.user.clear(asks ? question() : limit());
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(1);
+  });
+
+  it("is nothing to ask for on an aoe that does not tell", async () => {
+    const t = await setup(deskPayload());
+    act(() => t.push("context", { readOnly: false }));
+    await act(() => t.store.poll());
+    expect(reloads(t.calls)).toBe(0);
+  });
+});
 
 describe("the desk", () => {
   it("titles the page from the desk schema and opens the first that needs you", async () => {

@@ -50,6 +50,7 @@ import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { useHover, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
+import { useUnsent } from "../useUnsent";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
@@ -881,6 +882,7 @@ function AskAbout({ d, c }: { d: Desk; c: Item }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  useUnsent(!!text.trim());
   if (phone || d.ro) return null;
   const n = askedAbout(c);
   const send = async () => {

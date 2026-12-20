@@ -524,6 +524,8 @@ export interface Context {
   pageId?: string | null;
   /** "<desk>" or "<desk>.<item>" */
   link: string | null;
+  /** another version of this page is installed, and `reload` loads it */
+  pageUpdated?: boolean;
   /** aoe draws the page's tabs in its own header (`header.tabs`) */
   headerTabs?: boolean;
   /** aoe has the bridge's `request`, with which the page calls its worker and gets the reply */

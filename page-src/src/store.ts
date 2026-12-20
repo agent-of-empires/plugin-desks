@@ -16,6 +16,7 @@ import {
   pauseOf,
   reducer,
   selOf,
+  unsent,
   type Action,
   type DeskState,
   type GroupName,
@@ -24,11 +25,14 @@ import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
 import type { Context, Frame, Item, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
+import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
 
 export const POLL_MS = 3000;
 /** How long a page waits before it asks again for a desk the worker does not send it. */
 export const ASK_MS = 10_000;
+/** How long a page waits before it asks a second and last time for its new version. */
+export const RELOAD_RETRY_MS = 10_000;
 export const NOT_PUBLISHED =
   "The desks worker has not published yet. Check that the plugin is enabled and its worker is running.";
 
@@ -225,6 +229,25 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
   };
 
+  // After an update of the plugin the page loads its new version, once nothing is half written. Asked only after a
+  // read of the desk: a click may dispatch before it has sent its answer.
+  let reloads = 0;
+  let refusedAt = 0;
+  const syncVersion = () => {
+    if (!state.ctx.pageUpdated) reloads = 0;
+    else if (reloads < 2 && Date.now() - refusedAt >= RELOAD_RETRY_MS && !writing() && !unsent(state)) {
+      reloads++;
+      refusedAt = Infinity; // until it is refused
+      // nothing can be typed that the new page would not have
+      const root = document.getElementById("root");
+      root?.toggleAttribute("inert", true);
+      bridge.call("reload").catch(() => {
+        refusedAt = Date.now();
+        root?.toggleAttribute("inert", false);
+      });
+    }
+  };
+
   // a page action of this desk: the worker routes it by `desk`
   const act = (method: string, params: Record<string, unknown>, desk = state.desk) =>
     bridge.call("action", { method, params: { ...params, desk } });
@@ -264,6 +287,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (quiet && (frame?.rev || 0) <= seen) return;
       seen = frame?.rev || 0;
       dispatch({ type: "entry", body: frame, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
+      syncVersion();
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }

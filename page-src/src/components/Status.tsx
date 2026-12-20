@@ -10,6 +10,7 @@ import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
+import { useUnsent } from "../useUnsent";
 import { AskBox } from "./AskDesk";
 import { Button, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
@@ -40,6 +41,7 @@ function Item({ icon: Icon, busy, children, ...rest }: ComponentProps<"button"> 
 /** How many sessions a desk of the maintainer's own may have at once. */
 function Cap({ d, cap }: { d: Desk; cap: number }) {
   const [typed, setTyped] = useState("");
+  useUnsent(!!typed);
   const n = Number(typed || cap);
   const ok = Number.isInteger(n) && n >= 1 && n <= 100;
   const msg = d.s.msgs.cap || d.s.payload?.ctx?.msgs?.cap;

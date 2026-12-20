@@ -739,6 +739,28 @@ export function askOf(s: DeskState, desk: string) {
   };
 }
 
+/** Whether the page holds something written or picked, on any desk, that it could still show: until the card is closed
+ *  an Undo brings it back, whoever answered. Also while something is on its way to the worker. */
+export function unsent(s: DeskState, now = Date.now()): boolean {
+  // a question just sent comes back when the desk refuses it
+  const asks = Object.keys(s.typed).map((desk) => askOf(s, desk));
+  if (asks.some((a) => a.text.trim() || a.sent)) return true;
+  return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
+    const p = bodyOf(s, desk) ?? x.payload;
+    // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
+    const gone = (k: string) => {
+      const it = p?.items?.find((c) => k.startsWith(`${c.key}@`));
+      return it ? draftKey(it) !== k || (it.state !== "open" && it.state !== "answered") : !!p?.items && !p.omitted;
+    };
+    const written = [
+      ...Object.entries(x.drafts || {}).filter(([, text]) => text.trim()),
+      ...Object.entries(x.forms || {}).filter(([, form]) => Object.values(form).some((a) => a.picks.length || a.other.trim())),
+      ...Object.entries(x.edits || {}).filter(([, mine]) => Object.keys(mine).length),
+    ];
+    return written.some(([k]) => !gone(k)) || Object.values(x.busy || {}).some((b) => now - b.at < 15000);
+  });
+}
+
 /** Pause and Resume of a desk. `can`, for the overview: not on a desk that takes no question, nor to pause a
  *  stopped one. */
 export function pauseOf(s: DeskState, desk: string) {
@@ -834,7 +856,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, connected: true };
     case "context": {
       const x = { ...s, ctx: { ...s.ctx, ...a.ctx } };
-      return "link" in a.ctx ? jump(x, a.ctx.link) : x;
+      // every push repeats the link: only another one moves the page
+      return x.ctx.link !== s.ctx.link ? jump(x, x.ctx.link) : x;
     }
     // a tab, or a row of the overview: the desk's list on a phone, with the card it had beside it elsewhere
     case "desk": {
@@ -860,6 +883,7 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, asked: a.by };
     // none: aoe's Desks row, while the page was open on a link
     case "link":
+      s = { ...s, ctx: { ...s.ctx, link: a.link } };
       return a.link ? jump(s, a.link) : step(s, { type: "desk", id: ALL });
     case "selection":
       return { ...s, pane: a.pane };

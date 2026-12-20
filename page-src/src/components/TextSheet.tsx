@@ -4,6 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import { Button, FIELD, Note, Switch } from "./ui";
 
 import { setOpener, type Open } from "../sheet";
+import { useUnsent } from "../useUnsent";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"])';
@@ -29,6 +30,7 @@ export function TextSheet() {
   const [gone, setGone] = useState(false);
   const [height, setHeight] = useState(room);
   const box = useRef<HTMLTextAreaElement>(null);
+  useUnsent(!!field);
 
   useEffect(() => {
     let finger = false;
