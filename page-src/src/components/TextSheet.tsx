@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Button, FIELD, Note } from "./ui";
+import { Button, FIELD, Note, Switch } from "./ui";
 
 import { setOpener, type Open } from "../sheet";
 
@@ -25,6 +25,7 @@ function write(el: Field, text: string) {
  *  the text in the field. A mouse and the Tab key type in the field itself. */
 export function TextSheet() {
   const [field, setField] = useState<Open | null>(null);
+  const [all, setAll] = useState<Open[]>([]);
   const [gone, setGone] = useState(false);
   const [height, setHeight] = useState(room);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -41,11 +42,13 @@ export function TextSheet() {
     const press = (e: MouseEvent) => {
       if (under(e)) e.preventDefault();
     };
-    const open = (o: Open) => {
+    const open = (all: Open[]) => {
+      const o = all[0];
       // drawn and focused inside the tap, or iOS opens no keyboard
       flushSync(() => {
         setGone(false);
         setHeight(room());
+        setAll(all);
         setField(o);
       });
       box.current!.focus({ preventScroll: true });
@@ -58,19 +61,21 @@ export function TextSheet() {
       e.preventDefault();
       const was = asks(el);
       const line = el.tagName === "INPUT";
-      open({
-        asks: was,
-        value: el.value,
-        line,
-        done: "Done",
-        box: { maxLength: el.maxLength, placeholder: el.placeholder, numeric: el.type === "number" },
-        // the card may have changed while the sheet was open
-        put: (text) => {
-          if (!el.isConnected || asks(el) !== was) return false;
-          if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
-          return true;
+      open([
+        {
+          asks: was,
+          value: el.value,
+          line,
+          done: "Done",
+          box: { maxLength: el.maxLength, placeholder: el.placeholder, numeric: el.type === "number" },
+          // the card may have changed while the sheet was open
+          put: (text) => {
+            if (!el.isConnected || asks(el) !== was) return false;
+            if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
+            return true;
+          },
         },
-      });
+      ]);
     };
     addEventListener("pointerdown", point, true);
     addEventListener("mousedown", press, true);
@@ -103,6 +108,14 @@ export function TextSheet() {
   if (!field) return null;
   const { line, box: was = {} } = field;
   const close = () => setField(null);
+  const pick = (o: Open) => {
+    const el = box.current!;
+    // what was typed stays; only text the other question started with gives way
+    if (el.value === field.value) el.value = o.value;
+    setField(o);
+    // in the same tap, or iOS puts its keyboard away
+    el.focus({ preventScroll: true });
+  };
   const done = () => (field.put(box.current!.value) ? close() : setGone(true));
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
@@ -119,14 +132,17 @@ export function TextSheet() {
         aria-modal="true"
         aria-label={field.asks}
         style={{ height }}
-        className="float-control mx-auto grid max-h-full min-h-[118px] max-w-2xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
+        className="float-control mx-auto grid max-h-full min-h-[118px] max-w-2xl landscape:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
       >
         <Button onClick={close}>Cancel</Button>
         <Button main className="col-start-3" onClick={done}>
           {field.done}
         </Button>
-        <div className="col-span-3 row-start-2 min-w-0 px-1 landscape:col-span-1 landscape:col-start-2 landscape:row-start-1">
-          <div className={clsx("items-center gap-2", gone ? "hidden" : "flex")}>
+        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-[13px] landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
+          {all.length > 1 && (
+            <Switch name="sheet-about" label="What your question is about" options={all.map((o) => ({ label: o.about!, on: o === field, pick: () => pick(o) }))} />
+          )}
+          <div className={clsx("min-w-0 flex-1 items-center gap-2", gone ? "hidden" : "flex", all.length > 1 && "min-h-11")}>
             <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary landscape:line-clamp-2">{field.asks}</p>
             {field.link && (
               <Button

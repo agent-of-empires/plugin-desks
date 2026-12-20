@@ -44,7 +44,7 @@ for (const [what, size, bottom] of [
   test(`${what}: the bar under a card ends over the home indicator, and at the keyboard with one up`, async ({ page }) => {
     const { frame } = await open(page, at);
     const bar = (await loaded(frame)).locator("[data-card-bar]");
-    const ask = bar.getByRole("button", { name: "Ask about this card" });
+    const ask = bar.getByRole("button", { name: "Ask the Build orchestrator" });
     const { without, more } = await both(page, ask, bottom);
     expect(more).toBe(bottom);
     // its surface still reaches the edge of the screen

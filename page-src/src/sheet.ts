@@ -10,10 +10,14 @@ export type Open = {
   put: (text: string) => boolean;
   /** another way to the same end, beside the words */
   link?: { label: string; go: () => void };
+  /** what it is about, where the sheet lets you choose */
+  about?: string;
 };
+export type Question = Omit<Open, "line" | "value"> & { value?: string };
 
-let opener: ((o: Open) => void) | null = null;
+let opener: ((all: Open[]) => void) | null = null;
 export const setOpener = (o: typeof opener) => (opener = o);
 
-/** Opens the sheet, focused inside the same tap, as a tap on a field does. */
-export const openSheet = (o: Omit<Open, "line" | "value"> & { value?: string }) => opener?.({ line: false, value: "", ...o });
+/** Opens the sheet, focused inside the same tap, as a tap on a field does. With more than one it starts at the first
+ *  and has a switch. */
+export const openSheet = (...all: Question[]) => opener?.(all.map((o) => ({ line: false, value: "", ...o })));

@@ -26,6 +26,29 @@ const FILL: Record<Intent, string> = {
   say: "border-accent-500 bg-accent-500 text-text-on-accent enabled:hover:brightness-110",
 };
 
+/** One of a few, side by side, as radios: Tab and the arrow keys work as anywhere. */
+export function Switch({ name, label, options, disabled }: {
+  name: string;
+  /** its accessible name; none: the group around it has one */
+  label?: string;
+  options: { label: string; on: boolean; pick: () => void }[];
+  disabled?: boolean;
+}) {
+  return (
+    <span role={label && "radiogroup"} aria-label={label} className="inline-flex justify-self-start rounded-lg border border-surface-700 p-0.5 whitespace-nowrap">
+      {options.map((o) => (
+        <label
+          key={o.label}
+          className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5 phone:inline-flex phone:min-h-11 phone:items-center"
+        >
+          <input type="radio" name={name} className="sr-only" checked={o.on} disabled={disabled} onChange={o.pick} />
+          {o.label}
+        </label>
+      ))}
+    </span>
+  );
+}
+
 export function Button({
   main,
   tone = "go",

@@ -25,9 +25,36 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
 test("the card's session button opens the session in place of the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
-  await main.getByRole("button", { name: "Open session" }).click();
+  const session = main.getByRole("button", { name: "Open session" });
+  await expect(session).toHaveText("Session"); // the bar's only: no link under the title
+  await session.click();
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
   expect(await opened(page, true)).toEqual([]);
+});
+
+test("360 px: the bar holds everything in one line at its touch size", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, width: 360, desk: null });
+  const row = frame.locator("[data-card-bar] > div");
+  await frame.locator("[data-rows] button, main button").filter({ hasText: "Ship the theme fix" }).first().click();
+  await loaded(frame);
+  await row.locator("span").filter({ hasText: / of / }).evaluate((e) => (e.textContent = "12 of 120"));
+  const buttons = row.getByRole("button");
+  await expect(buttons).toHaveText(["All", "Ask", "Session", "", ""]);
+  let end = 0;
+  for (const b of await buttons.all()) {
+    const at = (await b.boundingBox())!;
+    expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+    expect(at.x).toBeGreaterThanOrEqual(end);
+    end = at.x + at.width;
+  }
+  expect(end).toBeLessThanOrEqual(360 - 8);
+  const count = (await row.locator("span").filter({ hasText: / of / }).boundingBox())!;
+  expect(count.x + count.width).toBeLessThanOrEqual((await buttons.nth(1).boundingBox())!.x);
+});
+
+test("a card with no session has no Session button", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, link: "w6" });
+  await expect((await loaded(frame)).getByRole("button", { name: "Open session" })).toHaveCount(0);
 });
 
 test("no This card switch: the orchestrator covers the desk, and the card's bar is full", async ({ page }) => {

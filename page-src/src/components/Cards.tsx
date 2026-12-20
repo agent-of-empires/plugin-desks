@@ -21,6 +21,7 @@ import {
   deskTitle,
   draftKey,
   dueText,
+  ELSE,
   historyLine,
   inAll,
   manyDesks,
@@ -36,6 +37,7 @@ import {
   saidOf,
   stageLabel,
   stateWord,
+  THIS_CARD,
   titleOf,
   unanswered,
   watchAttention,
@@ -52,7 +54,7 @@ import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch } from "./ui";
 import { Updates } from "./Updates";
 import { openSheet } from "../sheet";
 
@@ -128,9 +130,9 @@ function Head({ d, s, c }: { d: Desk; s: Item; c: Item }) {
         )}
         {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
         {s.author && <span data-author>· {s.author}</span>}
-        {s.session && !s.sessionGone && (
-          // a phone has no room for tabs: there it opens in place of the page
-          <OpenSession d={d} id={s.session} newTab={!phone} className="ml-1.5">
+        {s.session && !s.sessionGone && !phone && (
+          // a phone has it in the bar under the card
+          <OpenSession d={d} id={s.session} newTab className="ml-1.5">
             Open session
           </OpenSession>
         )}
@@ -805,24 +807,11 @@ function About({ d }: { d: Desk }) {
           className="mr-auto flex flex-wrap items-center gap-x-2.5 gap-y-1"
         >
           <span id="about-label">To the orchestrator, “this” is</span>
-          <span className="inline-flex rounded-lg border border-surface-700 p-0.5">
-            {([["This card", false], ["Anything else", true]] as const).map(([label, on]) => (
-              <label
-                key={label}
-                className="cursor-pointer rounded-md px-2 py-0.5 hover:text-text-primary has-checked:bg-surface-700 has-checked:font-medium has-checked:text-text-primary has-focus-visible:outline-2 has-focus-visible:outline-accent-500 has-disabled:cursor-default tap:py-2.5"
-              >
-                <input
-                  type="radio"
-                  name="about"
-                  className="sr-only"
-                  checked={aside === on}
-                  disabled={d.ro}
-                  onChange={() => d.dispatch({ type: "aside", on })}
-                />
-                {label}
-              </label>
-            ))}
-          </span>
+          <Switch
+            name="about"
+            disabled={d.ro}
+            options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, on]) => ({ label, on: aside === on, pick: () => d.dispatch({ type: "aside", on }) }))}
+          />
         </div>
         {!onAll ? null : asks ? (
           <Button small aria-label={`Ask the ${name}`} aria-expanded={open === "card"} onClick={act}>

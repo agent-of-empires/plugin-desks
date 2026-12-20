@@ -111,16 +111,16 @@ flowchart LR
 below): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
 desk's state), so "this one" works. Asking about something else? Set the switch above the card
 from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
-it goes back to *This card* when you open another. A phone has no switch. If you leave text unsent in its input box, the desk's own
+it goes back to *This card* when you open another. A phone has no such switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
 **Ask the orchestrator.** *Ask* on a desk of All or beside the status on a desk's page, *Ask the orchestrator* above a card
-opened on All, and the button beside **Ask** in the bar under a card on a phone open a box for a question about no card. It becomes an item of the desk at
+opened on All, and on a phone **Ask** in the bar under a card with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
-has a small *Open session* for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
+has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
 
-**Ask about a card.** *Ask about this card* (under the card on a desktop, **Ask** in the bar under it on a phone) sends a
+**Ask about a card.** *Ask about this card* (under the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
@@ -130,7 +130,7 @@ and the pane keeps it whichever card you pick; close it and the desk has the who
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
 turn that on first: with it off, the session opens in place of the desk. A card's *Open session* opens the work session in a new
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
-cannot tell that it was blocked. On a phone both buttons open the session in place of the desk.
+cannot tell that it was blocked. On a phone the card's button is *Session*, in the bar under it, and sessions open in place of the desk.
 
 **The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
 started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the

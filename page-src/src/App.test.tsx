@@ -726,20 +726,25 @@ describe("Split view", () => {
     expect(openButton()).toBeTruthy();
   });
 
-  it("a card's Open session asks for a browser tab; the phone bar asks the desk from a sheet, or opens its session in place", async () => {
+  it("a card's Open session asks for a browser tab; the phone bar opens it in place, and asks the desk from a sheet", async () => {
     const t = await openCard("w1");
     const head = main().getByRole("article").querySelector("header")!;
     await t.user.click(within(head).getByRole("button", { name: "Open session" }));
     expect(openedBy(t.calls)).toEqual([{ id: "sess-w1", newTab: true }]);
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
+    await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
+    expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
+    const sheet = () => within(screen.getByRole("dialog", { name: /^Ask the / }));
     await t.user.click(within(bar).getByRole("button", { name: "Ask the Build orchestrator" }));
-    const sheet = () => within(screen.getByRole("dialog", { name: /^Ask the Build orchestrator/ }));
     await t.user.type(sheet().getByRole("textbox"), "What is queued?");
+    // what was typed stays when it turns out to be about something else
+    await t.user.click(sheet().getByRole("radio", { name: "Anything else" }));
     await t.user.click(sheet().getByRole("button", { name: "Send" }));
     expect(sent(t.calls, "ask")).toEqual([{ text: "What is queued?" }]);
     expect((await screen.findByText("Sent. The answer comes back as a card on this desk.")).getAttribute("role")).toBe("status");
     await t.user.click(within(bar).getByRole("button", { name: "Ask the Build orchestrator" }));
-    await t.user.click(sheet().getByRole("button", { name: "Open session" }));
+    await t.user.click(sheet().getByRole("radio", { name: "Anything else" }));
+    await t.user.click(sheet().getByRole("button", { name: "Open orchestrator" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "orch-2" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -845,7 +850,7 @@ describe("Split view", () => {
   it("the phone bar's Ask sends a question about the card from a sheet, and answers nothing", async () => {
     const t = await openCard("w1");
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
-    await t.user.click(within(bar).getByRole("button", { name: "Ask about this card" }));
+    await t.user.click(within(bar).getByRole("button", { name: "Ask the Build orchestrator" }));
     const sheet = within(screen.getByRole("dialog", { name: /^Ask the orchestrator about/ }));
     expect(document.activeElement).toBe(sheet.getByRole("textbox"));
     await t.user.type(sheet.getByRole("textbox"), "Did CI run on the fork?");

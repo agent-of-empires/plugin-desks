@@ -717,6 +717,10 @@ export const orchToOpen = (s: DeskState, desk = "") => {
 /** Characters a question takes (worker.py). */
 export const ASK_MAX = 1000;
 
+/** What a question is about: the words of the switch above a card and of the phone's sheet. */
+export const THIS_CARD = "This card";
+export const ELSE = "Anything else";
+
 /** Why a question waits, by the desk's state. */
 const ASK_WAITS: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
   paused: "The desk is paused: your question waits until you resume it.",

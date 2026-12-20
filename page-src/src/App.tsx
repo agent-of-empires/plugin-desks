@@ -4,7 +4,7 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, MessagesSquare, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { AskSaid } from "./components/AskDesk";
 import { CardView } from "./components/Cards";
@@ -16,10 +16,10 @@ import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
 import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
-import { openSheet } from "./sheet";
+import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, askedAbout, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, titleOf } from "./model";
+import { ALL, arr, askedAbout, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -27,66 +27,65 @@ import { useAsk } from "./useAsk";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
-/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question
- *  about the card, the desk's orchestrator, and the one before and after. */
+/** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
+ *  card or anything else, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
 function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const orch = d.s.payload?.orch?.session;
   const desk = useAsk(d, d.s.desk, "card");
   const it = d.sel.entry?.item;
+  const session = it?.session && !it.sessionGone && d.s.pane.session !== it.session ? it.session : undefined;
   // a failed open is said over the bar, in full: beside the button it would crowd the bar
-  const err = orch ? d.s.msgs[`open:${orch}`] : undefined;
+  const err = [session, orch].map((id) => id && d.s.msgs[`open:${id}`]).find(Boolean);
+  const questions: Question[] = [];
+  if (it && orch && !d.ro)
+    questions.push({
+      about: THIS_CARD,
+      asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
+      done: "Send",
+      box: { maxLength: 1000, placeholder: "Your question" },
+      put: (text) => {
+        if (text.trim()) void d.ask(it.key, askedAbout(d.full(it.key) || it), text.trim());
+        return true;
+      },
+    });
+  if (desk.question) questions.push(desk.question);
+  const back = d.s.fromAll ? "Back to all desks" : "Back to the cards";
   const step = (by: 1 | -1, label: string, Icon: LucideIcon) => (
     <Button small onClick={() => d.dispatch({ type: "step", by })} disabled={!q[at + by]} aria-label={label}>
       <Icon size={15} aria-hidden />
     </Button>
   );
   return (
-    <div data-card-bar className="hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
+    <div data-card-bar className="@container hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
       {err && (
         <p role="alert" className="m-0 px-3 pt-1.5 text-xs text-status-error-text">
           {err}
         </p>
       )}
-      <div className="flex items-center gap-2 px-2 py-1.5">
-        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={d.s.fromAll ? "Back to all desks" : "Back to the cards"}>
-          <ChevronLeft size={15} aria-hidden />
-          {d.s.fromAll ? "All" : "Cards"}
+      <div className="flex items-center gap-1.5 px-2 py-1.5">
+        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className="tap:px-2.5">
+          <ArrowLeft size={15} aria-hidden />
+          <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
         </Button>
         <span className="mr-auto font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums">
           {at >= 0 ? `${at + 1} of ${q.length}` : ""}
         </span>
-        {orch && it && (
-          <Button
-            small
-            aria-label="Ask about this card"
-            disabled={d.ro}
-            onClick={() =>
-              openSheet({
-                asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
-                done: "Send",
-                box: { maxLength: 1000, placeholder: "Your question" },
-                put: (text) => {
-                  const full = d.full(it.key) || it;
-                  if (text.trim()) void d.ask(it.key, askedAbout(full), text.trim());
-                  return true;
-                },
-              })
-            }
-          >
-            <MessageSquare size={14} aria-hidden />
+        {questions.length > 0 && (
+          <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className="min-w-11 tap:px-2.5">
             Ask
           </Button>
         )}
-        {desk.sheet && (
-          <Button
-            small
-            aria-label={desk.asks ? `Ask the ${desk.name}` : "Open orchestrator"}
-            title={desk.asks ? `Ask the ${desk.name}` : "Open orchestrator"}
-            onClick={desk.sheet}
-          >
-            {desk.asks ? <MessagesSquare size={15} aria-hidden /> : <SquareTerminal size={15} aria-hidden />}
+        {!desk.asks && desk.act && (
+          <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={desk.act}>
+            <SquareTerminal size={15} aria-hidden />
+          </Button>
+        )}
+        {session && (
+          // a phone has no room for tabs: it opens in place of the page
+          <Button small aria-label="Open session" onClick={() => d.openSession(session)} className="tap:px-2.5">
+            Session
           </Button>
         )}
         {at >= 0 && step(-1, "Previous card", ChevronLeft)}
