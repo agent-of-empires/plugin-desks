@@ -40,12 +40,18 @@ def pad(s, width):
 
 def wrap(s, width):
     """The lines of s, broken at spaces where it can be."""
-    out, width = [], max(2, width)
+    return [x for _, x in wrapped(s, width)]
+
+
+def wrapped(s, width):
+    """The same, each with what was dropped before it."""
+    out, gap, width = [], "", max(2, width)
     while cells(s) > width:
         n = head(s, width)
         cut = n if s[n] == " " else s.rfind(" ", 1, n)
         if cut <= len(s) - len(s.lstrip()):
             cut = n
-        out.append(s[:cut].rstrip())
-        s = s[cut:].lstrip()
-    return [*out, s]
+        x, rest = s[:cut].rstrip(), s[cut:].lstrip()
+        out.append((gap, x))
+        gap, s = s[len(x):len(s) - len(rest)], rest
+    return [*out, (gap, s)]

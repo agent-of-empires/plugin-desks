@@ -1,5 +1,7 @@
 """The terminal program: nothing it draws controls the terminal, it fits any size, and no access token leaves aoe.py."""
+import base64
 import contextlib
+import io
 import json
 import os
 import pty
@@ -20,7 +22,8 @@ from pathlib import Path
 from unittest import mock
 
 from desk_terminal import aoe
-from desk_terminal.__main__ import REFUSALS, App, Feed, keys
+from desk_terminal.__main__ import PULL, REFUSALS, App, Feed, keys
+from desk_terminal.box import Editor
 from desk_terminal.screen import PLAIN, Pane, contrast, lines, look, nearest, painted
 from desk_terminal.text import cells, clean, wrap
 from tests.test_worker_contract import ROOT, build_plugin
@@ -59,7 +62,7 @@ class Text(unittest.TestCase):
 class Screen(unittest.TestCase):
     def setUp(self):
         self.did = []
-        self.app = App({k: lambda *a, k=k: self.did.append((k, *a)) or f"{k} done" for k in ("url", "page", "session")})
+        self.app = App({k: lambda *a, k=k: self.did.append((k, *a)) or f"{k} done" for k in ("url", "page", "session")} | {"copy": lambda text: "Copied."})
         self.app.took(None, LIST, None, "")
 
     def draw(self, cols=80, rows=24):
@@ -351,6 +354,122 @@ class Screen(unittest.TestCase):
         self.assertEqual(pane.target(), {"url": "u"})
 
 
+class Select(unittest.TestCase):
+    """Text dragged over with the mouse."""
+    WORDS = "The fix is committed on build/w1-theme and it waits for a word from you before it goes to the remote"
+    URL = "https://example.com/" + "a-long-path/" * 12
+    CARD = {"ok": True, "head": "1 needs you", "sections": [{"rows": [
+        {"text": WORDS}, {"text": "• one", "indent": 2}, {"text": "• two 日本語", "indent": 4}, {"text": "[ Merge ]", "open": {"url": "https://x.y/1"}}, {"text": URL}]}]}
+
+    def setUp(self):
+        self.now, self.copied, self.did = 0.0, [], []
+        self.app = App({"copy": lambda text: self.copied.append(text) or "Copied.", "url": lambda u: self.did.append(u) or ""}, clock=lambda: self.now)
+        self.app.took(None, LIST, None, "")
+        self.draw()
+        self.app.took(("build", "w1"), LIST, self.CARD, "")
+
+    def draw(self, cols=110, rows=24):
+        return [SGR.sub("", x) for x in self.app.draw(cols, rows)]
+
+    def at(self, text, last=False):
+        y, x = [(y, x) for y, x in enumerate(self.draw()) if text in x][-1]
+        return cells(x[:x.rindex(text) + (len(text) - 1) * last]), y
+
+    def drag(self, a, b, *between):
+        self.app.mouse(0, *a, True)
+        for x in (*between, b):
+            self.app.mouse(32, *x, True)
+            self.draw()
+        self.app.mouse(0, *b, False)
+        self.draw()
+
+    def marked(self):
+        self.app.style = {**PLAIN, "mark": "48;5;9"}
+        return ["".join(re.findall(r"\x1b\[48;5;9m([^\x1b]*)", x)) for x in self.app.draw(110, 24) if "\x1b[48;5;9m" in x]
+
+    def test_a_drag_copies_the_paragraph_as_it_was_before_it_was_wrapped(self):
+        first, last = self.at("The fix"), self.at("the remote", True)
+        self.assertGreater(last[1], first[1])
+        for a, b in ((first, last), (last, first)):
+            self.drag(a, b)
+            self.assertEqual((self.copied.pop(), self.app.note, self.did), (self.WORDS, "Copied.", []))
+            self.assertEqual(" ".join(self.marked()), self.WORDS)  # nothing of the list or the frame
+        self.drag(self.at("• one"), self.at("two 日本語", True))
+        x, y = self.at("two 日")
+        self.drag((x + 6, y), (x + 7, y), (80, 20))  # a wide character from either of its cells
+        self.drag(self.at(self.URL[:12]), (109, self.at("[ Merge ]")[1] + 6))
+        self.assertEqual(self.copied, ["• one\n  • two 日本語", "本", self.URL])
+
+    def test_it_stays_on_the_side_where_it_began_and_the_list_is_copied_without_its_blanks(self):
+        self.drag(self.at("Build desk"), (90, self.at("w1 A title")[1]))
+        self.assertEqual(self.copied, ["Build desk 2 need you\nw1 A title"])
+
+    def test_the_next_click_or_key_ends_it_and_does_its_own(self):
+        for end, reading in ((lambda: self.app.typed(["\r"]), True), (lambda: [self.app.mouse(0, *self.at("w2 "), p) for p in (True, False)], True)):
+            self.app.leave()
+            self.drag(self.at("Build desk"), self.at("2 need you", True))
+            self.draw()
+            self.assertTrue(self.marked())
+            end()
+            self.assertEqual((self.marked(), self.app.reading, len(self.copied)), ([], reading, 1))
+            self.copied.clear()
+
+    def test_a_shaky_click_is_a_click_and_a_drag_back_to_its_start_is_none(self):
+        x, y = self.at("Merge ]")
+        self.drag((x, y), (x + 1, y))
+        self.assertEqual((self.did, self.copied), (["https://x.y/1"], []))
+        self.drag((x, y), (x, y), (x + 2, y))
+        self.assertEqual((self.did, self.copied), (["https://x.y/1"], ["M"]))
+
+    def test_a_drag_past_the_edge_scrolls_while_the_mouse_rests(self):
+        self.app.took(("build", "w1"), LIST, {"ok": True, "sections": [{"rows": [{"text": f"row {i}"} for i in range(60)]}]}, "")
+        self.draw()
+        start = self.at("row 0")
+        self.app.mouse(0, *start, True)
+        self.app.note = "Copied."
+        self.app.mouse(32, start[0], 23, True)
+        self.assertEqual(self.app.note, "")  # the last copy's
+        top = self.app.right.top
+        self.assertFalse(self.app.pull())
+        for _ in range(100):
+            self.now += PULL
+            self.app.pull()
+        self.assertGreater(self.app.right.top, top)
+        self.app.mouse(0, start[0], 23, False)
+        self.assertEqual(self.copied, ["\n".join(f"row {i}" for i in range(60))])
+        self.assertFalse(self.app.pulls())
+
+    def test_a_fresh_look_changes_nothing_under_a_drag_and_ends_the_light_on_other_text(self):
+        a, b = self.at("The fix"), self.at("the remote", True)
+        other = {"ok": True, "sections": [{"rows": [{"text": "Something else"}]}]}
+        self.app.mouse(0, *a, True)
+        self.app.mouse(32, *b, True)
+        self.app.took(("build", "w1"), LIST, other, "")
+        self.draw()
+        self.app.mouse(0, *b, False)
+        self.assertEqual(self.copied, [self.WORDS])
+        self.assertEqual(self.marked(), [])
+
+    def test_two_clicks_take_the_word_and_three_the_paragraph(self):
+        at = self.at("build/w1")
+        for _ in range(3):
+            self.now += 0.1
+            for pressed in (True, False):
+                self.app.mouse(0, *at, pressed)
+            self.draw()
+        self.assertEqual(self.copied, ["build/w1-theme", self.WORDS])
+
+    def test_in_a_field_and_in_the_confirm(self):
+        self.app.box = Editor({"act": "ask", "title": "Ask", "max": 1000, "desk": "build"}, "first words\n" + self.WORDS)
+        self.drag(self.at("words"), self.at("from", True))
+        self.assertEqual(self.copied.pop(), "words\n" + self.WORDS[:self.WORDS.index("from") + 4])
+        self.assertTrue(self.marked())
+        self.app.draft(self.app.box.do).question = self.WORDS
+        self.app.confirm(self.app.box.do)
+        self.drag(self.at("The fix", False), self.at("The fix", True))
+        self.assertEqual(self.copied, ["The fix"])
+
+
 class Theme(unittest.TestCase):
     def test_a_theme_colours_the_screen_and_its_ground(self):
         got = look(THEME)
@@ -389,6 +508,30 @@ class Aoe(unittest.TestCase):
             self.assertEqual(aoe.theme(), ({}, False))
         self.ran(2, err="unknown command")
         self.assertEqual(aoe.theme(), ({}, False))
+
+    def test_a_copy_goes_to_the_terminal_and_only_where_something_passes_it_on(self):
+        sent = f"\x1b]52;c;{base64.b64encode('日本 x'.encode()).decode()}\x07"
+        for out, says in (("1 0 on", "Copied."), ("1 0 external", "Copied."), ("0 1 on", "Copied."), ("", "Copied."),  # aoe's preview, a terminal, a tmux that does not say
+                          ("0 0 on", "Not copied: aoe"), ("1 1 off", "Not copied: tmux")):  # pinned Live Send; tmux's clipboard off
+            with self.subTest(out), mock.patch.dict(os.environ, TMUX_PANE="%1"), contextlib.redirect_stdout(io.StringIO()) as wrote:
+                self.ran(out=out)
+                note = aoe.copy("日本 x")
+                self.assertTrue(note.startswith(says), note)
+                self.assertEqual(wrote.getvalue(), sent if says == "Copied." else "")
+
+    def test_with_tmux_s_default_the_terminal_used_last_gets_the_copy_from_tmux_itself(self):
+        for clients, fails, want in (("7 /dev/pts/3\n12 /dev/pts/4\n9 /dev/pts/5\n", False, "Copied."), ("7 /dev/pts/4\n", True, "Not copied: tmux"), ("", False, "Not copied: tmux")):
+            loads = []
+
+            def run(*argv, text=None):
+                if argv[1] == "load-buffer":
+                    loads.append((argv[2:], text))
+                    if fails:  # a tmux before 3.2
+                        raise aoe.Failed("unknown flag -w")
+                return clients if argv[1] == "list-clients" else "1 2 external"
+            with self.subTest(clients), mock.patch.dict(os.environ, TMUX_PANE="%1"), mock.patch.object(aoe, "run", run), contextlib.redirect_stdout(io.StringIO()) as wrote:
+                self.assertTrue(aoe.copy("日本 x").startswith(want))
+                self.assertEqual((loads, wrote.getvalue()), ([(("-w", "-t", "/dev/pts/4", "-"), "日本 x")] if clients else [], ""))
 
     def ran(self, code=0, out="", err=""):
         p = mock.patch.object(aoe.subprocess, "run", return_value=subprocess.CompletedProcess([], code, out, err))
@@ -521,6 +664,8 @@ class Started(unittest.TestCase):
                         os.write(fd, part)
                         time.sleep(0.07)  # longer than an Esc is waited for: a slow line
                     self.until(fd, PLAIN["soft"].encode())
+                    os.write(fd, b"\x1b[<0;3;4M\x1b[<32;9;4M\x1b[<0;12;4m")  # w1's title
+                    self.until(fd, b"\x1b]52;c;" + base64.b64encode(b"w1 A title") + b"\x07")
                     os.killpg(pid, signal.SIGTERM)
                     self.assertIn(b"\x1b[?1006l\x1b[?1003l\x1b[?1000l", self.until(fd, b"\x1b[?1049l"))  # the terminal is given back, and its mouse
                 finally:

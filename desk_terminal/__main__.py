@@ -23,6 +23,8 @@ REFUSALS = 20  # and how often what nobody waits for is said again to one who re
 ESCAPED = 0.05  # seconds after which an Esc is the key, not the start of one over a slow line
 REPORTED = 0.5  # and after the last report of the mouse: until then it is most likely the start of the next one
 PASTED = 10.0  # and without anything typed, after which a paste or a longer sequence without an end is over: the rest of one must not be typed
+PULL = 0.05  # and between two lines that scroll by while text is dragged past a side's edge
+AGAIN = 0.4  # and after a click, within which another makes it a double one
 CALM = 0.4  # seconds a confirm has stood, and no key came, before `y` counts: pasted or buffered text never confirms
 ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
@@ -59,6 +61,11 @@ def keys(data, over=False):
     return out, rest
 
 
+def near(a, b):
+    """Whether a hand that meant to hold still may have moved the mouse from one cell to the other."""
+    return abs(a[0] - b[0]) < 2 and abs(a[1] - b[1]) < 2
+
+
 def moved(x):
     """Whether it is a move of the mouse and no more."""
     return len(x) == 4 and isinstance(x, tuple) and bool(x[0] & MOVED)
@@ -76,12 +83,14 @@ class App:
         self.left, self.right = Pane(), Pane(REACH)
         self.style, self.spots, self.body, self.split, self.held = PLAIN, {}, (0, 0), None, None  # where a click lands, from the last draw
         self.at, self.rests, self.lit = None, False, None  # the mouse's cell while it counts; whether it stays there with no button down; what is drawn as under it
+        self.grip, self.picked, self.pulled = None, None, 0.0  # (what holds the text the button went down on, its first column and row, that cell); what holds selected text; when it last scrolled by itself
+        self.clicks, self.size = (-AGAIN, (0, 0), 0), None  # the last click on plain text: when, where, the how many-th
         self.drafts, self.box = {}, None  # (desk, key) -> what is not sent yet; the open field or confirm
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
         self.went = None  # the answer's draft as it was sent
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
-        self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach}
+        self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach, "copy": aoe.copy}
 
     def took(self, want, view, card, error):
         """A look's answer. What was read last stays while there is no new one."""
@@ -131,6 +140,9 @@ class App:
             draft.sent, self.note = False, "Taken back."
 
     def draw(self, cols, rows):
+        if self.size != (cols, rows):
+            self.unselect()
+        self.size = cols, rows
         out = self.drawn(cols, rows)
         if self.under() != self.lit:  # only now is it known where everything stands
             self.lit = self.under()
@@ -188,6 +200,7 @@ class App:
         out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else self.note, self.style, build, box, bar)
         named, height = self.body
         self.foot = len(out) - min(len(bar), len(out))
+        self.boxed_at = self.foot - len(box)
         self.body = top + named, min(height, max(0, self.foot - top - named))
         return out
 
@@ -208,30 +221,111 @@ class App:
     def under(self):
         """What a click would do something with, under the mouse, and whether the button went down on it; None while it is down elsewhere."""
         got = self.hit(*self.at) if self.at else None
-        down = bool(got) and self.held == (*self.at, got)
-        if not got or self.held and not down or not isinstance(got, str) and self.box:
+        down = bool(got) and bool(self.held) and near(self.held, self.at) and self.held[2] == got
+        if not got or self.grip and self.picked or self.held and not down or not isinstance(got, str) and self.box:
             return None
         if self.at[1] == self.body[0] - 1:
             got = "title" if got == "back" else ("title", got[0]) if got[0] != self.reading else None  # the other side's: a click goes there
         return (got, down) if got and (isinstance(got, str) or got[1] is not None) else None
 
     def mouse(self, button, x, y, pressed):
-        """A click counts when the button comes up on the cell and the thing it went down on: a fresh look can have moved the rows."""
+        """A click counts when the button comes up beside the cell and on the thing it went down on: a fresh look can have moved the rows.
+        Farther away it selected the text between."""
         if button & MOVED:
             self.at = x, y
             if button & NO_BUTTON == NO_BUTTON:
                 self.rests, self.held = True, None  # it came up where nobody told
+                self.drop()
+            else:
+                self.drag(x, y)
         elif button in WHEEL:
             (self.right if (self.reading if self.split is None else x > self.split) else self.left).scroll(WHEEL[button])
+            if self.picked:
+                self.drag(x, y)
         elif button == 0 and pressed:
+            self.unselect()
+            self.grip = self.grab(x, y)
             self.rests = self.rests and self.at == (x, y)  # a finger, and a click from the dashboard, come from nowhere and are gone after it
             self.at, self.held = (x, y), (x, y, self.hit(x, y))
         elif button == 0:
-            held, self.held = self.held, None
+            self.drag(x, y)
+            grip, held, self.held = self.grip, self.held, None
             self.at = (x, y) if self.rests else None
             got = self.hit(x, y)
-            if got and held == (x, y, got) and (isinstance(got, str) or not self.box):
+            if not self.drop() and got and held and near(held, (x, y)) and held[2] == got and (isinstance(got, str) or not self.box):
                 self.click(got)
+                if grip and got[1] is None:
+                    self.again(grip, x, y)
+
+    def grab(self, x, y):
+        """What holds the text at a cell, with its first column and row there, and the cell."""
+        top, height = self.body
+        if self.box and self.boxed_at < y < self.foot:
+            what, lead = (self.box, self.box.lead) if isinstance(self.box, Editor) else (self.box.pane, 1)
+            return what, 0, self.boxed_at + lead, (x, y)
+        if not top <= y < top + height:
+            return None
+        right = self.reading if self.split is None else x > self.split
+        return self.right if right else self.left, self.split + 3 if right and self.split is not None else 0, top, (x, y)
+
+    def drag(self, x, y):
+        """The button is down, and the mouse at a cell: from two cells away on, the text between is selected."""
+        if not self.grip:
+            return
+        what, left, top, start = self.grip
+        if not self.picked:
+            if near(start, (x, y)):
+                return
+            self.picked, what.held, self.pulled, self.note = what, True, self.clock(), ""
+            begin = what.spot(start[0] - left, start[1] - top)
+        else:
+            begin = what.sel[0]
+        what.sel, self.at = (begin, what.spot(x - left, y - top)), (x, y)
+
+    def pulls(self):
+        """By how many lines the text goes on under a mouse that was dragged past its edge."""
+        if not self.grip or not self.picked or not self.at or isinstance(self.picked, Editor):
+            return 0
+        y = self.at[1] - self.grip[2]
+        return max(-3, min(3, y if y < 0 else max(0, y - self.picked.height + 1)))
+
+    def pull(self):
+        """Whether it was time for that."""
+        by = self.pulls()
+        if not by or self.clock() - self.pulled < PULL:
+            return False
+        self.pulled = self.clock()
+        self.picked.scroll(by)
+        self.drag(*self.at)
+        return True
+
+    def drop(self):
+        """The button came up. Whether text was selected, which is copied then."""
+        self.grip, dragged = None, self.grip and self.picked
+        if not dragged:
+            return False
+        dragged.held, words = False, dragged.words()
+        if words.strip():
+            self.note = self.act["copy"](words)
+        else:
+            self.unselect()
+        return True
+
+    def unselect(self):
+        if self.picked:
+            self.picked.sel, self.picked.held = None, False
+        self.grip = self.picked = None
+
+    def again(self, grip, x, y):
+        """A click on plain text: the second one selects the word there, the third its paragraph."""
+        (at, cell, n), now = self.clicks, self.clock()
+        n = n + 1 if now - at < AGAIN and near(cell, (x, y)) else 1
+        self.clicks = now, (x, y), n
+        if n in (2, 3):
+            what, left, top, _ = grip
+            what.around(what.spot(x - left, y - top), n == 3)
+            if what.sel:
+                self.picked, self.note = what, self.act["copy"](what.words())
 
     def click(self, got):
         if isinstance(got, str):
@@ -259,13 +353,14 @@ class App:
 
     def typed(self, got):
         """What one read brought; whether it can change the screen. A move of the mouse is no key: `y` counts beside it."""
-        at, before = self.clock(), self.last
+        at, before, was = self.clock(), self.last, self.picked and self.picked.sel
         typed = [x for x in got if not moved(x)]
         if typed:
             self.last = at
         for x in got:
             if not isinstance(x, tuple) or x[0] == "paste":
                 self.at = None
+                self.unselect()
             if isinstance(x, tuple) and x[0] == "paste":
                 if isinstance(self.box, Editor):
                     self.box.insert(x[1])
@@ -279,7 +374,7 @@ class App:
                 for k in (x if len(x) == 2 else [x]):  # Esc and a key, or Alt and one
                     if k in KEYS:
                         self.press(KEYS[k], at if len(typed) == 1 and at - before >= CALM else None)
-        return bool(typed) or self.under() != self.lit
+        return bool(typed) or self.under() != self.lit or (self.picked and self.picked.sel) != was
 
     def write(self, raw):
         if raw == "\x1b":
@@ -582,8 +677,9 @@ def loop(app, ours):
             feed.send(*app.out.pop(0))
         while app.quiet:
             feed.quiet.put(app.quiet.pop(0))
-        ready = select.select([0, r], [], [], None if until is None else max(0, until - time.monotonic()))[0]
-        fresh = r in ready
+        waits = [PULL] * bool(app.pulls()) + ([] if until is None else [max(0, until - time.monotonic())])
+        ready = select.select([0, r], [], [], min(waits) if waits else None)[0]
+        fresh = app.pull() or r in ready
         if r in ready:
             os.read(r, 4096)
             while not feed.got.empty():
@@ -591,7 +687,7 @@ def loop(app, ours):
             while not feed.told.empty():
                 app.sent(*feed.told.get())
             app.late = version() not in (None, ours) and START.is_file()
-            if app.late and not (app.box or app.sending or app.unsent()):
+            if app.late and not (app.box or app.grip or app.sending or app.unsent()):
                 return  # an update: start its program
         if 0 in ready:
             data = os.read(0, 65536)
@@ -604,9 +700,9 @@ def loop(app, ours):
             # Alt and [ or O begin like a sequence too, so those wait no longer than an Esc
             until = None if not rest else now + PASTED if len(rest) > 2 else max(now + ESCAPED, reported + REPORTED)
             fresh = app.typed(got) or fresh
-        elif not ready:
+        elif not ready and until is not None and time.monotonic() >= until:
             (got, rest), until = keys(rest, over=True), None
-            fresh = app.typed(got)
+            fresh = app.typed(got) or fresh
 
 
 def main():
