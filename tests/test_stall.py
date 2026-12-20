@@ -406,6 +406,19 @@ class AcpStall(Case):
         w2.sync_sessions()
         self.assertEqual(w2.store.data["sessions"]["S1"]["lastStatus"], "Idle")
 
+    def test_a_structured_session_known_from_its_record_is_read_from_its_history_when_the_probe_fails(self):
+        self.started()
+        self.acp(status=1, status_out="")  # the probe can not answer
+        rec = self.w.store.data["sessions"]["S1"]
+        rec["acp"] = True
+        rec["stall"] = {"kind": "error", "line": "API Error: 529 overloaded_error", "pos": 1, "at": "2026-12-20T10:00:00Z"}
+        w2 = self.rebuilt()
+        self.aoe_calls.clear()
+        w2.session_status("S1", "Idle")
+        self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
+        self.assertTrue(self.history_calls())
+        self.assertIn("stall", w2.store.data["sessions"]["S1"])
+
     def test_a_record_without_the_flag_takes_the_listed_status(self):
         self.started()
         self.w.session_status("S1", "Idle")

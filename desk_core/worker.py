@@ -1288,6 +1288,8 @@ class Worker:
         per session; a 0, a failed call or a text not understood is asked again at the next check, which then reads
         the pane as before."""
         known = self.acp_known.get((prof, sid))
+        if known is None and (self.store.data["sessions"].get(sid) or {}).get("acp"):
+            known = self.acp_known[(prof, sid)] = True  # its record says so: a failed probe after a restart must not read its pane
         if known is None:
             code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
             try:
