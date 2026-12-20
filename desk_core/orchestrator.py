@@ -262,6 +262,7 @@ def empty_state():
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
         "batch": 0, "sent": [],
         "old": [], "order": [],
+        "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it
         # {code, reason, hint, at}: the last create or session that failed, until one works
         "failure": None, "fails": 0,
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
@@ -271,6 +272,12 @@ def empty_state():
         # since then wait here for its next events
         "briefVersion": None, "changes": [],
     }
+
+
+def folder_name(desk):
+    """The desk's title as a folder's name: letters, digits, spaces, "_" and "-" only, and no name the desk's data has."""
+    name = re.sub(r"[^\w -]+", "-", desk.title).strip(" -")
+    return name if name and name.lower() not in ("briefs", "media") else f"{desk.id} desk"
 
 
 def headline(evs):

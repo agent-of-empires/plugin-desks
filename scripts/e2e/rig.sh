@@ -104,8 +104,8 @@ EOF
   cat > "$RIG/bin/claude" <<EOF
 #!/bin/sh
 case "\$PWD" in
-  */build/orchestrator) exec python3 "$ROOT/scripts/e2e/fake_claude.py" "$STATE" "$ROOT" "\$@" ;;
-  */review/orchestrator) exec python3 "$ROOT/scripts/e2e/fake_review.py" "$STATE" "$ROOT" "\$@" ;;
+  */build/"Build desk") exec python3 "$ROOT/scripts/e2e/fake_claude.py" "$STATE" "$ROOT" "\$@" ;;
+  */review/"Review desk") exec python3 "$ROOT/scripts/e2e/fake_review.py" "$STATE" "$ROOT" "\$@" ;;
 esac
 printf "> "
 exec cat

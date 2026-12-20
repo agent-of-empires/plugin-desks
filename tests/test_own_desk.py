@@ -3,9 +3,10 @@ its page, and its orchestrator hears when the definition changed."""
 import json
 import re
 from dataclasses import replace
+from pathlib import Path
 
 from desk_core import definition
-from desk_core.orchestrator import brief_text
+from desk_core.orchestrator import brief_text, folder_name
 from tests.test_desks import DESK, Desks
 
 
@@ -66,6 +67,29 @@ class Own(Desks):
         self.assertIn('desk.brief --params \'{"desk": "release"}\'', note)
         self.assertEqual(len(heard()), 1)
         self.assertNotIn("definition", self.host.workers["build"].store.data["orch"])  # a starter's store is as it was
+
+    def home(self, did="release"):
+        self.restart()
+        argv = self.host.workers[did].orch.argv()
+        return str(Path(argv[argv.index("add") + 1]).relative_to(self.root / did))
+
+    def test_a_renamed_desk_keeps_its_orchestrators_folder(self):
+        self.define(title="Shipping desk")
+        self.assertEqual((self.home(), self.host.workers["release"].desk.title), ("Release desk", "Shipping desk"))
+
+    def test_a_desk_from_before_folders_had_names_keeps_the_one_it_has(self):
+        store = self.root / "build" / "desk.json"
+        data = json.loads(store.read_text())
+        del data["orch"]["home"]
+        store.write_text(json.dumps(data))
+        (self.root / "build" / "Build desk").rename(self.root / "build" / "orchestrator")
+        self.assertEqual((self.home("build"), self.home()), ("orchestrator", "Release desk"))
+
+    def test_a_title_that_can_not_be_a_folders_name_gets_a_safe_one(self):
+        for title, want in (("Docs/Web desk", "Docs-Web desk"), ("Équipe été", "Équipe été"), ("../..", "release desk"),
+                            ("#(id) desk", "id- desk"), ("desk.json", "desk-json"), ("Media", "release desk"), ("🚀", "release desk")):
+            with self.subTest(title=title):
+                self.assertEqual(folder_name(replace(self.w.desk, title=title)), want)
 
     def test_a_refused_click_says_how_to_sign_in(self):
         self.host.handle("desk.pause", {"desk": "release", "paused": True, "origin": "token"})
