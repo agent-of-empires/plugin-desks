@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.7.1...v0.8.0) (2026-12-20)
+
+
+### Features
+
+* select and copy text with the mouse in the terminal view ([#86](https://github.com/agent-of-empires/plugin-desks/issues/86)) ([601ccd5](https://github.com/agent-of-empires/plugin-desks/commit/601ccd5a6dac3443e920fb95fba9bd02ac946fe9))
+* take the compile line out ([#85](https://github.com/agent-of-empires/plugin-desks/issues/85)) ([7f67876](https://github.com/agent-of-empires/plugin-desks/commit/7f6787641541cf2df20e8963c7d5e1d39cc97378))
+
+
+### Bug Fixes
+
+* name each orchestrator's folder after its desk ([#82](https://github.com/agent-of-empires/plugin-desks/issues/82)) ([cff8938](https://github.com/agent-of-empires/plugin-desks/commit/cff8938a75f853c5efc7131ef688ac4125724113))
+* one Ask and a Session button in the phone's card bar ([#84](https://github.com/agent-of-empires/plugin-desks/issues/84)) ([8b9fc04](https://github.com/agent-of-empires/plugin-desks/commit/8b9fc04f6eca209c0ff7d273fb1cc21322024d6e))
+
 ## [0.7.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.7.0...v0.7.1) (2026-12-19)
 
 
