@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.7.0...v0.7.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* send a question once while the key is held or the request is repeated ([#78](https://github.com/agent-of-empires/plugin-desks/issues/78)) ([93acd29](https://github.com/agent-of-empires/plugin-desks/commit/93acd29d0a550dffb0eb70d2e54d5ff8eed76d14))
+
 ## [0.7.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.6.0...v0.7.0) (2026-12-19)
 
 
