@@ -152,7 +152,7 @@ function deskList() {
   const drafts = (H.desks.designs || []).filter((x) => ["ready", "asks", "failed"].includes(x.state)).map(({ title, icon, state }) => ({ title, icon, state }));
   const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state)).length;
   return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
-    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}) };
+    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}) };
 }
 // what is in progress on each desk and what it finished today (the fixtures' day); H.desks.progress has made-up lines
 function progress() {
@@ -452,6 +452,13 @@ function onRequest({ data: m }) {
         if (!H.setRefused) H.desks.on = enabled ? [...on, desk] : on;
         else if (H.desks.on.includes(desk)) say("power", H.setRefused);
         else H.desks.msg = { [desk]: { msg: H.setRefused, msgAt: Date.now() / 1000 } };
+        if (p) p.ctx.rev += 1;
+      }
+      if (m.params.method === "desk.rename") {
+        const { desk, name, by } = m.params.params;
+        if (!H.desks.renameRefused) H.desks.meta.find((x) => x.id === desk).title = name;
+        const said = () => (H.desks.named = { ...H.desks.named, [by]: H.desks.renameRefused || "" });
+        setTimeout(said, H.desks.renameLate || 0);
         if (p) p.ctx.rev += 1;
       }
       if (m.params.method === "desk.pause" && p) {

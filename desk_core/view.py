@@ -36,7 +36,7 @@ FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
 AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "cap.set", "notify.set", "view.set", "instructions.approve",
            "instructions.discard", "instructions.restore"}
-ACTS = AT_WORK | {"desk.set", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
+ACTS = AT_WORK | {"desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
          "stopped": "Its orchestrator stopped: your question waits until you retry it.",
@@ -110,7 +110,7 @@ def listed(host, by_time=False):
             rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
             if w.store.data.get("proposed"):
                 rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
-            which = f"{w.desk.title.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
+            which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             mine = grouped(w, waits)
             if by_time:
                 groups["need"] += [{**r, "text": which + r["text"]} for r in mine["need"]]
@@ -206,7 +206,7 @@ def card(w, it, href):
     c, page = f.get("card") or {}, {"page": href}
     stage = next((s[1] for s in w.desk.stages if s[0] == str(it.get("stage") or "").lower()), it.get("stage"))
     word = {"answered": "Sent", "dropped": "Dropped"}.get(it.get("state"), state.GROUPS[f["group"]])
-    facts = [w.desk.title, stage, word if word != stage else None, f"Card {c['n']}" if c.get("n") else None, it.get("author")]
+    facts = [w.desk.name, stage, word if word != stage else None, f"Card {c['n']}" if c.get("n") else None, it.get("author")]
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on

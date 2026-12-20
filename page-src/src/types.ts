@@ -422,6 +422,8 @@ export interface DeskList {
   drafts?: number;
   /** the first of them */
   designs?: Pick<Design, "title" | "icon" | "state">[];
+  /** the token of a page's rename, and why it was not taken, or "" */
+  named?: Record<string, string>;
 }
 
 /** A card that waits for the maintainer, in a line. */

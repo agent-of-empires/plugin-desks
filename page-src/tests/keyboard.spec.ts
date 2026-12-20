@@ -29,6 +29,13 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
   { on: "a desk's menu", fields: [/^Sessions at a time/], opts: { data: { payload: CAP as never, full: {} } }, to: menu },
+  {
+    on: "another name for a desk", fields: [/^Another name/], opts: {},
+    to: async (frame) => {
+      await (await menu(frame)).getByRole("button", { name: "Rename" }).click();
+      await frame.locator("[data-sheet]").getByRole("button", { name: "Cancel" }).click();
+    },
+  },
 ];
 
 const PHONE = { ...UPRIGHT, extra: { strip: true } };

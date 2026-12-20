@@ -104,17 +104,22 @@ def warnings(w):
     return out
 
 
+def renaming(d):
+    return [field(d.id, DESK, "name", f"Another name (now {d.name})", NAME_MAX, "Only the name you read: its cards, its orchestrator and its folder stay."),
+            do(d.id, DESK, "Rename", "desk.rename", f"Rename the {d.name}?", fields={"name": "name"})]
+
+
 def desk(host, did, asks):
     """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards and its orchestrator."""
     d, w, row = host.registry[did], host.workers.get(did), host.desk_row(did)
     word = STATES.get(row.get("state")) or ("At work" if row.get("state") == "busy" else "Idle")
-    out = [{"rows": [{"text": d.title, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
+    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held[0] if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
-                             *([do(did, DESK, "Turn on", "desk.set", f"Turn the {d.title} on?", "Its orchestrator goes on where it was.",
+                             *([do(did, DESK, "Turn on", "desk.set", f"Turn the {d.name} on?", "Its orchestrator goes on where it was.",
                                    params={"enabled": True})] if not held or held[1] else [])]})
-        return [*out, {"rows": [remove(host, did)]}]
+        return [*out, {"rows": [*renaming(d), remove(host, did)]}]
     sid = w.store.data["orch"]["session"]
     for text, more, look in warnings(w):
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
@@ -127,9 +132,9 @@ def desk(host, did, asks):
         rows.append(do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones."))
     if w.paused():
         rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
-                 do(did, DESK, "Resume", "desk.pause", f"Resume the {d.title}?", "It catches up with what happened meanwhile.", params={"paused": False})]
+                 do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
     else:
-        rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.title}?", "No orchestrator turns and no new sessions; your answers wait.",
+        rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                        params={"paused": True}))
     on = w.store.data["notify"]
     about = ("This aoe shows them on the dashboard only. Update aoe to get them on your phone." if host.phone.unable else
@@ -146,8 +151,8 @@ def desk(host, did, asks):
     if d.own:
         rows += [field(did, DESK, "n", f"Sessions at a time (now {w.session_cap()[0]})", 3, "A number from 1 to 100. Each counts until it is purged."),
                  do(did, DESK, "Save the number", "cap.set", "Change how many sessions run at a time?", fields={"n": "n"})]
-    rows += [to(did, "Instructions", INSTRUCTIONS),
-             do(did, DESK, "Turn off", "desk.set", f"Turn the {d.title} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
+    rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
+             do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
                 "the desk's data stay, and you can turn it on again here.", params={"enabled": False})]
     out.append({"title": "This desk", "rows": rows})
     if d.own:
@@ -159,7 +164,7 @@ def desk(host, did, asks):
 
 
 def remove(host, did):
-    n, title = host.counts(did), host.registry[did].title
+    n, title = host.counts(did), host.registry[did].name
     return do(did, DESK, "Remove the desk", "desk.remove", f"Remove the {title}?",
               "Its orchestrator session is archived. Its cards, instructions and history are kept, and you can bring it back under Manage desks.",
               n["cards"] and f"Its {some(n['cards'], 'open card')} {'waits' if n['cards'] == 1 else 'wait'} with it.",
@@ -185,7 +190,7 @@ def instructions(w):
     """The text in use, a change that waits, and every change before it."""
     did, hist = w.desk.id, w.store.data["rulesHistory"]
     last = f"Changed {when(hist[-1]['at'])}. {by(hist[-1])}: {hist[-1]['why'] or 'no reason given'}" if hist else "No changes yet."
-    out = [{"rows": [{"text": f"{w.desk.title}: instructions", "style": "title"}, {"text": last, "style": "dim"}]}]
+    out = [{"rows": [{"text": f"{w.desk.name}: instructions", "style": "title"}, {"text": last, "style": "dim"}]}]
     prop = w.store.data.get("proposed")
     if prop:
         d = rules.diff(w.instructions(), prop["text"])
@@ -216,7 +221,7 @@ def version(w, vid):
     if not v:
         return [{"rows": [{"text": "That version is no longer in the history."}]}]
     old = rules.before(hist, v)
-    return [{"rows": [{"text": f"{w.desk.title}: instructions, version {v['id']}", "style": "title"},
+    return [{"rows": [{"text": f"{w.desk.name}: instructions, version {v['id']}", "style": "title"},
                       {"text": f"{when(v['at'])} · {by(v)}" + (" · in use" if v is hist[-1] else ""), "style": "dim"}, {"text": v["why"] or "No reason given."}]},
             {"title": "Change", "rows": diff_rows(v["diff"])},
             {"rows": [] if v is hist[-1] else [do(w.desk.id, f"{INSTRUCTIONS}.{vid}", "Restore this version", "instructions.restore", f"Restore version {v['id']}?",
@@ -233,7 +238,7 @@ def manage(host):
     if not host.settled:
         return [*out, {"rows": [{"text": host.wait_text(), "style": "warn"}]}]
     out.append({"title": "Being designed", "rows": designs(host)})
-    out.append({"title": "Your desks", "rows": [to(did, f"{d.title}: {STATES.get(host.desk_row(did).get('state')) or 'On'}", DESK) for did, d in host.registry.items()]})
+    out.append({"title": "Your desks", "rows": [to(did, f"{d.name}: {STATES.get(host.desk_row(did).get('state')) or 'On'}", DESK) for did, d in host.registry.items()]})
     if len(host.workers) > 1:
         some_run = any(not w.paused() for w in host.workers.values())
         out[-1]["rows"].append(do("*", MANAGE, "Pause all desks" if some_run else "Resume all desks", "desk.pause", "Pause all desks?" if some_run else "Resume all desks?",

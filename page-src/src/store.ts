@@ -84,6 +84,8 @@ export interface DeskStore {
   setView(view: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
+  /** another name for a desk; why not, or "" */
+  renameDesk(desk: string, name: string): Promise<string>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
 }
@@ -565,6 +567,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async renameDesk(desk, name) {
+      const by = `${me}.n${++asks}`;
+      const said = () => state.desks?.named?.[by];
+      try {
+        await act("desk.rename", { name, by }, desk);
+      } catch (e) {
+        return "Could not send that: " + errText(e);
+      }
+      await follow(by, () => said() !== undefined, 15_000);
+      return said() ?? "The desk did not answer. Try again.";
     },
     async setOn(on) {
       const { desk } = state;

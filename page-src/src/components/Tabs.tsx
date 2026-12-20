@@ -3,11 +3,13 @@
 // or not set up. When the bar is too narrow for every name, the open one keeps its name and the others are icons; the
 // ones that still don't fit are behind "+N".
 import clsx from "clsx";
-import { createElement, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { PencilLine } from "lucide-react";
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { iconOf, markOf } from "../icons";
 import { ALL, DESK_WORDS, fitTabs, MANAGE, tabsOf } from "../model";
 import type { DeskList, DeskRow, Tab } from "../types";
 import type { Desk } from "../useDesk";
+import { useRename } from "./Rename";
 import { Button, Popover } from "./ui";
 
 export const DeskIcon = ({ name, size = 14, className }: { name?: string; size?: number; className?: string }) =>
@@ -62,6 +64,8 @@ const PLAIN = "border-transparent text-text-secondary";
 const HERE = "border-surface-600 bg-surface-800 text-text-primary";
 const CLICK = "cursor-pointer focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45";
 const HOVER = "hover:bg-surface-800 hover:text-text-primary";
+const ROW =
+  "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:min-h-11";
 
 export const Count = ({ n }: { n: number }) => (
   <b className="rounded-full bg-status-warning/15 px-1.5 font-mono text-2xs leading-[18px] font-semibold text-status-warning tabular-nums">
@@ -79,6 +83,69 @@ function Face({ t, name, here }: { t: Tab; name: boolean; here?: boolean }) {
       {t.mark && <Mark mark={t.mark} />}
     </>
   );
+}
+
+const HOLD_MS = 500;
+
+/** Right click on a desk's tab, or press and hold: its menu under it. */
+function useTabMenu(d: Desk) {
+  const [tab, setTab] = useState<{ id: string; title: string } | null>(null);
+  const at = useRef<HTMLElement | null>(null);
+  const hold = useRef({ timer: 0, opened: false });
+  const stop = useRef(() => {});
+  const close = useCallback(() => {
+    setTab(null);
+    stop.current();
+  }, []);
+  const rename = useRename(d, tab?.id || "", tab?.title || "", close);
+  useEffect(() => void (stop.current = rename.stop));
+  const release = () => clearTimeout(hold.current.timer);
+  const on = (t: Tab) => {
+    if (t.id === ALL || t.id === MANAGE) return {};
+    const open = (el: HTMLElement) => {
+      rename.stop();
+      at.current = el;
+      setTab({ id: t.id, title: t.title });
+    };
+    return {
+      onContextMenu: (e: MouseEvent<HTMLElement>) => {
+        e.preventDefault();
+        release();
+        open(e.currentTarget);
+      },
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        const el = e.currentTarget;
+        hold.current.opened = false;
+        release();
+        // iOS sends no contextmenu
+        if (e.pointerType !== "mouse")
+          hold.current.timer = window.setTimeout(() => {
+            hold.current.opened = true;
+            open(el);
+          }, HOLD_MS);
+      },
+      onPointerUp: release,
+      onPointerCancel: release,
+      onPointerLeave: release,
+      // the finger that held it opens no desk
+      onClickCapture: (e: MouseEvent) => {
+        if (!hold.current.opened) return;
+        hold.current.opened = false;
+        e.stopPropagation();
+      },
+    };
+  };
+  const menu = (
+    <Popover anchor={at} open={!!tab} onClose={close} label={`${tab?.title} menu`} align="start" className="w-[16rem] p-1.5">
+      {rename.box || (
+        <button type="button" disabled={d.ro || !d.s.connected} onClick={rename.start} className={ROW}>
+          <PencilLine size={14} aria-hidden className="flex-none text-text-secondary" />
+          Rename
+        </button>
+      )}
+    </Popover>
+  );
+  return { on, menu };
 }
 
 export function TabBar({ d }: { d: Desk }) {
@@ -140,8 +207,7 @@ function Tabs({ d, list, tabs, selected }: { d: Desk; list: DeskList; tabs: Tab[
     if (to !== i) d.openDesk(all[to].dataset.desk!);
   };
   const close = () => setOpen(false);
-  const item =
-    "flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:min-h-11";
+  const { on, menu } = useTabMenu(d);
   return (
     <div ref={bar} data-tabs className="relative flex min-w-0 flex-1 items-center gap-1">
       <div ref={ruler} aria-hidden className="pointer-events-none invisible absolute flex w-max gap-1">
@@ -175,7 +241,8 @@ function Tabs({ d, list, tabs, selected }: { d: Desk; list: DeskList; tabs: Tab[
               tabIndex={here || (at < 0 && i === shown[0]) ? 0 : -1}
               disabled={inert(t.id)}
               onClick={() => d.openDesk(t.id)}
-              className={clsx(TAB, CLICK, here ? `${HERE} font-semibold` : `${PLAIN} ${HOVER}`)}
+              {...on(t)}
+              className={clsx(TAB, CLICK, "touch-manipulation select-none [-webkit-touch-callout:none]", here ? `${HERE} font-semibold` : `${PLAIN} ${HOVER}`)}
             >
               <Face t={t} name={fit.names || here} here={here} />
             </button>
@@ -211,7 +278,7 @@ function Tabs({ d, list, tabs, selected }: { d: Desk; list: DeskList; tabs: Tab[
                   close();
                   d.openDesk(t.id);
                 }}
-                className={item}
+                className={ROW}
               >
                 <DeskIcon name={t.icon} className="text-text-secondary" />
                 <span className="min-w-0 flex-1 truncate font-medium">{t.title}</span>
@@ -223,6 +290,7 @@ function Tabs({ d, list, tabs, selected }: { d: Desk; list: DeskList; tabs: Tab[
         </ul>
         <Pager d={d} list={list} className="border-t border-surface-700 px-2 pt-1.5" />
       </Popover>
+      {menu}
     </div>
   );
 }

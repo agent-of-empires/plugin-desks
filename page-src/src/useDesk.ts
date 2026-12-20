@@ -34,6 +34,7 @@ export function useDesk(store: DeskStore) {
     setNotify: store.setNotify,
     setView: store.setView,
     setOn: store.setOn,
+    renameDesk: store.renameDesk,
     retryOrch: store.retryOrch,
     setFold: store.setFold,
     setLayout: store.setLayout,

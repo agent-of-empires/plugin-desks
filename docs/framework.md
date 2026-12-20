@@ -53,6 +53,10 @@ folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about
 stores), `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
 files: [{name, urgent}]}`), `rules` and `setup`.
 
+A desk's `name.json`, `{"v": 1, "name": ...}`, has the name the maintainer gave it (`desk.rename {desk, name}`), read
+in place of the title on the page and in the terminal view; everything the orchestrator has keeps the title. A change to the desk that gives it
+a new title takes the name's place.
+
 A starter with no definition gets one at start, its `enabled` from the setting that did this
 before (`desk_<id>`, no longer in the manifest; aoe still returns a saved value): off when that says
 off, else on. The store is not opened for it, and the setting is never read again. Until aoe answers
@@ -507,9 +511,10 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies, piece?}`
 (`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
 
-- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?}` is the list for the
+- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
-  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one.
+  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one. `named` has the
+  token of a page's rename (`by`) with why it was not taken, or "".
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.

@@ -1,7 +1,7 @@
 """The desks themselves in the terminal: a desk's menu and warnings, its instructions, Manage desks and a draft; each row sends what
 a click on the page sends."""
 
-from desk_core import roster, view
+from desk_core import definition, roster, view
 from desk_core.designer import ICONS
 from desk_core.worker import DESIGN_ACTIONS
 from tests.helpers import by_terminal
@@ -222,9 +222,45 @@ class Places(Designs):
         self.assertIn("remove the one that is there first", "".join(self.texts("manage", "manage", "Removed")))
         self.assertEqual(len(roster.removed(self.root, self.host.templates)), 1)
 
+    def test_a_desk_renamed_is_the_same_desk_by_another_name(self):
+        brief = self.host.provider_call("provider.build.brief", {})
+        orch = (self.w.orch.message(), self.w.orch.title(), self.w.cfg["group"])
+        self.assertEqual(self.press("build", "desk", "Rename", name=" Ship  shop "), "ok")
+        self.assertEqual(self.texts("build", "desk")[0], "Ship shop")
+        self.assertEqual((self.host.workers["build"], self.w.orch.message(), self.w.orch.title(), self.w.cfg["group"]), (self.w, *orch))
+        self.assertEqual(self.host.provider_call("provider.build.brief", {}), brief)
+        self.host.read_definitions(["build"])  # at the next start, and after an update of the plugin
+        self.assertEqual(self.host.registry["build"].name, "Ship shop")
+        self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
+        self.assertIn("Ship shop", "".join(self.texts("manage", "manage", "Removed")))
+        self.assertEqual(self.press("manage", "manage", "Bring back the Ship shop"), "ok")
+        self.assertEqual(self.press("build", "desk", "Rename", name="Build desk"), "ok")
+        self.assertFalse(definition.name_path(self.root, "build").exists())  # its own name again
+
+    def test_a_name_that_is_taken_or_none_changes_nothing(self):
+        # U+2800 shows nothing, and the name's file is not read with it
+        for name, why in (("notes DESK", "Another desk has that name"), ("", "1 to 40"), ("-x", "1 to 40"), ("x" * 41, "1 to 40"), ("Ships\u2800", "1 to 40")):
+            with self.subTest(name):
+                self.assertIn(why, self.press("build", "desk", "Rename", name=name))
+        self.assertEqual(self.host.registry["build"].name, "Build desk")
+
+    def test_each_rename_of_a_page_has_its_own_answer(self):
+        for name, by in (("notes desk", "p.n1"), ("Ships", "p.n2")):
+            self.host.handle("desk.rename", {"desk": "build", "name": name, "by": by, "origin": "dashboard"})
+        self.assertEqual(self.host.front()["desks"]["named"], {"p.n1": "Another desk has that name.", "p.n2": ""})
+
+    def test_a_removed_desk_stays_away_while_another_has_its_name(self):
+        self.assertEqual(self.press("build", "desk", "Rename", name="Ships"), "ok")
+        self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
+        self.assertEqual(self.press("notes", "desk", "Rename", name="ships"), "ok")
+        self.assertIn("another desk is called Ships now", self.press("manage", "manage", "Bring back the Ships"))
+        self.assertNotIn("build", self.host.registry)
+        self.assertEqual(self.press("notes", "desk", "Rename", name="Notes desk"), "ok")
+        self.assertEqual(self.press("manage", "manage", "Bring back the Ships"), "ok")
+
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])
-        for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.add", {"starters": ["review"]}),
+        for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.add", {"starters": ["review"]}),
                           ("notify.set", {"on": True}), ("view.set", {"view": "acp"}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
         self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)

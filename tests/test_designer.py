@@ -397,6 +397,15 @@ class Own(Designs):
         self.set("release", True)  # said once
         self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)
 
+    def test_a_name_the_maintainer_gave_outlives_a_change_until_one_names_the_desk(self):
+        self.do("desk.rename", desk="release", name="Ships")
+        for n, title, name in ((2, DRAFT["title"], "Ships"), (3, "Shipping desk", "Shipping desk")):
+            self.do("design.start", desk="release", note="Change it.")
+            self.ended(sid=f"D{n}")
+            self.write({**DRAFT, "title": title}, f"D{n}")
+            self.do("design.approve", n=n, rev=self.all()["design"]["rev"])
+            self.assertEqual((self.host.registry["release"].name, self.w.desk.name, self.w.desk.title), (name, name, title))
+
     def test_a_change_can_not_take_another_desk_s_name(self):
         self.do("design.start", desk="release", note="Another name.")
         self.ended(sid="D2")
