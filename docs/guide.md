@@ -248,7 +248,11 @@ only text: outside a field nothing happens with it, and it can't confirm. What y
 changes; then read the new card, choose again, and find your earlier words under your reply.
 
 - In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
-- To select text, hold `Shift` while you drag. On a phone a tap is a click, and *Type in terminal* opens the keyboard.
+- Drag over text to select it: letting go copies it, with wrapped lines joined again, and the next click or key ends the selection. Two clicks on plain
+  text copy the word, three the paragraph. Dragging past the top or bottom scrolls. A drag starts two cells from where you pressed; less is a click. Your terminal
+  has to allow programs to write to the clipboard. In aoe's pinned Live Send, and in full screen with tmux's `set-clipboard off`, nothing arrives, and it says so: hold
+  `Shift` while you drag instead, which selects the screen as it stands.
+- On a phone a tap is a click, and *Type in terminal* opens the keyboard.
 - It has the colours of aoe's theme, read when it starts: after a change of theme, restart its session.
 - It has no key to quit. If it stops, its row shows Error; `Enter` starts it again.
 - After an update of the plugin it starts its new version by itself, once nothing you wrote is unsent.

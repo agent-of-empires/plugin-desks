@@ -1,4 +1,5 @@
 """What the program asks of aoe, through its command line. Nothing here returns an access token."""
+import base64
 import errno
 import hmac
 import json
@@ -26,10 +27,11 @@ class TooLong(Failed):
     """More than a command line takes: nothing was started."""
 
 
-def run(*argv):
+def run(*argv, text=None):
+    """text: what it reads."""
     try:
         # a look every few seconds must not start the Daemon again that someone stopped
-        p = subprocess.run(argv, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=20,
+        p = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=20, **({"stdin": subprocess.DEVNULL} if text is None else {"input": text}),
                            env={**os.environ, "AOE_NO_AUTOSTART": "1"})
     except FileNotFoundError:
         raise Failed(f"{argv[0]} was not found") from None
@@ -138,6 +140,34 @@ def browse(url):
         return f"No browser here. Click the address, or copy it: {url}"
     subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return f"Opened {url}"
+
+
+def copy(text):
+    """Text into the clipboard where the maintainer sits; the line to show. The terminal does it (OSC 52), and nothing tells whether it did."""
+    refused = "Not copied: {} does not pass it on here. Hold Shift while you drag."
+    pane = os.environ.get("TMUX_PANE")
+    if pane:
+        try:
+            piped, attached, how = run("tmux", "display-message", "-p", "-t", pane, "#{pane_pipe} #{session_attached} #{set-clipboard}").split()
+        except (Failed, ValueError):
+            piped, attached, how = "1", "1", "on"
+        if attached == "0" and piped == "0":  # aoe's preview and dashboard read along through a pipe, but not in pinned Live Send
+            return refused.format("aoe")
+        if attached != "0" and how != "on":
+            return "Copied." if how == "external" and loaded(pane, text) else refused.format("tmux")
+    sys.stdout.write(f"\x1b]52;c;{base64.b64encode(text.encode()).decode()}\x07")
+    sys.stdout.flush()
+    return "Copied."
+
+
+def loaded(pane, text):
+    """Whether tmux took it for the terminal that was used last: with `set-clipboard external`, its default, it passes on its own copies, not a program's."""
+    try:
+        clients = [x.split(" ", 1) for x in run("tmux", "list-clients", "-t", pane, "-F", "#{client_activity} #{client_name}").splitlines()]
+        run("tmux", "load-buffer", "-w", "-t", max(clients, key=lambda x: int(x[0]))[1], "-", text=text)  # -w: from tmux 3.2 on
+    except (Failed, ValueError, IndexError):
+        return False
+    return True
 
 
 def attach(session, profile=None):

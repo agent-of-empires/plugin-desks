@@ -1,5 +1,5 @@
 """What opens over the last lines: a field for words, and the confirm before anything is sent."""
-from .screen import Pane, ink, lines, titled
+from .screen import Pane, ink, lines, marked, through, titled
 from .text import cells, clean, fit, head
 
 KEYS = {"\x1b[D": "left", "\x1bOD": "left", "\x1b[C": "right", "\x1bOC": "right", "\x1b[A": "up", "\x1bOA": "up", "\x1b[B": "down", "\x1bOB": "down",
@@ -12,6 +12,8 @@ class Editor:
     def __init__(self, do, text):
         self.do, self.text, self.at, self.max = do, text, len(text), do["max"]
         self.over, self.width = 0, 80
+        self.sel, self.held, self.rows, self.first = None, False, [(0, len(text))], 0  # the selected text, as two places in it; the rows last drawn, and which was on top
+        self.lead = 2  # lines over them
 
     def insert(self, s):
         s = "\n".join(clean(x) for x in s.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
@@ -78,21 +80,31 @@ class Editor:
             last = b - (y + by + 1 < len(rows) and rows[y + by + 1][0] == b)  # the end of a broken row is the next one's start
             self.at = min(last, a + head(self.text[a:b], col))
 
+    def spot(self, x, y):
+        a, b = self.rows[max(0, min(self.first + y, len(self.rows) - 1))]
+        return min(b, max(a, a + through(self.text[a:b], x) - 1 if x >= 0 else a))
+
+    def words(self):
+        return self.text[min(self.sel):max(self.sel) + 1]
+
+    def scroll(self, by):
+        """It shows the cursor's row, so the mouse does not move it."""
+
     def drawn(self, cols, height, style):
         self.width = cols
         hint = f"{self.max} characters at most: {self.over} did not fit" if self.over else f"{len(self.text)}/{self.max}. {clean(self.do.get('hint'))}"
         out = [titled(clean(self.do["title"]), cols, style, True), ink(style["warn" if self.over else "dim"], fit(hint, cols))][:max(1, min(2, height - 1))]
+        self.lead = len(out)
         rows, room = self.layout(), max(1, height - len(out))
         y = self.row(rows)
         first = max(0, min(y - room + 1 + (y + 1 < len(rows)), len(rows) - room))
         first = min(first, y)
+        self.rows, self.first = rows, first
         for i in range(first, first + room):
             a, b = rows[i] if i < len(rows) else (0, 0)
-            s = self.text[a:b]
-            if i == y:
-                k = self.at - a
-                s = s[:k] + ink("7", s[k:k + 1] or " ") + s[k + 1:]
-            out.append(s)
+            s, k = self.text[a:b], self.at - a
+            span = self.sel and (min(self.sel) - a, max(self.sel) + 1 - a)
+            out.append(marked([("", s[:k]), ("7", s[k:k + 1] or " "), ("", s[k + 1:])] if i == y else [("", s)], span, style))
         return out
 
 

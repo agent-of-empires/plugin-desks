@@ -2,12 +2,13 @@
 import json
 import re
 
-from .text import cells, clean, fit, pad, wrap
+from .text import cell, cells, clean, fit, head, pad, wrap, wrapped
 
 SPLIT = 100  # columns from which the list and the card stand side by side
-# without aoe's theme: the terminal's own colours. fill: the selected thing; soft: the one under the mouse; rule: the line over the side the keys go to
-PLAIN = {"base": "", "fill": "1;7", "soft": "22;97;100", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
+# without aoe's theme: the terminal's own colours. fill: the selected thing; soft: the one under the mouse; rule: the line over the side the keys go to; mark: text selected with the mouse
+PLAIN = {"base": "", "fill": "1;7", "soft": "22;97;100", "mark": "0;30;46", "rule": "1", "off": "2", "name": "1", "title": "1", "head": "1", "dim": "2", "code": "36", "warn": "33",
          "link": "4;36", "note": "36", "trouble": "31", "calm": "32", "add": "32", "del": "31"}
+FAR = 1 << 20  # a cell past the end of any line
 REACH = 3  # lines a step in a card may skip to the next thing to open, before it scrolls instead
 
 
@@ -23,7 +24,7 @@ def look(theme, few=False):
 
     def code(name, at=38):
         return f"{at};5;{nearest(c[name])}" if few else f"{at};2;" + ";".join(map(str, c[name]))
-    return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "soft": f"{code('text')};{code('soft', 48)}", "rule": "1;" + code("accent"),
+    return {"base": f"{code('text')};{code('background', 48)}", "fill": f"1;{code('ink')};{code('accent', 48)}", "soft": f"{code('text')};{code('soft', 48)}", "mark": f"0;{code('background')};{code('text', 48)}", "rule": "1;" + code("accent"),
             "off": code("dimmed"), "name": "1;" + code("title"), "title": "1", "head": "1;" + code("terminal_active"), "dim": code("dimmed"),
             "code": code("branch"), "warn": code("waiting"), "link": "4;" + code("branch"), "note": code("branch"), "trouble": code("error"),
             "calm": code("running"), "add": code("running"), "del": code("error")}
@@ -61,10 +62,30 @@ def under(style, code):
     return f"{code};{style['soft']}" if code else style["soft"]
 
 
+def marked(pieces, span, style):
+    """(code, text) pieces as a row, the characters from and to which are selected."""
+    if not span:
+        return "".join(ink(c, s) for c, s in pieces if s)
+    out, at, (a, b) = [], 0, span
+    for code, s in pieces:
+        i, j = (max(0, min(len(s), x - at)) for x in (a, b))
+        out += [ink(c, x) for c, x in ((code, s[:i]), (style["mark"], s[i:j]), (code, s[j:])) if x]
+        at += len(s)
+    return "".join(out)
+
+
 def painted(rows, style):
     """The rows on the theme's background, to the end of each."""
     base = f"\x1b[0;{style['base']}m" if style["base"] else "\x1b[0m"
     return [base + x.replace("\x1b[0m", base) for x in rows]
+
+
+def through(text, x):
+    """The characters up to and with the one at a cell."""
+    n = head(text, x) + 1
+    while n < len(text) and not cell(text[n]):
+        n += 1
+    return min(n, len(text))
 
 
 def folding(do):
@@ -74,10 +95,16 @@ def folding(do):
 
 def lines(view, width, folds=None, compact=False):
     """A view's lines: {text, style, id?, do?}; the ones with `do` can be selected, and every line of that thing has its `id`.
-    compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here."""
+    compact: a line a row, cut to fit. folds: {folding(): whether it is open}, once that was chosen here.
+    For a copy of the text: `in`, its indent; `gap`, what was dropped where it goes on from the line before; `pad`, the blanks before a note."""
     out, seen, width, owner = [], {}, width - 2, None
 
-    def add(text, style, do=None, indent=0, more=False):
+    def apart(text, note, room):
+        """The text, the note at the end of the room, and the blanks between."""
+        s = pad(text, room - cells(note) - 1) + " "
+        return s + note, (len(fit(text, room - cells(note) - 1)), len(s))
+
+    def add(text, style, do=None, indent=0, more=False, blanks=None):
         nonlocal owner
         name = do and json.dumps(do, sort_keys=True)
         if do:
@@ -86,8 +113,9 @@ def lines(view, width, folds=None, compact=False):
         owner = name if do else owner if more else None
         indent = min(indent, width // 4)
         room = width - indent
-        for i, x in enumerate([fit(text, room)] if compact else wrap(text, room)):
-            out.append({"text": " " * indent + x, "style": style, **({"id": owner} if owner else {}), **({"do": do} if do and i == 0 else {})})
+        for i, (gap, x) in enumerate([("", fit(text, room))] if compact else wrapped(text, room)):
+            out.append({"text": " " * indent + x, "style": style, "in": indent, **({"id": owner} if owner else {}), **({"do": do} if do and i == 0 else {}),
+                        **({"gap": gap} if i else {}), **({"pad": tuple(indent + n for n in blanks)} if blanks else {})})
     for s in view.get("sections") or []:
         title, note, rows = clean(s.get("title")), clean(s.get("note")), s.get("rows") or []
         if out:
@@ -97,24 +125,24 @@ def lines(view, width, folds=None, compact=False):
         shut = fold and not (folds or {}).get(folding(fold), group.get("open", False))
         if title:
             title = f"{'▸' if shut else '▾'} {title}" if fold else title
-            gap = width - cells(title) - cells(note)
+            gap, blanks = width - cells(title) - cells(note), None
             if note and (gap > 0 or compact):
-                title = f"{pad(title, width - cells(note) - 1)} {note}"
+                title, blanks = apart(title, note, width)
             elif note:
                 title = f"{title} ({note})"
-            add(title, "head", fold or s.get("open"))
+            add(title, "head", fold or s.get("open"), blanks=blanks)
         if shut:
             continue
         for r in rows:
             do, text = r.get("open"), clean(r.get("text"))
             live = "● " if r.get("live") else ""
-            end = clean(r.get("note"))
-            if end:
-                room = width - min(int(r.get("indent") or 0), width // 4)
-                text = f"{pad(live + text, room - cells(end) - 1)} {end}" if compact else f"{text} ({end})"
-                live = "" if compact else live
+            end, blanks = clean(r.get("note")), None
+            if end and compact:
+                (text, blanks), live = apart(live + text, end, width - min(int(r.get("indent") or 0), width // 4)), ""
+            elif end:
+                text = f"{text} ({end})"
             add(live + text, r.get("style") or ("link" if do and ("url" in do or "page" in do) else None), do,
-                int(r.get("indent") or 0), bool(r.get("more")))
+                int(r.get("indent") or 0), bool(r.get("more")), blanks)
             if r.get("sub"):
                 add(clean(r["sub"]), "warn", indent=4, more=True)
             if r.get("aside"):
@@ -127,9 +155,16 @@ class Pane:
 
     def __init__(self, reach=None):
         self.lines, self.height, self.top, self.cur, self.reach = [], 1, 0, None, reach
+        self.sel, self.held = None, False  # where the selected text begins and ends, as (line, cell); whether the button is still down
 
     def show(self, new, height):
-        """New lines: the selection stays on the same thing, or where it was."""
+        """New lines: the selection stays on the same thing, or where it was. Text being selected holds the lines as they are."""
+        if self.held:
+            new = self.lines
+        elif self.sel:
+            a, b = min(self.sel)[0], max(self.sel)[0] + 1
+            if [x["text"] for x in self.lines[a:b]] != [x["text"] for x in new[a:b]]:
+                self.sel = None
         old = self.lines[self.cur].get("id") if self.cur is not None and self.cur < len(self.lines) else None
         shown = self.target()
         self.lines, self.height = new, max(1, height)
@@ -162,6 +197,51 @@ class Pane:
         else:
             self.scroll(by)
 
+    def spot(self, x, y):
+        """The text's place at a cell of the window, or the nearest beyond its edges."""
+        i = self.top + max(0, min(y, self.height - 1))
+        if i >= len(self.lines) or y >= self.height:
+            return max(0, min(i, len(self.lines) - 1)), FAR
+        return i, max(0, x - 2) if y >= 0 else 0
+
+    def span(self, i):
+        """The characters of a line that are selected: (from, to)."""
+        if not self.sel or not min(self.sel)[0] <= i <= max(self.sel)[0] or i >= len(self.lines):
+            return None
+        (first, x), (last, y) = sorted(self.sel)
+        text, least = self.lines[i]["text"], self.lines[i].get("in", 0)
+        a, b = head(text, x) if i == first else 0, through(text, y) if i == last else len(text)
+        return max(a, least), max(b, least)
+
+    def words(self):
+        """The selected text as it was before it was laid out: paragraphs whole, no blanks around."""
+        rows = [(x, *self.span(i)) for i, x in enumerate(self.lines) if self.span(i)]
+        least, out = min((x["in"] for x, a, b in rows if b > a), default=0), ""
+        for n, (x, a, b) in enumerate(rows):
+            i, j = x.get("pad", (b, b))
+            s = x["text"][a:b] if not a < i < j < b else f"{x['text'][a:i]} {x['text'][j:b]}"
+            out += s if not n else x["gap"] + s if "gap" in x else "\n" + " " * (x["in"] - least if s else 0) + s
+        return "\n".join(x.rstrip() for x in out.split("\n")).strip("\n")
+
+    def around(self, spot, whole):
+        """Select the word at a place, or the whole paragraph."""
+        i, x = spot
+        text = self.lines[i]["text"] if i < len(self.lines) else ""
+        a = b = head(text, x)
+        if whole:
+            first = last = i
+            while "gap" in self.lines[first]:
+                first -= 1
+            while last + 1 < len(self.lines) and "gap" in self.lines[last + 1]:
+                last += 1
+            self.sel = (first, 0), (last, FAR)
+        elif text[a:a + 1].strip():
+            while a and text[a - 1] != " ":
+                a -= 1
+            while b + 1 < len(text) and text[b + 1] != " ":
+                b += 1
+            self.sel = (i, cells(text[:a])), (i, cells(text[:b]))
+
     def target(self):
         visible = self.cur is not None and self.top <= self.cur < self.top + self.height
         return self.lines[self.cur].get("do") if visible else None
@@ -174,8 +254,10 @@ class Pane:
             x = self.lines[i] if i < len(self.lines) else {"text": "", "style": None}
             on = name and x.get("id") == name
             lit = over and x.get("id") == over
+            span = self.span(i)
+            span = span and (span[0] + 2, span[1] + 2)
             if on and active or lit and down:
-                out.append(ink(style["fill"], pad(("▸ " if on and i == self.cur else "  ") + x["text"], width)))
+                out.append(marked([(style["fill"], pad(("▸ " if on and i == self.cur else "  ") + x["text"], width))], span, style))
                 continue
             code, text = style.get(x["style"]), fit(x["text"], width - 2)
             if on and i == self.cur:
@@ -183,7 +265,7 @@ class Pane:
             words = text.lstrip()
             pieces = [(style["rule"], "▌"), ("", " ")] if on else [("", "  ")]
             pieces += [("", text[:len(text) - len(words)]), (code, words), ("", " " * (width - 2 - cells(text)))]
-            out.append("".join(ink(under(style, c) if lit else c, s) for c, s in pieces if s))
+            out.append(marked([(under(style, c) if lit else c, s) for c, s in pieces], span, style))
         return out
 
     def more(self):

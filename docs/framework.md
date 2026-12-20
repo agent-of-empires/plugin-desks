@@ -556,7 +556,11 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
 - **A draft outlives the card.** A look every 3 seconds changes the rows under it, not the draft; a new card number drops the picks and keeps the words,
   and closes a confirm for the old one.
 - **Clicks are keys.** It turns the terminal's mouse reports on, which aoe then passes on from its preview and the dashboard, and off
-  again when it ends. A click counts when the button comes up on the thing it went down on.
+  again when it ends. A click counts when the button comes up on the thing it went down on, at most a cell away.
+- **A drag selects text**, not cells: `lines()` keeps what wrapping dropped, so a paragraph is copied whole. The lines stand still while the button is
+  down, and a fresh look that changes the selected ones ends the light. The copy is OSC 52, which nothing confirms, so `aoe.copy` asks tmux whether
+  anyone passes it on: an attached terminal with `set-clipboard on`, or aoe reading along (`pane_pipe`). With `external`, tmux's default, tmux ignores a
+  program's copy, so `tmux load-buffer -w` hands it to the terminal that was used last.
 - **What a click would do something with is lit under the mouse**: a row with all its lines, a choice, a key, the other side's name. The
   light is a grey between the ground and the text, weaker than the fill of the selected thing, which it takes while the button is down. It
   goes with a key press and under a field or confirm. Nothing tells the program that the mouse left, so over aoe's own list the last light
