@@ -342,6 +342,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
   const openSession = (id: string, newTab?: boolean) => {
+    if (newTab && state.ctx.webLinks) {
+      // Safari blocks a tab that aoe opens for the page.
+      window.open(`/session/${encodeURIComponent(id)}`, "_blank", "noopener");
+      return;
+    }
     // the failure shows beside the button that was clicked (OpenSession), for a while
     const key = `open:${id}`;
     dispatch({ type: "msg", key, text: null });

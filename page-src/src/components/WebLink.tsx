@@ -1,5 +1,6 @@
-// A link to the web. The frame may open no window and must not navigate itself (the dashboard would remove it),
-// so every way to follow a link asks the dashboard to open it, from the click itself: else the browser blocks the tab.
+// A link to the web. Where aoe allows it, the browser opens it. An older aoe lets the frame open no window, and the frame
+// must not navigate itself (the dashboard would remove it), so there every way to follow a link asks the dashboard to
+// open it. Safari blocks that tab, and the dashboard shows a toast to click instead.
 import { useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { LinksCtx } from "../links";
 
@@ -8,10 +9,11 @@ export function WebLink({ url, className, children, ...rest }: { url: string; cl
   const [failed, setFailed] = useState(false);
   const follow = (e: MouseEvent) => {
     if (e.button > 1) return; // the right button's menu
-    e.preventDefault();
     e.stopPropagation();
+    if (typeof open !== "function") return;
+    e.preventDefault();
     setFailed(false);
-    void open?.(url).then((ok) => setFailed(!ok));
+    void open(url).then((ok) => setFailed(!ok));
   };
   return (
     <>

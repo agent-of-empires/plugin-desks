@@ -815,6 +815,12 @@ describe("Split view", () => {
     const head = main().getByRole("article").querySelector("header")!;
     await t.user.click(within(head).getByRole("button", { name: "Open session" }));
     expect(openedBy(t.calls)).toEqual([{ id: "sess-w1", newTab: true }]);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    act(() => t.push("context", { webLinks: true }));
+    await t.user.click(within(head).getByRole("button", { name: "Open session" }));
+    expect(open.mock.calls, "where aoe allows it, the page opens the tab itself").toEqual([["/session/sess-w1", "_blank", "noopener"]]);
+    expect(openedBy(t.calls)).toHaveLength(1);
+    open.mockRestore();
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
     await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });

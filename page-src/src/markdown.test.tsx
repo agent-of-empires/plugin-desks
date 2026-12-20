@@ -130,6 +130,17 @@ describe("the body sanitizer", () => {
     expect(opened).toEqual(Array(4).fill("https://example.com/1"));
   });
 
+  it("where aoe allows it, the browser follows a web link itself", () => {
+    const { container } = render(
+      <LinksCtx value="browser">
+        <Markdown text="[fix](https://example.com/1)" />
+      </LinksCtx>,
+    );
+    const a = container.querySelector("a")!;
+    expect([a.target, a.rel]).toEqual(["_blank", "noopener noreferrer"]);
+    expect(fireEvent.click(a)).toBe(true);
+  });
+
   it("a fold keeps its open state in the store, its markup's open as the default", () => {
     function Host() {
       const [open, setOpen] = useState<Record<string, boolean>>({});

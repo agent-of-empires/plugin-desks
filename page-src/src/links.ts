@@ -2,10 +2,11 @@
 // beside it.
 import { createContext } from "react";
 
-/** Opens a web address in a new tab, through the dashboard (openUrl, aoe's plugin API 45); false when it refused.
- *  null: this dashboard can't, and a link is only text with its address as the tooltip. */
+/** Opens a web address in a new tab, through the dashboard (openUrl, aoe's plugin API 45); false when it refused. */
 export type OpenUrl = (url: string) => Promise<boolean>;
-export const LinksCtx = createContext<OpenUrl | null>(null);
+/** "browser": the dashboard lets a link open by itself. null: this dashboard can't open one, and a link is only text
+ *  with its address as the tooltip. */
+export const LinksCtx = createContext<OpenUrl | "browser" | null>(null);
 
 /** An absolute web address as it will be opened, else null: mailto, a path and the rest open nothing. */
 export function webUrl(href: unknown): URL | null {

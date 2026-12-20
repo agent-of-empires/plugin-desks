@@ -427,10 +427,11 @@ memory. A page keeps up to 48 MB of pictures for its visit.
 forwards touches, aoe's own shortcuts and focus, so that a swipe to the right opens aoe's session drawer on a phone.
 What drags or swipes by itself has `data-aoe-gesture="off"`: the picture viewer and the handle between list and card.
 
-**Links.** The page's frame can open no window, and a link that navigates it makes the dashboard remove it.
-So a click on a web link in a body, a context line, a feed line or the instructions, and on an item's link (Enter, a middle click and
-a Cmd or Ctrl click too), asks the dashboard to open it in a new tab: the bridge's `openUrl {url}`, with the
-capability `browser_open`. An aoe from before plugin API 45 does not have it; the page finds out
+**Links.** A web link in a body, a context line, a feed line or the instructions, and an item's link, opens in a new tab by
+itself where aoe's `context` has `webLinks: true`, which it gives for the capability `browser_open`. An older aoe lets the
+page's frame open no window, and a link that navigates it makes the dashboard remove it. There a click (Enter, a middle click and
+a Cmd or Ctrl click too) asks the dashboard to open it: the bridge's `openUrl {url}`. Safari blocks that tab, and the
+dashboard shows a toast to click instead. An aoe from before plugin API 45 does not have it; the page finds out
 with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
 are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
 can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
@@ -441,7 +442,8 @@ push or turn the address beside it. An item's own links follow the same rule: in
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 *Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
-A work session opens with `newTab: true` from a card, and in place on a phone. The host's
+From a card a work session opens in a new tab: the page opens `/session/<id>` itself where `context` has `webLinks: true`,
+and asks an older aoe with `newTab: true`, which Safari blocks. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
 does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
