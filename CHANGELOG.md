@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.10.0...v0.11.0) (2026-12-20)
+
+
+### Features
+
+* give the desk page the width of a desktop ([#96](https://github.com/agent-of-empires/plugin-desks/issues/96)) ([f1680be](https://github.com/agent-of-empires/plugin-desks/commit/f1680beddfff94cf93408364b72ab293ede8eda3))
+* let the maintainer rename a desk ([#103](https://github.com/agent-of-empires/plugin-desks/issues/103)) ([d57daad](https://github.com/agent-of-empires/plugin-desks/commit/d57daad14f5f5fb0a614e8a80ef6d33441fd0272))
+* let the orchestrator ask for a new desk's repositories ([#100](https://github.com/agent-of-empires/plugin-desks/issues/100)) ([a49fcf6](https://github.com/agent-of-empires/plugin-desks/commit/a49fcf6cdf7809114b6896fe98d9557f67eb0d64))
+* opt-in ACP view for desk orchestrators, global setting, per-desk choice and convert ([#91](https://github.com/agent-of-empires/plugin-desks/issues/91)) ([39af626](https://github.com/agent-of-empires/plugin-desks/commit/39af6267461cbb87d0e0dd2732b8229e69f1d0ef))
+* show each desk on aoe's homepage and answer short cards there ([#97](https://github.com/agent-of-empires/plugin-desks/issues/97)) ([5371ce6](https://github.com/agent-of-empires/plugin-desks/commit/5371ce623f246d74a223795f3edfb2ad294243c1))
+* show what happened last on a calm desk, and keep the list to a line beside a session ([#99](https://github.com/agent-of-empires/plugin-desks/issues/99)) ([8bf1b8f](https://github.com/agent-of-empires/plugin-desks/commit/8bf1b8f8655ea28b9e9ca15a219c693be7c5e63b))
+
+
+### Bug Fixes
+
+* stop after two sessions that end on their brief ([#101](https://github.com/agent-of-empires/plugin-desks/issues/101)) ([3daf33e](https://github.com/agent-of-empires/plugin-desks/commit/3daf33ece3703e6e9360b85986fd82446deda3c5))
+
 ## [0.10.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.9.0...v0.10.0) (2026-12-20)
 
 
