@@ -4,7 +4,7 @@ Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
 from . import rules
-from .designer import ICONS, NAME_MAX, TEXT_MAX
+from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import setup_parts
 from .plain import raw
 from .plain import rows as text_rows
@@ -146,7 +146,7 @@ def desk(host, did, asks):
     out.append({"title": "This desk", "rows": rows})
     if d.own:
         out.append({"title": "Change it", "rows": [
-            field(did, DESK, "note", "What should change", TEXT_MAX, "Its name, what it does, its stages, how its sessions work."),
+            field(did, DESK, "note", "What should change", WORDS_MAX, "Its name, what it does, its stages, how its sessions work."),
             do(did, DESK, "Draft the change", "design.start", "Have the designer draft this change?", "You read and approve it under Manage desks. Cards, "
                "instructions and history stay as they are.", fields={"note": "note"})]})
     return [*out, {"rows": [remove(host, did)]}]
@@ -246,8 +246,8 @@ def manage(host):
     out.append({"title": "Build your own", "rows": [
         {"text": "Say what it is for, and a designer session drafts the desk. You read the draft here and approve it before the desk starts.", "style": "dim"},
         field(MANAGE, MANAGE, "name", "Name", NAME_MAX, "Such as: Release desk."),
-        field(MANAGE, MANAGE, "purpose", "What it does for you", TEXT_MAX, "What it watches, what it does, and what it asks you first."),
-        field(MANAGE, MANAGE, "repos", "Repositories, if it has any", 2000, "Each as owner/name, with a comma between them."),
+        field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches, what it does, and what it asks you first."),
+        field(MANAGE, MANAGE, "repos", "Repositories, if it has any", WORDS_MAX, "Each as owner/name, with a comma between them."),
         do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "repos": "repos", "icon": "icon"})]})
     out.append({"title": "An icon for it, if you want to choose", "fold": True, "rows": icon})
     back = []
@@ -285,7 +285,7 @@ def design(host, n):
                 {"title": "Your word", "rows": [
                     do(MANAGE, key, "Change the desk" if x.get("desk") else "Start the desk", "design.approve",
                        f"Change the {title} by this draft?" if x.get("desk") else f"Start the {title}?", "", params=seen),
-                    field(MANAGE, key, "text", "Something to change first", TEXT_MAX, "The designer drafts it again."),
+                    field(MANAGE, key, "text", "Something to change first", WORDS_MAX, "The designer drafts it again."),
                     do(MANAGE, key, "Ask for the change", "design.change", "Ask the designer for this change?", params=seen, fields={"text": "text"})]}]
     return [*out, {"rows": [
         *([do(MANAGE, key, "Start over", "design.redo", "Start over?", "This draft goes, its session is archived, and a new designer starts from what you wrote.",

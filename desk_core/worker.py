@@ -33,7 +33,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import GROUPS, asks_note, waits_note, build, clip, group_of, ordered
+from .state import GROUPS, WORDS_ID, asks_note, waits_note, build, clip, group_of, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -52,7 +52,6 @@ SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "erro
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
-ASK_MAX = 1000
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
              "anything to decide is a new card")
 # one asked of the desk: it is an item of its own, at this stage until the orchestrator moves it
@@ -264,10 +263,9 @@ class Worker:
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
                                               "text": cards.session_text(c, a)})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
-        line = cards.summary(a)
-        if a.get("text") and cards.picked(a):  # else the line is the words
-            line += "\n\n" + a["text"]
-        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": clip(line, 4300), "card": a["n"]})
+        line, words = "; ".join(cards.picked(a)), a.get("text")
+        line = f"{line}\n\n{words}" if line and words else line or f"Reply: {words}"
+        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"]})
         it["lastFeed"] = iso(now())
         return out
 
@@ -788,7 +786,10 @@ class Worker:
         self.host.pieces.say(str(params.get("page") or ""), self.desk.id, {"key": key, "n": m["n"], "items": m["items"]})
 
     def picture(self, fid):
-        """The bytes of a form one of the shown cards names by this id, else None. The page never names a file."""
+        """The bytes of a form one of the shown cards names by this id, or of a long text (state.folded), else None.
+        The page never names a file."""
+        if words := self.words(fid):
+            return words
         f = self.picture_file(fid)
         with contextlib.suppress(OSError):
             return f and folders.read(self.media_dir, f, media.PLAY_MAX)
@@ -796,10 +797,18 @@ class Worker:
 
     def picture_part(self, fid, at, n):
         """(the file's size, its bytes from `at` on), else None: as picture(), and of an original too."""
+        if words := self.words(fid):
+            return len(words), words[at:at + n]
         f = self.picture_file(fid)
         with contextlib.suppress(OSError):
             return f and folders.part(self.media_dir, f, at, n)
         return None
+
+    def words(self, fid):
+        """The bytes of a long text of the maintainer's, by the id its folded one names."""
+        if not fid.startswith(WORDS_ID):
+            return None
+        return next((t.encode(errors="replace") for it in list(self.store.items.values()) for t in own_words(it) if words_id(t) == fid), None)
 
     def picture_file(self, fid):
         return next((m["files"][fid] for m in list(self.media.values()) if fid in m["files"]), None)
@@ -863,12 +872,15 @@ class Worker:
         it = self.store.items.get(key)
         text = str(params.get("text") or "").strip()
         n = params.get("card")
+        self.msgs.pop(f"ask:{key}", None)
         if not by_hand(params):
             self.msg(f"ask:{key}", not_signed_in(params, "Questions go"))
         elif not it:
             self.msg(f"ask:{key}", "That item is gone.")
-        elif not text or len(text) > ASK_MAX:
-            self.msg(f"ask:{key}", f"Write the question in 1 to {ASK_MAX} characters.")
+        elif not text:
+            self.msg(f"ask:{key}", "Write the question first.")
+        elif why := cards.too_long(text, "your question"):
+            self.msg(f"ask:{key}", why)
         elif n is not None and n != (it.get("card") or {}).get("n") and not any(h.get("n") == n for h in it.get("history") or []):
             self.msg(f"ask:{key}", "Nothing sent: the card changed since you opened it; read it again.")
         else:
@@ -892,11 +904,13 @@ class Worker:
             self.msg("ask:", not_signed_in(params, "Questions go"))
         elif self.setting_up():
             self.msg("ask:", "The desk is not set up yet: its orchestrator asks you first, in its session.")
-        elif not text or len(text) > ASK_MAX:
-            self.msg("ask:", f"Write the question in 1 to {ASK_MAX} characters.")
+        elif not text:
+            self.msg("ask:", "Write the question first.")
+        elif why := cards.too_long(text, "your question"):
+            self.msg("ask:", why)
         else:
             self.take_question(params)
-            it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": text,
+            it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": clip(text, commands.CONTEXT_MAX["about"]),
                                           "origin": "You asked " + ("in the terminal" if params["origin"] == TERMINAL else "on the Desks page"),
                                           "stage": ASKED})
             at = iso(now())

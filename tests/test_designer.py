@@ -183,6 +183,13 @@ class Draft(Designs):
         self.write({**DRAFT, "about": "Not on Fridays."})
         self.assertEqual(self.all()["design"]["draft"]["about"], "Not on Fridays.")
 
+    def test_a_long_change_is_a_file_the_session_reads(self):
+        self.ready()
+        text = "No tags on Fridays.\n" * 900
+        self.do("design.change", n=1, text=text)
+        (path,) = re.findall(r"read (\S+/change\.md)\.", self.told()[-1])
+        self.assertEqual(Path(path).read_text(), text)
+
     def test_a_turn_that_ends_with_no_new_draft_says_so(self):
         self.do("desk.add", starters=[], forms=[FORM])
         self.ended()

@@ -41,7 +41,6 @@ import {
   reducer,
   refOf,
   replyLink,
-  replyMax,
   replyName,
   replyWhere,
   watchAttention,
@@ -206,6 +205,7 @@ describe("one page, several desks", () => {
     expect(after({ type: "reply", key: w1, i: 0, value: { body: "No" } })).toBe(true);
     const typed: Action = { type: "typed", desk: "review", text: "Why?" };
     expect([after(typed), after(typed, { ...typed, sent: true })]).toEqual([true, false]);
+    expect([after({ ...typed, desk: "build w1" }), after({ ...typed, desk: "build gone" })]).toEqual([true, false]);
     const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
   });
@@ -583,10 +583,10 @@ describe("a review round's replies on one card", () => {
       { i: 2, kind: "inline", pr: 12, path: "README.md", body: "Say so." },
     ];
     const it: Item = { ...card, card: { ...card.card!, replies: parts } };
-    expect(parts.map((r) => [replyName(r), replyWhere(r), replyMax(r)])).toEqual([
-      ["Review text", "", 8000],
-      ["Comment 1", "src/a.py:10", 4000],
-      ["Comment 2", "README.md", 4000],
+    expect(parts.map((r) => [replyName(r), replyWhere(r)])).toEqual([
+      ["Review text", ""],
+      ["Comment 1", "src/a.py:10"],
+      ["Comment 2", "README.md"],
     ]);
     expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { body: " " }).edits)).toEqual({ msg: "Review text is empty: write it, or skip it." });
     expect(answerParams(it, {}, "", "Hold", edit(BUILD, 0, { skip: true }).edits)).toEqual({

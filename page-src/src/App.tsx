@@ -19,7 +19,7 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { LinksCtx } from "./links";
-import { ALL, arr, askedAbout, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
+import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -44,7 +44,9 @@ function CardBar({ d }: { d: Desk }) {
       about: THIS_CARD,
       asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
       done: "Send",
-      box: { maxLength: 1000, placeholder: "Your question" },
+      value: askedText(d.s, it.key),
+      box: { placeholder: "Your question" },
+      sends: true,
       put: (text) => {
         if (text.trim()) void d.ask(it.key, askedAbout(d.full(it.key) || it), text.trim());
         return true;

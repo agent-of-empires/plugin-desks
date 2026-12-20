@@ -1,5 +1,9 @@
 // The form for a desk of the maintainer's own, kept with the page's drafts under "new:".
+import { tooMany } from "./model";
 import type { Desk } from "./useDesk";
+
+/** Characters of a desk's name (definition.py). */
+export const NAME_MAX = 40;
 
 export const typed = (d: Desk, key: string) => d.s.drafts[key] || "";
 export const type = (d: Desk, key: string, text: string) => d.dispatch({ type: "draft", key, text });
@@ -19,6 +23,6 @@ export function formOf(d: Desk) {
   const purpose = typed(d, "new:purpose").trim();
   const repos = reposIn(typed(d, "new:repos"));
   const icon = typed(d, "new:icon");
-  return name && purpose && repos ? { name, purpose, repos, ...(icon ? { icon } : {}) } : null;
+  return name && purpose && repos && !tooMany(name, NAME_MAX) && !tooMany(purpose) ? { name, purpose, repos, ...(icon ? { icon } : {}) } : null;
 }
 export const clearForm = (d: Desk) => ["name", "purpose", "repos", "icon"].forEach((k) => type(d, `new:${k}`, ""));

@@ -4,6 +4,7 @@ import { errText, type Bridge, type BridgeError } from "./bridge";
 import {
   answerParams,
   arr,
+  askKey,
   draftKey,
   fullOf,
   initialState,
@@ -446,9 +447,12 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     async ask(key, card, text) {
       const k = `ask:${key}`;
       if (!summary(key) || isReadOnly(state)) return false;
+      const typed = { type: "typed", desk: askKey(state.desk, key), text } as const;
+      dispatch(typed);
       dispatch({ type: "msg", key: k, text: null });
       try {
         await question({ key, ...(card ? { card } : {}), text });
+        dispatch({ ...typed, sent: true });
         return true;
       } catch (e) {
         dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });

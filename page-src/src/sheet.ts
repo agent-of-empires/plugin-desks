@@ -6,8 +6,10 @@ export type Open = {
   value: string;
   line: boolean;
   done: string;
-  box?: { maxLength?: number; placeholder?: string; numeric?: boolean };
+  box?: { placeholder?: string; numeric?: boolean };
   put: (text: string) => boolean;
+  /** Done sends it: not while it is too long */
+  sends?: boolean;
   /** another way to the same end, beside the words */
   link?: { label: string; go: () => void };
   /** what it is about, where the sheet lets you choose */

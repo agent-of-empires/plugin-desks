@@ -1,9 +1,9 @@
 // A question about a card, on a phone and a desktop: Ask in the phone's card bar opens the text sheet, a desktop asks in
 // a box under the card; either sends one `ask` action about the open card and answers nothing. And a question to the
 // desk itself, about no card: beside its status, and in the phone's sheet with its switch on Anything else.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { actions, DESK_META, loaded, open, tap, type Opts } from "./harness";
+import { actions, DESK_META, loaded, open, SHOTS, tap, type Opts } from "./harness";
 import { keysOf, UPRIGHT } from "./iphone";
 
 const QUESTION = "Did CI run on the fork?";
@@ -149,4 +149,86 @@ test("read-only: a session that does not open says so under the button", async (
   const { frame } = await open(page, { readOnly: true, link: "w1", extra: { goneSessions: ["orch-2"] } });
   await frame.getByRole("button", { name: "Open orchestrator" }).click();
   await expect(frame.getByRole("dialog", { name: "Open orchestrator" })).toContainText(/\w/);
+});
+
+const shot = (page: Page, name: string) => process.env.SCREENSHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
+const SAID =
+  "So I looked at the theme again on my phone this morning and I think the border is fine now, but I want you to check the other pages too before this goes in, because last time the settings page had the old color for two weeks and nobody saw it. ";
+const long = (n: number) => SAID.repeat(Math.ceil(n / SAID.length)).slice(0, n - 1) + ".";
+
+test("phone: a long dictated question goes whole; one past the limit stays in the box and says so", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true } });
+  await loaded(frame);
+  const askIt = () => tap(page, frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }));
+  await askIt();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  const box = sheet.getByRole("textbox");
+  const send = sheet.getByRole("button", { name: "Send" });
+  await box.focus();
+  await page.keyboard.insertText(long(20_312));
+  await expect(sheet.getByRole("alert")).toHaveText("20,000 characters at most: 312 too many. Nothing is cut: shorten it, or send it in two parts.");
+  await expect(send).toBeDisabled();
+  await expect(box).toHaveValue(long(20_312));
+  await shot(page, "words-too-long-390");
+  await box.fill(long(4_200));
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  await box.press("End");
+  await shot(page, "words-ask-390");
+  await tap(page, send);
+  await expect.poll(() => actions(page, "ask")).toEqual([{ key: "w1", card: 2, text: long(4_200) }]);
+  expect(errors).toEqual([]);
+});
+
+test("phone: a question the desk refused is in the sheet again", async ({ page }) => {
+  const payload = payloadFor("desk");
+  payload.ctx = { ...payload.ctx, msgs: { "ask:w1": "Nothing sent: the card changed since you opened it; read it again." } };
+  const { frame } = await open(page, { ...UPRIGHT, link: "w1", data: { payload, full: structuredClone(FULL) }, extra: { strip: true } });
+  await loaded(frame);
+  const askIt = () => tap(page, frame.locator("[data-card-bar]").getByRole("button", { name: "Ask the Build orchestrator" }));
+  await askIt();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await page.keyboard.insertText(QUESTION);
+  await tap(page, sheet.getByRole("button", { name: "Send" }));
+  await expect(sheet).toHaveCount(0);
+  await askIt();
+  await expect(sheet.getByRole("textbox")).toHaveValue(QUESTION);
+});
+
+for (const workerRequests of [true, false])
+  test(`phone: a long question in the updates opens whole, ${workerRequests ? "by a request" : "by pieces"}`, async ({ page }) => {
+    const whole = long(9_000);
+    const full = structuredClone(FULL);
+    const more = { id: "words1", type: "text/plain", size: whole.length };
+    full.w1.feed!.push({ at: "2026-12-10T13:45:00Z", by: "you", text: `${whole.slice(0, 600)}…`, ask: true, card: 2, more });
+    const { frame, errors } = await open(page, {
+      ...UPRIGHT,
+      link: "w1",
+      workerRequests,
+      data: { payload: payloadFor("desk"), full },
+      extra: { strip: true, files: { words1: Buffer.from(whole).toString("base64") } },
+    });
+    await loaded(frame);
+    const line = frame.locator("[data-feed][data-ask]");
+    const all = line.getByRole("button", { name: "Show all of your question" });
+    await line.evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await expect(line).not.toContainText(whole);
+    if (workerRequests) await shot(page, "words-feed-390");
+    await tap(page, all);
+    await expect(line).toContainText(whole);
+    const less = line.getByRole("button", { name: "Show less of your question" });
+    await less.scrollIntoViewIfNeeded();
+    if (workerRequests) await shot(page, "words-feed-all-390");
+    await tap(page, less);
+    await expect(line).not.toContainText(whole);
+    expect(errors).toEqual([]);
+  });
+
+test("read-only: a long question shows how it begins, with no button that could not load it", async ({ page }) => {
+  const payload = payloadFor("desk");
+  payload.focus = structuredClone(FULL.w1);
+  payload.focus.feed!.push({ at: "2026-12-10T13:45:00Z", by: "you", text: `${long(600)}…`, ask: true, more: { id: "words1", type: "text/plain", size: 9_000 } });
+  const { frame } = await open(page, { readOnly: true, link: "w1", data: { payload, full: FULL } });
+  const line = frame.locator("[data-feed][data-ask]");
+  await expect(line).toContainText("The rest shows where you are signed in");
+  await expect(line.getByRole("button")).toHaveCount(0);
 });

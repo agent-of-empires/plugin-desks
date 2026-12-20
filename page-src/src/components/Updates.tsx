@@ -7,10 +7,11 @@ import type { FeedEntry, Item } from "../types";
 import type { Desk } from "../useDesk";
 import { Markdown } from "./Markdown";
 import { Chip, Fold } from "./ui";
+import { Words } from "./Words";
 
 const SHOWN = 3;
 
-function Line({ e, waits, open }: { e: FeedEntry; waits?: boolean; open?: boolean }) {
+function Line({ d, e, waits, open }: { d: Desk; e: FeedEntry; waits?: boolean; open?: boolean }) {
   const you = e.by === "you";
   return (
     <li data-feed={e.by} data-ask={e.ask || undefined} data-re={e.re || undefined} className={clsx("min-w-0 text-[13px]", e.re && "ml-3")}>
@@ -26,7 +27,13 @@ function Line({ e, waits, open }: { e: FeedEntry; waits?: boolean; open?: boolea
         ) : null}
       </p>
       <div className={clsx("mt-0.5 min-w-0 text-text-primary select-text [overflow-wrap:anywhere]", you && "border-l-2 border-accent-500/60 pl-2")}>
-        {you ? <p className="m-0 whitespace-pre-wrap">{e.text}</p> : <Markdown text={e.text} />}
+        {you ? (
+          <Words d={d} more={e.more} what={e.ask ? "your question" : "your words"}>
+            {e.text}
+          </Words>
+        ) : (
+          <Markdown text={e.text} />
+        )}
       </div>
       {waits && (
         <p data-waits className="m-0 mt-1 ml-3 text-xs text-text-secondary">
@@ -46,7 +53,7 @@ export function Updates({ d, c }: { d: Desk; c: Item }) {
   const list = (x: FeedEntry[]) => (
     <ol className="m-0 list-none space-y-2.5 p-0">
       {x.map((e, i) => (
-        <Line key={i} e={e} waits={e.ask && !e.answered && !all.some((a) => a.re === e.at)} open={!!e.card && e.card === c.card?.n} />
+        <Line key={i} d={d} e={e} waits={e.ask && !e.answered && !all.some((a) => a.re === e.at)} open={!!e.card && e.card === c.card?.n} />
       ))}
     </ol>
   );

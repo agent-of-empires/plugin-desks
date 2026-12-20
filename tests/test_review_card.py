@@ -66,9 +66,8 @@ class ReviewCard(Drafts):
         self.card()
         self.assertIn("Review text is empty", self.answer(button="Hold", replies=[{"i": 0, "body": " "}]))
         self.assertIn("Comment 2 is empty", self.answer(button="Hold", replies=[{"i": 2, "body": " "}]))
-        self.assertIn("Comment 1: at most 4000", self.answer(button="Hold", replies=[{"i": 1, "body": "x" * 4001}]))
-        self.assertIn("Review text: at most 8000", self.answer(button="Hold", replies=[{"i": 0, "body": "x" * 8001}]))
-        self.assertEqual(self.answer(button="Hold", replies=[{"i": 0, "body": "x" * 8000}]), "")
+        self.assertIn("Comment 1 has 20,001", self.answer(button="Hold", replies=[{"i": 1, "body": "x" * 20_001}]))
+        self.assertEqual(self.answer(button="Hold", replies=[{"i": 0, "body": "x" * 20_000}]), "")
 
     def test_each_limit_refuses_the_card_by_name_and_leaves_no_card(self):
         inline = lambda n, text: [{"path": "a.py", "line": 1, "text": text}] * n

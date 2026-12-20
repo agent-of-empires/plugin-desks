@@ -11,15 +11,17 @@ class Editor:
     """A field of several lines. It knows no key that sends."""
     def __init__(self, do, text):
         self.do, self.text, self.at, self.max = do, text, len(text), do["max"]
-        self.over, self.width = 0, 80
+        self.width = 80
         self.sel, self.held, self.rows, self.first = None, False, [(0, len(text))], 0  # the selected text, as two places in it; the rows last drawn, and which was on top
         self.lead = 2  # lines over them
 
+    @property
+    def over(self):
+        """How many characters too many it holds: nothing is cut, and it can't be sent so."""
+        return max(0, len(self.text.strip()) - self.max)
+
     def insert(self, s):
         s = "\n".join(clean(x) for x in s.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
-        room = max(0, self.max - len(self.text))
-        self.over = max(0, len(s) - room)
-        s = s[:room]
         self.text = self.text[:self.at] + s + self.text[self.at:]
         self.at += len(s)
 
@@ -29,7 +31,6 @@ class Editor:
             if len(raw) == 1 and raw.isprintable():
                 self.insert(raw)
             return
-        self.over = 0
         start = self.text.rfind("\n", 0, self.at) + 1
         if do == "line":
             self.insert("\n")
@@ -58,8 +59,8 @@ class Editor:
         out, at = [], 0
         for x in self.text.split("\n"):
             end = at + len(x)
-            while cells(self.text[at:end]) > self.width - 1:
-                n = max(1, head(self.text[at:end], self.width - 1))
+            while (n := head(self.text[at:end], self.width - 1)) < end - at:
+                n = max(1, n)
                 space = self.text.rfind(" ", at, at + n)
                 n = n if space < 0 else space + 1 - at
                 out.append((at, at + n))
@@ -92,7 +93,7 @@ class Editor:
 
     def drawn(self, cols, height, style):
         self.width = cols
-        hint = f"{self.max} characters at most: {self.over} did not fit" if self.over else f"{len(self.text)}/{self.max}. {clean(self.do.get('hint'))}"
+        hint = f"{self.max:,} characters at most: {self.over:,} too many" if self.over else f"{len(self.text)}/{self.max}. {clean(self.do.get('hint'))}"
         out = [titled(clean(self.do["title"]), cols, style, True), ink(style["warn" if self.over else "dim"], fit(hint, cols))][:max(1, min(2, height - 1))]
         self.lead = len(out)
         rows, room = self.layout(), max(1, height - len(out))

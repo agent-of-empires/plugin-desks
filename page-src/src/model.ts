@@ -276,6 +276,7 @@ export function replyEdits(it: Item, edits: ReplyDrafts): { list: ReplyEdit[] } 
     else if (e.body !== undefined) {
       const b = e.body.trim();
       if (!b) return { msg: `${replyName(r)} is empty: write it, or skip it.` };
+      if (tooMany(b)) return { msg: `${replyName(r)} is too long to send.` };
       if (b !== r.body) list.push({ i: r.i, body: b });
     }
   }
@@ -318,9 +319,6 @@ export function repliesLine(rs: CardReply[], mine: Record<number, ReplyDraft> = 
 /** What a drafted text is called: a reply, or a part of a review. */
 export const replyName = (r: CardReply) =>
   r.kind === "review" ? "Review text" : r.kind === "inline" ? `Comment ${r.i}` : `Reply ${r.i}`;
-
-/** The most characters it takes (desk_core/card.py). */
-export const replyMax = (r: CardReply) => (r.kind === "review" ? 8000 : 4000);
 
 /** A drafted reply's place, in words: "PR #12 · review thread · src/a.py:10"; an inline comment's: "src/a.py:10". */
 export function replyWhere(r: CardReply) {
@@ -393,6 +391,7 @@ export function answerParams(
   if (!c) return { msg: "There is no card to answer now." };
   if (c.cut) return { msg: CUT_MSG };
   const text = reply.trim();
+  if (tooMany(text)) return { msg: "Your reply is too long to send." };
   const params: Record<string, unknown> = { key: it.key, card: c.n };
   const qs = arr(c.questions);
   if (qs.length) {
@@ -402,6 +401,7 @@ export function answerParams(
     for (const q of qs) {
       const a = answerOf(forms, draftKey(it), q.id);
       if (!answered(a)) continue;
+      if (a.otherOn && tooMany(a.other)) return { msg: `Your answer to ${q.header} is too long to send.` };
       const picks = q.options.map((o) => o.label).filter((l) => a.picks.includes(l));
       out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
     }
@@ -705,8 +705,19 @@ export const orchToOpen = (s: DeskState, desk = "") => {
   return id && id !== s.pane.session ? id : undefined;
 };
 
-/** Characters a question takes (worker.py). */
-export const ASK_MAX = 1000;
+/** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
+export const WORDS_MAX = 20_000;
+export const tooMany = (text: string, max = WORDS_MAX) => Math.max(0, text.trim().length - max);
+export const overLine = (over: number, max = WORDS_MAX) =>
+  `${max.toLocaleString("en-US")} characters at most: ${over.toLocaleString("en-US")} too many. Nothing is cut: shorten it${max === WORDS_MAX ? ", or send it in two parts" : ""}.`;
+
+/** Where a question about a card is kept as typed, beside those to the desks (`typed`). */
+export const askKey = (desk: string, key: string) => `${desk} ${key}`;
+/** That question, until the desk took it. */
+export function askedText(s: DeskState, key: string) {
+  const typed = s.typed[askKey(s.desk, key)];
+  return typed && (!typed.sent || msgOf(s, `ask:${key}`)) ? typed.text : "";
+}
 
 /** What a question is about: the words of the switch above a card and of the phone's sheet. */
 export const THIS_CARD = "This card";
@@ -743,8 +754,14 @@ export function askOf(s: DeskState, desk: string) {
  *  an Undo brings it back, whoever answered. Also while something is on its way to the worker. */
 export function unsent(s: DeskState, now = Date.now()): boolean {
   // a question just sent comes back when the desk refuses it
-  const asks = Object.keys(s.typed).map((desk) => askOf(s, desk));
-  if (asks.some((a) => a.text.trim() || a.sent)) return true;
+  const asking = Object.entries(s.typed).some(([id, typed]) => {
+    const [desk, key] = id.split(" ");
+    const a = askOf(s, desk);
+    if (!key) return !!a.text.trim() || a.sent;
+    const p = bodyOf(s, desk);
+    return !typed.sent && !!typed.text.trim() && (!p?.items || !!p.omitted || p.items.some((c) => c.key === key));
+  });
+  if (asking) return true;
   return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
     const p = bodyOf(s, desk) ?? x.payload;
     // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items

@@ -11,6 +11,7 @@ import re
 import unicodedata
 
 from . import definition, folder, state
+from .card import WORDS_MAX, too_long
 from .config import ORCH_SETTINGS, Config, aoe_app_dir, aoe_bin, aoe_profile, orch_settings
 from .desk import SHARED, setup_parts
 from .fields import shown
@@ -18,7 +19,8 @@ from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
-NAME_MAX, TEXT_MAX, REPOS_MAX = definition.LABEL_MAX, 4000, 50
+NAME_MAX, REPOS_MAX = definition.LABEL_MAX, 50
+NOTE_TOLD = 1000  # characters of a change the designer is told in the message itself
 DRAFT = ("title", "icon", "about", "stages", "roles", "rules", "setup")
 OPEN = ("working", "asks", "fixing", "ready")  # it has a session whose draft is read
 BUSY = OPEN[:3]  # it waits for its session
@@ -79,8 +81,10 @@ def slug(title):
 
 def text(v, what, most, empty=False):
     v = v.strip() if isinstance(v, str) else ""
-    if len(v) > most or not (v or empty):
-        raise No(f"{what}: " + (f"at most {most} characters." if v else "write something first."))
+    if why := too_long(v, what, most):
+        raise No(why)
+    if not (v or empty):
+        raise No(f"{what}: write something first.")
     return v
 
 
@@ -95,7 +99,7 @@ def form(f):
             isinstance(r, str) and re.fullmatch(r"[\w.-]{1,39}/[\w.-]{1,100}", r) for r in repos):
         raise No(f"The repositories: at most {REPOS_MAX}, each as owner/name.")
     icon = f.get("icon")
-    return {"name": name, "purpose": text(f.get("purpose"), "What it does", TEXT_MAX), "repos": repos,
+    return {"name": name, "purpose": text(f.get("purpose"), "What it does", WORDS_MAX), "repos": repos,
             "icon": icon if isinstance(icon, str) and definition.ICON.fullmatch(icon) else ""}
 
 
@@ -161,7 +165,7 @@ class Designer:
             raise No("Only a desk of your own can be edited, and only while its definition can be read.")
         if any(x.get("desk") == did for x in self.designs):
             raise No(f"A change to the {desk.title} is being designed already.")
-        self.begin({"title": desk.title, "icon": desk.icon, "desk": did, "notes": [text(note, "What should change", TEXT_MAX)]})
+        self.begin({"title": desk.title, "icon": desk.icon, "desk": did, "notes": [text(note, "What should change", WORDS_MAX)]})
 
     def begin(self, x):
         x = {"n": self.next, "notes": [], **x}
@@ -173,9 +177,17 @@ class Designer:
         x = self.find(n)
         if x["state"] != "ready":
             raise No("The designer is still at work on it.")
-        note = text(note, "The change", TEXT_MAX)
+        note = text(note, "The change", WORDS_MAX)
+        told = " ".join(note.split())
+        if len(note) > NOTE_TOLD:
+            at = self.aoe_dir / "artifacts" / x["session"]
+            try:
+                folder.write(at, "change.md", (note + "\n").encode(errors="replace"))
+            except OSError as e:
+                raise No(f"Nothing sent: the change could not be written down for the designer ({e.strerror}).") from None
+            told = f"read {at / 'change.md'}."
         x["notes"].append(note)
-        self.tell(x, f"The maintainer read your draft and asks for a change: {' '.join(note.split())} Write draft.json again, whole.")
+        self.tell(x, f"The maintainer read your draft and asks for a change: {told} Write draft.json again, whole.")
 
     def redo(self, n):
         x = self.find(n)

@@ -404,7 +404,7 @@ def update_item(w, p):
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
     if answers:
         w.host.phone.answer(w, item, text)
-    return {"ok": True, "key": item["key"], "feed": len(item["feed"]), **({"answered": asked["text"]} if answers else {})}
+    return {"ok": True, "key": item["key"], "feed": len(item["feed"]), **({"answered": clip(asked["text"], 300)} if answers else {})}
 
 
 # ---- cards -----------------------------------------------------------------------------------

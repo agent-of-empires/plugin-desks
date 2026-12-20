@@ -42,6 +42,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+it("a long text comes whole, before the pictures, over the pieces of the entry", async () => {
+  const w = worker({ words1: 7000, a: 9000 });
+  w.pics.show([ref("a")]);
+  const text = { ...ref("words1", 7000), type: "text/plain" };
+  w.pics.read(text);
+  await vi.runAllTimersAsync();
+  expect(w.pics.get(text)!.text).toBe("x".repeat(7000));
+  expect(w.asked.findLastIndex((x) => x.startsWith("words1"))).toBeLessThan(w.asked.indexOf("a@3000"));
+  expect(blobs).toHaveLength(1);
+});
+
 describe("the large pictures", () => {
   it("come one after the other, the most wanted first, and asking stops with the last", async () => {
     const w = worker({ a: 9000, b: 4000 });

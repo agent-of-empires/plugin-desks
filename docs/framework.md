@@ -309,13 +309,17 @@ field or a wrong type is refused with its name and the fields the command takes,
 changes; `card.put` is checked whole, the session's files it shows included, before it changes the
 item. What is cut or left out is in the reply's `warnings`.
 
+**The maintainer's own words.** A question, a reply, an Other, an edited draft and what the designer is told take up to
+20,000 characters each (`WORDS_MAX` in `card.py`). A longer one is refused and stays in its box: nothing cuts it. The item and the event have
+the text whole. The page gets the first 600 characters, and `more: {id, type, size}` to ask for all of it as for a picture ("Pictures").
+
 **Feeds.** The maintainer types to the orchestrator in its session; the page takes questions only.
-The page action `ask {key, card?, text}` (at most 1000 characters, origin guard as `answer`) puts the question on
+The page action `ask {key, card?, text}` (origin guard as `answer`) puts the question on
 the item's feed (`ask: true`) and gives the orchestrator an urgent `question` event `{key, title, card?, text, reply}`,
 kept like an answer; `reply` says how to answer. It is no answer: the card and the item's state stay as they were.
 The orchestrator's next `item.update` about that card (with no `card`, about the item) answers it: its feed line gets
 `re` (the question's `at`), it goes on no card record, so the question and its answer stay together in Updates, and
-the reply has `answered` (the question). The page asks about the open card, else the item's last card.
+the reply has `answered` (how the question begins). The page asks about the open card, else the item's last card.
 With no `key` the question is asked of the desk (`ask {text}`, refused while the desk is not set up): the worker makes an item
 for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
@@ -326,7 +330,7 @@ with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card i
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
