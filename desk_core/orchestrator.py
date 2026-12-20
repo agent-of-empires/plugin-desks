@@ -31,6 +31,8 @@ NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
 # BATCH; an answer and an urgent event go at once. The environment variable is for
 # test rigs only; the desk has no setting for it.
 BATCH = timedelta(seconds=float(os.environ.get("DESK_BATCH", "300")))
+# An event that says little on its own goes with the next message; after WAIT it asks for one itself.
+WAIT = timedelta(seconds=float(os.environ.get("DESK_WAIT", "1200")))
 URGENT = ("answer",)
 NOTE_WORDS = 10
 # sessions.message.send refusals that mean the agent shows a prompt only the maintainer answers
@@ -138,11 +140,11 @@ RULES_CALL = HEREDOC % ("instructions.put", '''{{"text": "## Asking first\\n- Do
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
-- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes; a few, such as a bot's comment or a session that went Idle, wait for a later message), and "Desk refresh HH:MM" asks you to look for new work: about every 15 minutes while issues or PRs change in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
+- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes). What seldom needs you on its own comes with the next message, or after 20 minutes: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, contradictions, changed issues and PRs. "Desk refresh HH:MM" asks you to look for new work: when issues or PRs changed in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
 - Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key"}}, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository.
-- GitHub watch: the desk reads each live item's PRs (its "repo" and "pr", and the others in "otherPrs") about every 5 minutes, at no quota cost while nothing changed, and raises a github event for what is new: pushes, reviews, review comments (with their "id", for a reply in the thread), PR comments, a CI conclusion (the latest run of each required check; "optional" names others that failed), a conflict, leaving the merge queue, auto-merge that does not move, a merge or a close; not the maintainer's own login. Passing CI does not mean it can merge. A merge, a close, a CI failure and a change request wake you at once. Tell the item's session what it must act on (its "send" line); you need not poll a PR the desk watches. On an open PR the item's watch names each reviewer's latest deciding review (who, when, which commit), whether the head has moved since, and whether you have posted since; {P}.state and the PR line show that. A comment is not a deciding review, and a bot's comment is not one. "unread" says the desk cannot read a PR: put the right "repo" and "pr" on the item.
+- GitHub watch: the desk reads each live item's PRs (its "repo" and "pr", and the others in "otherPrs") about every 5 minutes, at no quota cost while nothing changed, and raises a github event for what is new: pushes, reviews, review comments (with their "id", for a reply in the thread), PR comments, a CI conclusion (the latest run of each required check; "optional" names others that failed), a conflict, leaving the merge queue, auto-merge that does not move, a merge or a close; not the maintainer's own login. Passing CI does not mean it can merge. A CI failure and a change request wake you at once. To merge as soon as CI passes, record the approval, or put the item's "waits" on checks: else you hear of it with a later message. Tell the item's session what it must act on (its "send" line); you need not poll a PR the desk watches. On an open PR the item's watch names each reviewer's latest deciding review (who, when, which commit), whether the head has moved since, and whether you have posted since; {P}.state and the PR line show that. A comment is not a deciding review, and a bot's comment is not one. "unread" says the desk cannot read a PR: put the right "repo" and "pr" on the item.
 - Open findings: on the maintainer's own PRs, {P}.state {{"key"}} "findings" holds what nobody has answered: each review thread where a reviewer wrote last, and each review's text (a desk cannot count the points in one). A thread closes with a reply or when it is resolved; a text only when you say so, its reviewer approves or it is dismissed. Read it whole on GitHub, and once every point in it is answered send {P}.item.put {{"key", "settled": [its ids]}}. "not_asked_again" names reviewers with nothing left open whom nobody asked to look again. Check all of this before a merge.
 - Approvals to merge: when the maintainer approves a merge, record it with {P}.approval.put, for that PR, that head commit and that method, and not in your memory. The desk shows it in the PR's line, {P}.state lists it under "approvals", and a ready_to_merge event wakes you once the PR can merge: look at the PR once more, then merge it yourself with the event's "run" line, which refuses another head. The desk merges nothing. After a push an approval_outdated event asks for a decision: "keep" with what changed, when the desk instructions let an approval stand over such a change on the maintainer's own PR ("own": true), else ask on a card.
 - "loosePrs" in {P}.state (and a loose_prs event, once for each) are the maintainer's open PRs that no live item names: put each on its item, or make one.
@@ -359,25 +361,21 @@ class Orchestrator:
     def event(self, ev, wake=True, urgent=False):
         """Keep an event until it reads them (the events command). It is told in the next batch, at most
         one message every BATCH; a decision, or an event marked urgent (a notice that needs the
-        maintainer), wakes it at once. wake=False: it asks for no message of its own and is read with
-        whatever does. wake="later": the same until the next look for new work, which sends it (release).
-        wake=None: the caller wakes it after, since a message gives up the lock."""
+        maintainer), wakes it at once. wake=False: it waits for a message something else causes, at most
+        WAIT ("quiet": until when). wake=None: the caller wakes it after, since a message gives up the lock."""
         ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else
-                                                {} if wake in (True, None) else {"quiet": wake or "always"})}
+                                                {"quiet": iso(self.clock() + WAIT)} if wake is False else {})}
         evs = self.st["events"]
         if ev.get("type") == "session_status":  # a session's latest status is the one that counts
-            evs = [e for e in evs if e.get("type") != "session_status" or e.get("session") != ev.get("session")]
+            same = [e for e in evs if e.get("type") == "session_status" and e.get("session") == ev.get("session")]
+            evs = [e for e in evs if e not in same]
+            if "quiet" in ev:  # the wait counts from the first one it was not told
+                ev["quiet"] = min([ev["quiet"], *(e.get("quiet", "") for e in same if not e.get("told"))])
         if ev.get("type") in ONCE:
             evs = [e for e in evs if about(e) != about(ev)]
         self.st["events"] = capped([*evs, ev])
         if wake is True:
             self.wake()
-
-    def release(self):
-        """The events that waited for the next look for new work ask for a message now."""
-        for e in self.st["events"]:
-            if e.get("quiet") == "later":
-                del e["quiet"]
 
     def take(self):
         """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""
@@ -415,7 +413,15 @@ class Orchestrator:
 
     def unread(self):
         """Events it has not been told about yet and that ask for a message."""
-        return [e for e in self.st["events"] if not e.get("told") and not e.get("quiet")]
+        return [e for e in self.st["events"] if not e.get("told") and not self.waits(e.get("quiet"))]
+
+    def waits(self, until):
+        """Whether a time to wait until is still to come."""
+        return isinstance(until, str) and until > iso(self.clock())
+
+    def look_due(self):
+        """Whether the look for new work asks for a message: "pendingRefresh" is True, or until when it waits for one."""
+        return bool(self.st["pendingRefresh"]) and not self.waits(self.st["pendingRefresh"])
 
     # the session ---------------------------------------------------------------------
     def argv(self):
@@ -585,9 +591,10 @@ class Orchestrator:
         self.st["definition"] = mark
 
     # messages ------------------------------------------------------------------------
-    def refresh(self):
-        """After the desk's GitHub read found a change, or a while without one: it looks for new work."""
-        self.st["pendingRefresh"] = True
+    def refresh(self, wait=False):
+        """After the desk's GitHub read found a change, or a while without one: it looks for new work.
+        wait: with the next message, at most WAIT from now."""
+        self.st["pendingRefresh"] = (self.st["pendingRefresh"] or iso(self.clock() + WAIT)) if wait else True
         self.ensure()
         self.nudge()
 
@@ -613,7 +620,7 @@ class Orchestrator:
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
                     "your brief. Do not re-read the brief unless a change asks.")
         evs = self.unread()
-        if not evs and not self.st["pendingRefresh"]:
+        if not evs and not self.look_due():
             return None
         if not self.due(any(e.get("now") for e in evs)):
             return None
@@ -692,7 +699,7 @@ class Orchestrator:
         st = self.st
         return {"status": st["status"], "reason": st["reason"], "session": st["session"], "gen": st["gen"],
                 "genStarted": st["genStarted"], "turns": st["turns"], "at": st.get("seen"),
-                "queued": bool(st["pendingRefresh"] or self.unread()),
+                "queued": bool(self.look_due() or self.unread()),
                 "failure": {k: (st.get("failure") or {}).get(k) or "" for k in ("code", "reason", "hint")}
                 if st.get("failure") else None,
                 "blocked": bool(st.get("blocked"))}

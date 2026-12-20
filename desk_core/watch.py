@@ -23,8 +23,6 @@ SEEN_REVIEWERS = 20
 FULL_PAGE, PAGES_MAX = 100, 10  # a list's page size, and how many of its pages are read
 SHAPE = 4  # of item["watch"]; one from before is read afresh once (upgrade)
 SAID_MAX, SAID_TEXT = 100, 300  # the comments a drafted reply can quote: how many are kept, and how much of each
-# what wakes the orchestrator at once rather than in the next batch
-URGENT_WHAT = {"merged", "closed"}
 GONE = (404, 410)  # a PR that is not there, or that the gh login cannot see: no next read will find it
 MARKUP = re.compile(r"<!--.*?-->|</?[a-zA-Z][^>]*>", re.S)
 
@@ -205,12 +203,11 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
     if unread:
         new.append({"what": "unread", "text": st["error"]})
     if new:
-        urgent = any(x["what"] in URGENT_WHAT or (x["what"] == "ci" and x.get("state") == "failure")
-                     or (x["what"] == "review" and x.get("state") == "CHANGES_REQUESTED") for x in new)
+        urgent = any((x["what"], x.get("state")) in (("ci", "failure"), ("review", "CHANGES_REQUESTED")) for x in new)
         w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
                  **({"session": it["session"]} if it.get("session") else {}),
                  "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
-                wake=wake_for(new), urgent=urgent)
+                wake=not all(rides(x, it) for x in new), urgent=urgent)
         it["updatedAt"] = w.stamp()
     from .approvals import check
     # a picture of another head says nothing of this one
@@ -224,12 +221,11 @@ def fenced(x):
     return {**{k: v for k, v in x.items() if k != "text"}, "untrusted": {"text": x["text"]}}
 
 
-def wake_for(new):
-    """How soon the orchestrator hears of it: with its next message for pushes that left no card
-    behind (their CI result follows), at the next look for new work for bots' comments, else in the
-    next batch."""
-    rest = [x for x in new if x["what"] != "pushed" or x.get("card")]
-    return "later" if rest and all(x.get("bot") for x in rest) else bool(rest)
+def rides(x, it):
+    """Whether a new thing says too little to wake the orchestrator for it alone."""
+    if x["what"] == "ci":  # a desk may merge on it
+        return x.get("state") == "success" and (it.get("waits") or {}).get("on") != "checks"
+    return x["what"] in ("pushed", "merged", "closed") or (bool(x.get("bot")) and x.get("state") != "CHANGES_REQUESTED")
 
 
 def tie(it):
@@ -515,7 +511,7 @@ def reviews(st, got, me, new):
         last = max(last, rid)
         if is_new(st, "review", rid, r.get("submitted_at")) and by.lower() != me:
             new.append({"what": "review", "by": by, "state": state, "url": r.get("html_url") or "",
-                        **({"bot": True} if is_bot(r.get("user")) and state == "COMMENTED" else {}),
+                        **({"bot": True} if is_bot(r.get("user")) else {}),
                         **({"text": clip(plain(r["body"]))} if r.get("body") else {})})
     st["review"] = last
     st["reviewers"] = dict(list(latest.items())[-SEEN_REVIEWERS:])

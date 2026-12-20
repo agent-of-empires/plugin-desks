@@ -1109,7 +1109,6 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                s["wrote"] = True  # since it last ran
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
                     ev["posted"] = self.posted(sid, s, folder)
@@ -1156,7 +1155,6 @@ class Worker:
         s.update({"lastStatus": status, "statusAt": iso(now())})
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
-            s.pop("wrote", None)
             it = self.store.items.get(s.get("key") or "")
             if it and (it.get("asks") or {}).get("session") == sid:
                 it.pop("asks")
@@ -1171,8 +1169,7 @@ class Worker:
         asked = self.asked(sid, s) if status in ("Idle", "Waiting") else None
         if asked:
             ev["untrusted"], turned = asked, True
-        # an Idle after a result file says nothing the file did not, unless the session wrote why it stopped
-        self.event(ev, wake=bool(asked) or not (status == "Idle" and s.get("wrote")))
+        self.event(ev, wake=bool(asked) or status != "Idle")
         if status != "Stopped":
             self.check_stall(sid)
         self.save()
@@ -1247,7 +1244,7 @@ class Worker:
     def refresh(self, force, quiet=False):
         """About every 15 minutes: the projects, the GitHub quota, the sessions, the prune, and a
         refresh message that asks the orchestrator to look for new work. quiet: only when something
-        changed or it had none for a while (look.py), else just the events that waited for this."""
+        changed or it had none for a while (look.py)."""
         if self.paused() or (not force and time.time() - self.last_refresh < 60):
             return
         self.last_refresh = time.time()
@@ -1273,9 +1270,9 @@ class Worker:
         if not self.setting_up():
             look.read_loose(self)
             facts.check(self)
-            self.orch.release()
-            if look.due(self) or not quiet:
-                self.orch.refresh()
+            go = look.due(self)
+            if go or not quiet:
+                self.orch.refresh(wait=quiet and go == "wait")
             else:
                 self.orch.nudge()
         st["lastPass"] = iso(now())
@@ -1603,7 +1600,7 @@ class Worker:
                 if it.get("state") not in ENDED:
                     it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
-                               wake=True if sid in self.store.data["trashed"] else "later")  # one to purge holds disk
+                               wake=sid in self.store.data["trashed"])  # one to purge holds disk
 
     def on_lifecycle(self, params):
         sid, kind = params.get("session_id"), params.get("kind")

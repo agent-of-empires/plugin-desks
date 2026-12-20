@@ -356,9 +356,11 @@ listings, long files in parts) and to read the brief once.
 - **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
   in aoe: it gets the full brief and the memory the last one saved.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
-  and "Desk refresh HH:MM", when it looks for new work: about every 15 minutes while issues or PRs
-  change in your projects' repositories, else every 2 hours. An answer and a
-  session's question file wake it at once. Two failed creates or
+  and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
+  changed in your projects' repositories, else every 2 hours. An answer and a
+  session's question file wake it at once. Each message makes it read its whole conversation again, so what
+  seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
+  a session that went Idle without saying why, changed issues and PRs. Two failed creates or
   sessions in a row stop it until you click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
   orchestrator starts the session its own way, as your instructions say (the aoe profile,
@@ -391,7 +393,7 @@ listings, long files in parts) and to read the brief once.
   page shows a warning with Open session.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
-  comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure, a change request, a merge or a close
+  comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
   wakes it at once. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
   line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
   branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
