@@ -4,7 +4,7 @@ import io
 import json
 from unittest import mock
 
-from desk_core import changes, commands
+from desk_core import changes, commands, state
 from desk_core.commands import FEED_MAX
 from desk_core.config import Config
 from desk_core.store import Store
@@ -56,6 +56,17 @@ class Feed(Case):
         feed = self.item(key)["feed"]
         self.assertEqual(len(feed), FEED_MAX)
         self.assertEqual((feed[0]["text"], feed[-1]["text"]), ("m5", f"m{FEED_MAX + 4}"))
+
+    def test_the_page_gets_the_last_lines_of_the_desk_until_there_is_no_room(self):
+        feeds = {"w1": ["10:00", "10:05", "10:06"], "w2": ["09:00"], "w3": []}
+        items = {k: {"key": k, "title": k, "state": "active", "feed": [{"at": f"2026-12-10T{t}:00Z", "by": "orch", "text": f"**{k}** at {t}"} for t in ts]}
+                 for k, ts in feeds.items()}
+        lines = state.latest(items)
+        self.assertEqual([x["text"] for x in lines], ["w1 at 10:06", "w1 at 10:05", "w2 at 09:00"])
+        data = {"items": items, "orch": {}}
+        whole = state.build(data, latest=lines)
+        self.assertEqual(whole["latest"], lines)
+        self.assertNotIn("latest", state.build(data, latest=lines, limit=state.size(whole) - 1))
 
     def test_the_change_note_for_a_running_orchestrator(self):
         note = changes.since(7, "review")[0]

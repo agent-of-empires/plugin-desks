@@ -230,8 +230,8 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0, desk=None):
-    """The payload for the page. Trims, in order: summary text, ended items, other summaries, the
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0, desk=None, latest=None):
+    """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
     focused item's feed and records, and last its card's body (the page then sends no answer from it).
     Its card's media and the `spare` bytes for a piece of a picture then take what room is left, or can be
     made without a row or a word of the card going (add_media, make_room)."""
@@ -249,6 +249,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         if spare:
             make_room(payload, limit, spare)
         else:
+            if latest and size({**payload, "latest": latest}) <= limit:
+                payload["latest"] = latest
             add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
         return payload
     payload["items"] = short(payload["items"])
@@ -290,6 +292,15 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     if spare:
         make_room(payload, limit, spare)
     return payload
+
+
+def latest(items, n=6, each=2):
+    """The last lines of the items' updates, the newest first and at most `each` of one item, for the page of a desk
+    with no card open."""
+    from .phone import plain
+    lines = [{"key": it["key"], "at": x["at"], "by": x.get("by"), "text": clip(" ".join(plain(x.get("text")).split()), 200)}
+             for it in items.values() for x in (it.get("feed") or [])[-each:] if x.get("at")]
+    return sorted(lines, key=lambda x: x["at"], reverse=True)[:n]
 
 
 def short(rows):

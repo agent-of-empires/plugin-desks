@@ -265,14 +265,13 @@ describe("the desk", () => {
     expect(heads()[1]).toEqual(["Waiting2", "true"]);
   });
 
-  it("the home lists parked items and does not count them as in progress", async () => {
+  it("the home has a parked item under Set aside", async () => {
     const p = parkedPayload(null);
     p.items = p.items!.filter((it) => it.key === "w30");
     await setup(p);
     const home = within(screen.getByRole("main", { name: "Desk home" }));
-    expect(home.getByText("Nothing in progress.")).toBeTruthy();
-    expect(home.getByRole("region", { name: "Parked" })).toBeTruthy();
-    expect(home.queryByText("Nothing here yet")).toBeNull();
+    expect(within(home.getByRole("region", { name: "Set aside" })).getByText("Parked")).toBeTruthy();
+    expect(home.queryByText(/Nothing here yet/)).toBeNull();
   });
 
   it("a row: ref, title, stage, author and note; Sent for an answer not read yet", async () => {
@@ -321,12 +320,42 @@ describe("the desk", () => {
     expect(home.getByText(/Ask the orchestrator for new work/)).toBeTruthy();
   });
 
-  it("the home lists what was sent, what is in progress by stage, and what ended", async () => {
-    await setup(payloadFor("quiet"));
+  it("the home beside the list says what happened last and what ended, and opens its item", async () => {
+    const p = payloadFor("quiet");
+    const t = await setup(p);
     const home = within(screen.getByRole("main", { name: "Desk home" }));
-    expect(home.getByText("2 sent to the orchestrator, 3 in progress.")).toBeTruthy();
-    expect(home.getByRole("region", { name: "Sent to the orchestrator" })).toBeTruthy();
+    const latest = within(home.getByRole("region", { name: "Latest" })).getAllByRole("button");
+    expect(latest.map((b) => b.getAttribute("aria-label"))).toEqual(p.latest!.map((x) => expect.stringContaining(x.text)));
     expect(home.getByRole("region", { name: "Ended lately" })).toBeTruthy();
+    expect(home.queryByRole("region", { name: "In progress" })).toBeNull(); // the list has it
+    await t.user.keyboard("[[");
+    expect(home.getByRole("region", { name: "In progress" })).toBeTruthy();
+    await t.user.click(latest[0]);
+    expect(await main().findByText(FULL[p.latest![0].key].title!)).toBeTruthy();
+  });
+
+  it("beside a session the open card leaves the list one line, until All cards is pressed or the next card opens", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === STACK, addEventListener: () => {}, removeEventListener: () => {} }));
+    Element.prototype.scrollIntoView = () => {};
+    try {
+      const p = deskPayload();
+      const t = await setup(p);
+      const list = () => screen.queryByRole("navigation", { name: "Cards" });
+      expect(list()).toBeTruthy();
+      act(() => t.push("selection", { sessionId: p.orch!.session }));
+      expect(list()).toBeNull();
+      for (const k of ["w1", "w2"]) {
+        await t.user.click(screen.getByRole("button", { name: "All cards" }));
+        await t.user.click(row(k));
+        expect(list()).toBeNull();
+      }
+      await t.user.click(within(document.querySelector<HTMLElement>("[data-list-line]")!).getByRole("button", { name: "Previous card" }));
+      expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+      act(() => t.push("selection", { sessionId: null }));
+      expect(list()).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("a desk with no instructions offers set up with the orchestrator", async () => {

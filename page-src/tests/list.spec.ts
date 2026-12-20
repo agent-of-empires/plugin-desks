@@ -85,15 +85,15 @@ test("arrows move through the list", async ({ page }) => {
   await expect(card(frame).getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
 });
 
-test("the home: what needs you, what was sent, what is in progress, what ended", async ({ page }) => {
+test("the home: what happened last, what ended and what is set aside, beside the list", async ({ page }) => {
   const { frame } = await open(page, { payload: "quiet" });
   const home = frame.getByRole("main", { name: "Desk home" });
   await expect(home.getByRole("heading", { level: 2 })).toHaveText("Nothing needs you.");
-  await expect(home.getByRole("region", { name: "Sent to the orchestrator" })).toContainText(FULL.w4.title!);
-  await expect(home.getByRole("region", { name: "Build" })).toContainText(FULL.w8.title!);
+  await expect(home.getByRole("region", { name: "Latest" })).toContainText(FULL.w8.title!);
   await expect(home.getByRole("region", { name: "Ended lately" })).toContainText(FULL.w11.title!);
-  await home.getByRole("button", { name: /Bump ratatui/ }).click();
-  await expect(card(frame).getByText("Your words: Squash it, please.")).toBeVisible();
+  expect(await frame.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await home.getByRole("region", { name: "Ended lately" }).getByRole("button").first().click();
+  await expect(card(frame).getByRole("heading", { level: 3 })).toContainText(FULL.w11.title!);
 });
 
 test("an empty desk: the home says how work comes in", async ({ page }) => {

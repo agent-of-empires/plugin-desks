@@ -134,7 +134,8 @@ for (const [name, width, side] of [["beside, wide", 1760, "beside"], ["stacked",
     expect((await about.boundingBox())!.height).toBeLessThan(44);
     await about.getByText("Anything else").click();
     await expect.poll(async () => (await actions(page, "focus")).at(-1)).toEqual({ key: "w1", aside: true });
-    await row(frame, "w2").click();
+    if (name === "stacked") await frame.locator("[data-list-line]").getByRole("button", { name: "Next card" }).click();
+    else await row(frame, "w2").click();
     await expect(about.getByRole("radio", { name: "This card" })).toBeChecked();
     await expect.poll(async () => (await actions(page, "focus")).at(-1)).toEqual({ key: "w2" });
     // the keyboard moves the switch, not the list

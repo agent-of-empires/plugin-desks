@@ -93,6 +93,12 @@ export const stageLabel = (p: Payload | null, id?: string) =>
 /** The item's title, or its key when it has none. */
 export const titleOf = (it: Pick<Item, "key" | "title">) => String(it.title || "").trim() || it.key;
 
+/** Whether a desk's items are of one repository: its name is then left out beside them. A number with none could be of any. */
+export function oneRepo(p: Payload) {
+  const repos = new Set(arr(p.items).filter((it) => it.num || it.repo).map((it) => it.repo || ""));
+  return repos.size === 1 && !repos.has("");
+}
+
 /** "widgets#17", or the key: how a row names its item. */
 export function refOf(it: Pick<Item, "key" | "num" | "repo">) {
   if (it.num === undefined || it.num === null || it.num === "") return it.key;

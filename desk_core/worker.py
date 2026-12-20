@@ -33,7 +33,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import GROUPS, WORDS_ID, asks_note, waits_note, build, clip, group_of, ordered, own_words, words_id
+from .state import GROUPS, WORDS_ID, asks_note, waits_note, build, clip, group_of, latest, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -1057,7 +1057,8 @@ class Worker:
         focus = data.get("focus")
         m = self.media.get(focus)
         return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
-                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk)
+                     recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
+                     latest=latest(data["items"]))
 
     def msg(self, key, text):
         self.msgs[key or "_"] = (text, time.time())

@@ -56,6 +56,8 @@ A desk's own list has the stage of what is in progress. On a desktop it also say
 was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
 read, and a card with room has what led to it, the updates and the history beside the question.
 
+With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
+
 The status at the top of a desk's cards opens its menu: Pause, Instructions
 and Turn off, and with one desk Manage desks. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
@@ -131,7 +133,8 @@ answers under your question in the card's Updates, and the card stays open. With
 answer is told on your phone too.
 
 **Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,
-and the pane keeps it whichever card you pick; close it and the desk has the whole page again. On another desk
+and the pane keeps it whichever card you pick; close it and the desk has the whole page again. Where the page is narrow beside it, the
+list is one line over the open card: the previous and the next card, and **All cards** for the list. On another desk
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
 turn that on first: with it off, the session opens in place of the desk. A card's *Open session* opens the work session in a new
 browser tab. If nothing opens, your browser blocked the tab: allow pop-ups for aoe. The page
