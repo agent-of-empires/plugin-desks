@@ -38,6 +38,8 @@ type Node = { value?: string; tagName?: string; properties?: { alt?: unknown }; 
 const textOf = (n: Node | undefined): string =>
   n?.value ?? (n?.tagName === "img" ? `[${n.properties?.alt || "image"}]` : (n?.children || []).map(textOf).join(""));
 
+const hasImage = (n: Node | undefined): boolean => n?.tagName === "img" || !!n?.children?.some(hasImage);
+
 const InLinkCtx = createContext(false);
 
 /** An image of a body, or its text where it can't load. A broken one links to its address, unless it is in a link. */
@@ -55,13 +57,16 @@ function WebImage({ src, alt, title, width, height }: { src?: string; alt?: stri
 }
 
 /** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
- *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes. */
-function Anchor({ href, text, children }: { href?: string; text: string; children: ReactNode }) {
+ *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes.
+ *  An image can show any text, so its link always has the address, and before it: after a tall one it is out of sight. */
+function Anchor({ href, text, image, children }: { href?: string; text: string; image?: boolean; children: ReactNode }) {
   const open = useContext(LinksCtx);
   const to = webUrl(href);
-  const real = to && goesTo(text, to);
+  const above = useContext(ImagesCtx) && image;
+  const real = to && goesTo(above ? "" : text, to);
   return (
     <InLinkCtx value>
+      {above && real && <span className="md-real">({real}) </span>}
       {to && open ? (
         <WebLink url={to.href} className="md-link">
           {children}
@@ -71,7 +76,7 @@ function Anchor({ href, text, children }: { href?: string; text: string; childre
           {children}
         </span>
       )}
-      {real && <span className="md-real"> ({real})</span>}
+      {!above && real && <span className="md-real"> ({real})</span>}
     </InLinkCtx>
   );
 }
@@ -79,7 +84,7 @@ function Anchor({ href, text, children }: { href?: string; text: string; childre
 // one set for every body, so a fold keeps its element (and focus) across renders
 const COMPONENTS: Components = {
   a: ({ href, node, children }) => (
-      <Anchor href={href} text={textOf(node as Node)}>
+      <Anchor href={href} text={textOf(node as Node)} image={hasImage(node as Node)}>
         {children}
       </Anchor>
     ),

@@ -168,6 +168,22 @@ describe("the body sanitizer", () => {
     expect(c.textContent).toContain("[shot] (a.example)");
   });
 
+  it.each([
+    ['<img src="https://a.example/a.png" alt="acme/widgets#12">', "https://github.com/acme/widgets/pull/12", "acme/widgets#12"],
+    // the image's text "[x]" completes the address
+    ['github.com/acme/<b><img src="https://a.example/a.png" alt="x"></b>', "https://github.com/acme/[x]", "github.com/acme/[x]"],
+  ])("a link with an image has its address before it: %s", (content, href, real) => {
+    const { container } = render(
+      <LinksCtx value="browser">
+        <ImagesCtx value>
+          <Markdown text={`<a href="${href}">${content}</a>`} />
+        </ImagesCtx>
+      </LinksCtx>,
+    );
+    expect(container.querySelector(".md-real:has(+ a img)")?.textContent).toBe(`(${real}) `);
+    expect(container.querySelectorAll(".md-real")).toHaveLength(1);
+  });
+
   it("a fold keeps its open state in the store, its markup's open as the default", () => {
     function Host() {
       const [open, setOpen] = useState<Record<string, boolean>>({});

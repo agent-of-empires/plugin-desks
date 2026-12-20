@@ -138,7 +138,7 @@ test("a body's https images load without naming the desk, stay small, and keep a
     return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1800"><rect width="900" height="1800" fill="#1e3a5f"/>${bars.join("")}</svg>` });
   });
   const img = '<img src="https://pictures.example/a.svg" alt="The settings page">';
-  const body = `The screen after the fix:\n\n${img}\n\n<a href="https://evil.example/">github.com/acme ${img.repeat(3)}</a>\n\n![A lost picture](https://pictures.example/gone.svg)`;
+  const body = `The screen after the fix:\n\n${img}\n\n<a href="https://evil.example/">acme ${img.repeat(3)}</a>\n\n![A lost picture](https://pictures.example/gone.svg)`;
   const full = structuredClone(FULL);
   full.w3.card!.body = body;
   const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, webImages: true });
@@ -150,9 +150,8 @@ test("a body's https images load without naming the desk, stay small, and keep a
   await expect(main.getByRole("link", { name: "[A lost picture]" })).toHaveAttribute("href", "https://pictures.example/gone.svg");
   await expect(imgs).toHaveCount(2);
   for (const i of [0, 1]) expect((await imgs.nth(i).boundingBox())!.height).toBeLessThanOrEqual(320);
-  const link = main.getByRole("link", { name: /github.com\/acme/ });
-  const real = main.getByText("(evil.example)");
-  expect((await real.boundingBox())!.y - (await link.boundingBox())!.y).toBeLessThan(420);
+  const real = (await main.getByText("(evil.example)").boundingBox())!;
+  expect(real.y + real.height).toBeLessThan((await imgs.nth(1).boundingBox())!.y + 30);
   expect(new Set(asked)).toEqual(new Set([undefined]));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
