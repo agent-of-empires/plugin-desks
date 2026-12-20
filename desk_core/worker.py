@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, due, facts, folder as folders, line, look, media, requests, rules, stall, watch
+from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
                      aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
@@ -1084,7 +1084,6 @@ class Worker:
             self.sync_sessions()
         self.relay()
         self.watch_files()
-        self.read_asks()
         watch.tick(self)
         due.tick(self)
         self.orch.ensure()
@@ -1179,26 +1178,6 @@ class Worker:
         self.save()
         if turned:
             self.push()
-
-    def read_asks(self):
-        """A session that asks for a turn to compile, in whichever state file and words: the orchestrator puts it on the
-        line. Told when it comes and again when its words changed, at most once in line.TOLD_AGAIN. What the session of a build on
-        the line asks is told when that is over."""
-        for sid, s in self.store.data["sessions"].items():
-            if s.get("state") == "running":
-                requests.slot_ask(self.session_dir(sid), s)
-        new = False
-        for s in line.asking(self):
-            ask, row = s["slot"]["ask"], self.host.line.row(self.desk.id, s.get("key"))
-            told = ask.get("words") == ask["request"] or time.time() - (s["slot"].get("told") or 0) < line.TOLD_AGAIN
-            if told or self.host.line.holds(self.desk.id, s):
-                continue
-            ask["words"], s["slot"]["told"] = ask["request"], time.time()
-            new = True
-            on = {"onLine": "running" if row.get("started") else "waiting", "hint": line.OTHER} if row else {}
-            self.event({"type": "line_ask", "key": s.get("key"), "session": s["session"], **on, "untrusted": {k: ask[k] for k in ("request", "file")}}, wake=None, urgent=True)
-        if new:
-            self.orch.wake()
 
     def asked(self, sid, s):
         """The line in the session's state files that says why it stopped, new since the last one: on the event and

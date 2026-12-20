@@ -24,7 +24,6 @@ from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
 from .orchestrator import archive_argv
-from .line import Line
 from .phone import Phone
 from .pieces import Pieces, number
 from .rpc import NAME, HostError, Transport, log
@@ -124,7 +123,6 @@ class Host:
         self.pieces = Pieces(self.picture, lambda did: slots.PAGE_ID, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.phone = Phone(self)
-        self.line = Line(self)
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
 
@@ -723,10 +721,6 @@ class Host:
             elif self.held:
                 self.read_definitions(list(self.held))
                 self.apply()
-            try:
-                self.line.tick()
-            except Exception as e:  # the desks tick without it
-                log(f"compile line: {type(e).__name__}: {e}")
             self.each(lambda w: w.tick(), "tick")
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
@@ -789,6 +783,8 @@ class Host:
         else:
             self.root.mkdir(parents=True, exist_ok=True)
             self.seal.ready()
+            with contextlib.suppress(OSError):  # the compile line's, of 0.7
+                (self.root / "compile-line.json").unlink()
             self.designing("load")
         self.read_roster()
         self.apply()
@@ -865,7 +861,7 @@ class Host:
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
-                "waiting": self.waiting(), **({"line": line} if (line := self.line.public()) else {}), "aoe": {"count": need, "label": slots.need_text(need)}}
+                "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
     def progress(self, room, title, note):
         """What is in progress on each desk of the list, and what it finished today, for the boxes on the overview:

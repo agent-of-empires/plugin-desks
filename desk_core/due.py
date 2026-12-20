@@ -9,7 +9,7 @@ from .errors import CommandError
 from .times import iso, ts
 
 LATE_AFTER = 10 * 60  # seconds the orchestrator has to do it, or to say what became of it, before it is late
-OLD = {"people": 24 * 3600, "checks": 2 * 3600}  # seconds until a wait is old, by what it is on; line.py marks its own
+OLD = {"people": 24 * 3600, "checks": 2 * 3600}  # seconds until a wait is old, by what it is on
 WHAT_MAX = 80
 
 
@@ -85,7 +85,7 @@ def tick(w, now=None):
             d["late"] = True
             it["updatedAt"] = w.stamp()
             w.push()
-        if x and not x.get("line") and not x.get("old") and (now - ts(x["since"])).total_seconds() >= OLD[x["on"]]:
+        if x and not x.get("old") and (now - ts(x["since"])).total_seconds() >= OLD[x["on"]]:
             x["old"] = told = True
             it["updatedAt"] = w.stamp()
             w.event({"type": "wait_old", **about, "for": x["for"], "since": x["since"]}, wake=None)

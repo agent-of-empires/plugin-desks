@@ -166,24 +166,6 @@ test("desktop: 1 to 9 ask a desk's orchestrator, also beside a card, but not fro
   expect(await opened(page)).toEqual([]);
 });
 
-for (const width of [390, 1024])
-  test(`${width} px: the compile line fits with long words, on All and on a desk of it, and a build opens its item`, async ({ page }) => {
-    const at = "2026-12-10T10:00:00Z";
-    const row = { desk: "build", from: "Build desk", what: LONG, at, minutes: 40, go: LONG.slice(0, 80), base: "abc1234" };
-    const line = { now: [{ ...row, key: "w8", started: at, until: at }], next: [{ ...row, idle: true, turn: at }], wait: 9, more: 8, asks: ["S1", "S2"].map((session) => ({ ...row, session, text: LONG })) };
-    const { frame } = await open(page, { width, height: 900, desk: null, desks: { line } });
-    const lane = frame.getByRole("region", { name: "Compile line" });
-    await expect(lane).toContainText("+8 more");
-    for (const s of ["S1", "S2"]) await expect(lane.locator(`[data-lane$=":${s}"]`)).toHaveCount(1); // one item, a row each
-    expect(await fits(page)).toBe(true);
-    await lane.getByRole("button").first().click();
-    await expect(card(frame)).toContainText("w8");
-    await frame.getByRole("tab", { name: /Build desk/ }).click();
-    await expect(lane).toBeVisible();
-    await frame.getByRole("tab", { name: /Review desk/ }).click();
-    await expect(lane).toHaveCount(0);
-  });
-
 test("nothing waits: the column says so in a line, and the progress stays", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, desk: null, on: ["review"], payload: "quiet", meta: DESK_META });
   await card(frame).waitFor({ state: "detached" });

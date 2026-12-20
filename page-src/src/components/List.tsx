@@ -2,13 +2,12 @@
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
-import { Fragment, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
 import { GROUPS, HOME, homeOf, manyDesks, noteOf, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
-import { Lane } from "./Lane";
 import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
 import { DueChip, Note, ShortLink } from "./ui";
@@ -119,7 +118,6 @@ function Items({ d }: { d: Desk }) {
   const home = sel.key === HOME;
   const h = homeOf(p);
   const subs = subgroups(p);
-  const onLine = s.line && [...s.line.now, ...s.line.next, ...s.line.asks].some((r) => r.desk === s.desk);
   return (
     <>
       <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
@@ -161,9 +159,7 @@ function Items({ d }: { d: Desk }) {
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
-        // under what needs the maintainer, above the rest
-        const lane = name === "need" && onLine && <Lane d={d} line={s.line!} className="mx-1 mb-3" />;
-        if (!n && (name !== "need" || p.ctx?.setup)) return lane || null;
+        if (!n && (name !== "need" || p.ctx?.setup)) return null;
         const folded = !!s.folded[name];
         const rows = d.list.filter((e) => e.group === name);
         const list = (l: Entry[]) => (
@@ -174,49 +170,46 @@ function Items({ d }: { d: Desk }) {
           </ul>
         );
         return (
-          <Fragment key={name}>
-            <section id={`s-${name}`} aria-label={label} className="mb-2">
-              <h2 className="m-0">
-                <button
-                  type="button"
-                  aria-expanded={!folded}
-                  onClick={() => d.setFold(name, !folded)}
-                  className="flex h-7 w-full cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
-                >
-                  <ChevronRight size={13} aria-hidden className={clsx("transition-transform", !folded && "rotate-90")} />
-                  {label}
-                  <span className="ml-0.5 font-mono text-text-muted">{n}</span>
-                </button>
-              </h2>
-              {!folded &&
-                (!rows.length ? (
-                  <Note className="px-2 pb-1 text-xs">Nothing needs you.</Note>
-                ) : name === "wait" ? (
-                  subs.map((sg) => {
-                    const l = rows.filter((e) => e.sub === sg.id);
-                    if (!l.length) return null;
-                    // rows of no stage go unheaded
-                    if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
-                    return (
-                      <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
-                        <h3 className="m-0 px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-muted">
-                          {sg.label} <span className="font-mono">{l.length}</span>
-                        </h3>
-                        {list(l)}
-                      </div>
-                    );
-                  })
-                ) : (
-                  list(rows)
-                ))}
-              {!folded && name === "done" && (p.omitted || 0) > 0 && (
-                <p data-omitted className="m-0 px-2 pt-1 text-xs text-text-muted">
-                  showing the latest {n}
-                </p>
-              )}
-            </section>
-            {lane}
-          </Fragment>
+          <section key={name} id={`s-${name}`} aria-label={label} className="mb-2">
+            <h2 className="m-0">
+              <button
+                type="button"
+                aria-expanded={!folded}
+                onClick={() => d.setFold(name, !folded)}
+                className="flex h-7 w-full cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
+              >
+                <ChevronRight size={13} aria-hidden className={clsx("transition-transform", !folded && "rotate-90")} />
+                {label}
+                <span className="ml-0.5 font-mono text-text-muted">{n}</span>
+              </button>
+            </h2>
+            {!folded &&
+              (!rows.length ? (
+                <Note className="px-2 pb-1 text-xs">Nothing needs you.</Note>
+              ) : name === "wait" ? (
+                subs.map((sg) => {
+                  const l = rows.filter((e) => e.sub === sg.id);
+                  if (!l.length) return null;
+                  // rows of no stage go unheaded
+                  if (!sg.label) return <div key={sg.id || "-"} data-sub="">{list(l)}</div>;
+                  return (
+                    <div key={sg.id} data-sub={sg.id} role="group" aria-label={sg.label} className="mb-1">
+                      <h3 className="m-0 px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-muted">
+                        {sg.label} <span className="font-mono">{l.length}</span>
+                      </h3>
+                      {list(l)}
+                    </div>
+                  );
+                })
+              ) : (
+                list(rows)
+              ))}
+            {!folded && name === "done" && (p.omitted || 0) > 0 && (
+              <p data-omitted className="m-0 px-2 pt-1 text-xs text-text-muted">
+                showing the latest {n}
+              </p>
+            )}
+          </section>
         );
       })}
       {p.ctx?.loose && <Loose {...p.ctx.loose} />}

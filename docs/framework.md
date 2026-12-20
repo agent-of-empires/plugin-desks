@@ -222,25 +222,6 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
 
 The desk starts nothing at a due time.
 
-**The compile line.** (`desk_core.line`) One for all desks, in `<data dir>/compile-line.json`: `{rows: [{desk, key | what, at, minutes?, small?, after?,
-base?, go?, session?, started?, until?}]}`, the waiting ones in their order. `<prefix>.line.put` makes a row `waiting` or `running`, or takes it away (`over`):
-- one big build runs at a time; a `small` one may run beside it. A row starts only when no big one runs and none that could go is before it, and it
-  names how long it takes and who said it may run (`go`). A desk changes its own rows; of another's it can only say that a running build is over (`ofDesk`). A running build leaves the line only with
-  `over`, also when its desk is removed;
-- a row whose turn comes is a `line_turn` event for its desk, and one nobody started for 30 minutes a `line_idle`, each once. Rows with an `after` still
-  to come and those of a paused desk are passed over. 10 minutes past its end a running build is a `line_over_time`, and keeps its place: only an
-  orchestrator knows whether it still runs. While its desk is off or paused the desks that wait hear of it, and its own once it resumes;
-  when the one that heard is gone, those that wait hear of it;
-- the item of a waiting row shows `waits: {for: "its turn to compile", line: true}`, unless it waits for something else;
-- at each tick the worker looks for an ask in the state files of its sessions, in any of them and also while the session works
-  (`requests.slot_ask`): a `SLOT` line, `READY` alone, a `READY` or `NEED` line on a build, or words such as "compile slot". An ask stands until its file says the turn
-  is over or is rewritten without it. It is a `line_ask` event when it comes, with the line as `untrusted`, and again when its words changed, but a
-  session's next one waits until 30 minutes passed or a build of the desk ended;
-- a build on the line is one session's: the one `line.put` names (`session`), else the first of the item that asks. What that session asks meanwhile is
-  told once the build is over. Another session of the item is told with `onLine` and a `hint`: its build goes on the line as a `what` with its `session`.
-
-The desk starts and ends no build. 0.6.0 ignores the file.
-
 **Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
 `note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
 open; a wait for checks that names its PR while none runs there, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
