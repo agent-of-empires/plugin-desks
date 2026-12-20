@@ -458,48 +458,11 @@ export interface Tab {
 }
 
 /** The page's entry: what every open page reads, whichever desk it shows. */
-/** A build on the compile line (public in desk_core/line.py). */
-export interface LineRow {
-  desk: string;
-  /** the desk's title */
-  from: string;
-  what: string;
-  /** its item, when it has one */
-  key?: string;
-  at: string;
-  started?: string;
-  until?: string;
-  minutes?: number;
-  /** may run beside a big one */
-  small?: boolean;
-  /** not before this time */
-  after?: string;
-  /** the commit it builds */
-  base?: string;
-  /** who said it may run */
-  go?: string;
-  /** since when it could go; `idle`: for too long */
-  turn?: string;
-  idle?: boolean;
-}
-
-/** The compile line of all desks: `wait` counts all of `next`, and `asks` are sessions not on it yet. */
-export interface CompileLine {
-  now: LineRow[];
-  next: LineRow[];
-  wait: number;
-  asks: { desk: string; from: string; session?: string; what: string; key?: string; at: string; text: string }[];
-  /** rows of all three kinds that are left out */
-  more?: number;
-}
-
 export interface Frame {
   v?: number;
   desks?: DeskList;
   /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
   waiting?: WaitingCard[];
-  /** absent while nothing is on it */
-  line?: CompileLine;
   /** what is in progress on the desks of the list */
   progress?: Record<string, DeskProgress>;
   /** the desks the open pages show, the last one opened first */

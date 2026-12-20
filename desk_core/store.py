@@ -125,6 +125,13 @@ class Store:
         for k, v in empty_state().items():
             if v is not None and not isinstance(base["orch"].get(k), type(v)):
                 base["orch"][k] = v
+        # left by the compile line of 0.7: nothing else ends such a wait
+        for it in base["items"].values():
+            if isinstance(it, dict) and isinstance(it.get("waits"), dict) and it["waits"].get("line"):
+                it["waits"] = None
+        for s in base["sessions"].values():
+            if isinstance(s, dict):
+                s.pop("slot", None)
         return base
 
     def set_aside(self, why):

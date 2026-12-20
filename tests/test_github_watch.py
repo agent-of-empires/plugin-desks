@@ -755,7 +755,7 @@ class Approvals(Watched):
         self.assertEqual(out, [1, 0, 0, 0, 0])
 
     def test_what_is_told_once_is_never_dropped_to_make_room(self):
-        once = ["ready_to_merge", "approval_outdated", "due", "wait_old", "line_ask", "line_turn", "line_idle", "line_over_time"]
+        once = ["ready_to_merge", "approval_outdated", "due", "wait_old"]
         for kind in [*once, *["session_file"] * 60]:
             self.w.event({"type": kind})
         self.assertEqual([e["type"] for e in self.w.store.data["orch"]["events"]][:len(once)], once)

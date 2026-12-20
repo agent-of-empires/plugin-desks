@@ -15,12 +15,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from desk_core import definition, roster
+from desk_core import commands, definition, roster
 from desk_core import worker as W
 from desk_core.errors import CommandError
 from desk_core.host import Host
 from desk_core.rpc import HostError, Transport
 from desk_core.state import compact
+from desk_core.store import Store
 from desk_core.times import iso
 from desks.build import DESK
 from desks.review import DESK as REVIEW
@@ -127,6 +128,27 @@ class Desks(unittest.TestCase):
 
 
 class OnAndOff(Desks):
+    def test_what_the_compile_line_left_is_cleared_at_start_and_other_waits_stay(self):
+        self.host.start()
+        w = self.host.workers["build"]
+        for title, waits in (("Was on the line", {"for": "its turn to compile", "on": "people", "line": True, "since": iso(datetime.now(timezone.utc)), "old": True}),
+                             ("Waits", {"for": "dana's review", "on": "people", "since": iso(datetime.now(timezone.utc))})):
+            commands.run(w, "build.item.put", {"title": title})
+            w.store.items[f"w{len(w.store.items)}"]["waits"] = waits
+        w.store.data["sessions"]["S1"] = {"session": "S1", "key": "w1", "state": "running", "files": {}, "slot": {"seen": {}, "ask": {"request": "READY", "file": "state"}}}
+        w.store.data["orch"]["events"].append({"type": "line_turn", "desk": "build", "key": "w1", "what": "Was on the line"})
+        w.save()
+        left = self.root / "compile-line.json"
+        left.write_text('{"v": 1, "rows": [{"desk": "build", "key": "w1", "at": "2026-12-19T20:00:00Z"}]}')
+        read = Store(w.store.path).data
+        self.assertEqual([(it["waits"] or {}).get("for") for it in read["items"].values()], [None, "dana's review"])
+        self.assertNotIn("slot", read["sessions"]["S1"])
+        self.restart()
+        w = self.host.workers["build"]
+        self.assertFalse(left.exists())
+        self.assertTrue(commands.run(w, "build.state", {})["ok"])
+        self.assertTrue(commands.run(w, "build.events", {})["ok"])
+
     def test_every_desk_is_on_by_default(self):
         self.host.start()
         self.assertEqual(self.on(), ["build", "notes"])

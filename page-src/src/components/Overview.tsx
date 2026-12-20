@@ -13,7 +13,6 @@ import type { Desk } from "../useDesk";
 import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
-import { Lane } from "./Lane";
 import { DeskIcon, Pager } from "./Tabs";
 import { Button, DueChip, Msg, Note } from "./ui";
 
@@ -331,7 +330,6 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
             </div>
           </section>
         )}
-        {d.s.line && <Lane d={d} line={d.s.line} className="mt-4" />}
         <h3 className="mt-5 mb-1.5 px-1.5 text-xs font-medium text-text-secondary">Desks</h3>
         <ul aria-label="Desks" className="m-0 flex list-none flex-col gap-3 p-0">
           {rows.map((r, at) => (
@@ -377,7 +375,6 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
             <Note className="px-2 pt-0.5 pb-1 text-[13px]">{quietLine(d.s.quiet)}</Note>
           </>
         )}
-        {d.s.line && <Lane d={d} line={d.s.line} className="mx-1 mt-4" />}
         {card && (
           <>
             <h3 className={clsx(SUB, "mt-4")}>Desks</h3>

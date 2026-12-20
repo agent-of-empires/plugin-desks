@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { CardReply, CompileLine, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, HistoryRecord, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, HistoryRecord, Item, ManageBody, MediaItem, Payload, PayloadCtx, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -79,14 +79,6 @@ export function age(iso: string | null | undefined, now = Date.now()) {
 export function dueText(at: string, late?: boolean) {
   if (late) return `${age(at)} late`;
   return `by ${new Date(at).toDateString() === new Date().toDateString() ? clock(at) : when(at)}`;
-}
-
-/** "Free for 40m, 2 wait" once nobody took a turn in time. */
-export function lineNote({ now, next, wait }: CompileLine) {
-  const idle = next.filter((r) => r.idle && r.turn).map((r) => r.turn!).sort()[0];
-  const free = !now.some((r) => !r.small);
-  const word = idle ? `${free ? "Free" : "Room"} for ${age(idle)}, ` : free ? "Free, " : "";
-  return { idle: !!idle, text: `${word}${wait} wait${wait === 1 ? "s" : ""}` };
 }
 
 const n = (k: number, one: string, many = one + "s") => `${k} ${k === 1 ? one : many}`;
@@ -475,7 +467,6 @@ export interface DeskState {
   quiet: number;
   /** what is in progress on every desk */
   progress: Record<string, DeskProgress>;
-  line?: CompileLine;
   /** the open card was opened from the overview, so Back leads there; on a wide frame the overview stays (inAll) */
   fromAll: boolean;
   /** the frame has room for the list beside the card (usePhone.ts) */
@@ -883,7 +874,7 @@ function step(s: DeskState, a: Action): DeskState {
       const f = a.body as Frame;
       const was = s;
       // while a piece of a picture has their room, the desks no page shows are as they last came
-      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, line: f.line, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), err: "" };
+      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), err: "" };
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;

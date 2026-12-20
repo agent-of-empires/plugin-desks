@@ -28,7 +28,6 @@ import {
   initialState,
   LIST_MAX,
   LIST_MIN,
-  lineNote,
   listMax,
   noteOf,
   linkOf,
@@ -58,18 +57,6 @@ import type { CardReply, DeskList, DeskRow, FormAnswer, Frame, Item, Payload } f
 // the build desk shown, as on its own page entry
 const BUILD: DeskState = { ...initialState, desk: "build" };
 const withPayload = (p: Payload, s: DeskState = BUILD) => reducer(s, { type: "payload", payload: p, err: "", now: 0 });
-
-describe("the compile line", () => {
-  it("says that it is free, and since when once a turn was not taken in time", () => {
-    const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
-    const r = (x: object) => ({ desk: "build", from: "Build desk", what: "x", at: at(90), ...x });
-    const says = (now: object[], next: object[], wait = next.length) => lineNote({ now: now.map(r), next: next.map(r), wait, asks: [] });
-    expect(says([{ started: at(5) }], [{}, {}])).toEqual({ idle: false, text: "2 wait" });
-    expect(says([{ started: at(5), small: true }], [{ turn: at(3) }])).toEqual({ idle: false, text: "Free, 1 waits" });
-    expect(says([], [{ turn: at(40), idle: true }, {}])).toEqual({ idle: true, text: "Free for 40m, 2 wait" });
-    expect(says([{ started: at(5) }], [{ turn: at(40), idle: true, small: true }])).toEqual({ idle: true, text: "Room for 40m, 1 waits" });
-  });
-});
 
 describe("groups", () => {
   it("puts open in Needs you, answered and active in In progress, ended in Done", () => {

@@ -102,12 +102,8 @@ JSON
     (30, """\
 - Promises go on the item now: when you tell the maintainer that something happens by a time, send {P}.item.put "due": {{"what": "Starts", "at": "2026-01-31T22:00:00Z"}} in the same turn. A due event wakes you then: do it, or say what became of it, and send "due": {{}} or the new time. After 10 minutes without that the item is Late on the page and the maintainer's phone gets one notification, also when you are out of usage. The desk starts nothing for you. Put the promises that stand in your memory on their items now.
 - An item that waits names for what: {P}.item.put "waits": {{"for": "dana's review", "on": "people" or "checks"}}, "on" people when left out; "waits": {{}} when it is over. A wait_old event comes after 24 hours on people and 2 hours on checks: ask again, or tell the maintainer.""", None),
-    (31, """\
-- The compile line is a record now, one for all desks: "compileLine" in {P}.state. Every heavy build, in a sandbox or on the host, goes on it before it starts: {P}.line.put {{"key", "as": "waiting", "minutes": how long, "go": who said it may run, "base": the commit}} ("what" for a build of no item), "as": "running" when you let it start, "as": "over" when it ended. One big build runs at a time; "small": true is one that may run beside it. "place": 1 puts it first, "after": a time keeps it back.
-- A line_ask event is a session that asks for a turn: put it on the line. line_turn says one can go now, line_idle that nobody took the turn for 30 minutes, line_over_time that one should have ended: look at it, then send "over", or new "minutes". The desk starts and ends no build.
-- Put the builds that run and wait now on the line, and take the list out of your memory.""", None),
-    (32, """\
-- {P}.line.put takes two more: "session", whose build it is, and "ofDesk", another desk whose running build is over, also one that was removed. A line_ask with "onLine" is another session of an item that is on the line: put its build there as a "what" with its "session".""", None),
+    (33, """\
+- The compile line is gone, with {P}.line.put and its events: keep the list of heavy builds in your memory again. A session's ask for a build comes with its session_status event, when it stops.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

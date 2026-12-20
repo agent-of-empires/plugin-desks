@@ -290,7 +290,6 @@ Each desk has the same 14:
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
 | `build.approval.put` | Record your approval to merge a PR at a commit by a method, keep it over a later change, or withdraw it. The desk tells the orchestrator when the PR can merge; the desk merges nothing. |
-| `build.line.put` | Put a build on the compile line, say that it runs or is over, or move it. The desk starts no build. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, at the session cap, under a disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on; refused at the session cap), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
@@ -381,9 +380,6 @@ listings, long files in parts) and to read the brief once.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.
-- **The compile line**: one for all desks, on All and on each desk that has a build on it: what runs and until when, what waits in which order, how
-  long each takes, its commit and who said it may run. A session that asks for a turn in its state file shows there too. It says when nobody took a
-  turn for 30 minutes. The desk only shows and reminds; the orchestrator starts the builds.
 - **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
   a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,

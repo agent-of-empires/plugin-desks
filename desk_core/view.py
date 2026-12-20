@@ -127,7 +127,7 @@ def listed(host, by_time=False):
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
-    out += [*compile_line(host), *folded(host.workers.values(), groups), *loose(host.workers.values())]
+    out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
     orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
     if orch:
         out.append({"title": "Orchestrators", "rows": orch})
@@ -177,23 +177,6 @@ def folded(workers, groups):
     return out
 
 
-def compile_line(host):
-    """The compile line of all desks (line.py): what runs, what waits in order, and the sessions that ask for a turn."""
-    x = host.line.public()
-    if not x:
-        return []
-    def row(r, text, note, *more, **style):
-        aside = " · ".join(str(y) for y in (r["from"], *more) if y)
-        return {"text": text, "note": note, "aside": aside, **({"open": {"desk": r["desk"], "key": r["key"]}} if r.get("key") else {}), **style}
-    facts = lambda r: ("small" if r.get("small") else "", r.get("base"), f"go: {r['go']}" if r.get("go") else "")
-    rows = [row(r, r["what"], f"{age(r['started'])} of ~{r['minutes']}m", f"until {when(r['until'])}", *facts(r), live=True) for r in x["now"]]
-    rows += [row(r, f"{i} {r['what']}", f"from {when(r['after'])}" if r.get("after") and not r.get("turn") else f"free {age(r['turn'])}" if r.get("idle") else age(r["at"]),
-                 f"~{r['minutes']}m" if r.get("minutes") else "", *facts(r), **({"style": "warn"} if r.get("idle") else {})) for i, r in enumerate(x["next"], 1)]
-    rows += [row(r, r["what"], age(r["at"]), f"asks: {r['text']}", style="warn") for r in x["asks"]]
-    rows += [{"text": f"+{x['more']} more", "style": "dim"}] if x["more"] else []
-    return [{"title": "Compile line", "note": f"{x['wait']} waiting", "rows": rows}]
-
-
 def loose(workers):
     """The maintainer's open PRs that no item names (look.py)."""
     prs = {(x["repo"], x["num"]): x["untrusted"]["title"] for w in workers for x in w.loose_prs()}
@@ -206,7 +189,7 @@ def one_desk(host, w):
     waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
     rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
-    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *compile_line(host), *folded([w], groups), *loose([w]), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
+    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
 
 
 def orchestrator(host, w):
