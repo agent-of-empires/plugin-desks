@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.8.0...v0.9.0) (2026-12-20)
+
+
+### Features
+
+* load the page's new version after an update ([#89](https://github.com/agent-of-empires/plugin-desks/issues/89)) ([e4e538a](https://github.com/agent-of-empires/plugin-desks/commit/e4e538a65fe6414d112837821c94f34b0a7c31eb))
+* wake the orchestrator less often ([#87](https://github.com/agent-of-empires/plugin-desks/issues/87)) ([44e669f](https://github.com/agent-of-empires/plugin-desks/commit/44e669f3057797090e7284606341f8ebeb627b32))
+
 ## [0.8.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.7.1...v0.8.0) (2026-12-20)
 
 
