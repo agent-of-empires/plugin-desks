@@ -12,6 +12,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import changes
 from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, MODE, PLUGIN_ID, SANDBOX_DISK_FLOOR_GB, aoe_bin, cap_where
@@ -42,7 +43,9 @@ UNSENT = "input_line_busy"  # text someone typed in its input box and has not se
 GONE = ("session_not_found", "not_found", "session_trashed", "session_archived", "ignored")
 WAITING = "It shows a prompt in its session: open it and answer"
 UNSENT_WHY = "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it."
-MODE_READS = 3  # reads of the history for the mode, a second apart: aoe reports the change in its event stream
+# reads of the history for the mode, a second apart: aoe reports the change in its event stream, and a startup
+# frame can still follow it, so auto counts once two reads in a row say so
+MODE_READS = 4
 ERROR_KEPT = timedelta(minutes=10)  # how long a structured session that failed a prompt is kept while it stays in Error
 # a kept Error is tried with a message after this, and again this often: aoe clears an Error only on a new turn
 ERROR_RETRY = timedelta(seconds=30)
@@ -295,7 +298,8 @@ def empty_state():
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
         "batch": 0, "sent": [],
         "old": [], "order": [],
-        "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it
+        "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it;
+                     # only "orchestrator" is renamed (migrate_home), before the next session is created
         # {code, reason, hint, at}: the last create or session that failed, until one works
         "failure": None, "fails": 0,
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
@@ -311,6 +315,63 @@ def folder_name(desk):
     """The desk's title as a folder's name: letters, digits, spaces, "_" and "-" only, and no name the desk's data has."""
     name = re.sub(r"[^\w -]+", "-", desk.title).strip(" -")
     return name if name and name.lower() not in ("briefs", "media") else f"{desk.id} desk"
+
+
+def mangle(path):
+    """The name Claude Code gives a folder's memory under ~/.claude/projects: every character but a letter or digit is "-"."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def migrate_home(o, projects):
+    """A desk from before 0.8.0 has the folder `orchestrator`: rename it to the desk's name and move Claude Code's memory
+    for it (under `projects`) along, unless the target exists or a retired session, not yet removed from aoe, still uses
+    the folder. A symlink `orchestrator` to the new folder stays, for an old session that is archived, trashed or later
+    restored. Called only when a session is about to be created. On an
+    OSError it logs and keeps the old home, folder and memory together."""
+    if not (o.desk and o.home and o.st["home"] == "orchestrator") or o.st["old"]:
+        return
+    data = Path(o.home).parent
+    old, new = data / "orchestrator", data / folder_name(o.desk)
+    if not old.is_dir() or new.exists():
+        return
+    # Claude Code keys its memory by the resolved cwd: a symlinked data dir names it by its target
+    real = Path(os.path.realpath(data))
+    old_mem, new_mem = projects / mangle(real / old.name), projects / mangle(real / new.name)
+
+    def link():  # before the save: a failed save must not leave nothing at the old path
+        try:
+            old.symlink_to(new.name, target_is_directory=True)  # an archived, trashed or restored old session finds its cwd
+        except OSError as e:
+            log(f"orchestrator: no link left at {old.name} ({e}); an old session of it can not find its folder")
+            o.note(f"The old orchestrator folder {old.name} was renamed to {new.name}, so an older session of it may not find its folder.")
+    try:
+        if not old_mem.is_dir():
+            old_mem = projects / mangle(old)
+        move_memory = old_mem.is_dir()  # probed first: a failure here leaves the folder where it was
+        if move_memory and new_mem.exists():  # two memories: a rename would leave one behind for the next session to miss
+            log(f"orchestrator: keeping the folder {old.name}; Claude's memory for {new.name} exists already")
+            return
+        old.rename(new)
+        if move_memory:
+            try:
+                old_mem.rename(new_mem)
+            except OSError:
+                try:
+                    new.rename(old)
+                except OSError as back:
+                    log(f"orchestrator: the folder {old.name} is now {new.name}, not kept; moving its memory and putting it back failed ({back})")
+                    o.st["home"], o.home = new.name, str(new)
+                    link()
+                    o.save()
+                    return
+                raise
+    except OSError as e:
+        log(f"orchestrator: keeping the folder {old.name}; renaming it to {new.name} failed ({e})")
+        return
+    o.st["home"], o.home = new.name, str(new)
+    link()
+    o.save()
+    log(f"orchestrator: renamed the folder {old.name} to {new.name}")
 
 
 def headline(evs):
@@ -382,6 +443,8 @@ class Orchestrator:
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in when the orchestrator_dir setting is blank
+        # where Claude Code keeps a folder's memory: under CLAUDE_CONFIG_DIR when aoe sets it, else ~/.claude
+        self.claude_projects = (Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude") / "projects"
         self.run_aoe = lambda args, timeout=60: (1, "", "")  # the worker's: the aoe CLI at once, (code, out, err)
         self.sleep = time.sleep
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
@@ -501,6 +564,8 @@ class Orchestrator:
     def create(self):
         # the settings the argv is built from are the ones `created` records
         self.ran = self.session_settings()
+        if not self.ran.get("dir"):
+            migrate_home(self, self.claude_projects)
         argv = self.argv(self.ran)
         self.creating = True
         self.st.update({"lastCreate": iso(self.clock()), "status": "starting",
@@ -663,7 +728,7 @@ class Orchestrator:
         event stream. False: it is not in auto, so the session is retired and failed."""
         sid = self.st["session"]
         base = [*(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "acp"]
-        mode = None
+        mode, confirmed = None, False
         self.checking = True
         try:
             self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
@@ -672,13 +737,18 @@ class Orchestrator:
                 if self.st["session"] != sid:
                     return False  # the lock was free meanwhile: it was retired or replaced
                 mode = last_mode(out) if code == 0 else None
-                if mode == MODE:
+                if mode == MODE and confirmed:
                     self.st["modeSet"] = True
                     return True
+                if mode != MODE and confirmed:  # a late startup frame took the mode back: ask again
+                    self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
+                confirmed = mode == MODE
                 if i < MODE_READS - 1:
                     self.sleep(1)
         finally:
             self.checking = False
+        if self.st["session"] != sid:
+            return False  # the lock was free during the reapply: an Error retired the session
         self.retire(f"This orchestrator session is in mode {mode or 'unknown'}, not auto.")
         self.failed({"code": "mode_not_auto", "reason": f"The orchestrator session is in mode {mode or 'unknown'}, not auto",
                      "hint": MODE_HINT})

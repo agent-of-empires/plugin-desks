@@ -127,15 +127,17 @@ def scan_rate_limit(history):
     return {"kind": "quota", "line": clip(line), "rl": limit}
 
 
-def acp_status(history):
+def acp_status(history, whole=False):
     """A structured session's status as aoe's own words (Idle, Running, Error, Waiting), from the tail of
     `aoe acp history --json`: aoe stores no live status for it, only the event stream says. The latest meaningful
     frame counts. Waiting: a request nobody resolved since the last Stopped. Error: the last Stopped says
     prompt_rejected, or a runtime error or rejection came after the last prompt. Running: a prompt or a turn began
-    after the last Stopped. Idle: any other Stopped. None when it can not say (a startup error is the latest, or
-    no such frame is in the tail). A line that is not JSON raises ValueError, as in scan_rate_limit."""
+    after the last Stopped. Idle: any other Stopped, or, only when `whole` (the history was read from its first frame,
+    so nothing of an earlier turn is missing), a fresh session that has a startup frame and no prompt, turn, stop or
+    error, and so never stopped. None when it can not say (a startup error is the latest, or no such frame is in the tail). A line that is not JSON raises ValueError, as in scan_rate_limit."""
     at = {}  # the position of the latest frame of each kind we look at
     stopped, pending = "", set()
+    startup = False
     for i, line in enumerate(str(history or "").splitlines()):
         if not line.strip():
             continue
@@ -147,6 +149,8 @@ def acp_status(history):
         body = body if isinstance(body, dict) else {}
         if kind in ("UserPromptSent", "TurnStarted", "Stopped", "PromptRuntimeError", "PromptRejected", "AgentStartupError"):
             at[kind] = i
+        if kind in ("ConfigOptionsUpdated", "ModesAvailable", "AvailableCommandsUpdated"):
+            startup = True
         if kind == "Stopped":
             stopped, pending = str(body.get("reason") or ""), set()
         elif kind in ("ApprovalRequested", "ElicitationRequested"):
@@ -166,4 +170,4 @@ def acp_status(history):
         return "Running"
     if err > at.get("UserPromptSent", -1) or (stop > start and stopped == "prompt_rejected"):
         return "Error"
-    return "Idle" if stop >= 0 else None
+    return "Idle" if stop >= 0 or whole and startup else None

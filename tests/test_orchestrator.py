@@ -3,10 +3,14 @@ messages into it, keeps the events it reads with desk.events, and replaces it wh
 goes, or its settings change."""
 import io
 import json
+import os
+import shutil
 import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
 
 from desks.build import DESK
 from desk_core import commands
@@ -53,6 +57,7 @@ class Desk(unittest.TestCase):
         self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*self.create))
         self.w.run_aoe = lambda args, timeout=60: (0, '{"status": "running"}', "")  # its pane shows no prompt
         self.w.orch = self.w.make_orch()
+        self.w.orch.claude_projects = Path(self.tmp.name) / "claude-projects"  # never the real ~/.claude
         self.clock = self.w.orch.clock = Clock()
         self.w.projects_read = True
         self.o = self.w.store.data["orch"]
@@ -260,6 +265,178 @@ class Create(Desk):
         self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
 
 
+class ClaudeProjects(Desk):
+    def test_it_follows_CLAUDE_CONFIG_DIR_when_set(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/cfg/claude"}):
+            self.assertEqual(self.w.make_orch().claude_projects, Path("/cfg/claude/projects"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
+            self.assertEqual(self.w.make_orch().claude_projects, Path.home() / ".claude" / "projects")
+
+
+class MigrateHome(Desk):
+    """A desk from before 0.8.0 has the folder `orchestrator`: it is renamed, with Claude's memory, when a session is created."""
+    def setUp(self):
+        super().setUp()
+        self.data, self.projects = Path(self.tmp.name).resolve(), self.w.orch.claude_projects  # resolved: Claude keys its memory by it
+        self.old, self.new = self.data / "orchestrator", self.data / O.folder_name(DESK)
+        self.old.mkdir()
+        self.memory = self.projects / O.mangle(self.old)
+        self.memory.mkdir(parents=True)
+        (self.memory / "note.md").write_text("remembered")
+        self.o["home"], self.w.orch.home = "orchestrator", str(self.old)
+
+    def kept(self):
+        self.assertEqual((self.o["home"], self.old.is_dir(), self.new.exists(), (self.memory / "note.md").is_file()),
+                         ("orchestrator", True, False, True))
+
+    def test_the_folder_and_its_memory_move_when_a_session_is_created(self):
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_symlink(), self.new.is_dir()), (O.folder_name(DESK), True, True))
+        self.assertEqual((self.projects / O.mangle(self.new) / "note.md").read_text(), "remembered")
+        self.assertFalse(self.memory.exists())
+        self.assertIn(str(self.new), self.spawned[0])
+        self.assertEqual(json.loads(self.w.store.path.read_text())["orch"]["home"], O.folder_name(DESK))
+
+    def test_the_mangled_name_keeps_letters_and_digits_only(self):
+        self.assertEqual(O.mangle("/a/b_c.d e-f9"), "-a-b-c-d-e-f9")
+
+    def test_a_symlink_at_the_old_path_keeps_an_old_session_working(self):
+        self.w.orch.refresh()
+        self.assertTrue(self.old.is_symlink())
+        self.assertEqual((os.readlink(self.old), self.old.resolve()), (self.new.name, self.new.resolve()))
+        self.assertEqual(self.o["home"], O.folder_name(DESK))
+
+    def test_a_symlink_that_can_not_be_made_is_logged_and_the_rename_stands(self):
+        with mock.patch.object(Path, "symlink_to", side_effect=OSError("denied")), mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.assertTrue([c for c in log.call_args_list if "no link left" in c.args[0]])
+        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir(), self.o["session"]), (O.folder_name(DESK), False, True, "O1"))
+        self.assertTrue([n for n in self.o["notes"] if "may not find its folder" in n])
+
+    def test_a_symlinked_data_dir_moves_the_memory_Claude_keyed_by_the_resolved_path(self):
+        real = self.data / "real"
+        real.mkdir()
+        (self.old).rename(real / "orchestrator")
+        shutil.rmtree(self.memory)
+        link = self.data / "link"
+        link.symlink_to(real, target_is_directory=True)
+        keyed = self.projects / O.mangle(real.resolve() / "orchestrator")
+        keyed.mkdir(parents=True)
+        (keyed / "note.md").write_text("remembered")
+        self.w.orch.home = str(link / "orchestrator")
+        self.w.orch.refresh()
+        self.assertEqual(self.o["home"], O.folder_name(DESK))
+        self.assertEqual((self.projects / O.mangle(real.resolve() / O.folder_name(DESK)) / "note.md").read_text(), "remembered")
+        self.assertFalse(keyed.exists())
+
+    def test_a_symlinked_data_dir_falls_back_to_the_unresolved_memory(self):
+        real = self.data / "real"
+        real.mkdir()
+        (self.old).rename(real / "orchestrator")
+        link = self.data / "link"
+        link.symlink_to(real, target_is_directory=True)
+        unresolved = self.projects / O.mangle(link / "orchestrator")
+        self.memory.rename(unresolved)
+        self.w.orch.home = str(link / "orchestrator")
+        self.w.orch.refresh()
+        self.assertEqual((self.projects / O.mangle(real.resolve() / O.folder_name(DESK)) / "note.md").read_text(), "remembered")
+        self.assertFalse(unresolved.exists())
+
+    def test_a_folder_with_no_memory_moves_alone(self):
+        (self.memory / "note.md").unlink()
+        self.memory.rmdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.new.is_dir()), (O.folder_name(DESK), True))
+
+    def test_nothing_moves_when_the_target_exists(self):
+        self.new.mkdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_dir(), (self.memory / "note.md").is_file()), ("orchestrator", True, True))
+        self.assertIn(str(self.old), self.spawned[0])
+
+    def test_nothing_moves_when_the_target_memory_exists(self):
+        (self.projects / O.mangle(self.new)).mkdir()
+        with mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.kept()
+        self.assertTrue([c for c in log.call_args_list if "exists already" in c.args[0]])
+        self.assertIn(str(self.old), self.spawned[0])
+
+    def test_the_link_is_made_even_when_the_save_fails(self):
+        with mock.patch.object(self.w.orch, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.w.orch.refresh()
+        self.assertEqual((self.old.is_symlink(), self.old.resolve(), os.readlink(self.old)), (True, self.new.resolve(), self.new.name))
+
+    def test_nothing_moves_when_the_dir_setting_is_set(self):
+        self.w.settings = {"orchestrator_dir": "/harness"}
+        self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(len(self.spawned), 1)
+
+    def test_a_folder_named_after_the_desk_is_left_alone(self):
+        self.o["home"], self.w.orch.home = O.folder_name(DESK), str(self.new)
+        self.new.mkdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_dir(), (self.memory / "note.md").is_file()), (O.folder_name(DESK), True, True))
+
+    def test_a_failed_rename_keeps_the_old_home_and_creates_the_session_there(self):
+        with mock.patch.object(Path, "rename", side_effect=OSError("denied")):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
+        self.assertIn(str(self.old), self.spawned[0])
+
+    def test_nothing_moves_while_a_retired_session_is_not_yet_removed(self):
+        self.o["session"] = "S0"  # a session still using the old folder
+        self.w.orch.retire("replaced")
+        self.w.orch.refresh()  # creates the next one in the same pass
+        self.assertEqual((self.o["old"], self.o["session"]), (["S0"], "O1"))
+        self.kept()
+        self.o["session"], self.o["old"] = None, []  # the maintainer removed the old session; the new one is gone too
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_symlink(), self.new.is_dir()), (O.folder_name(DESK), True, True))
+
+    def test_a_folder_that_can_not_be_put_back_is_logged_and_its_new_path_kept(self):
+        real = Path.rename
+
+        def rename(path, target):
+            if path in (self.memory, self.new):
+                raise OSError("denied")
+            return real(path, target)
+        with mock.patch.object(Path, "rename", autospec=True, side_effect=rename), \
+                mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.assertTrue([c for c in log.call_args_list if "not kept" in c.args[0]])
+        self.assertEqual((self.o["home"], self.new.is_dir(), self.old.is_symlink() and self.old.resolve() == self.new.resolve()),
+                         (O.folder_name(DESK), True, True))
+        self.assertIn(str(self.new), self.spawned[0])
+
+    def test_a_memory_probe_that_fails_leaves_the_folder_where_it_was(self):
+        real = Path.is_dir
+
+        def is_dir(path):
+            if path == self.memory:
+                raise PermissionError("denied")
+            return real(path)
+        with mock.patch.object(Path, "is_dir", autospec=True, side_effect=is_dir):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
+
+    def test_a_failed_memory_move_puts_the_folder_back(self):
+        real = Path.rename
+
+        def rename(path, target):
+            if path == self.memory:
+                raise OSError("denied")
+            return real(path, target)
+        with mock.patch.object(Path, "rename", autospec=True, side_effect=rename):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
+
+
 class Mode(Desk):
     """A structured claude orchestrator: aoe starts it in its own mode, so the desk sets auto and reads the history."""
     def setUp(self):
@@ -287,6 +464,69 @@ class Mode(Desk):
         self.status("Running")
         self.status("Idle")  # asked once only
         self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 1)
+
+    def test_a_fresh_session_with_only_its_startup_frames_is_idle_so_it_is_set_to_auto_and_briefed(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}, {"AvailableCommandsUpdated": {}},
+                   {"CurrentModeChanged": {"current_mode_id": "auto"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+        self.w.run_aoe = lambda args, timeout=60: (0, '{"highest_seq": 4}' if "status" in args else self.history if "history" in args else "", "")
+        self.w.orch.refresh()
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.sent()), ("O1", False, []))
+        self.w.sync_sessions()  # no Stopped frame in it, and no session.status.changed reached the desk: the sync reads the history
+        self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
+
+    def test_a_fresh_session_with_a_long_startup_is_read_from_its_first_frame(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}] + [{"AvailableCommandsUpdated": {}}] * 97 + [{"CurrentModeChanged": {"current_mode_id": "auto"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            return 0, '{"highest_seq": 100}' if "status" in args else self.history if "history" in args else "", ""
+        self.w.run_aoe = run
+        self.w.orch.refresh()
+        self.w.sync_sessions()
+        first = next(a for a in self.aoe_calls if "--since" in a)
+        self.assertEqual(first[first.index("--since") + 1], "0")  # not 40, the last 60 frames
+        self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
+        self.assertTrue([a for a in self.aoe_calls if "set-option" in a and "auto" in a])
+
+    def test_a_history_that_grows_between_the_two_idle_reads_is_unknown_so_nothing_is_set_or_briefed(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}},
+                   {"CurrentModeChanged": {"current_mode_id": "bypassPermissions"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+        seqs = iter(range(4, 100))
+        self.w.run_aoe = lambda args, timeout=60: (0, f'{{"highest_seq": {next(seqs)}}}' if "status" in args else self.history if "history" in args else "", "")
+        self.w.orch.refresh()
+        self.w.sync_sessions()
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.o["briefed"], self.sent()), ("O1", False, False, []))
+
+    def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
+        frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
+        reads = iter([frame("auto"), frame("bypassPermissions"), frame("auto"), frame("auto")])
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            return 0, next(reads) if "history" in args and "--role" not in args else "", ""  # not the stall notice's history
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 2)
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.o["failure"], self.o["briefed"]), ("O1", True, None, True))
+
+    def test_a_session_retired_by_the_last_reapply_is_not_failed_again(self):
+        frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
+        reads = iter([frame("auto"), frame("bypassPermissions"), frame("auto"), frame("bypassPermissions")])
+        sets = []
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            if "set-option" in args:
+                sets.append(args)
+                if len(sets) == 3:  # the last reapply: an Error event retires the session while the lock is free
+                    self.o["session"] = None
+            return 0, next(reads) if "history" in args and "--role" not in args else "", ""
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual((len(sets), self.o["failure"], self.o["fails"]), (3, None, 0))
 
     def test_a_mode_that_is_not_auto_retires_the_session(self):
         self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
@@ -317,7 +557,7 @@ class Mode(Desk):
             return 0, self.history if "history" in args else "", ""
         self.w.run_aoe = run
         self.idle()
-        self.assertEqual(seen, [(False, False, [])])
+        self.assertEqual(seen, [(False, False, [])] * 2)  # auto counts once two reads in a row say so
         self.assertTrue(self.o["modeSet"])
         self.assertEqual(self.o["status"], "thinking")  # the confirming call went on to brief it
         self.assertEqual(len(self.sent()), 1)
