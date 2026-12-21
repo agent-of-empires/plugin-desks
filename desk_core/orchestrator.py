@@ -747,6 +747,8 @@ class Orchestrator:
                     self.sleep(1)
         finally:
             self.checking = False
+        if self.st["session"] != sid:
+            return False  # the lock was free during the reapply: an Error retired the session
         self.retire(f"This orchestrator session is in mode {mode or 'unknown'}, not auto.")
         self.failed({"code": "mode_not_auto", "reason": f"The orchestrator session is in mode {mode or 'unknown'}, not auto",
                      "hint": MODE_HINT})

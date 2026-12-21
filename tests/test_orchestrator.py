@@ -512,6 +512,22 @@ class Mode(Desk):
         self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 2)
         self.assertEqual((self.o["session"], self.o["modeSet"], self.o["failure"], self.o["briefed"]), ("O1", True, None, True))
 
+    def test_a_session_retired_by_the_last_reapply_is_not_failed_again(self):
+        frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
+        reads = iter([frame("auto"), frame("bypassPermissions"), frame("auto"), frame("bypassPermissions")])
+        sets = []
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            if "set-option" in args:
+                sets.append(args)
+                if len(sets) == 3:  # the last reapply: an Error event retires the session while the lock is free
+                    self.o["session"] = None
+            return 0, next(reads) if "history" in args and "--role" not in args else "", ""
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual((len(sets), self.o["failure"], self.o["fails"]), (3, None, 0))
+
     def test_a_mode_that_is_not_auto_retires_the_session(self):
         self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
                         '{"seq": 2, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n')
