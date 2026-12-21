@@ -583,7 +583,7 @@ export const initialState: DeskState = {
 };
 
 /** How long an answer waits before the orchestrator hears of it (the worker's HOLD_SECONDS). */
-export const HOLD_MS = 3000;
+export const HOLD_MS = 2000;
 
 /** How long an item that slid into place after an answer keeps its buttons inert. */
 export const ARM_MS = 900;

@@ -67,7 +67,7 @@ def now():
 
 
 # How long an answer waits before the orchestrator hears of it: Undo is sure to work for this long.
-HOLD_SECONDS = 3
+HOLD_SECONDS = 2
 
 
 def iso_ms(dt):

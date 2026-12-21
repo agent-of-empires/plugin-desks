@@ -11,13 +11,13 @@ for (const size of [
   { name: "phone", width: 390, height: 844 },
 ]) {
   test(`${size.name}: a held answer keeps its card with Undo until the hold ends`, async ({ page }) => {
-    const { frame, errors } = await open(page, { width: size.width, height: size.height, link: "w2", extra: { hold: 3000 } });
+    const { frame, errors } = await open(page, { width: size.width, height: size.height, link: "w2", extra: { hold: 2000 } });
     const main = await loaded(frame);
     const approve = () => main.locator("[data-actions]").getByRole("button", { name: "Approve plan" }).click();
     const sent = card(frame).getByRole("region", { name: "Your answer" });
 
     await approve();
-    await expect(sent.locator("[data-hold-left]")).toHaveText(/^Sending in [1-3] s$/);
+    await expect(sent.locator("[data-hold-left]")).toHaveText(/^Sending in [12] s$/);
     await expect(sent.locator("[data-hold-bar]")).toBeVisible();
     await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
     await shot(page, `undo-hold-${size.width}`);

@@ -650,12 +650,11 @@ class Real(contract.Started):
         self.assertEqual(self.acts(), [])
         self.yes("[ Undo ]")
         self.shows("You answered in the terminal:", "Scope: Two", "First line", "Sent. u takes it back (", "u take it back")
-        self.assertEqual(self.acts(), [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"}])
-        self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "answered")
-        # u takes it back while it is held, with no confirm
+        # u takes it back while it is held, with no confirm: first, as the hold is short
         self.keys("u")
         self.shows("Taken back.", "[ Send the answer ]")
-        self.assertEqual(self.acts()[-1], {"method": "undo", "desk": "build", "key": "w1"})
+        self.assertEqual(self.acts(), [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"},
+                                       {"method": "undo", "desk": "build", "key": "w1"}])
         self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "open")
         self.click("[ Send the answer ]")
         self.yes("[ Undo ]")

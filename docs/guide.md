@@ -39,7 +39,7 @@ The Build and Review desks have no Edit: their text comes with the plugin.
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
 waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and,
-once the answer has waited its three seconds (below), the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
+once the answer has waited its two seconds (below), the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
 and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
 what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
 brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk asks its orchestrator
@@ -173,9 +173,9 @@ whose buttons are *Done* and *Can't do it*. A card may show up to four images or
 session's folder (the desk keeps a copy until the item goes, so they outlive the session), and
 one option or button may be marked as recommended.
 
-**Answers.** Submitting keeps your choices and your words for three seconds first: the card stays, with
+**Answers.** Submitting keeps your choices and your words for two seconds first: the card stays, with
 **Undo** and a bar that empties, and `u` (or Ctrl/Cmd+Z outside a text field) takes the answer back. Move on
-yourself and the next card opens at once; the answer still waits its three seconds, as *Sending* in the list. Then it
+yourself and the next card opens at once; the answer still waits its two seconds, as *Sending* in the list. Then it
 goes to the orchestrator as an urgent event, and into the session the card names, if any. Until the orchestrator reads
 it you can still **Undo**. The orchestrator re-checks what the answer depends on (a PR's head and state, CI) before
 acting; if it moved, it asks again. It reports what it did on the item's feed, linked to the
@@ -254,7 +254,7 @@ the card stands beside the list, and `<` and `>` move the line between them. A c
 the side under the pointer.
 
 **Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
-leaves a draft out. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For three
+leaves a draft out. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
 seconds the orchestrator does not hear of it, and `u` takes it back with no confirm; until the orchestrator has read it,
 the card has *Undo*.
 
