@@ -135,7 +135,8 @@ class Answer(Case):
             elif close == "drop":
                 self.run_("card.drop", key="w1")
             else:
-                self.run_("card.put", key="w1", body="Again?", buttons=["Start"])
+                put = self.run_("card.put", key="w1", body="Again?", buttons=["Start"])
+                self.assertTrue(put.get("ok"), put)
             self.assertEqual(self.item().get("stage"), left, (stage, close))
 
     def test_a_card_waits_while_an_answer_is_pending(self):
