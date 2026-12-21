@@ -268,10 +268,12 @@ class Worker:
                 if (it.get("answer") or {}).get("holdUntil") and ts(it["answer"]["holdUntil"]) <= now()]
         for it in done:
             del it["answer"]["holdUntil"]
-            self.event({"type": "answer", "key": it["key"], "card": it["answer"]["n"]})
+            # the wake gives up the lock, and an answer after this one could be another by then
+            self.event({"type": "answer", "key": it["key"], "card": it["answer"]["n"]}, wake=None)
         if done:
             self.save()
             self.push()
+            self.wake()
 
     def release_later(self):
         if self.threaded:
@@ -587,6 +589,8 @@ class Worker:
         self.orch.upgrade()
         if self.desk.own:
             self.orch.redefined()
+        if any((it.get("answer") or {}).get("holdUntil") for it in self.store.items.values()):
+            self.release_later()  # the timer went with the last run
         self.save()
         self.push()
         if not self.threaded:
@@ -1164,7 +1168,7 @@ class Worker:
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):
-        self.release()  # a timer lost to a restart
+        self.release()  # should a timer be lost
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True, quiet=True)
             return
