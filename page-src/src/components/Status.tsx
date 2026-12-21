@@ -221,6 +221,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
           <div className="flex gap-2">
             <Button
               small
+              disabled={off || conflict}
               onClick={() => {
                 setConfirm(false);
                 void d.setOrchSettings(changes);

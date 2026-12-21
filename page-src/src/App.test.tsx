@@ -520,6 +520,42 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine" }]);
   });
 
+  it("a conflict appearing while the orchestrator confirmation is open disables Change the session", async () => {
+    const data = deskPayload();
+    data.ctx = {
+      ...data.ctx,
+      orchSession: {
+        own: {},
+        global: { agent: "claude", model: "" },
+        now: { agent: "claude", model: "" },
+        target: { agent: "claude", model: "" },
+      },
+    } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
+    await t.user.type(agent, "mine");
+    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+    const change = m.getByRole("button", { name: "Change the session" }) as HTMLButtonElement;
+    expect(change.disabled).toBe(false);
+    data.ctx = {
+      ...data.ctx,
+      rev: (data.ctx?.rev || 0) + 1,
+      orchSession: {
+        own: { agent: "new" },
+        global: { agent: "claude", model: "" },
+        now: { agent: "new", model: "" },
+        target: { agent: "new", model: "" },
+      },
+    } as PayloadCtx;
+    await act(() => t.store.poll());
+    expect(m.getByRole("alert").textContent).toContain("changed elsewhere to new");
+    expect(change.disabled).toBe(true);
+    expect(sent(t.calls, "orch.set")).toEqual([]);
+    await t.user.click(m.getByRole("button", { name: "Keep mine" }));
+    expect((m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("the orchestrator session editor shows the running backend separately from a pending switch", async () => {
     const data = deskPayload();
     data.ctx = {
