@@ -89,6 +89,19 @@ class Places(Designs):
         self.assertEqual(self.press("build", "desk", "Save orchestrator model", model=""), "ok")
         self.assertEqual(self.w.store.data["orchestrator"], {})
 
+    def test_the_terminal_menu_separates_running_and_pending_orchestrator_settings(self):
+        self.w.settings = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.store.data["orchestrator"] = {"agent": "pi", "model": "aoe-free"}
+        self.w.store.data["orch"].update({"session": "O1", "settings": {"agent": "omp", "model": "omp-big"}})
+        texts = "".join(self.texts("build", "desk"))
+        self.assertIn("Orchestrator agent (now omp, global omp)", texts)
+        self.assertIn("Orchestrator model (now omp-big, global omp-big)", texts)
+        self.assertIn("Orchestrator session changes to pi / aoe-free at its next idle moment.", texts)
+        self.w.store.data["orch"].update({"session": None, "settings": {}})
+        texts = "".join(self.texts("build", "desk"))
+        self.assertIn("Orchestrator agent (now pi, global omp)", texts)
+        self.assertNotIn("Orchestrator session changes to", texts)
+
     def test_no_orchestrator_rows_while_the_desk_is_set_up(self):
         self.w.store.data["instructions"] = None
         self.assertTrue(self.w.setting_up())

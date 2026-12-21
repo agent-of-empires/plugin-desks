@@ -336,15 +336,24 @@ class Settings(unittest.TestCase):
                 self.w.handle("orch.set", {"origin": "dashboard", **bad})
                 self.assertEqual(self.w.store.data["orchestrator"], {})
                 self.assertIn("orch", self.w.msgs)
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi"})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
+        self.assertNotIn("orch", self.w.msgs)
 
-    def test_payload_carries_the_desk_override_and_effective_values(self):
+    def test_payload_reports_the_running_session_and_the_saved_target(self):
         self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
         self.w.read_settings()
         self.w.store.data["orchestrator"] = {"agent": "pi", "model": "aoe-free"}
+        self.w.store.data["orch"].update({"session": "O1", "settings": {"agent": "omp", "model": "omp-big"}})
         got = self.w.payload(60_000)["ctx"]["orchSession"]
         self.assertEqual(got, {"own": {"agent": "pi", "model": "aoe-free"},
                                "global": {"agent": "omp", "model": "omp-big"},
-                               "now": {"agent": "pi", "model": "aoe-free"}})
+                               "now": {"agent": "omp", "model": "omp-big"},
+                               "target": {"agent": "pi", "model": "aoe-free"}})
+        self.w.store.data["orch"].update({"session": None, "settings": {}})
+        got = self.w.payload(60_000)["ctx"]["orchSession"]
+        self.assertEqual(got["now"], {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(got["target"], got["now"])
 
 
 class AoeDir(unittest.TestCase):
