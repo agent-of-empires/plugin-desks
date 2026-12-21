@@ -25,6 +25,7 @@ for (const size of [
       const undo = (await sent.getByRole("button", { name: "Undo" }).boundingBox())!;
       expect(undo.height).toBeGreaterThanOrEqual(44);
       expect(undo.width).toBeGreaterThan(300);
+      await expect(main.getByRole("button", { name: "Next card" })).toBeEnabled();
     }
     await page.keyboard.press("Enter"); // a second Enter takes nothing back
     await page.keyboard.press("u");

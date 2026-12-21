@@ -51,6 +51,7 @@ import {
   stateWord,
   subgroups,
   tooMany,
+  turnsOf,
   unanswered,
   type DeskState,
   unsent,
@@ -709,10 +710,12 @@ describe("what waits, over every desk", () => {
     };
     const opened = press(reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a, fromAll: true }), a);
     let s = entry(opened, held(answered(bodies(), "build", a), 2000));
-    expect([s.cur, s.holds[`build ${a}`], s.linger]).toEqual([a, 7000, { desk: "build", key: a, end: 7000, idx: 0 }]);
+    expect([s.cur, s.holds[`build ${a}`].end, s.linger]).toEqual([a, 7000, { desk: "build", key: a, end: 7000, idx: 0 }]);
     // a later push, its hold shorter by then, keeps the end the first one gave
     s = entry(s, held(answered(bodies(), "build", a), 1500), 6000);
-    expect(s.holds[`build ${a}`]).toBe(7000);
+    expect(s.holds[`build ${a}`].end).toBe(7000);
+    // nor does one the page polls again after that end, before the worker's release
+    expect(entry(s, held(answered(bodies(), "build", a), 1500), 7100).holds[`build ${a}`].end).toBe(7000);
     expect(reducer(s, { type: "onward", now: 6999 }).cur).toBe(a);
     expect(reducer(s, { type: "onward", now: 7000 })).toMatchObject({ cur: b, armed: { key: b, at: 7000 }, linger: undefined });
     // gone to another card meanwhile: the timer moves nothing
@@ -721,6 +724,47 @@ describe("what waits, over every desk", () => {
     // taken back: the card stays open where it is
     const undone = entry(reducer(s, { type: "busy", key: a, busy: { state: "answered", at: 6400, action: "undo" } }), bodies(), 6500);
     expect(reducer(undone, { type: "onward", now: 7000 })).toMatchObject({ cur: a, linger: undefined });
+  });
+
+  it("beside a held card, next and previous are its old neighbours, by button and by key", () => {
+    const [a, b, c] = openOnes(deskPayload());
+    const held = (bs: Record<string, Payload>) => {
+      Object.assign(bs.build.items!.find((x) => x.key === b)!, { holdMs: 2000 });
+      return bs;
+    };
+    for (const only of [false, true]) {
+      const some = (...k: string[]): Record<string, Payload> => (only ? { build: answered(bodies(), "build", ...k).build } : answered(bodies(), "build", ...k));
+      const s = entry(press(reducer(entry(initialState, some()), { type: "card", desk: "build", key: b, fromAll: !only }), b), held(some(b)));
+      expect([s.cur, s.linger?.key]).toEqual([b, b]);
+      expect(turnsOf(s, true).slice(0, 3).map((x) => x.key)).toEqual([a, b, c]);
+      expect([1, -1].map((by) => reducer(s, { type: "step", by: by as 1 | -1 }).cur)).toEqual([c, a]);
+      expect((["next", "prev"] as const).map((to) => reducer(s, { type: "go", to }).cur)).toEqual([c, a]);
+    }
+  });
+
+  it("a hold counts from when its desk's body came, also one no page showed, and anew for another answer", () => {
+    const [a] = openOnes(reviewPayload());
+    const sent = (at: string) => {
+      const b = answered(bodies(), "review", a);
+      Object.assign(b.review.items!.find((x) => x.key === a)!, { holdMs: 2000, updatedAt: at });
+      return b;
+    };
+    let s = entry(reducer(entry(initialState, bodies()), { type: "desk", id: "build" }), sent("one"));
+    s = reducer(s, { type: "card", desk: "review", key: a });
+    expect(s.holds[`review ${a}`]).toEqual({ at: "one", end: 7000 });
+    expect(entry(s, sent("two"), 6000).holds[`review ${a}`]).toEqual({ at: "two", end: 8000 });
+    expect(entry(s, bodies(), 6000).holds).toEqual({});
+  });
+
+  it("once Undo is pressed the card stays, so that a refusal shows", () => {
+    const [a] = openOnes(deskPayload());
+    const held = answered(bodies(), "build", a);
+    Object.assign(held.build.items!.find((x) => x.key === a)!, { holdMs: 2000 });
+    let s = entry(press(reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a }), a), held);
+    s = reducer(s, { type: "busy", key: a, busy: { state: "answered", at: 6900, action: "undo" } });
+    s = reducer(reducer(s, { type: "busy", key: a, busy: null }), { type: "msg", key: a, text: "Could not send that" });
+    s = entry(reducer(s, { type: "onward", now: 7000 }), answered(bodies(), "build", a), 7200);
+    expect([selOf(s).key, s.msgs[a]]).toEqual([a, "Could not send that"]);
   });
 
   it("an answer refused, an Undo, and a card left meanwhile move nothing", () => {

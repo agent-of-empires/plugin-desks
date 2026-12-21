@@ -19,7 +19,7 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx, LinksCtx } from "./links";
-import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
+import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, refOf, THIS_CARD, titleOf, turnsOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -30,7 +30,7 @@ import { isPhone, usePhone } from "./usePhone";
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
  *  card or anything else, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
 function CardBar({ d }: { d: Desk }) {
-  const q = queueOf(d.s);
+  const q = turnsOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const orch = d.s.payload?.orch?.session;
   const desk = useAsk(d, d.s.desk, "card");
@@ -134,11 +134,12 @@ export default function App({ store }: { store: DeskStore }) {
   const p = s.payload;
   const dispatch = useRef(d.dispatch);
   // a card just answered stays until its answer's hold ends, then the next one opens
-  const linger = s.linger;
+  const until = s.linger?.end;
   useEffect(() => {
-    const t = linger && setTimeout(() => dispatch.current({ type: "onward", now: Date.now() }), Math.max(0, linger.end - Date.now()));
-    return () => clearTimeout(t);
-  }, [linger]);
+    // a timer can fire a moment early, and nothing would ask again
+    const t = until !== undefined && setTimeout(() => dispatch.current({ type: "onward", now: Math.max(until, Date.now()) }), Math.max(0, until - Date.now()));
+    return () => clearTimeout(t || undefined);
+  }, [until]);
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

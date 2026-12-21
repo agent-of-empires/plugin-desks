@@ -290,22 +290,23 @@ function say(key, text) {
   p.ctx.msgAt = { ...(p.ctx.msgAt || {}), [key]: Date.now() / 1000 };
 }
 const SUMMARY = ["state", "group", "note", "result", "lastFeed", "holdMs"];
-function setItem(key, change) {
-  const p = D.payload;
+function setItem(key, change, desk = D) {
+  const p = desk.payload;
   const at = new Date().toISOString();
-  D.full[key] = { ...D.full[key], ...change, updatedAt: at };
-  for (const f of Object.keys(change)) if (change[f] === undefined) delete D.full[key][f];
+  desk.full[key] = { ...desk.full[key], ...change, updatedAt: at };
+  for (const f of Object.keys(change)) if (change[f] === undefined) delete desk.full[key][f];
   p.items = p.items.map((x) => {
     if (x.key !== key) return x;
     const y = { ...x, updatedAt: at };
     for (const f of SUMMARY) if (f in change) change[f] === undefined ? delete y[f] : (y[f] = change[f]);
     return y;
   });
-  if (p.focus && p.focus.key === key) p.focus = structuredClone(D.full[key]);
+  if (p.focus && p.focus.key === key) p.focus = structuredClone(desk.full[key]);
 }
 function answer(q) {
-  const p = D.payload;
-  const it = D.full[q.key];
+  const desk = D;
+  const p = desk.payload;
+  const it = desk.full[q.key];
   const apply = () => {
     const c = it && it.card;
     const text = String(q.text || "").trim();
@@ -333,10 +334,12 @@ function answer(q) {
             ? { answers: qs.filter(has).map((x) => ({ id: x.id, header: x.header, question: x.text, picks: q.answers[x.id].picks || [], ...(q.answers[x.id].other ? { other: q.answers[x.id].other } : {}) })) }
             : {}),
         },
-      });
+      }, desk);
       // the hold ends: the worker pushes the item without it
+      const { answer: given } = desk.full[q.key];
       if (H.hold) setTimeout(() => {
-        if (D.full[q.key].holdMs) setItem(q.key, { holdMs: undefined });
+        if (desk.full[q.key].answer !== given) return; // taken back, or another by now
+        setItem(q.key, { holdMs: undefined }, desk);
         p.ctx.rev += 1;
       }, H.hold);
     }

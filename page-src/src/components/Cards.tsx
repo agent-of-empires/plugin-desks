@@ -31,7 +31,6 @@ import {
   manyDesks,
   msgOf,
   placeIn,
-  queueOf,
   refOf,
   repliesLine,
   replyEdits,
@@ -45,6 +44,7 @@ import {
   THIS_CARD,
   titleOf,
   tooMany,
+  turnsOf,
   unanswered,
   updatesOf,
   watchAttention,
@@ -663,7 +663,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const a = c.answer;
   const busy = d.s.busy[s.key];
   const said = saidWhere(a);
-  const left = useLeft(d.s.holds[`${d.s.desk} ${s.key}`]);
+  const left = useLeft(d.s.holds[`${d.s.desk} ${s.key}`]?.end);
   return (
     <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
       {!a ? (
@@ -875,7 +875,7 @@ function About({ d }: { d: Desk }) {
 /** The card's place among those that wait, as the list beside it has them, and the ones before and after. */
 export function Place({ d, k, className }: { d: Desk; k: string; className?: string }) {
   const all = inAll(d.s);
-  const q = all ? queueOf(d.s) : d.all.filter((e) => e.group === "need").map((e) => ({ desk: d.s.desk, key: e.key }));
+  const q = turnsOf(d.s, !all);
   const at = placeIn(q, d.s.desk, k);
   if (at < 0 || q.length < 2) return null;
   const step = (by: 1 | -1, label: string, Icon: typeof ChevronLeft) => (
