@@ -321,6 +321,16 @@ class MigrateHome(Desk):
         self.assertEqual(self.o["session"], "O1")
         self.assertIn(str(self.old), self.spawned[0])
 
+    def test_nothing_moves_while_a_retired_session_is_not_yet_removed(self):
+        self.o["session"] = "S0"  # a session still using the old folder
+        self.w.orch.retire("replaced")
+        self.w.orch.refresh()  # creates the next one in the same pass
+        self.assertEqual((self.o["old"], self.o["session"]), (["S0"], "O1"))
+        self.kept()
+        self.o["session"], self.o["old"] = None, []  # the maintainer removed the old session; the new one is gone too
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir()), (O.folder_name(DESK), False, True))
+
     def test_a_failed_memory_move_puts_the_folder_back(self):
         real = Path.rename
 

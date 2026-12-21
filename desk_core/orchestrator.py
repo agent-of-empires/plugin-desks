@@ -322,9 +322,10 @@ def mangle(path):
 
 def migrate_home(o, projects):
     """A desk from before 0.8.0 has the folder `orchestrator`: rename it to the desk's name and move Claude Code's memory
-    for it (under `projects`) along, unless the target exists. Called only when a session is about to be created. On an
+    for it (under `projects`) along, unless the target exists or a retired session, not yet removed from aoe, still uses
+    the folder. Called only when a session is about to be created. On an
     OSError it logs and keeps the old home, folder and memory together."""
-    if not (o.desk and o.home and o.st["home"] == "orchestrator"):
+    if not (o.desk and o.home and o.st["home"] == "orchestrator") or o.st["old"]:
         return
     data = Path(o.home).parent
     old, new = data / "orchestrator", data / folder_name(o.desk)
