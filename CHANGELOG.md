@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.1...v0.11.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* a fresh ACP orchestrator reads Idle, and old orchestrator folders move to the desk's name ([#107](https://github.com/agent-of-empires/plugin-desks/issues/107)) ([d0aa041](https://github.com/agent-of-empires/plugin-desks/commit/d0aa041c273ec3ff656be62c954e5e6c83200707))
+
 ## [0.11.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.0...v0.11.1) (2026-12-21)
 
 
