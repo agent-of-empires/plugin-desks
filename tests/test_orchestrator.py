@@ -4,6 +4,7 @@ goes, or its settings change."""
 import io
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -268,7 +269,7 @@ class MigrateHome(Desk):
     """A desk from before 0.8.0 has the folder `orchestrator`: it is renamed, with Claude's memory, when a session is created."""
     def setUp(self):
         super().setUp()
-        self.data, self.projects = Path(self.tmp.name), self.w.orch.claude_projects
+        self.data, self.projects = Path(self.tmp.name).resolve(), self.w.orch.claude_projects  # resolved: Claude keys its memory by it
         self.old, self.new = self.data / "orchestrator", self.data / O.folder_name(DESK)
         self.old.mkdir()
         self.memory = self.projects / O.mangle(self.old)
@@ -302,6 +303,35 @@ class MigrateHome(Desk):
             self.w.orch.refresh()
         self.assertIn("no link left", log.call_args_list[-1].args[0])
         self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir(), self.o["session"]), (O.folder_name(DESK), False, True, "O1"))
+
+    def test_a_symlinked_data_dir_moves_the_memory_Claude_keyed_by_the_resolved_path(self):
+        real = self.data / "real"
+        real.mkdir()
+        (self.old).rename(real / "orchestrator")
+        shutil.rmtree(self.memory)
+        link = self.data / "link"
+        link.symlink_to(real, target_is_directory=True)
+        keyed = self.projects / O.mangle(real.resolve() / "orchestrator")
+        keyed.mkdir(parents=True)
+        (keyed / "note.md").write_text("remembered")
+        self.w.orch.home = str(link / "orchestrator")
+        self.w.orch.refresh()
+        self.assertEqual(self.o["home"], O.folder_name(DESK))
+        self.assertEqual((self.projects / O.mangle(real.resolve() / O.folder_name(DESK)) / "note.md").read_text(), "remembered")
+        self.assertFalse(keyed.exists())
+
+    def test_a_symlinked_data_dir_falls_back_to_the_unresolved_memory(self):
+        real = self.data / "real"
+        real.mkdir()
+        (self.old).rename(real / "orchestrator")
+        link = self.data / "link"
+        link.symlink_to(real, target_is_directory=True)
+        unresolved = self.projects / O.mangle(link / "orchestrator")
+        self.memory.rename(unresolved)
+        self.w.orch.home = str(link / "orchestrator")
+        self.w.orch.refresh()
+        self.assertEqual((self.projects / O.mangle(real.resolve() / O.folder_name(DESK)) / "note.md").read_text(), "remembered")
+        self.assertFalse(unresolved.exists())
 
     def test_a_folder_with_no_memory_moves_alone(self):
         (self.memory / "note.md").unlink()

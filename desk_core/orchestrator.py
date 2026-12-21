@@ -334,8 +334,12 @@ def migrate_home(o, projects):
     old, new = data / "orchestrator", data / folder_name(o.desk)
     if not old.is_dir() or new.exists():
         return
-    old_mem, new_mem = projects / mangle(old), projects / mangle(new)
+    # Claude Code keys its memory by the resolved cwd: a symlinked data dir names it by its target
+    real = Path(os.path.realpath(data))
+    old_mem, new_mem = projects / mangle(real / old.name), projects / mangle(real / new.name)
     try:
+        if not old_mem.is_dir():
+            old_mem = projects / mangle(old)
         move_memory = old_mem.is_dir() and not new_mem.exists()  # probed first: a failure here leaves the folder where it was
         old.rename(new)
         if move_memory:
