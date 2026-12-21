@@ -445,7 +445,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
       maintainer: "alice",
       folds: {},
       notify: false,
-      orchSession: { own: {}, global: { agent: "claude", model: "" }, now: { agent: "claude", model: "" } },
+      orchSession: { own: {}, global: { agent: "claude", model: "" }, now: { agent: "claude", model: "" }, target: { agent: "claude", model: "" } },
       msgs: {},
       msgAt: {},
     },

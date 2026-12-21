@@ -67,53 +67,154 @@ function Notify({ d, p }: { d: Desk; p: Payload }) {
   );
 }
 
+type OrchDraft = {
+  agent: string;
+  model: string;
+  savedAgent: string;
+  savedModel: string;
+  touchedAgent: boolean;
+  touchedModel: boolean;
+  conflictAgent: string | null;
+  conflictModel: string | null;
+};
+
 /** This desk's orchestrator agent and model; blank uses the global setting. */
 function OrchSession({ d, p }: { d: Desk; p: Payload }) {
   const info = p.ctx!.orchSession!;
   const sent = d.s.busy.orch;
-  const [agent, setAgent] = useState(info.own.agent ?? "");
-  const [model, setModel] = useState(info.own.model ?? "");
+  const savedAgent = info.own.agent ?? "";
+  const savedModel = info.own.model ?? "";
+  const [form, setForm] = useState<OrchDraft>(() => ({
+    agent: savedAgent,
+    model: savedModel,
+    savedAgent,
+    savedModel,
+    touchedAgent: false,
+    touchedModel: false,
+    conflictAgent: null,
+    conflictModel: null,
+  }));
   const [confirm, setConfirm] = useState(false);
+
+  if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
+    setForm((f) => {
+      const next = { ...f, savedAgent, savedModel };
+      if (savedAgent !== f.savedAgent) {
+        if (!f.touchedAgent || f.agent.trim() === savedAgent) {
+          next.agent = savedAgent;
+          next.touchedAgent = false;
+          next.conflictAgent = null;
+        } else {
+          next.conflictAgent = savedAgent;
+        }
+      }
+      if (savedModel !== f.savedModel) {
+        if (!f.touchedModel || f.model.trim() === savedModel) {
+          next.model = savedModel;
+          next.touchedModel = false;
+          next.conflictModel = null;
+        } else {
+          next.conflictModel = savedModel;
+        }
+      }
+      return next;
+    });
+  }
+
   const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
   const off = d.ro || !d.s.connected || !!sent;
-  const dirty = agent.trim() !== (info.own.agent ?? "") || model.trim() !== (info.own.model ?? "");
-  useUnsent(dirty || confirm);
+  const conflict = form.conflictAgent !== null || form.conflictModel !== null;
+  const changes: { agent?: string; model?: string } = {};
+  if (form.agent.trim() !== savedAgent) changes.agent = form.agent.trim();
+  if (form.model.trim() !== savedModel) changes.model = form.model.trim();
+  const dirty = "agent" in changes || "model" in changes;
+  useUnsent(dirty || confirm || conflict);
   const now = `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}`;
+  const targetInfo = info.target ?? info.now;
+  const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
+  const resolve = (fld: "agent" | "model", useSaved: boolean) => {
+    setConfirm(false);
+    setForm((f) =>
+      fld === "agent"
+        ? { ...f, agent: useSaved ? savedAgent : f.agent, touchedAgent: !useSaved, conflictAgent: null }
+        : { ...f, model: useSaved ? savedModel : f.model, touchedModel: !useSaved, conflictModel: null },
+    );
+  };
   return (
-    <div data-orch-session className="border-t border-surface-700 px-2 py-1">
+    // Ctrl/Cmd+Enter in here is not for the open card's button
+    <div data-orch-session className="border-t border-surface-700 px-2 py-1" onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
       <p className="m-0 py-1 text-text-primary">Orchestrator session</p>
       <p className="m-0 pb-1 text-xs text-text-secondary">
         Now: {now}. Blank uses the global setting ({info.global.agent || "claude (default)"}
         {info.global.model ? ` / ${info.global.model}` : ""}); with a desk agent, a blank model uses that agent&apos;s default.
       </p>
+      {target !== now && <p className="m-0 pb-1 text-xs text-text-secondary">Switches to {target} at its next idle moment.</p>}
       <label className="flex min-h-8 items-center gap-2.5">
         <span className="w-12 flex-none text-text-secondary">Agent</span>
         <input
           aria-label="Orchestrator agent"
-          value={agent}
+          value={form.agent}
           placeholder={info.global.agent || "claude (default)"}
           disabled={off}
           onChange={(e) => {
             setConfirm(false);
-            setAgent(e.target.value);
+            const value = e.target.value;
+            setForm((f) => ({
+              ...f,
+              agent: value,
+              touchedAgent: true,
+              conflictAgent: f.conflictAgent === null ? null : value.trim() === savedAgent ? null : savedAgent,
+            }));
           }}
           className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
         />
       </label>
+      {form.conflictAgent !== null && (
+        <div data-orch-conflict className="flex flex-col gap-1 py-1 text-xs text-status-warning" role="alert">
+          <span>The saved agent changed elsewhere to {form.conflictAgent || "blank"}. Resolve it before saving.</span>
+          <span className="flex gap-2">
+            <Button small onClick={() => resolve("agent", true)}>
+              Use saved agent
+            </Button>
+            <Button small onClick={() => resolve("agent", false)}>
+              Keep mine
+            </Button>
+          </span>
+        </div>
+      )}
       <label className="flex min-h-8 items-center gap-2.5">
         <span className="w-12 flex-none text-text-secondary">Model</span>
         <input
           aria-label="Orchestrator model"
-          value={model}
+          value={form.model}
           placeholder={info.global.model || "Agent default"}
           disabled={off}
           onChange={(e) => {
             setConfirm(false);
-            setModel(e.target.value);
+            const value = e.target.value;
+            setForm((f) => ({
+              ...f,
+              model: value,
+              touchedModel: true,
+              conflictModel: f.conflictModel === null ? null : value.trim() === savedModel ? null : savedModel,
+            }));
           }}
           className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
         />
       </label>
+      {form.conflictModel !== null && (
+        <div data-orch-conflict className="flex flex-col gap-1 py-1 text-xs text-status-warning" role="alert">
+          <span>The saved model changed elsewhere to {form.conflictModel || "blank"}. Resolve it before saving.</span>
+          <span className="flex gap-2">
+            <Button small onClick={() => resolve("model", true)}>
+              Use saved model
+            </Button>
+            <Button small onClick={() => resolve("model", false)}>
+              Keep mine
+            </Button>
+          </span>
+        </div>
+      )}
       {confirm ? (
         <div data-confirm-orch className="flex flex-col gap-2 pt-1 pb-1">
           <p className="m-0">Change the orchestrator session? It restarts at its next idle moment. Running sessions are untouched.</p>
@@ -122,7 +223,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
               small
               onClick={() => {
                 setConfirm(false);
-                void d.setOrchSettings(agent, model);
+                void d.setOrchSettings(changes);
               }}
             >
               Change the session
@@ -134,7 +235,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
         </div>
       ) : (
         <div className="pt-1">
-          <Button small disabled={off || !dirty} onClick={() => setConfirm(true)}>
+          <Button small disabled={off || !dirty || conflict} onClick={() => setConfirm(true)}>
             Save orchestrator session
           </Button>
         </div>

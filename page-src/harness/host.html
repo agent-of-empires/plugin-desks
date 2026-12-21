@@ -449,13 +449,18 @@ function onRequest({ data: m }) {
       }
       if (m.params.method === "orch.set" && p) {
         const v = m.params.params;
-        const own = { ...(v.agent ? { agent: v.agent } : {}), ...(v.model ? { model: v.model } : {}) };
+        const own = { ...p.ctx.orchSession.own };
+        for (const fld of ["agent", "model"])
+          if (fld in v) {
+            if (v[fld]) own[fld] = v[fld];
+            else delete own[fld];
+          }
         const glob = p.ctx.orchSession.global;
-        p.ctx.orchSession = {
-          own,
-          global: glob,
-          now: { agent: v.agent || glob.agent || "claude", model: v.model || (v.agent ? "" : glob.model) },
+        const target = {
+          agent: own.agent || glob.agent || "claude",
+          model: own.model || (own.agent ? "" : glob.model),
         };
+        p.ctx.orchSession = { ...p.ctx.orchSession, own, global: glob, now: target, target };
         p.ctx.rev += 1;
       }
       if (m.params.method === "desk.list") H.desks.from = m.params.params.from;

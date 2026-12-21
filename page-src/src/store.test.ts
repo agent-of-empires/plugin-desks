@@ -9,7 +9,7 @@ const PRESSED = ["notify.set", "orch.set", "desk.set", "instructions.restore"];
 describe("a page action that fails after the desk was switched", () => {
   const setters = [
     ["setNotify", "notify", (s: ReturnType<typeof createDeskStore>) => s.setNotify(true)],
-    ["setOrchSettings", "orch", (s: ReturnType<typeof createDeskStore>) => s.setOrchSettings("pi", "aoe-free")],
+    ["setOrchSettings", "orch", (s: ReturnType<typeof createDeskStore>) => s.setOrchSettings({ agent: "pi", model: "aoe-free" })],
     ["setOn", "power", (s: ReturnType<typeof createDeskStore>) => s.setOn(false)],
     ["restoreInstructions", INSTRUCTIONS, (s: ReturnType<typeof createDeskStore>) => s.restoreInstructions(1)],
   ] as const;
