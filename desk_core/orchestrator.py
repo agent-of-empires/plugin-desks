@@ -325,7 +325,8 @@ def mangle(path):
 def migrate_home(o, projects):
     """A desk from before 0.8.0 has the folder `orchestrator`: rename it to the desk's name and move Claude Code's memory
     for it (under `projects`) along, unless the target exists or a retired session, not yet removed from aoe, still uses
-    the folder. Called only when a session is about to be created. On an
+    the folder. A symlink `orchestrator` to the new folder stays, for an old session that is archived, trashed or later
+    restored. Called only when a session is about to be created. On an
     OSError it logs and keeps the old home, folder and memory together."""
     if not (o.desk and o.home and o.st["home"] == "orchestrator") or o.st["old"]:
         return
@@ -355,6 +356,10 @@ def migrate_home(o, projects):
     o.st["home"], o.home = new.name, str(new)
     o.save()
     log(f"orchestrator: renamed the folder {old.name} to {new.name}")
+    try:
+        old.symlink_to(new.name, target_is_directory=True)  # an archived, trashed or restored old session finds its cwd
+    except OSError as e:
+        log(f"orchestrator: no link left at {old.name} ({e}); an old session of it can not find its folder")
 
 
 def headline(evs):

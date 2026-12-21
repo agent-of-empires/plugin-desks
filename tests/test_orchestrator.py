@@ -3,6 +3,7 @@ messages into it, keeps the events it reads with desk.events, and replaces it wh
 goes, or its settings change."""
 import io
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -281,7 +282,7 @@ class MigrateHome(Desk):
 
     def test_the_folder_and_its_memory_move_when_a_session_is_created(self):
         self.w.orch.refresh()
-        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir()), (O.folder_name(DESK), False, True))
+        self.assertEqual((self.o["home"], self.old.is_symlink(), self.new.is_dir()), (O.folder_name(DESK), True, True))
         self.assertEqual((self.projects / O.mangle(self.new) / "note.md").read_text(), "remembered")
         self.assertFalse(self.memory.exists())
         self.assertIn(str(self.new), self.spawned[0])
@@ -289,6 +290,18 @@ class MigrateHome(Desk):
 
     def test_the_mangled_name_keeps_letters_and_digits_only(self):
         self.assertEqual(O.mangle("/a/b_c.d e-f9"), "-a-b-c-d-e-f9")
+
+    def test_a_symlink_at_the_old_path_keeps_an_old_session_working(self):
+        self.w.orch.refresh()
+        self.assertTrue(self.old.is_symlink())
+        self.assertEqual((os.readlink(self.old), self.old.resolve()), (self.new.name, self.new.resolve()))
+        self.assertEqual(self.o["home"], O.folder_name(DESK))
+
+    def test_a_symlink_that_can_not_be_made_is_logged_and_the_rename_stands(self):
+        with mock.patch.object(Path, "symlink_to", side_effect=OSError("denied")), mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.assertIn("no link left", log.call_args_list[-1].args[0])
+        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir(), self.o["session"]), (O.folder_name(DESK), False, True, "O1"))
 
     def test_a_folder_with_no_memory_moves_alone(self):
         (self.memory / "note.md").unlink()
@@ -329,7 +342,7 @@ class MigrateHome(Desk):
         self.kept()
         self.o["session"], self.o["old"] = None, []  # the maintainer removed the old session; the new one is gone too
         self.w.orch.refresh()
-        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir()), (O.folder_name(DESK), False, True))
+        self.assertEqual((self.o["home"], self.old.is_symlink(), self.new.is_dir()), (O.folder_name(DESK), True, True))
 
     def test_a_folder_that_can_not_be_put_back_is_logged_and_its_new_path_kept(self):
         real = Path.rename
