@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.0...v0.11.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* drop an item's "needs you" stage when its card closes ([#108](https://github.com/agent-of-empires/plugin-desks/issues/108)) ([32da7f5](https://github.com/agent-of-empires/plugin-desks/commit/32da7f5af92da6836a056e564f77fea750c838d1))
+
 ## [0.11.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.10.0...v0.11.0) (2026-12-20)
 
 
