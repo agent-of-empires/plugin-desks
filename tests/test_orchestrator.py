@@ -353,6 +353,12 @@ class MigrateHome(Desk):
         self.assertTrue([c for c in log.call_args_list if "exists already" in c.args[0]])
         self.assertIn(str(self.old), self.spawned[0])
 
+    def test_the_link_is_made_even_when_the_save_fails(self):
+        with mock.patch.object(self.w.orch, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.w.orch.refresh()
+        self.assertEqual((self.old.is_symlink(), self.old.resolve(), os.readlink(self.old)), (True, self.new.resolve(), self.new.name))
+
     def test_nothing_moves_when_the_dir_setting_is_set(self):
         self.w.settings = {"orchestrator_dir": "/harness"}
         self.w.orch.refresh()

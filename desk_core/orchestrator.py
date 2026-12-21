@@ -337,6 +337,12 @@ def migrate_home(o, projects):
     # Claude Code keys its memory by the resolved cwd: a symlinked data dir names it by its target
     real = Path(os.path.realpath(data))
     old_mem, new_mem = projects / mangle(real / old.name), projects / mangle(real / new.name)
+
+    def link():  # before the save: a failed save must not leave nothing at the old path
+        try:
+            old.symlink_to(new.name, target_is_directory=True)  # an archived, trashed or restored old session finds its cwd
+        except OSError as e:
+            log(f"orchestrator: no link left at {old.name} ({e}); an old session of it can not find its folder")
     try:
         if not old_mem.is_dir():
             old_mem = projects / mangle(old)
@@ -354,6 +360,7 @@ def migrate_home(o, projects):
                 except OSError as back:
                     log(f"orchestrator: the folder {old.name} is now {new.name}, not kept; moving its memory and putting it back failed ({back})")
                     o.st["home"], o.home = new.name, str(new)
+                    link()
                     o.save()
                     return
                 raise
@@ -361,12 +368,9 @@ def migrate_home(o, projects):
         log(f"orchestrator: keeping the folder {old.name}; renaming it to {new.name} failed ({e})")
         return
     o.st["home"], o.home = new.name, str(new)
+    link()
     o.save()
     log(f"orchestrator: renamed the folder {old.name} to {new.name}")
-    try:
-        old.symlink_to(new.name, target_is_directory=True)  # an archived, trashed or restored old session finds its cwd
-    except OSError as e:
-        log(f"orchestrator: no link left at {old.name} ({e}); an old session of it can not find its folder")
 
 
 def headline(evs):
