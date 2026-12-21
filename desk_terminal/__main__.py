@@ -90,7 +90,7 @@ class App:
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
         self.went = None  # the answer's draft as it was sent
-        self.undoable = None  # ((desk, key), until when on self.clock) while u takes an answer back
+        self.undoable = None  # ((desk, key), the answer's at, until when on self.clock) while u takes it back
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach, "copy": aoe.copy}
 
@@ -101,8 +101,12 @@ class App:
             self.list = view
         if card:
             self.cards[want] = card
-            if card.get("hold") and (self.undoable or ((),))[0] != want:
-                self.undoable = want, self.clock() + card["hold"] / 1000
+            hold, was = card.get("hold"), self.undoable
+            if hold:
+                until = self.clock() + hold["ms"] / 1000
+                self.undoable = want, hold["at"], min(until, was[2]) if was and was[:2] == (want, hold["at"]) else until
+            elif was and was[0] == want:
+                self.undoable = None
             form = card.get("form")
             self.draft({"desk": want[0], "key": want[1]}).see(form)
             box = self.box
@@ -399,7 +403,7 @@ class App:
         """Seconds left in which u takes back the answer on the open card, else 0."""
         if not self.undoable or not self.reading or self.undoable[0] != self.open:
             return 0
-        left = self.undoable[1] - self.clock()
+        left = self.undoable[2] - self.clock()
         if left <= 0:
             self.undoable = None
         return max(0, left)
@@ -422,9 +426,9 @@ class App:
         elif key == "undo":
             # what was sent goes back: nothing goes out, so no confirm
             if self.taking() and not self.sending:
-                desk, key = self.undoable[0]
+                (desk, key), at, _ = self.undoable
                 self.sending, self.undoable = {"act": "undo", "desk": desk, "key": key}, None
-                self.out.append((self.sending, {"method": "undo", "desk": desk, "key": key}))
+                self.out.append((self.sending, {"method": "undo", "desk": desk, "key": key, "at": at}))
         elif key == "back" and self.reading and self.trail:
             self.open, self.right = self.trail.pop(), Pane(REACH)
             self.looked()

@@ -13,6 +13,7 @@ import termios
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from desk_terminal.__main__ import CALM, App, keys
@@ -95,6 +96,25 @@ class Answer(unittest.TestCase):
         (_, params), = self.app.out
         self.app.out.clear()
         return params
+
+    def test_u_takes_back_the_answer_shown_while_it_is_held(self):
+        def held(at, ms=2000):
+            self.app.took(("build", "w1"), LIST, {**view(1, True), "hold": {"at": at, "ms": ms}}, "")
+            return "\n".join(self.draw())
+        self.assertIn("u takes it back (2 s)", held("one"))
+        self.now += 1.5
+        self.assertIn("(1 s)", held("one"))  # an older look counts on from the first
+        self.type("\x1b")  # to the list, where its time runs out
+        self.now += 5
+        self.type("\r")
+        self.assertIn("(2 s)", held("two"))  # the page took that back and answered again
+        self.type("u")
+        self.assertEqual(self.sent(), {"method": "undo", "desk": "build", "key": "w1", "at": "two"})
+        self.app.sending = None
+        held("three")
+        self.assertNotIn("u take", "\n".join(self.look(answered=True)))  # it went
+        self.type("u")
+        self.assertEqual(self.app.out, [])
 
     def test_a_field_or_confirm_takes_the_light_from_what_it_covers_and_y_counts_beside_a_moving_mouse(self):
         def row(text):
@@ -654,7 +674,7 @@ class Real(contract.Started):
         self.keys("u")
         self.shows("Taken back.", "[ Send the answer ]")
         self.assertEqual(self.acts(), [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"},
-                                       {"method": "undo", "desk": "build", "key": "w1"}])
+                                       {"method": "undo", "desk": "build", "key": "w1", "at": mock.ANY}])
         self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "open")
         self.click("[ Send the answer ]")
         self.yes("[ Undo ]")

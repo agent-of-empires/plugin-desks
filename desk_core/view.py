@@ -66,8 +66,8 @@ def view(host, params):
         page = slots.link(w.desk, p["key"])
         it = w.store.items[p["key"]]
         sections = card(w, it, page)
-        # hold: ms until the orchestrator hears of the answer, while u takes it back with no confirm
-        more = {**form(it), **({"hold": hold} if (hold := state.hold_ms(it)) else {})}
+        # hold: which answer the orchestrator does not hear of for how many ms, while u takes it back with no confirm
+        more = {**form(it), **({"hold": {"at": it["answer"]["at"], "ms": hold}} if (hold := state.hold_ms(it)) else {})}
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
     return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]], **more}
