@@ -1,6 +1,6 @@
 id = "agent-of-empires.desks"
 name = "Desks"
-version = "0.11.0"
+version = "0.11.1"
 api_version = 43
 aoe_version = ">=1.29.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
