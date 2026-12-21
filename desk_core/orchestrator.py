@@ -43,7 +43,9 @@ UNSENT = "input_line_busy"  # text someone typed in its input box and has not se
 GONE = ("session_not_found", "not_found", "session_trashed", "session_archived", "ignored")
 WAITING = "It shows a prompt in its session: open it and answer"
 UNSENT_WHY = "Your unsent text in the orchestrator is holding the desk's messages. Send it or clear it."
-MODE_READS = 3  # reads of the history for the mode, a second apart: aoe reports the change in its event stream
+# reads of the history for the mode, a second apart: aoe reports the change in its event stream, and a startup
+# frame can still follow it, so auto counts once two reads in a row say so
+MODE_READS = 4
 ERROR_KEPT = timedelta(minutes=10)  # how long a structured session that failed a prompt is kept while it stays in Error
 # a kept Error is tried with a message after this, and again this often: aoe clears an Error only on a new turn
 ERROR_RETRY = timedelta(seconds=30)
@@ -708,7 +710,7 @@ class Orchestrator:
         event stream. False: it is not in auto, so the session is retired and failed."""
         sid = self.st["session"]
         base = [*(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "acp"]
-        mode = None
+        mode, confirmed = None, False
         self.checking = True
         try:
             self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
@@ -717,9 +719,12 @@ class Orchestrator:
                 if self.st["session"] != sid:
                     return False  # the lock was free meanwhile: it was retired or replaced
                 mode = last_mode(out) if code == 0 else None
-                if mode == MODE:
+                if mode == MODE and confirmed:
                     self.st["modeSet"] = True
                     return True
+                if mode != MODE and confirmed:  # a late startup frame took the mode back: ask again
+                    self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
+                confirmed = mode == MODE
                 if i < MODE_READS - 1:
                     self.sleep(1)
         finally:

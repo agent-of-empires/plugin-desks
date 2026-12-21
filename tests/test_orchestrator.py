@@ -418,6 +418,18 @@ class Mode(Desk):
         self.w.sync_sessions()
         self.assertEqual((self.o["session"], self.o["modeSet"], self.o["briefed"], self.sent()), ("O1", False, False, []))
 
+    def test_a_late_startup_frame_that_takes_the_mode_back_is_set_to_auto_again(self):
+        frame = lambda mode: json.dumps({"seq": 1, "event": {"CurrentModeChanged": {"current_mode_id": mode}}})
+        reads = iter([frame("auto"), frame("bypassPermissions"), frame("auto"), frame("auto")])
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            return 0, next(reads) if "history" in args else "", ""
+        self.w.run_aoe = run
+        self.idle()
+        self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 2)
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.o["failure"], self.o["briefed"]), ("O1", True, None, True))
+
     def test_a_mode_that_is_not_auto_retires_the_session(self):
         self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
                         '{"seq": 2, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n')
@@ -447,7 +459,7 @@ class Mode(Desk):
             return 0, self.history if "history" in args else "", ""
         self.w.run_aoe = run
         self.idle()
-        self.assertEqual(seen, [(False, False, [])])
+        self.assertEqual(seen, [(False, False, [])] * 2)  # auto counts once two reads in a row say so
         self.assertTrue(self.o["modeSet"])
         self.assertEqual(self.o["status"], "thinking")  # the confirming call went on to brief it
         self.assertEqual(len(self.sent()), 1)
