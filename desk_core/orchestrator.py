@@ -338,7 +338,13 @@ def migrate_home(o, projects):
             try:
                 old_mem.rename(new_mem)
             except OSError:
-                new.rename(old)
+                try:
+                    new.rename(old)
+                except OSError as back:
+                    log(f"orchestrator: the folder {old.name} is now {new.name}, not kept; moving its memory and putting it back failed ({back})")
+                    o.st["home"], o.home = new.name, str(new)
+                    o.save()
+                    return
                 raise
     except OSError as e:
         log(f"orchestrator: keeping the folder {old.name}; renaming it to {new.name} failed ({e})")

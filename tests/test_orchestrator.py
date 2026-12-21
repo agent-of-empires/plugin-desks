@@ -331,6 +331,20 @@ class MigrateHome(Desk):
         self.w.orch.refresh()
         self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir()), (O.folder_name(DESK), False, True))
 
+    def test_a_folder_that_can_not_be_put_back_is_logged_and_its_new_path_kept(self):
+        real = Path.rename
+
+        def rename(path, target):
+            if path in (self.memory, self.new):
+                raise OSError("denied")
+            return real(path, target)
+        with mock.patch.object(Path, "rename", autospec=True, side_effect=rename), \
+                mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.assertIn("not kept", log.call_args.args[0])
+        self.assertEqual((self.o["home"], self.new.is_dir(), self.old.exists()), (O.folder_name(DESK), True, False))
+        self.assertIn(str(self.new), self.spawned[0])
+
     def test_a_failed_memory_move_puts_the_folder_back(self):
         real = Path.rename
 
