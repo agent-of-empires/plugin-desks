@@ -28,7 +28,8 @@ export function VoiceControl({ d, bare }: { d: Desk; bare?: boolean }) {
 
   const isAcp = p?.ctx?.viewNow === "acp";
   const canShow = !!status?.supported && isAcp && !p?.ctx?.setup;
-  const open = openFor === desk && canShow;
+  const panelKey = `${desk}:${p?.ctx?.viewNow ?? ""}`;
+  const open = openFor === panelKey && canShow;
 
   if (!canShow || !p) return null;
 
@@ -50,7 +51,7 @@ export function VoiceControl({ d, bare }: { d: Desk; bare?: boolean }) {
 
   return (
     <>
-      <Button small aria-label="Voice mode" title="Voice mode" onClick={() => setOpenFor(desk)} className={bare ? "w-8 px-0! tap:w-11" : undefined}>
+      <Button small aria-label="Voice mode" title="Voice mode" onClick={() => setOpenFor(panelKey)} className={bare ? "w-8 px-0! tap:w-11" : undefined}>
         <Mic size={14} aria-hidden />
         {!bare && <span className="hidden @min-[7rem]:inline">Voice</span>}
       </Button>

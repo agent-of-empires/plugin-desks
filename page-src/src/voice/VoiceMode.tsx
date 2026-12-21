@@ -266,6 +266,12 @@ export function VoiceMode({
   const suspendAudio = () => {
     wantListeningRef.current = false;
     disarmQuietTimer();
+    // The host clears handlers before aborting, so no `end` event folds the settled half of an
+    // interrupted recognition session; keep it here so resuming does not drop the first half.
+    if (stateRef.current.phase === "listening" && sessionTextRef.current) {
+      settledTextRef.current = `${settledTextRef.current} ${sessionTextRef.current}`.trim();
+      sessionTextRef.current = "";
+    }
     recognitionRef.current?.abort();
     if (speakingRef.current) {
       deferredSpeechRef.current = chunksRef.current.slice(chunkIndexRef.current);

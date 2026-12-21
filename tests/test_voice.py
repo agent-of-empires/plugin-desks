@@ -62,6 +62,9 @@ class Voice(Case):
     def prompt(self, text="hello", **extra):
         return {"UserPromptSent": {"text": text, "origin_plugin": PLUGIN_ID, **extra}}
 
+    def stopped(self, reason="prompt_complete"):
+        return {"Stopped": {"reason": reason}}
+
     def send(self, text="hello", vid="v1", **extra):
         self.w.handle("voice.send", {"id": vid, "text": text, "origin": "dashboard", **extra})
         return self.w.voice_public()
@@ -85,12 +88,15 @@ class Voice(Case):
         self.seq = 11
         self.history_text = self.frames(self.prompt())
         self.w.voice_on_status("Idle")
+        self.assertEqual(self.w.voice_public()["phase"], "waiting")  # prompt seen, turn not stopped yet
+        self.history_text = self.frames(self.prompt(), self.stopped())
+        self.w.voice_on_status("Idle")
         self.assertEqual(self.w.voice_public(), {"id": "v1", "phase": "reply", "reply": "someone else's answer", "at": self.w.voice["at"]})
 
     def test_mid_turn_waits_and_empty_reply_is_still_a_reply(self):
         self.last_turn = {"turn_id": "t0", "text": "old", "mid_turn": False}
         self.send()
-        self.history_text = self.frames(self.prompt())
+        self.history_text = self.frames(self.prompt(), self.stopped())
         self.last_turn = {"turn_id": "t1", "text": "partial", "mid_turn": True}
         self.w.voice_on_status("Idle")
         self.assertEqual(self.w.voice_public()["phase"], "waiting")
@@ -109,7 +115,7 @@ class Voice(Case):
         self.assertEqual(self.w.voice_public()["phase"], "waiting")
 
         self.history_fails = False
-        self.history_text = self.frames(self.prompt())
+        self.history_text = self.frames(self.prompt(), self.stopped())
         self.last_turn = {"turn_id": "t2", "text": "our answer", "mid_turn": False}
         self.w.voice_on_status("Idle")
         self.assertEqual(self.w.voice_public()["reply"], "our answer")
@@ -170,7 +176,7 @@ class Voice(Case):
     def test_reply_is_capped(self):
         self.last_turn = {"turn_id": "t0", "text": "old", "mid_turn": False}
         self.send()
-        self.history_text = self.frames(self.prompt())
+        self.history_text = self.frames(self.prompt(), self.stopped())
         self.last_turn = {"turn_id": "t1", "text": "y" * (VOICE_REPLY_MAX + 50), "mid_turn": False}
         self.w.voice_on_status("Idle")
         out = self.w.voice_public()

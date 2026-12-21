@@ -1172,6 +1172,7 @@ class Worker:
                     return self.voice_fail(vid, "The orchestrator refused the spoken command.")
                 return
             v["promptSeen"] = True
+            stopped = False
             for frame in frames:
                 seq = frame.get("seq")
                 if not isinstance(seq, int) or (isinstance(own_seq, int) and seq <= own_seq):
@@ -1179,6 +1180,17 @@ class Worker:
                 ev = frame.get("event") if isinstance(frame.get("event"), dict) else {}
                 if "PromptRejected" in ev or "PromptHandoffFailed" in ev:
                     return self.voice_fail(vid, "The orchestrator refused the spoken command.")
+                if "PromptRuntimeError" in ev:
+                    return self.voice_fail(vid, "The orchestrator could not finish the spoken command.")
+                if "Stopped" in ev:
+                    stopped = ev["Stopped"] if isinstance(ev["Stopped"], dict) else {}
+                    if stopped.get("reason") == "prompt_rejected":
+                        return self.voice_fail(vid, "The orchestrator refused the spoken command.")
+                    stopped = True
+            if not stopped:
+                # The prompt is in the history but its turn has not stopped yet; an Idle read now
+                # can still be the earlier queued turn's, so wait for our own Stopped frame.
+                return
         elif v.get("disposition") == "queued":
             # Without the history we cannot tell our queued prompt's turn from the one ahead of it.
             return
