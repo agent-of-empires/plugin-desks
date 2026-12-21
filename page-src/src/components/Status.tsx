@@ -162,7 +162,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
             setForm((f) => ({
               ...f,
               agent: value,
-              touchedAgent: true,
+              touchedAgent: value.trim() !== savedAgent,
               conflictAgent: f.conflictAgent === null ? null : value.trim() === savedAgent ? null : savedAgent,
             }));
           }}
@@ -195,7 +195,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
             setForm((f) => ({
               ...f,
               model: value,
-              touchedModel: true,
+              touchedModel: value.trim() !== savedModel,
               conflictModel: f.conflictModel === null ? null : value.trim() === savedModel ? null : savedModel,
             }));
           }}

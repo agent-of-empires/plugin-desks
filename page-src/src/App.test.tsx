@@ -520,6 +520,37 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine" }]);
   });
 
+  it("an orchestrator field returned to its saved value follows a later external update", async () => {
+    const data = deskPayload();
+    data.ctx = {
+      ...data.ctx,
+      orchSession: {
+        own: {},
+        global: { agent: "claude", model: "" },
+        now: { agent: "claude", model: "" },
+        target: { agent: "claude", model: "" },
+      },
+    } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
+    await t.user.type(agent, "mine");
+    await t.user.clear(agent);
+    data.ctx = {
+      ...data.ctx,
+      rev: (data.ctx?.rev || 0) + 1,
+      orchSession: {
+        own: { agent: "new" },
+        global: { agent: "claude", model: "" },
+        now: { agent: "new", model: "" },
+        target: { agent: "new", model: "" },
+      },
+    } as PayloadCtx;
+    await act(() => t.store.poll());
+    expect(m.queryByRole("alert")).toBeNull();
+    expect(agent.value).toBe("new");
+  });
+
   it("a conflict appearing while the orchestrator confirmation is open disables Change the session", async () => {
     const data = deskPayload();
     data.ctx = {

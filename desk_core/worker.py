@@ -625,6 +625,7 @@ class Worker:
         self.read_settings(keys)
         after = self.orch_session_settings()
         if after == before:
+            self.push()
             return
         log(f"orchestrator settings changed: {before or 'defaults'} -> {after or 'defaults'}")
         if (self.store.data["orch"].get("blocked") or {}).get("code") == "create_failed":

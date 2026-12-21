@@ -323,9 +323,16 @@ class Settings(unittest.TestCase):
         self.assertEqual(len(self.spawned), 2)
         self.w.orch.host_status = "Idle"
         self.values.update({"orchestrator_agent": "codex", "orchestrator_model": "gpt-5"})
+        pages = lambda: [page_of(p["payload"]) for m, p in self.calls
+                         if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")]
+        before = len(pages())
         self.w.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["orchestrator_agent", "orchestrator_model"]})
         self.assertEqual(len(self.spawned), 2)
         self.assertEqual(self.w.orch_session_settings(), {"agent": "pi", "model": "aoe-free"})
+        self.assertGreater(len(pages()), before)
+        page = pages()[-1]
+        self.assertEqual(page["ctx"]["orchSession"]["global"], {"agent": "codex", "model": "gpt-5"})
+        self.assertEqual(page["ctx"]["orchSession"]["now"], {"agent": "pi", "model": "aoe-free"})
 
     def test_orch_set_refuses_a_non_dashboard_click_and_bad_values(self):
         self.w.handle("orch.set", {"origin": "token", "agent": "pi", "model": "aoe-free"})
