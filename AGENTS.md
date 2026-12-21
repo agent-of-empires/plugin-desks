@@ -7,8 +7,11 @@ the orchestrator's brief and the end to end rig are in [CONTRIBUTING.md](CONTRIB
 
 The desks show in two places: the page (`page-src/`, built to `page/desk.html`) and the
 terminal view (`desk_core/view.py`, drawn by `desk_terminal/`). A change the maintainer can
-see covers both, and its PR shows a screenshot of each, or says in a sentence why one view does
-not apply.
+see covers both.
+
+A PR that changes a UI or UX element (how something looks, or how it behaves when used) must
+include a screenshot or short video in its description, one for each view, or say in a
+sentence why one view does not apply. A PR without them is not ready for review.
 
 - The page: `npm run e2e` writes screenshots to `e2e-artifacts/screenshots/`; CI's browser job
   uploads them.
