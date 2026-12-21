@@ -24,7 +24,7 @@ import {
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, Payload, Piece } from "./types";
+import type { Context, DeskVoiceApi, Frame, Item, Payload, Piece, VoiceSpeechEvent, VoiceStatus } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -85,6 +85,8 @@ export interface DeskStore {
   renameDesk(desk: string, name: string): Promise<string>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(): Promise<void>;
+  /** voice mode: the host speech bridge and the desk's voice actions */
+  voice: DeskVoiceApi;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -110,6 +112,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   // the desk the focus sent was about
   let focusDesk = "";
   const subs = new Set<() => void>();
+  const speechListeners = new Set<(event: VoiceSpeechEvent) => void>();
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
   // view focuses "instructions", so the worker publishes the text only while it is shown; Home
@@ -339,6 +342,59 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     follow(key, () => state.desk !== desk || !state.busy[key]);
   };
 
+  const voice: DeskVoiceApi = {
+    status: () => bridge.call<VoiceStatus>("speech.status").then(
+      (s) => (s && typeof s === "object" ? s : null),
+      () => null,
+    ),
+    start: (lang) => bridge.call("speech.start", lang ? { lang } : {}).then(() => {}),
+    stop: () => bridge.call("speech.stop").then(() => {}, () => {}),
+    abort: () => bridge.call("speech.abort").then(() => {}, () => {}),
+    speak: (text, lang, rate) =>
+      bridge.call("speech.speak", { text, ...(lang ? { lang } : {}), ...(rate !== undefined ? { rate } : {}) }).then(
+        () => {},
+        () => {},
+      ),
+    cancel: () => bridge.call("speech.cancel").then(() => {}, () => {}),
+    wakeLock: (on) => bridge.call(on ? "wakeLock.acquire" : "wakeLock.release").then(() => {}, () => {}),
+    onSpeech(listener) {
+      speechListeners.add(listener);
+      return () => speechListeners.delete(listener);
+    },
+    async send(desk, id, text) {
+      try {
+        await act("voice.send", { id, text }, desk);
+      } catch (e) {
+        return { ok: false, error: errText(e) };
+      }
+      const began = Date.now();
+      for (let i = 0; Date.now() - began < 15_000; i += 1) {
+        await new Promise((r) => setTimeout(r, FOLLOW[i] ?? 500));
+        await poll();
+        if (state.desk !== desk) return { ok: false, error: "The desk changed before the command was sent." };
+        const v = state.payload?.orch?.voice;
+        if (v?.id !== id) continue;
+        if (v.phase === "error") return { ok: false, error: v.error || "Could not send the command." };
+        return { ok: true };
+      }
+      return { ok: false, error: "The desk did not answer. Try again." };
+    },
+    async end(desk, id) {
+      try {
+        await act("voice.end", id ? { id } : {}, desk);
+      } catch {
+        // the page is closing or the bridge is gone
+      }
+    },
+    async setAuto(desk, autoSend) {
+      try {
+        await act("voice.auto", { autoSend }, desk);
+      } catch {
+        // the remembered toggle is best effort
+      }
+    },
+  };
+
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
   const openSession = (id: string, newTab?: boolean) => {
@@ -368,6 +424,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     dispatch,
     poll,
     pictures,
+    voice,
     start() {
       let stopped = false;
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -381,6 +438,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
           const { id } = (data || {}) as { id?: string };
           if (id) openDesk(id);
           syncTabs();
+        } else if (event === "speech") {
+          for (const listener of speechListeners) listener(data as VoiceSpeechEvent);
         } else if (event === "link") dispatch({ type: "link", link: (data as { link?: string | null } | null)?.link ?? null });
         else if (event === "selection") {
           const { sessionId } = (data || {}) as { sessionId?: string | null };

@@ -58,7 +58,10 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set", "voice.send", "voice.end", "voice.auto"}
+VOICE_TEXT_MAX = 4000
+VOICE_REPLY_MAX = 8000
+PLUGIN_ID = "agent-of-empires.desks"
 
 
 def now():
@@ -199,6 +202,7 @@ class Worker:
         self.parked = {}
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
+        self.voice = None  # the current voice command, while the page's voice panel waits for its reply
         self.orch = self.make_orch()
 
     @property
@@ -385,6 +389,10 @@ class Worker:
         """"acp" or "terminal": the view of a session started with the settings `s`, else with the ones set now."""
         return "acp" if (orch_settings(self.settings) if s is None else s).get("acp") else "terminal"
 
+    def view_now(self):
+        """The view that runs now: the running orchestrator's, else the one set globally."""
+        return self.orch_view() if self.store.data["orch"].get("session") else self.view()
+
     def suggest_add(self, project, title, branch=None, base=None, opts=None):
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
         opts = opts or {}
@@ -415,6 +423,7 @@ class Worker:
             o.st["home"] = "orchestrator" if (data / "orchestrator").is_dir() else folder_name(self.desk)
         o.home = str(data / o.st["home"])
         o.prompted = self.orch_prompted
+        o.voice_pending = self.voice_pending
         o.run_aoe = lambda args, timeout=60: self.run_aoe(args, timeout)
         o.wake = self.wake
         return o
@@ -495,6 +504,12 @@ class Worker:
             self.set_folds(params)
         elif method == "layout.set":
             self.set_layout(params)
+        elif method == "voice.send":
+            self.voice_send(params)
+        elif method == "voice.end":
+            self.voice_end(params)
+        elif method == "voice.auto":
+            self.voice_auto(params)
         elif method == "instructions.restore":
             self.restore_instructions(params)
         elif method in ("instructions.approve", "instructions.discard"):
@@ -994,6 +1009,202 @@ class Worker:
             self.save()
         self.push()
 
+    # voice mode ------------------------------------------------------------------------------------
+    def voice_pending(self):
+        return bool(self.voice and self.voice.get("phase") == "waiting")
+
+    def voice_public(self):
+        v = self.voice
+        if not v:
+            return None
+        out = {"id": v["id"], "phase": v["phase"], "at": v["at"]}
+        if v.get("reply") is not None:
+            out["reply"] = v["reply"]
+        if v.get("cut"):
+            out["cut"] = True
+        if v.get("error"):
+            out["error"] = v["error"]
+        return out
+
+    def voice_fail(self, vid, why):
+        self.voice = {"id": str(vid or (self.voice or {}).get("id") or ""), "phase": "error", "error": why, "at": iso(now())}
+        self.push()
+
+    def voice_end(self, params):
+        if not by_hand(params):
+            return
+        vid = params.get("id")
+        if not self.voice:
+            return
+        if isinstance(vid, str) and vid and self.voice.get("id") != vid:
+            return
+        self.voice = None
+        self.push()
+
+    def voice_auto(self, params):
+        if not by_hand(params):
+            return
+        auto = params.get("autoSend")
+        if not isinstance(auto, bool):
+            return
+        if self.store.data.get("voiceAutoSend", True) != auto:
+            self.store.data["voiceAutoSend"] = auto
+            self.save()
+        self.push()
+
+    def voice_highest_seq(self, sid):
+        prof = self.cfg.get("profile")
+        code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
+        try:
+            seq = json.loads(out)["highest_seq"] if code == 0 else None
+        except (ValueError, KeyError, TypeError):
+            seq = None
+        return seq if isinstance(seq, int) else None
+
+    def voice_frames(self, sid, since):
+        prof = self.cfg.get("profile")
+        base = [*(["-p", prof] if prof else []), "acp", "history", sid, "--no-autostart", "--json", "--since", str(max(since, 0))]
+        try:
+            code, out, _err = self.run_aoe(base, timeout=20)
+        except Exception:
+            return None
+        if code != 0:
+            return None
+        frames = []
+        for line in out.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                frame = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(frame, dict):
+                frames.append(frame)
+        return frames
+
+    def voice_send(self, params):
+        vid, text = params.get("id"), params.get("text")
+        vid = vid if isinstance(vid, str) and 1 <= len(vid) <= 128 else ""
+        if not by_hand(params):
+            return self.voice_fail(vid, not_signed_in(params, "Voice mode"))
+        if not vid or not isinstance(text, str) or not text.strip() or len(text) > VOICE_TEXT_MAX:
+            return self.voice_fail(vid, "Nothing was sent: say a shorter command.")
+        text = text.strip()
+        if self.paused():
+            return self.voice_fail(vid, "This desk is paused, so voice cannot send.")
+        if self.setting_up():
+            return self.voice_fail(vid, "Set up the desk before using voice.")
+        if self.orch_view() != "acp":
+            return self.voice_fail(vid, "Voice mode needs the orchestrator in its ACP view.")
+        sid = self.store.data["orch"]["session"]
+        if not sid:
+            return self.voice_fail(vid, "The orchestrator session is not running.")
+        baseline = None
+        try:
+            got = self.call("sessions.last_turn.get", {"session_id": sid})
+            if isinstance(got, dict) and got.get("turn_id"):
+                baseline = got["turn_id"]
+        except HostError as e:
+            if e.kind == "capability_missing":
+                return self.voice_fail(vid, "Voice mode needs permission to read the orchestrator's reply. Approve the plugin update first.")
+            if e.kind == "not_structured":
+                return self.voice_fail(vid, "Voice mode needs the orchestrator in its ACP view.")
+            if e.kind == "session_not_found":
+                return self.voice_fail(vid, "The orchestrator session is not running.")
+            # no_completed_turn or an unread history: continue with no baseline
+        base_seq = self.voice_highest_seq(sid)
+        self.voice = {"id": vid, "phase": "waiting", "text": text, "baseline": baseline, "baseSeq": base_seq,
+                      "session": sid, "at": iso(now()), "promptSeen": False}
+        try:
+            out = self.call("sessions.message.send", {
+                "session_id": sid, "message": text, "idempotency_key": f"desk-voice-{self.desk.id}-{vid}"[:180]})
+        except HostError as e:
+            why = e.message or e.kind or "the orchestrator did not answer"
+            return self.voice_fail(vid, f"Could not send the command: {clip(str(why), 300)}")
+        except Exception as e:
+            return self.voice_fail(vid, f"Could not send the command: {clip(str(e), 300)}")
+        if isinstance(out, dict) and out.get("disposition"):
+            self.voice["disposition"] = out["disposition"]
+        self.push()
+
+    def voice_on_status(self, status):
+        v = self.voice
+        if not v or v.get("phase") != "waiting":
+            return
+        vid = v.get("id") or ""
+        if self.store.data["orch"]["session"] != v.get("session"):
+            return self.voice_fail(vid, "The orchestrator session changed, so voice mode stopped.")
+        if self.paused():
+            return self.voice_fail(vid, "This desk is paused, so voice mode stopped.")
+        if self.setting_up():
+            return self.voice_fail(vid, "The desk needs setting up before voice mode can continue.")
+        if self.orch_view() != "acp":
+            return self.voice_fail(vid, "Voice mode needs the orchestrator in its ACP view.")
+        if status in ("Error", "Stopped"):
+            return self.voice_fail(vid, f"The orchestrator {status.lower()} before answering.")
+        if status != "Idle":
+            return
+        self.voice_check()
+
+    def voice_check(self):
+        v = self.voice
+        if not v or v.get("phase") != "waiting":
+            return
+        vid, sid, text = v.get("id") or "", v.get("session"), v.get("text") or ""
+        frames = None
+        if v.get("baseSeq") is not None:
+            frames = self.voice_frames(sid, v["baseSeq"])
+        if frames is not None:
+            own, own_seq, rejected = None, None, False
+            for frame in frames:
+                ev = frame.get("event") if isinstance(frame.get("event"), dict) else {}
+                if "PromptRejected" in ev or "PromptHandoffFailed" in ev:
+                    rejected = True
+                if "UserPromptSent" in ev and own is None:
+                    sent = ev.get("UserPromptSent") if isinstance(ev.get("UserPromptSent"), dict) else {}
+                    said = str(sent.get("text") or "")
+                    origin = str(sent.get("origin_plugin") or "")
+                    if said == text or (origin == PLUGIN_ID and text and text in said):
+                        own, own_seq = frame, frame.get("seq")
+            if own is None:
+                if rejected:
+                    return self.voice_fail(vid, "The orchestrator refused the spoken command.")
+                return
+            v["promptSeen"] = True
+            for frame in frames:
+                seq = frame.get("seq")
+                if not isinstance(seq, int) or (isinstance(own_seq, int) and seq <= own_seq):
+                    continue
+                ev = frame.get("event") if isinstance(frame.get("event"), dict) else {}
+                if "PromptRejected" in ev or "PromptHandoffFailed" in ev:
+                    return self.voice_fail(vid, "The orchestrator refused the spoken command.")
+        elif v.get("disposition") == "queued":
+            # Without the history we cannot tell our queued prompt's turn from the one ahead of it.
+            return
+        try:
+            got = self.call("sessions.last_turn.get", {"session_id": sid})
+        except HostError as e:
+            if e.kind == "no_completed_turn":
+                return
+            if e.kind == "capability_missing":
+                return self.voice_fail(vid, "Voice mode needs permission to read the orchestrator's reply. Approve the plugin update first.")
+            if e.kind in ("not_structured", "session_not_found"):
+                return self.voice_fail(vid, "The orchestrator session is no longer available.")
+            return
+        except Exception:
+            return
+        if not isinstance(got, dict) or not got.get("turn_id"):
+            return
+        if got.get("mid_turn"):
+            return
+        if v.get("baseline") and got["turn_id"] == v["baseline"]:
+            return
+        reply = str(got.get("text") or "")
+        cut = len(reply) > VOICE_REPLY_MAX
+        self.voice = {"id": vid, "phase": "reply", "reply": reply[:VOICE_REPLY_MAX], "at": iso(now()),
+                      **({"cut": True} if cut else {})}
+
     # the page --------------------------------------------------------------------------------------
     def push(self):
         self.host.pushed(self)
@@ -1006,7 +1217,8 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "viewNow": self.view_now(), "aside": bool(data.get("aside")),
+               "voiceAutoSend": bool(data.get("voiceAutoSend", True)),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
@@ -1015,6 +1227,9 @@ class Worker:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
                                                       for x in loose[:LOOSE_SHOWN]]}
         extra = {"orch": self.orch.public(), "sessions": self.session_lines(), "desk": self.desk.schema()}
+        voice = self.voice_public()
+        if voice:
+            extra["orch"]["voice"] = voice
         st = self.orch_stall()
         if st:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
@@ -1088,6 +1303,8 @@ class Worker:
         due.tick(self)
         self.orch.ensure()
         self.orch.nudge()
+        if self.voice_pending():
+            self.voice_on_status(self.orch_seen_status or self.orch.host_status or "Idle")
         self.save()
         self.push()
 
@@ -1188,6 +1405,8 @@ class Worker:
     def orch_status(self, status):
         """The orchestrator's aoe status; a change to Idle, Waiting or Error reads its pane (or an ACP one's history) for a stall."""
         self.orch.on_status(status)
+        if self.voice_pending():
+            self.voice_on_status(status)
         if status == self.orch_seen_status:
             return
         self.orch_seen_status = status

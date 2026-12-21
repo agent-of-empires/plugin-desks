@@ -296,6 +296,49 @@ export interface Failure {
   hint?: string;
 }
 
+export interface OrchVoice {
+  id: string;
+  phase: "waiting" | "reply" | "error";
+  reply?: string;
+  /** the reply was cut to fit the page's 64 KiB entry */
+  cut?: boolean;
+  error?: string;
+  at?: string;
+}
+
+export interface VoiceStatus {
+  supported: boolean;
+  recognition: boolean;
+  synthesis: boolean;
+  wakeLock: boolean;
+  secureContext: boolean;
+}
+
+export type VoiceSpeechEvent =
+  | { type: "result"; resultIndex: number; results: { transcript: string; isFinal: boolean }[] }
+  | { type: "error"; error: string }
+  | { type: "end" };
+
+export interface VoiceSendResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** The dashboard's speech/wake-lock bridge and the desk's voice page actions, as the page uses them. */
+export interface DeskVoiceApi {
+  status(): Promise<VoiceStatus | null>;
+  start(lang?: string): Promise<void>;
+  stop(): Promise<void>;
+  abort(): Promise<void>;
+  speak(text: string, lang?: string, rate?: number): Promise<void>;
+  cancel(): Promise<void>;
+  wakeLock(on: boolean): Promise<void>;
+  onSpeech(listener: (event: VoiceSpeechEvent) => void): () => void;
+  send(desk: string, id: string, text: string): Promise<VoiceSendResult>;
+  end(desk: string, id?: string): Promise<void>;
+  setAuto(desk: string, autoSend: boolean): Promise<void>;
+}
+
 /** The orchestrator's state (orchestrator.py public). */
 export interface Orch {
   status?: OrchStatus;
@@ -310,6 +353,8 @@ export interface Orch {
   blocked?: boolean;
   /** its pane shows a billing, quota or API error it stopped on (stall alerts) */
   stall?: { kind: "quota" | "error"; line: string; at?: string } | null;
+  /** the page's current voice command, while its panel waits for the reply */
+  voice?: OrchVoice | null;
 }
 
 export interface DeskSession {
@@ -363,8 +408,12 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** the view the orchestrator runs in now: voice only shows in the acp view */
+  viewNow?: "terminal" | "acp";
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
+  /** whether the voice panel sends spoken commands as soon as the speaker pauses */
+  voiceAutoSend?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */
   loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;

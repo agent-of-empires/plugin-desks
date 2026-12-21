@@ -25,6 +25,7 @@ import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
 import { useAsk } from "./useAsk";
 import { useDesk, type Desk } from "./useDesk";
+import { VoiceControl } from "./voice/VoiceControl";
 import { isPhone, usePhone } from "./usePhone";
 
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
@@ -81,6 +82,7 @@ function CardBar({ d }: { d: Desk }) {
             Ask
           </Button>
         )}
+        <VoiceControl d={d} bare />
         {!desk.asks && desk.act && (
           <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={desk.act}>
             <SquareTerminal size={15} aria-hidden />

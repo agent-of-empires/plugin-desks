@@ -478,6 +478,18 @@ listCollapsed?}` saves the layout in the worker's store per desk (bounded; null 
 default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
 Stacked, the list can be hidden but not resized; on a phone neither control shows.
 
+**Voice mode.** The page actions `voice.send {id, text}`, `voice.end {id?}` and `voice.auto {autoSend}` drive the voice panel
+for a desk's ACP orchestrator. `voice.send` checks the signed-in dashboard origin, desk pause/setup and ACP view, records the
+orchestrator's last completed `turn_id` and history sequence, sends `sessions.message.send`, and holds the desk's own batched
+nudges while the command waits (`ctx.voiceAutoSend` remembers the review toggle per desk). On the orchestrator going `Idle`,
+the worker checks `aoe acp history --json` for its own `UserPromptSent` (`origin_plugin` and text) so a queued or steered command
+does not read a turn ahead of it, then reads `sessions.last_turn.get` and publishes `orch.voice = {id, phase: "waiting" |
+"reply" | "error", reply?, cut?, error?, at}` (reply capped at 8 KiB). `voice.end` clears it and late turns are ignored; `Error`,
+`Stopped`, a changed session, pause or off end the wait with a reason. The page's voice loop and speech script live in
+`page-src/src/voice/`; recognition, synthesis and the wake lock run in the dashboard through the `speech` bridge capability
+(`speech.start`, `speech.stop`, `speech.abort`, `speech.speak`, `speech.cancel`, `wakeLock.acquire`/`release`), while the plugin
+only receives `speech` push events and never raw microphone access. See `docs/guide.md`.
+
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An

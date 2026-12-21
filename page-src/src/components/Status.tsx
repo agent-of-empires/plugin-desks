@@ -8,6 +8,7 @@ import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
+import { VoiceControl } from "../voice/VoiceControl";
 import { AskBox } from "./AskDesk";
 import { useRename } from "./Rename";
 import { Button, Msg, Popover } from "./ui";
@@ -263,6 +264,7 @@ export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
         </Button>
       )}
       <AskOrch key={`ask:${d.s.desk}`} d={d} p={p} bare={bare} />
+      <VoiceControl key={`voice:${d.s.desk}`} d={d} bare={bare} />
     </>
   );
 }

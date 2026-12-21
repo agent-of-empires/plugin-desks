@@ -202,6 +202,7 @@ const NONCE = "n" + Math.random().toString(36).slice(2);
 window.__calls = [];
 window.__actions = [];
 window.__requests = []; // the worker calls the page made with `request`
+window.__speech = []; // speech bridge calls and desk voice actions the page made
 window.__hints = []; // what aoe's script in the page sent: touches, shortcuts, focus
 let port = null;
 
@@ -250,6 +251,11 @@ function select(id) {
 window.__select = select;
 // another page opens a desk, as a second window does
 window.__openElsewhere = (desk) => opened(desk, "other.1");
+window.__speechEvent = (data) => port && port.postMessage({ aoeBridge: 1, event: "speech", data });
+window.__voiceReply = (id, reply) => {
+  D.payload.orch.voice = { id, phase: "reply", reply };
+  D.payload.ctx.rev += 1;
+};
 
 const reply = (id, result, error) => port.postMessage(error ? { aoeBridge: 1, id, error } : { aoeBridge: 1, id, result });
 
@@ -416,6 +422,22 @@ function onRequest({ data: m }) {
         const { key, page } = m.params.params;
         H.piece = { page, desk: m.params.params.desk, n: null, items: [], ...(H.media || {})[key], key };
       }
+      if (m.params.method === "voice.send" && p) {
+        const { id, text } = m.params.params;
+        window.__speech.push({ action: "voice.send", id, text });
+        p.orch.voice = { id, phase: "waiting" };
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "voice.end" && p) {
+        window.__speech.push({ action: "voice.end", id: m.params.params.id });
+        delete p.orch.voice;
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "voice.auto" && p) {
+        window.__speech.push({ action: "voice.auto", autoSend: m.params.params.autoSend });
+        p.ctx.voiceAutoSend = m.params.params.autoSend;
+        p.ctx.rev += 1;
+      }
       if (m.params.method === "answer" && p) answer(m.params.params);
       if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
@@ -469,6 +491,35 @@ function onRequest({ data: m }) {
       }
       return reply(m.id, { baselineRevision: 1 });
     }
+    case "speech.status":
+      return reply(m.id, {
+        supported: !H.speech || H.speech.supported !== false,
+        recognition: true,
+        synthesis: !H.speech || H.speech.synthesis !== false,
+        wakeLock: true,
+        secureContext: !H.speech || H.speech.secureContext !== false,
+      });
+    case "speech.start":
+      window.__speech.push({ method: "speech.start", lang: m.params.lang });
+      return reply(m.id, null);
+    case "speech.stop":
+      window.__speech.push({ method: "speech.stop" });
+      return reply(m.id, null);
+    case "speech.abort":
+      window.__speech.push({ method: "speech.abort" });
+      return reply(m.id, null);
+    case "speech.speak":
+      window.__speech.push({ method: "speech.speak", text: m.params.text });
+      return reply(m.id, null);
+    case "speech.cancel":
+      window.__speech.push({ method: "speech.cancel" });
+      return reply(m.id, null);
+    case "wakeLock.acquire":
+      window.__speech.push({ method: "wakeLock.acquire" });
+      return reply(m.id, null);
+    case "wakeLock.release":
+      window.__speech.push({ method: "wakeLock.release" });
+      return reply(m.id, null);
     case "request": {
       if (!H.ctx.workerRequests) return reply(m.id, null, { code: "unknown_method", message: m.method });
       if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });

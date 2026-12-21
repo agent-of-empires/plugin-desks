@@ -33,16 +33,17 @@ class Manifest(unittest.TestCase):
         self.assertEqual(M["id"], PLUGIN_ID)
         self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 43)
-        self.assertEqual(M["aoe_version"], ">=1.29.0, <2.0.0")  # the first release with API 43
+        self.assertEqual(M["api_version"], 65)
+        self.assertEqual(M["aoe_version"], ">=1.31.0, <2.0.0")  # the first release with API 65
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):
         caps = M["capabilities"]
         self.assertEqual(len(caps), len(set(caps)))
         self.assertLessEqual(set(caps), documented_capabilities())
-        self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
-                                     "fs.read", "fs.write", "browser_open", "notifications", "session.integration"})
+        self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "session.transcript.read",
+                                     "process.spawn", "net", "fs.read", "fs.write", "browser_open", "speech",
+                                     "notifications", "session.integration"})
 
     def test_the_guide_says_that_a_new_permission_needs_an_approval(self):
         guide = (ROOT / "docs/guide.md").read_text()

@@ -124,6 +124,23 @@ page, set the switch above the card from *This card* to *Anything else*: it send
 it goes back to *This card* when you open another. A phone has no such switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
+**Voice mode.** Beside the status (*Voice* on a desktop, the microphone in the bar under a card on a phone) opens a hands-free
+loop for the shown desk's orchestrator: **listen**, **send**, **wait**, then **speak** the reply and listen again. It needs the
+orchestrator in its **ACP** view (Desk status → Orchestrator view), a browser with Web Speech (Chrome or Safari; Firefox has no
+microphone button), a microphone permission for the dashboard's origin, and an HTTPS dashboard on a phone. The dashboard's top-level
+page runs recognition, playback and the screen wake lock through the page bridge's `speech` capability; the sandboxed desk page
+never gets raw microphone access. Recognition audio goes to the browser's speech provider (Google for Chrome, Apple for Safari)
+under that provider's policy.
+
+Say what you need; after about a second and a half of silence the words are sent to the orchestrator session as a message from the
+desks plugin, and the panel waits through any turn already running until the spoken command's own turn finishes. Clear **Send when I
+pause** to review each phrase with **Send** or **Say again** instead; the desk remembers that choice. Only the finished turn's
+filtered prose is spoken (code, tables and links become short cues and long answers are chunked). The desk holds its own batched
+notices to the orchestrator while a voice turn is pending, so the reply you hear is the answer to your command. **End** stops the
+loop, **Close** dismisses the panel, and leaving the page or hiding the tab stops recognition and playback. Read-only dashboards and
+City Hall mode refuse to listen; a paused, blocked, stopped or terminal-view orchestrator explains why it cannot send. The screen
+wake lock is best effort and a browser without it still runs the loop. The terminal view has no voice mode.
+
 **Ask the orchestrator.** *Ask* on a desk of All or beside the status on a desk's page, and *Ask about this card* over a card (on a
 phone **Ask** in the bar under it) with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
@@ -204,7 +221,7 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.30.0 or later,
+`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.31.0 or later,
 whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
 cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
@@ -214,7 +231,9 @@ API 45 on; with an older aoe, links are text to copy.
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
 `aoe plugin update agent-of-empires.desks`. The version in which links open asks for `browser_open`. Notifications about
 new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
-and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
+and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder. Voice mode
+asks for `speech` (the dashboard's speech and wake-lock page bridge) and `session.transcript.read` (reading the orchestrator's
+last completed ACP turn); an aoe before 1.31.0 does not offer these, so update aoe first.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
@@ -281,6 +300,8 @@ changes; then read the new card, choose again, and find your earlier words under
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
+| `session.transcript.read` | Read the orchestrator's last cleanly completed ACP turn for the voice panel's spoken reply (`sessions.last_turn.get`). |
+| `speech` | The dashboard's page bridge speech recognition, synthesis and screen wake lock for the voice panel (`speech.*`, `wakeLock.*`). The iframe itself gets no microphone permission. |
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |

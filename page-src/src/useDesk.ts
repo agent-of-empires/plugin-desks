@@ -39,6 +39,7 @@ export function useDesk(store: DeskStore) {
     showVersion: store.showVersion,
     restoreInstructions: store.restoreInstructions,
     decideProposal: store.decideProposal,
+    voice: store.voice,
   };
 }
 

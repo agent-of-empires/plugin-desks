@@ -445,6 +445,7 @@ class Orchestrator:
         self.sleep = time.sleep
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
+        self.voice_pending = lambda: False  # the worker's: hold desk messages while a voice command waits
         self.creating = False
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
@@ -840,6 +841,8 @@ class Orchestrator:
     def nudge(self):
         if self.paused() or not self.st["session"] or self.creating or self.checking or self.st.get("modeSet") is False:
             return  # a structured session is briefed only once its mode is auto
+        if self.voice_pending():
+            return  # the next voice reply is this turn's answer; desk messages wait their turn
         if self.check_error():
             return
         text = self.message()
