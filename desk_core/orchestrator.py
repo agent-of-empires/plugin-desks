@@ -442,7 +442,8 @@ class Orchestrator:
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in when the orchestrator_dir setting is blank
-        self.claude_projects = Path.home() / ".claude" / "projects"  # where Claude Code keeps a folder's memory
+        # where Claude Code keeps a folder's memory: under CLAUDE_CONFIG_DIR when aoe sets it, else ~/.claude
+        self.claude_projects = (Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude") / "projects"
         self.run_aoe = lambda args, timeout=60: (1, "", "")  # the worker's: the aoe CLI at once, (code, out, err)
         self.sleep = time.sleep
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read

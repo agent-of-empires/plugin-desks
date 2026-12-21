@@ -265,6 +265,14 @@ class Create(Desk):
         self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
 
 
+class ClaudeProjects(Desk):
+    def test_it_follows_CLAUDE_CONFIG_DIR_when_set(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/cfg/claude"}):
+            self.assertEqual(self.w.make_orch().claude_projects, Path("/cfg/claude/projects"))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
+            self.assertEqual(self.w.make_orch().claude_projects, Path.home() / ".claude" / "projects")
+
+
 class MigrateHome(Desk):
     """A desk from before 0.8.0 has the folder `orchestrator`: it is renamed, with Claude's memory, when a session is created."""
     def setUp(self):
