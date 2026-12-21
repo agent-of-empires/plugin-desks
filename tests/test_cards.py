@@ -125,6 +125,20 @@ class Answer(Case):
         self.assertIn("the card changed", self.w.msgs["w1"][0])
         self.assertIsNone(self.item().get("answer"))
 
+    def test_a_needs_you_stage_closes_with_its_card(self):
+        for stage, close, left in (("needs you", "answer", None), ("Needs-you", "drop", None),
+                                   ("needs you", "replace", "needs you"), ("working", "answer", "working")):
+            self.run_("card.put", key="w1", body="Start?", buttons=["Start"], stage=stage)
+            if close == "answer":
+                self.answer(button="Start")
+                self.run_("events")
+            elif close == "drop":
+                self.run_("card.drop", key="w1")
+            else:
+                put = self.run_("card.put", key="w1", body="Again?", buttons=["Start"])
+                self.assertTrue(put.get("ok"), put)
+            self.assertEqual(self.item().get("stage"), left, (stage, close))
+
     def test_a_card_waits_while_an_answer_is_pending(self):
         self.answer(button="Start")
         self.assertIn("answer", self.run_("card.put", key="w1", body="b")["error"])
