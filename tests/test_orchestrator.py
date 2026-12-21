@@ -345,6 +345,14 @@ class MigrateHome(Desk):
         self.assertEqual((self.o["home"], self.old.is_dir(), (self.memory / "note.md").is_file()), ("orchestrator", True, True))
         self.assertIn(str(self.old), self.spawned[0])
 
+    def test_nothing_moves_when_the_target_memory_exists(self):
+        (self.projects / O.mangle(self.new)).mkdir()
+        with mock.patch.object(O, "log") as log:
+            self.w.orch.refresh()
+        self.kept()
+        self.assertTrue([c for c in log.call_args_list if "exists already" in c.args[0]])
+        self.assertIn(str(self.old), self.spawned[0])
+
     def test_nothing_moves_when_the_dir_setting_is_set(self):
         self.w.settings = {"orchestrator_dir": "/harness"}
         self.w.orch.refresh()

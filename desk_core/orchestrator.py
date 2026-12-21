@@ -340,7 +340,10 @@ def migrate_home(o, projects):
     try:
         if not old_mem.is_dir():
             old_mem = projects / mangle(old)
-        move_memory = old_mem.is_dir() and not new_mem.exists()  # probed first: a failure here leaves the folder where it was
+        move_memory = old_mem.is_dir()  # probed first: a failure here leaves the folder where it was
+        if move_memory and new_mem.exists():  # two memories: a rename would leave one behind for the next session to miss
+            log(f"orchestrator: keeping the folder {old.name}; Claude's memory for {new.name} exists already")
+            return
         old.rename(new)
         if move_memory:
             try:
