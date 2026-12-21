@@ -345,6 +345,18 @@ class MigrateHome(Desk):
         self.assertEqual((self.o["home"], self.new.is_dir(), self.old.exists()), (O.folder_name(DESK), True, False))
         self.assertIn(str(self.new), self.spawned[0])
 
+    def test_a_memory_probe_that_fails_leaves_the_folder_where_it_was(self):
+        real = Path.is_dir
+
+        def is_dir(path):
+            if path == self.memory:
+                raise PermissionError("denied")
+            return real(path)
+        with mock.patch.object(Path, "is_dir", autospec=True, side_effect=is_dir):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
+
     def test_a_failed_memory_move_puts_the_folder_back(self):
         real = Path.rename
 

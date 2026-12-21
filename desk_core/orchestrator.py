@@ -333,8 +333,9 @@ def migrate_home(o, projects):
         return
     old_mem, new_mem = projects / mangle(old), projects / mangle(new)
     try:
+        move_memory = old_mem.is_dir() and not new_mem.exists()  # probed first: a failure here leaves the folder where it was
         old.rename(new)
-        if old_mem.is_dir() and not new_mem.exists():
+        if move_memory:
             try:
                 old_mem.rename(new_mem)
             except OSError:
