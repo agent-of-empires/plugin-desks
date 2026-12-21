@@ -26,8 +26,9 @@ from datetime import datetime, timedelta, timezone
 from . import card as cards
 from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
-                     orch_settings, repo_from_remote)
+from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
+                     aoe_app_dir, aoe_bin, aoe_profile, orch_effective, orch_overrides, orch_settings, orch_value_ok,
+                     repo_from_remote)
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
@@ -58,7 +59,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "orch.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -412,6 +413,14 @@ class Worker:
         """"acp" or "terminal": the view of a session started with the settings `s`, else with the ones set now."""
         return "acp" if (orch_settings(self.settings) if s is None else s).get("acp") else "terminal"
 
+    def effective_orch_settings(self):
+        """The normalized orchestrator settings for this desk: global defaults plus its own agent/model override."""
+        return orch_effective(self.settings, self.store.data.get("orchestrator"))
+
+    def orch_session_settings(self):
+        """What the orchestrator is started with: the effective settings."""
+        return self.effective_orch_settings()
+
     def suggest_add(self, project, title, branch=None, base=None, opts=None):
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
         opts = opts or {}
@@ -524,6 +533,8 @@ class Worker:
             self.set_paused(params)
         elif method == "notify.set":
             self.set_notify(params)
+        elif method == "orch.set":
+            self.set_orch_settings(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -603,11 +614,12 @@ class Worker:
         keys = [k for k in params.get("changed_keys") or ORCH_SETTINGS if k in ORCH_SETTINGS]
         if not keys or params.get("project_path"):
             return
-        before = orch_settings(self.settings)
+        before = self.orch_session_settings()
         self.read_settings(keys)
-        if orch_settings(self.settings) == before:
+        after = self.orch_session_settings()
+        if after == before:
             return
-        log(f"orchestrator settings changed: {before or 'defaults'} -> {orch_settings(self.settings) or 'defaults'}")
+        log(f"orchestrator settings changed: {before or 'defaults'} -> {after or 'defaults'}")
         if (self.store.data["orch"].get("blocked") or {}).get("code") == "create_failed":
             self.orch.retry()
         self.orch.ensure()
@@ -1005,6 +1017,39 @@ class Worker:
             self.save()
         self.push()
 
+    def set_orch_settings(self, params):
+        """This desk's orchestrator agent/model override: blank clears a field back to the global setting.
+        An effective change replaces the orchestrator when it is next Idle or Stopped."""
+        if not by_hand(params):
+            self.msg("orch", not_signed_in(params, "Change the orchestrator's session"))
+            return self.push()
+        own, before = dict(orch_overrides(self.store.data.get("orchestrator"))), self.orch_session_settings()
+        for fld in DESK_ORCH_FIELDS:
+            if fld not in params or params[fld] is None:
+                continue
+            v = params[fld]
+            if not isinstance(v, str):
+                self.msg("orch", f"Not changed: the orchestrator {fld} is a string.")
+                return self.push()
+            v = v.strip()
+            if not v:
+                own.pop(fld, None)
+            elif not orch_value_ok(v):
+                self.msg("orch", f"Not changed: the orchestrator {fld} must be one value of at most {ORCH_VALUE_MAX} "
+                                 "characters, with no spaces and not starting with \"-\".")
+                return self.push()
+            else:
+                own[fld] = v
+        self.store.data["orchestrator"] = own
+        after = self.orch_session_settings()
+        if after != before:
+            log(f"orchestrator session: {after or 'defaults'} (desk override {own or 'none'})")
+            if (self.store.data["orch"].get("blocked") or {}).get("code") == "create_failed":
+                self.orch.retry()
+            self.orch.ensure()
+        self.save()
+        self.push()
+
     def set_folds(self, params):
         f = dict(self.store.data["listFolds"])
         for g, v in (params.get("folded") or {}).items():
@@ -1040,9 +1085,13 @@ class Worker:
         cutoff = time.time() - 120
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
         data = self.store.data
+        global_orch, effective_orch = orch_settings(self.settings), self.effective_orch_settings()
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
+               "orchSession": {"own": orch_overrides(data.get("orchestrator")),
+                               "global": {k: (global_orch.get(k) or "") for k in DESK_ORCH_FIELDS},
+                               "now": {"agent": effective_orch.get("agent") or AGENT, "model": effective_orch.get("model") or ""}},
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True

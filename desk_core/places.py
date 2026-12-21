@@ -4,6 +4,7 @@ Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
 from . import rules
+from .config import AGENT, ORCH_VALUE_MAX, orch_settings
 from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import setup_parts
 from .plain import raw
@@ -141,6 +142,18 @@ def desk(host, did, asks):
              "On the phone, turn on push notifications in aoe's settings first.")
     rows.append(do(did, DESK, "Stop the notifications about new cards" if on else "Notify my phone about new cards", "notify.set",
                    "No more notifications?" if on else "Notify your phone about each new card?", "" if on else about, params={"on": not on}))
+    if not w.setting_up():  # a change of session replaces the idle orchestrator and its conversation
+        eff, glob = w.effective_orch_settings(), orch_settings(w.settings)
+        now_agent, global_agent = eff.get("agent") or AGENT, glob.get("agent") or f"{AGENT} (default)"
+        now_model, global_model = eff.get("model") or "agent default", glob.get("model") or "agent default"
+        rows += [
+            field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
+                  "Blank uses the global setting. A change restarts the orchestrator at its next idle moment."),
+            field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
+                  "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment."),
+            do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
+               "The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"agent": "agent", "model": "model"}),
+        ]
     rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
              do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
                 "the desk's data stay, and you can turn it on again here.", params={"enabled": False})]

@@ -20,6 +20,10 @@ SANDBOX = os.environ.get("DESK_E2E_NO_SANDBOX") != "1"
 # The orchestrator's session settings (the manifest's "Orchestrator session"): setting key -> the
 # field of the normalized dict a running session is compared with.
 ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "orchestrator_acp": "acp"}
+# The fields of an orchestrator session each desk may override in its own store ("orchestrator" in desk.json).
+DESK_ORCH_FIELDS = ("agent", "model")
+ORCH_VALUE_MAX = 80
+ORCH_VALUE = re.compile(rf"^[^\s\x00-\x1f\x7f-][^\s\x00-\x1f\x7f]{{0,{ORCH_VALUE_MAX - 1}}}$")
 
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
@@ -44,6 +48,39 @@ def orch_settings(raw):
         elif isinstance(v, str) and v.strip():
             out[fld] = v.strip()
     return out
+
+
+def orch_overrides(raw):
+    """{agent?, model?}: a desk's own orchestrator overrides, with blank and unknown values left out."""
+    out = {}
+    if isinstance(raw, dict):
+        for fld in DESK_ORCH_FIELDS:
+            v = raw.get(fld)
+            if isinstance(v, str) and v.strip():
+                out[fld] = v.strip()
+    return out
+
+
+def orch_effective(raw, override=None):
+    """The normalized orchestrator settings for one desk: the global settings with its per-desk agent/model
+    overrides on top. A desk agent without a desk model does not inherit the global model, which goes with the
+    global agent; a desk model alone uses the resolved (global or default) agent."""
+    out = orch_settings(raw)
+    own = orch_overrides(override)
+    if "agent" in own:
+        out["agent"] = own["agent"]
+        if "model" in own:
+            out["model"] = own["model"]
+        else:
+            out.pop("model", None)
+    elif "model" in own:
+        out["model"] = own["model"]
+    return out
+
+
+def orch_value_ok(v):
+    """One agent or model name: a trimmed token with no spaces or control characters, not starting with "-"."""
+    return isinstance(v, str) and ORCH_VALUE.fullmatch(v.strip()) is not None
 
 
 class Config(dict):
