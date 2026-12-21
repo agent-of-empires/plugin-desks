@@ -408,6 +408,16 @@ class Mode(Desk):
         self.w.sync_sessions()  # no Stopped frame in it, and no session.status.changed reached the desk: the sync reads the history
         self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
 
+    def test_a_history_that_grows_between_the_two_idle_reads_is_unknown_so_nothing_is_set_or_briefed(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}},
+                   {"CurrentModeChanged": {"current_mode_id": "bypassPermissions"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+        seqs = iter(range(4, 100))
+        self.w.run_aoe = lambda args, timeout=60: (0, f'{{"highest_seq": {next(seqs)}}}' if "status" in args else self.history if "history" in args else "", "")
+        self.w.orch.refresh()
+        self.w.sync_sessions()
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.o["briefed"], self.sent()), ("O1", False, False, []))
+
     def test_a_mode_that_is_not_auto_retires_the_session(self):
         self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
                         '{"seq": 2, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n')

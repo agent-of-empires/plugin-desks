@@ -1742,32 +1742,35 @@ class Worker:
         """The structured orchestrator's status from the tail of its history (stall.acp_status), or None when
         aoe can not be read: its status then stays unknown until the next session.status.changed. An Idle that
         a second read a second later does not repeat is unknown too: a turn that began meanwhile (a restart
-        can read a history a prompt behind) must not read as idle, since an idle one may be retired."""
+        can read a history a prompt behind) must not read as idle, since an idle one may be retired. Nor is an Idle
+        whose history grew between the two reads: a fresh session still settling its startup frames."""
         sid = self.store.data["orch"]["session"]
-        st = self.acp_orch_read()
+        st, seq = self.acp_orch_read()
         if st != "Idle":
             return st
         with self.lock.released():
             self.orch.sleep(1)
         if self.store.data["orch"]["session"] != sid:
             return None
-        return st if self.acp_orch_read() == "Idle" else None
+        return st if self.acp_orch_read() == (st, seq) else None
 
     def acp_orch_read(self):
+        """(status, highest_seq) of the orchestrator's history, (None, None) when aoe can not be read."""
         sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
         base = [*(["-p", prof] if prof else []), "acp"]
         code, out, _err = self.run_aoe([*base, "status", sid, "--no-autostart", "--json"], timeout=20)
         try:
-            since = max(json.loads(out)["highest_seq"] - 60, 0) if code == 0 else None
+            seq = json.loads(out)["highest_seq"] if code == 0 else None
         except (ValueError, KeyError, TypeError):
-            since = None
-        if not isinstance(since, int):
-            return None
+            seq = None
+        if not isinstance(seq, int):
+            return None, None
+        since = max(seq - 60, 0)
         code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
         try:
-            return stall.acp_status(out, whole=since == 0) if code == 0 else None
+            return (stall.acp_status(out, whole=since == 0) if code == 0 else None), seq
         except ValueError:
-            return None
+            return None, None
 
     def gone(self, sid, how, trashed=False):
         """A session left aoe's listing or its trash. A trashed one is kept in "trashed", its record
