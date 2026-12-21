@@ -256,7 +256,7 @@ at most 40 characters; the desk's `stages` are only suggestions and the page's o
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
-(no card), `done`, `dropped`. `<prefix>.item.end {key, as, why}` ends one (an open card is
+(no card), `done`, `dropped`. A card that closes and is not replaced drops a stage `needs you`. `<prefix>.item.end {key, as, why}` ends one (an open card is
 closed as `ended`; refused while an answer waits) and lists its sessions for purge.
 
 **Cards.** One kind, written whole by the orchestrator with `<prefix>.card.put` (`desk_core.card`):

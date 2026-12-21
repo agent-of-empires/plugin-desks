@@ -243,6 +243,8 @@ class Worker:
         item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
         item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
                      "stageAt": at, "updatedAt": stamp()})  # from here on its stage has to be right (facts.py)
+        if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
+            item.pop("stage")  # an item needs you only while a card is open
         self.media.pop(item["key"], None)
         return rec
 
