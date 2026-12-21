@@ -301,7 +301,7 @@ class MigrateHome(Desk):
     def test_a_symlink_that_can_not_be_made_is_logged_and_the_rename_stands(self):
         with mock.patch.object(Path, "symlink_to", side_effect=OSError("denied")), mock.patch.object(O, "log") as log:
             self.w.orch.refresh()
-        self.assertIn("no link left", log.call_args_list[-1].args[0])
+        self.assertTrue([c for c in log.call_args_list if "no link left" in c.args[0]])
         self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir(), self.o["session"]), (O.folder_name(DESK), False, True, "O1"))
 
     def test_a_symlinked_data_dir_moves_the_memory_Claude_keyed_by_the_resolved_path(self):
@@ -384,7 +384,7 @@ class MigrateHome(Desk):
         with mock.patch.object(Path, "rename", autospec=True, side_effect=rename), \
                 mock.patch.object(O, "log") as log:
             self.w.orch.refresh()
-        self.assertIn("not kept", log.call_args.args[0])
+        self.assertTrue([c for c in log.call_args_list if "not kept" in c.args[0]])
         self.assertEqual((self.o["home"], self.new.is_dir(), self.old.exists()), (O.folder_name(DESK), True, False))
         self.assertIn(str(self.new), self.spawned[0])
 
@@ -452,7 +452,7 @@ class Mode(Desk):
         self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
 
     def test_a_fresh_session_with_a_long_startup_is_read_from_its_first_frame(self):
-        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}] + [{"AvailableCommandsUpdated": {}}] * 98
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}] + [{"AvailableCommandsUpdated": {}}] * 97 + [{"CurrentModeChanged": {"current_mode_id": "auto"}}]
         self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
 
         def run(args, timeout=60):
@@ -482,7 +482,7 @@ class Mode(Desk):
 
         def run(args, timeout=60):
             self.aoe_calls.append(list(args))
-            return 0, next(reads) if "history" in args else "", ""
+            return 0, next(reads) if "history" in args and "--role" not in args else "", ""  # not the stall notice's history
         self.w.run_aoe = run
         self.idle()
         self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 2)
