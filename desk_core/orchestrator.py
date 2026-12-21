@@ -12,6 +12,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import changes
 from .config import DISK_FLOOR_GB, INSTRUCTIONS_MAX, MODE, PLUGIN_ID, SANDBOX_DISK_FLOOR_GB, aoe_bin, cap_where
@@ -295,7 +296,8 @@ def empty_state():
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
         "batch": 0, "sent": [],
         "old": [], "order": [],
-        "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it
+        "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it;
+                     # only "orchestrator" is renamed (migrate_home), before the next session is created
         # {code, reason, hint, at}: the last create or session that failed, until one works
         "failure": None, "fails": 0,
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
@@ -311,6 +313,38 @@ def folder_name(desk):
     """The desk's title as a folder's name: letters, digits, spaces, "_" and "-" only, and no name the desk's data has."""
     name = re.sub(r"[^\w -]+", "-", desk.title).strip(" -")
     return name if name and name.lower() not in ("briefs", "media") else f"{desk.id} desk"
+
+
+def mangle(path):
+    """The name Claude Code gives a folder's memory under ~/.claude/projects: every character but a letter or digit is "-"."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def migrate_home(o, projects):
+    """A desk from before 0.8.0 has the folder `orchestrator`: rename it to the desk's name and move Claude Code's memory
+    for it (under `projects`) along, unless the target exists. Called only when a session is about to be created. On an
+    OSError it logs and keeps the old home, folder and memory together."""
+    if not (o.desk and o.home and o.st["home"] == "orchestrator"):
+        return
+    data = Path(o.home).parent
+    old, new = data / "orchestrator", data / folder_name(o.desk)
+    if not old.is_dir() or new.exists():
+        return
+    old_mem, new_mem = projects / mangle(old), projects / mangle(new)
+    try:
+        old.rename(new)
+        if old_mem.is_dir() and not new_mem.exists():
+            try:
+                old_mem.rename(new_mem)
+            except OSError:
+                new.rename(old)
+                raise
+    except OSError as e:
+        log(f"orchestrator: keeping the folder {old.name}; renaming it to {new.name} failed ({e})")
+        return
+    o.st["home"], o.home = new.name, str(new)
+    o.save()
+    log(f"orchestrator: renamed the folder {old.name} to {new.name}")
 
 
 def headline(evs):
@@ -382,6 +416,7 @@ class Orchestrator:
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in when the orchestrator_dir setting is blank
+        self.claude_projects = Path.home() / ".claude" / "projects"  # where Claude Code keeps a folder's memory
         self.run_aoe = lambda args, timeout=60: (1, "", "")  # the worker's: the aoe CLI at once, (code, out, err)
         self.sleep = time.sleep
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
@@ -501,6 +536,8 @@ class Orchestrator:
     def create(self):
         # the settings the argv is built from are the ones `created` records
         self.ran = self.session_settings()
+        if not self.ran.get("dir"):
+            migrate_home(self, self.claude_projects)
         argv = self.argv(self.ran)
         self.creating = True
         self.st.update({"lastCreate": iso(self.clock()), "status": "starting",

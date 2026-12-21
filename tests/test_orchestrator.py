@@ -7,6 +7,8 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
 
 from desks.build import DESK
 from desk_core import commands
@@ -53,6 +55,7 @@ class Desk(unittest.TestCase):
         self.w.spawn = lambda argv, done: (self.spawned.append(argv), done(*self.create))
         self.w.run_aoe = lambda args, timeout=60: (0, '{"status": "running"}', "")  # its pane shows no prompt
         self.w.orch = self.w.make_orch()
+        self.w.orch.claude_projects = Path(self.tmp.name) / "claude-projects"  # never the real ~/.claude
         self.clock = self.w.orch.clock = Clock()
         self.w.projects_read = True
         self.o = self.w.store.data["orch"]
@@ -258,6 +261,77 @@ class Create(Desk):
         self.w.orch.spawn = lambda argv, done: (self.spawned.append(argv), done(0, "ID: O2", ""))
         self.w.orch.ensure()
         self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
+
+
+class MigrateHome(Desk):
+    """A desk from before 0.8.0 has the folder `orchestrator`: it is renamed, with Claude's memory, when a session is created."""
+    def setUp(self):
+        super().setUp()
+        self.data, self.projects = Path(self.tmp.name), self.w.orch.claude_projects
+        self.old, self.new = self.data / "orchestrator", self.data / O.folder_name(DESK)
+        self.old.mkdir()
+        self.memory = self.projects / O.mangle(self.old)
+        self.memory.mkdir(parents=True)
+        (self.memory / "note.md").write_text("remembered")
+        self.o["home"], self.w.orch.home = "orchestrator", str(self.old)
+
+    def kept(self):
+        self.assertEqual((self.o["home"], self.old.is_dir(), self.new.exists(), (self.memory / "note.md").is_file()),
+                         ("orchestrator", True, False, True))
+
+    def test_the_folder_and_its_memory_move_when_a_session_is_created(self):
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir()), (O.folder_name(DESK), False, True))
+        self.assertEqual((self.projects / O.mangle(self.new) / "note.md").read_text(), "remembered")
+        self.assertFalse(self.memory.exists())
+        self.assertIn(str(self.new), self.spawned[0])
+        self.assertEqual(json.loads(self.w.store.path.read_text())["orch"]["home"], O.folder_name(DESK))
+
+    def test_the_mangled_name_keeps_letters_and_digits_only(self):
+        self.assertEqual(O.mangle("/a/b_c.d e-f9"), "-a-b-c-d-e-f9")
+
+    def test_a_folder_with_no_memory_moves_alone(self):
+        (self.memory / "note.md").unlink()
+        self.memory.rmdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.new.is_dir()), (O.folder_name(DESK), True))
+
+    def test_nothing_moves_when_the_target_exists(self):
+        self.new.mkdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_dir(), (self.memory / "note.md").is_file()), ("orchestrator", True, True))
+        self.assertIn(str(self.old), self.spawned[0])
+
+    def test_nothing_moves_when_the_dir_setting_is_set(self):
+        self.w.settings = {"orchestrator_dir": "/harness"}
+        self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(len(self.spawned), 1)
+
+    def test_a_folder_named_after_the_desk_is_left_alone(self):
+        self.o["home"], self.w.orch.home = O.folder_name(DESK), str(self.new)
+        self.new.mkdir()
+        self.w.orch.refresh()
+        self.assertEqual((self.o["home"], self.old.is_dir(), (self.memory / "note.md").is_file()), (O.folder_name(DESK), True, True))
+
+    def test_a_failed_rename_keeps_the_old_home_and_creates_the_session_there(self):
+        with mock.patch.object(Path, "rename", side_effect=OSError("denied")):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
+        self.assertIn(str(self.old), self.spawned[0])
+
+    def test_a_failed_memory_move_puts_the_folder_back(self):
+        real = Path.rename
+
+        def rename(path, target):
+            if path == self.memory:
+                raise OSError("denied")
+            return real(path, target)
+        with mock.patch.object(Path, "rename", autospec=True, side_effect=rename):
+            self.w.orch.refresh()
+        self.kept()
+        self.assertEqual(self.o["session"], "O1")
 
 
 class Mode(Desk):

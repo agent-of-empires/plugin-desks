@@ -427,7 +427,7 @@ class Worker:
         o.session_settings = self.orch_session_settings
         o.title = lambda: self.desk.orch_title
         data = self.store.path.parent
-        if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it
+        if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it until its next session (migrate_home)
             o.st["home"] = "orchestrator" if (data / "orchestrator").is_dir() else folder_name(self.desk)
         o.home = str(data / o.st["home"])
         o.prompted = self.orch_prompted
