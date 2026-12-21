@@ -149,10 +149,12 @@ def desk(host, did, asks):
         rows += [
             field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
                   "Blank uses the global setting. A change restarts the orchestrator at its next idle moment."),
+            do(did, DESK, "Save orchestrator agent", "orch.set", f"Change the {d.name}'s orchestrator agent?",
+               "The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"agent": "agent"}),
             field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
                   "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment."),
-            do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
-               "The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"agent": "agent", "model": "model"}),
+            do(did, DESK, "Save orchestrator model", "orch.set", f"Change the {d.name}'s orchestrator model?",
+               "Blank uses the global model, or the agent's default when the desk sets its own agent. The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"model": "model"}),
         ]
     rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
              do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
