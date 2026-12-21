@@ -407,7 +407,8 @@ class MigrateHome(Desk):
                 mock.patch.object(O, "log") as log:
             self.w.orch.refresh()
         self.assertTrue([c for c in log.call_args_list if "not kept" in c.args[0]])
-        self.assertEqual((self.o["home"], self.new.is_dir(), self.old.exists()), (O.folder_name(DESK), True, False))
+        self.assertEqual((self.o["home"], self.new.is_dir(), self.old.is_symlink() and self.old.resolve() == self.new.resolve()),
+                         (O.folder_name(DESK), True, True))
         self.assertIn(str(self.new), self.spawned[0])
 
     def test_a_memory_probe_that_fails_leaves_the_folder_where_it_was(self):
