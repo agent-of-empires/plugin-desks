@@ -451,6 +451,21 @@ class Mode(Desk):
         self.w.sync_sessions()  # no Stopped frame in it, and no session.status.changed reached the desk: the sync reads the history
         self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
 
+    def test_a_fresh_session_with_a_long_startup_is_read_from_its_first_frame(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}] + [{"AvailableCommandsUpdated": {}}] * 98
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+
+        def run(args, timeout=60):
+            self.aoe_calls.append(list(args))
+            return 0, '{"highest_seq": 100}' if "status" in args else self.history if "history" in args else "", ""
+        self.w.run_aoe = run
+        self.w.orch.refresh()
+        self.w.sync_sessions()
+        first = next(a for a in self.aoe_calls if "--since" in a)
+        self.assertEqual(first[first.index("--since") + 1], "0")  # not 40, the last 60 frames
+        self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
+        self.assertTrue([a for a in self.aoe_calls if "set-option" in a and "auto" in a])
+
     def test_a_history_that_grows_between_the_two_idle_reads_is_unknown_so_nothing_is_set_or_briefed(self):
         startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}},
                    {"CurrentModeChanged": {"current_mode_id": "bypassPermissions"}}]
