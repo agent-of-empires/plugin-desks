@@ -9,6 +9,23 @@ import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
+const MENU = {
+  v: 1,
+  items: [],
+  focus: null,
+  orch: { status: "idle" },
+  sessions: [],
+  ctx: {
+    rev: 1,
+    orchSession: {
+      own: {},
+      global: { agent: "claude", model: "" },
+      now: { agent: "claude", model: "" },
+      target: { agent: "claude", model: "" },
+    },
+  },
+  desk: { id: "build", title: "Build desk" },
+};
 
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
@@ -26,6 +43,12 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   {
     on: "a designer's draft", fields: [/^Ask for a change/],
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
+  },
+  {
+    on: "a desk's menu",
+    fields: ["Orchestrator agent", "Orchestrator model"],
+    opts: { data: { payload: MENU as never, full: {} } },
+    to: menu,
   },
   {
     on: "another name for a desk", fields: [/^Another name/], opts: {},
