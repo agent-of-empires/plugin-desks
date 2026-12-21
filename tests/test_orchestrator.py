@@ -369,7 +369,7 @@ class Mode(Desk):
         self.w.run_aoe = lambda args, timeout=60: (0, '{"highest_seq": 4}' if "status" in args else self.history if "history" in args else "", "")
         self.w.orch.refresh()
         self.assertEqual((self.o["session"], self.o["modeSet"], self.sent()), ("O1", False, []))
-        self.w.orch_status(self.w.acp_orch_status())  # no Stopped frame in it, and no session.status.changed reached the desk
+        self.w.sync_sessions()  # no Stopped frame in it, and no session.status.changed reached the desk: the sync reads the history
         self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
 
     def test_a_mode_that_is_not_auto_retires_the_session(self):

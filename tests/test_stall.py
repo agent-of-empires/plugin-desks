@@ -608,19 +608,25 @@ class AcpStatus(unittest.TestCase):
         self.assertIsNone(acp_status(""))
         self.assertIsNone(acp_status(frames(self.CHUNK)))
 
-    def test_a_fresh_session_with_only_its_startup_frames_is_idle(self):
+    def test_a_fresh_session_with_only_its_startup_frames_is_idle_when_the_whole_history_was_read(self):
         startup = ({"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}, {"AvailableCommandsUpdated": {}})
         for frame in startup:
-            self.assertEqual(acp_status(frames({"AuthStatusUpdated": {}}, frame, {"CurrentModeChanged": {"current_mode_id": "auto"}})), "Idle")
+            history = frames({"AuthStatusUpdated": {}}, frame, {"CurrentModeChanged": {"current_mode_id": "auto"}})
+            self.assertEqual(acp_status(history, whole=True), "Idle")
+            self.assertIsNone(acp_status(history))  # a tail may start inside a turn
 
     def test_startup_frames_do_not_make_a_session_idle_that_has_begun_a_turn(self):
         config = {"ConfigOptionsUpdated": {"config_options": []}}
-        self.assertEqual(acp_status(frames(config, self.PROMPT)), "Running")
-        self.assertEqual(acp_status(frames(config, self.TURN)), "Running")
+        self.assertEqual(acp_status(frames(config, self.PROMPT), whole=True), "Running")
+        self.assertEqual(acp_status(frames(config, self.TURN), whole=True), "Running")
         self.assertIsNone(acp_status(frames(config, self.CHUNK)))  # a tail from the middle of a turn
-        self.assertEqual(acp_status(frames(config, {"PromptRejected": {}})), "Error")
-        self.assertEqual(acp_status(frames(config, {"ApprovalRequested": {"approval": {"nonce": "n1"}}})), "Waiting")
-        self.assertIsNone(acp_status(frames(config, {"AgentStartupError": {"message": "boom"}})))
+        self.assertEqual(acp_status(frames(config, {"PromptRejected": {}}), whole=True), "Error")
+        self.assertEqual(acp_status(frames(config, {"ApprovalRequested": {"approval": {"nonce": "n1"}}}), whole=True), "Waiting")
+        self.assertIsNone(acp_status(frames(config, {"AgentStartupError": {"message": "boom"}}), whole=True))
+
+    def test_a_config_update_in_the_middle_of_a_turn_is_not_idle(self):
+        history = frames({"ConfigOptionsUpdated": {"config_options": []}}, {"ToolCallUpdated": {}}, {"ThinkingStarted": {}})
+        self.assertIsNone(acp_status(history))
 
     def test_a_line_that_is_not_json_raises(self):
         with self.assertRaises(ValueError):

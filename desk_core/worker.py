@@ -1765,7 +1765,7 @@ class Worker:
             return None
         code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
         try:
-            return stall.acp_status(out) if code == 0 else None
+            return stall.acp_status(out, whole=since == 0) if code == 0 else None
         except ValueError:
             return None
 
