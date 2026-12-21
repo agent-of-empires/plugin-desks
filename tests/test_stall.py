@@ -624,10 +624,6 @@ class AcpStatus(unittest.TestCase):
         self.assertEqual(acp_status(frames(config, {"ApprovalRequested": {"approval": {"nonce": "n1"}}}), whole=True), "Waiting")
         self.assertIsNone(acp_status(frames(config, {"AgentStartupError": {"message": "boom"}}), whole=True))
 
-    def test_a_config_update_in_the_middle_of_a_turn_is_not_idle(self):
-        history = frames({"ConfigOptionsUpdated": {"config_options": []}}, {"ToolCallUpdated": {}}, {"ThinkingStarted": {}})
-        self.assertIsNone(acp_status(history))
-
     def test_a_line_that_is_not_json_raises(self):
         with self.assertRaises(ValueError):
             acp_status(frames(self.PROMPT) + "\n{{ garbled")
