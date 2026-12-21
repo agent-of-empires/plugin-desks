@@ -365,6 +365,12 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** this desk's orchestrator agent/model override, the global values it falls back to, and what runs now */
+  orchSession?: {
+    own: { agent?: string; model?: string };
+    global: { agent: string; model: string };
+    now: { agent: string; model: string };
+  };
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */

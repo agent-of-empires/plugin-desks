@@ -8,9 +8,10 @@ import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
+import { useUnsent } from "../useUnsent";
 import { AskBox } from "./AskDesk";
 import { useRename } from "./Rename";
-import { Button, Msg, Popover } from "./ui";
+import { Button, FIELD, Msg, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
 const DOT: Record<string, string> = {
@@ -60,6 +61,83 @@ function Notify({ d, p }: { d: Desk; p: Payload }) {
             ? "This aoe shows them on the dashboard only. Update aoe to get them on your phone."
             : "On the phone, turn on push notifications in aoe\u2019s settings first."}
         </p>
+      )}
+      {msg && <Msg>{msg}</Msg>}
+    </div>
+  );
+}
+
+/** This desk's orchestrator agent and model; blank uses the global setting. */
+function OrchSession({ d, p }: { d: Desk; p: Payload }) {
+  const info = p.ctx!.orchSession!;
+  const sent = d.s.busy.orch;
+  const [agent, setAgent] = useState(info.own.agent ?? "");
+  const [model, setModel] = useState(info.own.model ?? "");
+  const [confirm, setConfirm] = useState(false);
+  const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
+  const off = d.ro || !d.s.connected || !!sent;
+  const dirty = agent.trim() !== (info.own.agent ?? "") || model.trim() !== (info.own.model ?? "");
+  useUnsent(dirty || confirm);
+  const now = `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}`;
+  return (
+    <div data-orch-session className="border-t border-surface-700 px-2 py-1">
+      <p className="m-0 py-1 text-text-primary">Orchestrator session</p>
+      <p className="m-0 pb-1 text-xs text-text-secondary">
+        Now: {now}. Blank uses the global setting ({info.global.agent || "claude (default)"}
+        {info.global.model ? ` / ${info.global.model}` : ""}); with a desk agent, a blank model uses that agent&apos;s default.
+      </p>
+      <label className="flex min-h-8 items-center gap-2.5">
+        <span className="w-12 flex-none text-text-secondary">Agent</span>
+        <input
+          aria-label="Orchestrator agent"
+          value={agent}
+          placeholder={info.global.agent || "claude (default)"}
+          disabled={off}
+          onChange={(e) => {
+            setConfirm(false);
+            setAgent(e.target.value);
+          }}
+          className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
+        />
+      </label>
+      <label className="flex min-h-8 items-center gap-2.5">
+        <span className="w-12 flex-none text-text-secondary">Model</span>
+        <input
+          aria-label="Orchestrator model"
+          value={model}
+          placeholder={info.global.model || "Agent default"}
+          disabled={off}
+          onChange={(e) => {
+            setConfirm(false);
+            setModel(e.target.value);
+          }}
+          className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
+        />
+      </label>
+      {confirm ? (
+        <div data-confirm-orch className="flex flex-col gap-2 pt-1 pb-1">
+          <p className="m-0">Change the orchestrator session? It restarts at its next idle moment. Running sessions are untouched.</p>
+          <div className="flex gap-2">
+            <Button
+              small
+              onClick={() => {
+                setConfirm(false);
+                void d.setOrchSettings(agent, model);
+              }}
+            >
+              Change the session
+            </Button>
+            <Button small onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="pt-1">
+          <Button small disabled={off || !dirty} onClick={() => setConfirm(true)}>
+            Save orchestrator session
+          </Button>
+        </div>
       )}
       {msg && <Msg>{msg}</Msg>}
     </div>
@@ -146,6 +224,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
             ))}
           </div>
           {p.ctx?.notify !== undefined && <Notify d={d} p={p} />}
+          {p.ctx?.orchSession && !p.ctx.setup && <OrchSession d={d} p={p} />}
           {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">

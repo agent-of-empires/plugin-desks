@@ -84,6 +84,8 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
+  /** This desk's orchestrator agent/model override; blank fields use the global setting. */
+  setOrchSettings(agent: string, model: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -563,6 +565,23 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(on) } });
       try {
         await act("notify.set", { on });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
+        return;
+      }
+      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async setOrchSettings(agent, model) {
+      const { desk } = state;
+      const key = "orch";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      const a = agent.trim();
+      const m = model.trim();
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: `${a}\n${m}` } });
+      try {
+        await act("orch.set", { agent: a, model: m });
       } catch (e) {
         dispatch({ type: "busy", key, busy: null, desk });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });

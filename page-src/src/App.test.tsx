@@ -418,6 +418,39 @@ describe("the desk", () => {
     expect([box.checked, box.disabled]).toEqual([true, true]);
   });
 
+  it("the orchestrator session control sends orch.set after a confirm", async () => {
+    const data = deskPayload();
+    data.ctx = {
+      ...data.ctx,
+      orchSession: { own: {}, global: { agent: "omp", model: "omp-big" }, now: { agent: "omp", model: "omp-big" } },
+    } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
+    const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
+    expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
+    expect((m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(true);
+    await t.user.type(agent, " pi ");
+    await t.user.type(model, " aoe-free ");
+    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+    expect(sent(t.calls, "orch.set")).toEqual([]);
+    expect(m.getByText(/restarts at its next idle moment/)).toBeTruthy();
+    await t.user.click(m.getByRole("button", { name: "Cancel" }));
+    expect(sent(t.calls, "orch.set")).toEqual([]);
+    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+    await t.user.click(m.getByRole("button", { name: "Change the session" }));
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "aoe-free" }]);
+    expect([agent.disabled, model.disabled]).toEqual([true, true]);
+  });
+
+  it("the orchestrator session control is not offered while the desk is being set up", async () => {
+    const data = deskPayload();
+    data.ctx = { ...data.ctx, setup: true } as PayloadCtx;
+    const t = await setup(data);
+    const m = await menu(t.user);
+    expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
+    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+  });
   it("read-only: no focus action, nothing to send", async () => {
     const t = await setup(deskPayload("w2"), { readOnly: true, link: "w2" });
     await main().findByText(/three steps/);
@@ -884,7 +917,7 @@ describe("Split view", () => {
   it("the button beside the status asks in a box, on the home too, and the menu has no second one", async () => {
     const t = await setup(deskPayload());
     await t.user.click(row("home"));
-    expect((await menu(t.user)).queryByRole("button", { name: /orchestrator/ })).toBeNull();
+    expect((await menu(t.user)).queryByRole("button", { name: /^Ask .*orchestrator/i })).toBeNull();
     await t.user.click(askButton());
     expect(screen.queryByRole("dialog", { name: "Desk status" })).toBeNull();
     const box = within(screen.getByRole("dialog", { name: "Ask the Build orchestrator" }));

@@ -447,6 +447,17 @@ function onRequest({ data: m }) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;
       }
+      if (m.params.method === "orch.set" && p) {
+        const v = m.params.params;
+        const own = { ...(v.agent ? { agent: v.agent } : {}), ...(v.model ? { model: v.model } : {}) };
+        const glob = p.ctx.orchSession.global;
+        p.ctx.orchSession = {
+          own,
+          global: glob,
+          now: { agent: v.agent || glob.agent || "claude", model: v.model || (v.agent ? "" : glob.model) },
+        };
+        p.ctx.rev += 1;
+      }
       if (m.params.method === "desk.list") H.desks.from = m.params.params.from;
       if (m.params.method === "desk.set") {
         const { desk, enabled } = m.params.params;
