@@ -311,6 +311,7 @@ class MigrateHome(Desk):
             self.w.orch.refresh()
         self.assertTrue([c for c in log.call_args_list if "no link left" in c.args[0]])
         self.assertEqual((self.o["home"], self.old.exists(), self.new.is_dir(), self.o["session"]), (O.folder_name(DESK), False, True, "O1"))
+        self.assertTrue([n for n in self.o["notes"] if "may not find its folder" in n])
 
     def test_a_symlinked_data_dir_moves_the_memory_Claude_keyed_by_the_resolved_path(self):
         real = self.data / "real"

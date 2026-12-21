@@ -343,6 +343,7 @@ def migrate_home(o, projects):
             old.symlink_to(new.name, target_is_directory=True)  # an archived, trashed or restored old session finds its cwd
         except OSError as e:
             log(f"orchestrator: no link left at {old.name} ({e}); an old session of it can not find its folder")
+            o.note(f"The old orchestrator folder {old.name} was renamed to {new.name}, so an older session of it may not find its folder.")
     try:
         if not old_mem.is_dir():
             old_mem = projects / mangle(old)
