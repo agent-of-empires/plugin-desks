@@ -132,10 +132,12 @@ def acp_status(history):
     `aoe acp history --json`: aoe stores no live status for it, only the event stream says. The latest meaningful
     frame counts. Waiting: a request nobody resolved since the last Stopped. Error: the last Stopped says
     prompt_rejected, or a runtime error or rejection came after the last prompt. Running: a prompt or a turn began
-    after the last Stopped. Idle: any other Stopped. None when it can not say (a startup error is the latest, or
-    no such frame is in the tail). A line that is not JSON raises ValueError, as in scan_rate_limit."""
+    after the last Stopped. Idle: any other Stopped, or a fresh session that has only its startup frames (no prompt,
+    turn, stop or error, and nothing of a turn's own such as a message chunk) and so never stopped. None when it can
+    not say (a startup error is the latest, or no such frame is in the tail). A line that is not JSON raises ValueError, as in scan_rate_limit."""
     at = {}  # the position of the latest frame of each kind we look at
     stopped, pending = "", set()
+    startup = busy = False
     for i, line in enumerate(str(history or "").splitlines()):
         if not line.strip():
             continue
@@ -147,6 +149,10 @@ def acp_status(history):
         body = body if isinstance(body, dict) else {}
         if kind in ("UserPromptSent", "TurnStarted", "Stopped", "PromptRuntimeError", "PromptRejected", "AgentStartupError"):
             at[kind] = i
+        if kind in ("ConfigOptionsUpdated", "ModesAvailable", "AvailableCommandsUpdated"):
+            startup = True
+        elif kind in ("AgentMessageChunk", "AgentThoughtChunk", "ToolCallStarted"):
+            busy = True
         if kind == "Stopped":
             stopped, pending = str(body.get("reason") or ""), set()
         elif kind in ("ApprovalRequested", "ElicitationRequested"):
@@ -166,4 +172,4 @@ def acp_status(history):
         return "Running"
     if err > at.get("UserPromptSent", -1) or (stop > start and stopped == "prompt_rejected"):
         return "Error"
-    return "Idle" if stop >= 0 else None
+    return "Idle" if stop >= 0 or startup and not busy else None

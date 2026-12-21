@@ -608,6 +608,20 @@ class AcpStatus(unittest.TestCase):
         self.assertIsNone(acp_status(""))
         self.assertIsNone(acp_status(frames(self.CHUNK)))
 
+    def test_a_fresh_session_with_only_its_startup_frames_is_idle(self):
+        startup = ({"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}, {"AvailableCommandsUpdated": {}})
+        for frame in startup:
+            self.assertEqual(acp_status(frames({"AuthStatusUpdated": {}}, frame, {"CurrentModeChanged": {"current_mode_id": "auto"}})), "Idle")
+
+    def test_startup_frames_do_not_make_a_session_idle_that_has_begun_a_turn(self):
+        config = {"ConfigOptionsUpdated": {"config_options": []}}
+        self.assertEqual(acp_status(frames(config, self.PROMPT)), "Running")
+        self.assertEqual(acp_status(frames(config, self.TURN)), "Running")
+        self.assertIsNone(acp_status(frames(config, self.CHUNK)))  # a tail from the middle of a turn
+        self.assertEqual(acp_status(frames(config, {"PromptRejected": {}})), "Error")
+        self.assertEqual(acp_status(frames(config, {"ApprovalRequested": {"approval": {"nonce": "n1"}}})), "Waiting")
+        self.assertIsNone(acp_status(frames(config, {"AgentStartupError": {"message": "boom"}})))
+
     def test_a_line_that_is_not_json_raises(self):
         with self.assertRaises(ValueError):
             acp_status(frames(self.PROMPT) + "\n{{ garbled")

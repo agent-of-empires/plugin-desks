@@ -288,6 +288,16 @@ class Mode(Desk):
         self.status("Idle")  # asked once only
         self.assertEqual(len([a for a in self.aoe_calls if "set-option" in a]), 1)
 
+    def test_a_fresh_session_with_only_its_startup_frames_is_idle_so_it_is_set_to_auto_and_briefed(self):
+        startup = [{"ConfigOptionsUpdated": {"config_options": []}}, {"ModesAvailable": {}}, {"AvailableCommandsUpdated": {}},
+                   {"CurrentModeChanged": {"current_mode_id": "auto"}}]
+        self.history = "\n".join(json.dumps({"seq": i + 1, "event": e}) for i, e in enumerate(startup))
+        self.w.run_aoe = lambda args, timeout=60: (0, '{"highest_seq": 4}' if "status" in args else self.history if "history" in args else "", "")
+        self.w.orch.refresh()
+        self.assertEqual((self.o["session"], self.o["modeSet"], self.sent()), ("O1", False, []))
+        self.w.orch_status(self.w.acp_orch_status())  # no Stopped frame in it, and no session.status.changed reached the desk
+        self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
+
     def test_a_mode_that_is_not_auto_retires_the_session(self):
         self.history = ('{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}\n'
                         '{"seq": 2, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n')
