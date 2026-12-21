@@ -66,6 +66,14 @@ def now():
     return datetime.now(timezone.utc)
 
 
+# How long an answer waits before the orchestrator hears of it: Undo is sure to work for this long.
+HOLD_SECONDS = 3
+
+
+def iso_ms(dt):
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
 _last_stamp = ""
 
 
@@ -253,6 +261,23 @@ class Worker:
         so, not the queued events: those only wake it."""
         return sorted((it for it in self.store.items.values() if it.get("answer") and it.get("card")),
                       key=lambda it: it["answer"].get("at") or "")
+
+    def release(self):
+        """The answers whose hold ended, told to the orchestrator."""
+        done = [it for it in self.store.items.values()
+                if (it.get("answer") or {}).get("holdUntil") and ts(it["answer"]["holdUntil"]) <= now()]
+        for it in done:
+            del it["answer"]["holdUntil"]
+            self.event({"type": "answer", "key": it["key"], "card": it["answer"]["n"]})
+        if done:
+            self.save()
+            self.push()
+
+    def release_later(self):
+        if self.threaded:
+            t = threading.Timer(HOLD_SECONDS + 0.05, lambda: self.jobs.put(("__release__", {"desk": self.desk.id})))
+            t.daemon = True
+            t.start()
 
     def take_answer(self, it):
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
@@ -489,6 +514,8 @@ class Worker:
             self.tick()
         elif method == "__nudge__":
             self.orch.nudge()
+        elif method == "__release__":
+            self.release()
         elif method == "__spawned__":
             params["done"](*params["res"])
             self.save()
@@ -859,8 +886,8 @@ class Worker:
             self.push()
 
     def answer(self, params):
-        """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it)
-        and the orchestrator woken. Code reads no meaning into it."""
+        """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it), and
+        the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
         key = str(params.get("key") or "")
         it = self.store.items.get(key)
         if not by_hand(params):
@@ -877,9 +904,10 @@ class Worker:
                 self.msg(key, why)
             else:
                 it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a,
-                                **({"from": TERMINAL} if params["origin"] == TERMINAL else {})}
+                                **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
+                                "holdUntil": iso_ms(now() + timedelta(seconds=HOLD_SECONDS))}
                 it.update({"state": "answered", "updatedAt": stamp()})
-                self.event({"type": "answer", "key": key, "card": it["card"]["n"]})
+                self.release_later()
         self.save()
         self.push()
 
@@ -1136,6 +1164,7 @@ class Worker:
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):
+        self.release()  # a timer lost to a restart
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True, quiet=True)
             return

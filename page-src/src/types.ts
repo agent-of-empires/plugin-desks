@@ -200,6 +200,8 @@ export interface Item {
   waits?: { for: string; since: string; old?: boolean };
   result?: string;
   updatedAt?: string;
+  /** how long its answer still waits before the orchestrator hears of it, in ms when this came */
+  holdMs?: number;
   session?: string;
   closedAt?: string;
   sessionGone?: boolean;

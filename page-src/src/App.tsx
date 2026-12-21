@@ -133,10 +133,26 @@ export default function App({ store }: { store: DeskStore }) {
   const { s } = d;
   const p = s.payload;
   const dispatch = useRef(d.dispatch);
+  // a card just answered stays until its answer's hold ends, then the next one opens
+  const linger = s.linger;
+  useEffect(() => {
+    const t = linger && setTimeout(() => dispatch.current({ type: "onward", now: Date.now() }), Math.max(0, linger.end - Date.now()));
+    return () => clearTimeout(t);
+  }, [linger]);
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
+      // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows
+      const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
+      if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
+        const b = document.querySelector<HTMLButtonElement>("main [data-undo]");
+        if (b && !b.disabled) {
+          e.preventDefault();
+          if (!e.repeat) b.click();
+        }
+        return;
+      }
       // Ctrl/Cmd+Enter, from the reply box or anywhere on the card, presses the filled button:
       // whatever the card recommends, never a fixed Approve; in a question about the card it sends the question
       if (

@@ -17,6 +17,7 @@ import {
   ASKED_SHOWN,
   arr,
   BODY_SHOWN,
+  HOLD_MS,
   buttonsOf,
   choose,
   CUT_MSG,
@@ -647,11 +648,22 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
 
 const saidWhere = (a?: { from?: string }) => (a?.from ? "You answered in the terminal" : "You answered");
 
-/** What the maintainer sent, while the orchestrator has not read it: and Undo. */
+/** The time left until `end`, on this page's clock, kept current. */
+function useLeft(end: number | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = end && setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(t);
+  }, [end]);
+  return end ? Math.max(0, end - now) : 0;
+}
+
+/** What the maintainer sent, while the orchestrator has not read it: and Undo. Held, it says when it goes. */
 function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const a = c.answer;
   const busy = d.s.busy[s.key];
   const said = saidWhere(a);
+  const left = useLeft(d.s.holds[`${d.s.desk} ${s.key}`]);
   return (
     <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
       {!a ? (
@@ -703,10 +715,15 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
           )}
         </>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 text-xs text-text-secondary">The orchestrator has not read it yet.</span>
+      <div className={clsx("mt-2 flex flex-wrap items-center gap-2", left > 0 && "flex-row-reverse justify-end phone:flex-col-reverse phone:items-stretch")}>
+        <span data-hold-left={left > 0 || undefined} className="min-w-0 flex-1 text-xs text-text-secondary">
+          {left > 0 ? `Sending in ${Math.ceil(left / 1000)} s` : "The orchestrator has not read it yet."}
+        </span>
         <Button
           small
+          data-undo
+          aria-keyshortcuts="U"
+          className={clsx(left > 0 && "phone:min-h-11 phone:w-full")}
           disabled={busy ? busy.action !== "undo" : d.ro || !d.s.connected}
           pending={busy?.action === "undo" ? "sending" : false}
           onClick={() => void d.undo(s.key)}
@@ -715,6 +732,11 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
           Undo
         </Button>
       </div>
+      {left > 0 && (
+        <div aria-hidden className="mt-2 h-0.5 overflow-hidden rounded-full bg-surface-700">
+          <div data-hold-bar className="h-full bg-status-warning transition-[width] duration-100 ease-linear" style={{ width: `${Math.min(100, (left / HOLD_MS) * 100)}%` }} />
+        </div>
+      )}
     </section>
   );
 }

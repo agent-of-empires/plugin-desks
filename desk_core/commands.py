@@ -65,7 +65,7 @@ def events(w, p):
         ack = int(ack)
     w.orch.acknowledge(ack)
     out = w.orch.take()
-    answers = [w.take_answer(it) for it in w.answered()]
+    answers = [w.take_answer(it) for it in w.answered() if not it["answer"].get("holdUntil")]
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}

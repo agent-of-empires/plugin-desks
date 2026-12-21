@@ -649,9 +649,16 @@ class Real(contract.Started):
         self.looks(1)
         self.assertEqual(self.acts(), [])
         self.yes("[ Undo ]")
-        self.shows("You answered in the terminal:", "Scope: Two", "First line")
+        self.shows("You answered in the terminal:", "Scope: Two", "First line", "Sent. u takes it back (", "u take it back")
         self.assertEqual(self.acts(), [{"method": "answer", "desk": "build", "key": "w1", "card": 1, "answers": {"q1": {"picks": ["Two"]}}, "text": "First line\ny\nné"}])
         self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "answered")
+        # u takes it back while it is held, with no confirm
+        self.keys("u")
+        self.shows("Taken back.", "[ Send the answer ]")
+        self.assertEqual(self.acts()[-1], {"method": "undo", "desk": "build", "key": "w1"})
+        self.assertEqual(self.cmd("state", key="w1")["item"]["state"], "open")
+        self.click("[ Send the answer ]")
+        self.yes("[ Undo ]")
 
         # back, and then another card under the confirm
         self.click("[ Undo ]")
@@ -665,7 +672,10 @@ class Real(contract.Started):
         self.click("[ Send the answer ]")
         self.shows("Scope: One")
         self.yes("[ Undo ]")
-        (a,) = self.cmd("events")["answers"]
+        self.assertEqual(self.cmd("events")["answers"], [])  # held for a few seconds
+        got = []
+        self.until(lambda: got.extend(self.cmd("events")["answers"]) or got, "the hold never ended")
+        (a,) = got
         self.assertEqual((a["card"], a["answers"][0]["picks"], a["text"]), (2, ["One"], "First line\ny\nné"))
 
         # a question about the item, and one to the desk from the list

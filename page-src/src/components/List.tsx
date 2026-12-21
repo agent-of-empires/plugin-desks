@@ -12,7 +12,7 @@ import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
-/** The row's chip: Sent for an answer the orchestrator has not read, and Dropped. */
+/** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
 function StateChip({ e }: { e: Entry }) {
   const st = e.item.state || "open";
   if (st !== "answered" && st !== "dropped") return null;
@@ -24,7 +24,7 @@ function StateChip({ e }: { e: Entry }) {
         st === "answered" ? "border-status-warning/45 text-status-warning" : "border-surface-600 text-text-muted",
       )}
     >
-      {st === "answered" ? "Sent" : "Dropped"}
+      {st === "answered" ? (e.item.holdMs ? "Sending" : "Sent") : "Dropped"}
     </span>
   );
 }

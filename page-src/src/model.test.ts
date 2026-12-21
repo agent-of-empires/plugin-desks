@@ -701,6 +701,28 @@ describe("what waits, over every desk", () => {
     expect(entry(s, answered(answered(bodies(), "build", ...build), "review", ...review)).desk).toBe(ALL);
   });
 
+  it("a held answer keeps its card until the hold ends; a move goes at once, and an Undo stays", () => {
+    const [a, b] = openOnes(deskPayload());
+    const held = (bs: ReturnType<typeof bodies>, ms: number) => {
+      Object.assign(bs.build.items!.find((x) => x.key === a)!, { holdMs: ms });
+      return bs;
+    };
+    const opened = press(reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a, fromAll: true }), a);
+    let s = entry(opened, held(answered(bodies(), "build", a), 3000));
+    expect([s.cur, s.holds[`build ${a}`], s.linger]).toEqual([a, 8000, { desk: "build", key: a, end: 8000, idx: 0 }]);
+    // a later push, its hold shorter by then, keeps the end the first one gave
+    s = entry(s, held(answered(bodies(), "build", a), 2000), 6500);
+    expect(s.holds[`build ${a}`]).toBe(8000);
+    expect(reducer(s, { type: "onward", now: 7999 }).cur).toBe(a);
+    expect(reducer(s, { type: "onward", now: 8000 })).toMatchObject({ cur: b, armed: { key: b, at: 8000 }, linger: undefined });
+    // gone to another card meanwhile: the timer moves nothing
+    const moved = reducer(s, { type: "select", key: b });
+    expect(reducer(moved, { type: "onward", now: 8000 })).toMatchObject({ cur: b, linger: undefined });
+    // taken back: the card stays open where it is
+    const undone = entry(reducer(s, { type: "busy", key: a, busy: { state: "answered", at: 7000, action: "undo" } }), bodies(), 7100);
+    expect(reducer(undone, { type: "onward", now: 8000 })).toMatchObject({ cur: a, linger: undefined });
+  });
+
   it("an answer refused, an Undo, and a card left meanwhile move nothing", () => {
     const [a, b] = openOnes(deskPayload());
     const s = reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a });

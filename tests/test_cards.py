@@ -117,6 +117,23 @@ class Answer(Case):
         self.w.undo({"key": "w1", "origin": "dashboard"})
         self.assertIn("Too late to undo", self.w.msgs["w1"][0])
 
+    def test_an_answer_waits_out_its_hold_before_the_orchestrator_hears_of_it(self):
+        self.run_("card.put", title="Second", body="Go?", buttons=["Go"], **CONTEXT)
+        self.answer(button="Start", held=True)
+        self.assertEqual(self.w.store.data["orch"]["events"], [])  # nothing to wake it
+        self.assertEqual(self.run_("events")["answers"], [])  # nor to read
+        self.w.release()
+        self.assertEqual(self.w.store.data["orch"]["events"], [])  # its time is not up
+        self.answer("w2", button="Go", held=True)
+        self.item()["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"  # a timer a restart lost: the tick sends it
+        self.w.tick()
+        (ev,) = self.w.store.data["orch"]["events"]
+        self.assertEqual((ev["key"], ev.get("now")), ("w1", True))
+        self.assertEqual([a["key"] for a in self.run_("events")["answers"]], ["w1"])  # w2 keeps its own hold
+        self.w.undo({"key": "w2", "origin": "dashboard"})
+        self.w.release()
+        self.assertEqual((self.item("w2")["state"], self.w.store.data["orch"]["events"]), ("open", []))
+
     def test_only_the_page_answers_and_only_the_card_it_showed(self):
         self.w.answer({"key": "w1", "card": 1, "button": "Start", "origin": "socket"})
         self.assertIsNone(self.item().get("answer"))

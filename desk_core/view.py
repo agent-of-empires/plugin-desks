@@ -64,8 +64,10 @@ def view(host, params):
         sections = places.version(w, key[len(INSTRUCTIONS) + 1:]) if "." in key else places.instructions(w)
     elif w and isinstance(p["key"], str) and p["key"] in w.store.items:
         page = slots.link(w.desk, p["key"])
-        sections = card(w, w.store.items[p["key"]], page)
-        more = form(w.store.items[p["key"]])
+        it = w.store.items[p["key"]]
+        sections = card(w, it, page)
+        # hold: ms until the orchestrator hears of the answer, while u takes it back with no confirm
+        more = {**form(it), **({"hold": hold} if (hold := state.hold_ms(it)) else {})}
     else:
         sections = [{"rows": [{"text": "This item is not there any more."}]}]
     return {"ok": True, "head": slots.need_text(need), "page": page, "sections": [s for s in sections if s.get("title") or s["rows"]], **more}

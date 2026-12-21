@@ -25,6 +25,7 @@ from desk_core.store import Store
 from desk_core.times import iso
 from desks.build import DESK
 from desks.review import DESK as REVIEW
+from tests.base import Case
 from tests.helpers import REPO, FakeGh, page_of
 
 FIX = Path(__file__).parent / "fixtures"
@@ -506,6 +507,9 @@ class SideBySide(Desks):
         self.host.handle(*self.button("notes", "Undo"))
         self.assertEqual((it["state"], it["answer"]), ("open", None))
         self.host.handle(*click)
+        self.n.provider_call("provider.notes.events", {})  # held: the orchestrator does not get it yet
+        self.assertIn("Undo", json.dumps(self.home_pane()))
+        Case.hold_ends(self.n)
         self.n.provider_call("provider.notes.events", {})  # the orchestrator reads it: no Undo any more
         self.n.push()
         self.assertNotIn("Undo", json.dumps(self.home_pane()))

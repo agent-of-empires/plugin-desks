@@ -533,6 +533,10 @@ export interface DeskState {
   cache: Item[];
   /** an item the selection moved to on its own, and when */
   armed?: { key: string; at: number };
+  /** when each held answer goes to the orchestrator, by "desk key", on this page's clock */
+  holds: Record<string, number>;
+  /** a card just answered, shown until its hold ends; `idx`: its place among the cards that wait */
+  linger?: { desk: string; key: string; end: number; idx: number };
 }
 
 export const initialState: DeskState = {
@@ -575,7 +579,11 @@ export const initialState: DeskState = {
   typed: {},
   page: "desk",
   cache: [],
+  holds: {},
 };
+
+/** How long an answer waits before the orchestrator hears of it (the worker's HOLD_SECONDS). */
+export const HOLD_MS = 3000;
 
 /** How long an item that slid into place after an answer keeps its buttons inert. */
 export const ARM_MS = 900;
@@ -620,6 +628,7 @@ export type Action =
   | { type: "typed"; desk: string; text: string; sent?: boolean }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
+  | { type: "onward"; now: number }
   | { type: "go"; to: "prev" | "next" }
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
@@ -695,7 +704,8 @@ function jump(s: DeskState, link: string | null | undefined): DeskState {
   return item ? openCard(s, id, item) : toDesk(s, id);
 }
 
-export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed);
+// a card that lingers after its answer stays selected, out of Needs you
+export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.idx, s.fromNeed && s.linger?.key !== s.cur);
 
 export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
 
@@ -838,17 +848,35 @@ export const queueOf = (s: DeskState): { desk: string; key: string }[] =>
 export const placeIn = (q: { desk: string; key: string }[], desk: string, key: string) => q.findIndex((c) => c.desk === desk && c.key === key);
 
 /** Once the worker took an answer, the next card that waits opens, whatever desk it is from; after the last one,
- *  the overview. */
+ *  the overview. While the answer is held, its card stays, with Undo, until the hold ends ("onward"). */
 function onward(was: DeskState, s: DeskState, now: number): DeskState {
   const key = Object.keys(was.busy).find((k) => {
     const b = was.busy[k];
     return !s.busy[k] && b.state === "open" && b.action !== "undo" && summaryOf(s.payload, k)?.state === "answered";
   });
   if (!key || key !== selOf(was).key || s.page !== "desk") return s;
+  const idx = placeIn(queueOf(was), was.desk, key);
+  const end = s.holds[`${s.desk} ${key}`];
+  // the push already moved the selection on: back to the card, which stays
+  if (end > now) return { ...s, cur: key, idx: selOf(was).idx, armed: was.armed, linger: { desk: s.desk, key, end, idx } };
+  return moveOn(s, idx, now);
+}
+
+function moveOn(s: DeskState, idx: number, now: number): DeskState {
   const q = queueOf(s);
-  const next = q[Math.min(Math.max(0, placeIn(queueOf(was), was.desk, key)), q.length - 1)];
+  const next = q[Math.min(Math.max(0, idx), q.length - 1)];
   if (next) return { ...openCard(s, next.desk, next.key, s.fromAll), armed: { key: next.key, at: now } };
   return manyDesks(s) ? toDesk(s, ALL, now) : { ...s, cur: HOME, view: "list" };
+}
+
+/** When each of the payload's held answers goes, kept from the first push that told it. */
+function holdsOf(s: DeskState, p: Payload, now: number): Record<string, number> {
+  const out = Object.fromEntries(Object.entries(s.holds).filter(([k, end]) => end > now && !k.startsWith(`${s.desk} `)));
+  for (const it of arr(p.items)) {
+    const k = `${s.desk} ${it.key}`;
+    if (it.holdMs) out[k] = Math.min(s.holds[k] > now ? s.holds[k] : Infinity, now + it.holdMs);
+  }
+  return out;
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
@@ -953,6 +981,14 @@ function step(s: DeskState, a: Action): DeskState {
     }
     case "error":
       return { ...s, err: a.err };
+    case "onward": {
+      const l = s.linger;
+      if (!l) return s;
+      const x = { ...s, linger: undefined };
+      // gone elsewhere meanwhile, or taken back
+      if (s.page !== "desk" || s.desk !== l.desk || selOf(s).key !== l.key || summaryOf(s.payload, l.key)?.state !== "answered") return x;
+      return a.now >= l.end ? moveOn(x, l.idx, a.now) : s;
+    }
     case "payload": {
       if (!a.payload) return { ...s, err: a.err };
       const p = a.payload;
@@ -988,7 +1024,7 @@ function step(s: DeskState, a: Action): DeskState {
           }
         }
       }
-      let x: DeskState = { ...s, payload: p, err: a.err, busy, lastRev, cache: remember(s.cache, p) };
+      let x: DeskState = { ...s, payload: p, err: a.err, busy, lastRev, cache: remember(s.cache, p), holds: holdsOf(s, p, a.now) };
       // a deep link that arrived before its item: show it once it is here
       if (x.cur && !s.payload && entries(p).some((e) => e.key === x.cur)) x = pick(x, x.cur);
       const sel = selOf(x);

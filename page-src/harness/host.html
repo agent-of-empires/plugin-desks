@@ -289,7 +289,7 @@ function say(key, text) {
   p.ctx.msgs = { ...(p.ctx.msgs || {}), [key]: text };
   p.ctx.msgAt = { ...(p.ctx.msgAt || {}), [key]: Date.now() / 1000 };
 }
-const SUMMARY = ["state", "group", "note", "result", "lastFeed"];
+const SUMMARY = ["state", "group", "note", "result", "lastFeed", "holdMs"];
 function setItem(key, change) {
   const p = D.payload;
   const at = new Date().toISOString();
@@ -319,10 +319,11 @@ function answer(q) {
     else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
     else if (bs.length && (q.button || !text) && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
     else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
-    else
+    else {
       setItem(q.key, {
         state: "answered",
         group: "wait",
+        ...(H.hold ? { holdMs: H.hold } : {}),
         answer: {
           n: c.n,
           at: new Date().toISOString(),
@@ -333,6 +334,12 @@ function answer(q) {
             : {}),
         },
       });
+      // the hold ends: the worker pushes the item without it
+      if (H.hold) setTimeout(() => {
+        if (D.full[q.key].holdMs) setItem(q.key, { holdMs: undefined });
+        p.ctx.rev += 1;
+      }, H.hold);
+    }
     p.ctx.rev += 1;
   };
   if (H.answerDelay) setTimeout(apply, H.answerDelay);
@@ -341,7 +348,7 @@ function answer(q) {
 function undo(q) {
   const it = D.full[q.key];
   if (!it || it.state !== "answered") say(q.key, "Nothing to undo.");
-  else setItem(q.key, { state: "open", group: "need", answer: undefined });
+  else setItem(q.key, { state: "open", group: "need", answer: undefined, holdMs: undefined });
   D.payload.ctx.rev += 1;
 }
 /** The bytes of a base64 text. */
