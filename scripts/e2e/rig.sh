@@ -9,9 +9,9 @@
 #
 # E2E_RIG (default /tmp/bdesk-e2e) holds the isolated home and the state the fakes read and
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
-# AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.29.0, the first with
-# the plugin API 43 the plugin needs) is downloaded once into e2e-artifacts/cache and checked against
-# its published sha256.
+# AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.29.0) is downloaded
+# once into e2e-artifacts/cache and checked against its published sha256. up() first checks the host
+# against aoe-plugin.toml's aoe_version and stops with what the plugin needs if the host is too old.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}
@@ -87,7 +87,41 @@ down() {
   return 0
 }
 
+# True when $1 is at least $2, comparing major.minor.patch as numbers (a pre-release suffix is not).
+aoe_at_least() {
+  i=1
+  while [ "$i" -le 3 ]; do
+    a=$(printf '%s' "$1" | cut -d. -f"$i" | cut -d- -f1); a=${a:-0}
+    b=$(printf '%s' "$2" | cut -d. -f"$i" | cut -d- -f1); b=${b:-0}
+    if [ "$a" -ne "$b" ]; then [ "$a" -gt "$b" ]; return; fi
+    i=$((i + 1))
+  done
+}
+
+# The host has to satisfy aoe-plugin.toml's aoe_version: aoe refuses a host below it (and an unknown
+# capability, which is why the bound travels with the API the manifest asks for), and the CLI only
+# repeats the daemon's generic "plugin preview failed" — say what is missing before starting.
+check_pin() {
+  need=$(sed -n 's/^aoe_version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/aoe-plugin.toml")
+  floor=$(printf '%s' "$need" | sed -n 's/.*>=\([0-9][0-9.]*\).*/\1/p')
+  [ -n "$floor" ] || return 0
+  have=$AOE_VERSION
+  if [ -n "${AOE_BIN:-}" ]; then
+    have=$("$AOE_BIN" --version 2>/dev/null | awk '{print $2}')
+    case $have in *[!0-9.]* | '') return 0 ;; esac # an odd binary: let the install answer
+  fi
+  aoe_at_least "$have" "$floor" && return 0
+  cat >&2 <<EOF
+e2e: aoe-plugin.toml requires aoe $need; this run has aoe $have.
+Bump AOE_VERSION to the first release that satisfies it — the plugin API it asks
+for ships with agent-of-empires/agent-of-empires#7766, not released yet — or point
+AOE_BIN at a build of it.
+EOF
+  exit 1
+}
+
 up() {
+  check_pin
   down
   AOE=$(fetch_aoe)
   rm -rf "$RIG/home" "$STATE" "$RIG/bin" "$RIG/tmux" "$RIG/projects"
@@ -137,7 +171,12 @@ EOF
   aoe hooks approve < /dev/null > /dev/null
   aoe project add "$RIG/projects/widgets" > /dev/null
   sh "$ROOT/tools/stage.sh"
-  aoe plugin install --dev "$ROOT/dist" --yes > "$RIG/install.log" 2>&1 || { cat "$RIG/install.log" >&2; exit 1; }
+  aoe plugin install --dev "$ROOT/dist" --yes > "$RIG/install.log" 2>&1 || {
+    cat "$RIG/install.log" >&2
+    # The CLI only repeats the client's generic "plugin preview failed"; the daemon logged the cause.
+    grep -h 'WARN plugin.install' "$XDG_CONFIG_HOME/agent-of-empires/debug.log" 2>/dev/null | tail -1 >&2
+    exit 1
+  }
   aoe url | tail -1 > "$RIG/url"
   cat "$RIG/url"
 }
