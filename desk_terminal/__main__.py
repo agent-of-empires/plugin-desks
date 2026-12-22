@@ -556,7 +556,7 @@ class App:
             defaults = do.get("defaults") or {}
             words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
             say = [x for text in do.get("say") or [] for x in rows(text)] + [
-                x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}", "style": "dim"}, *rows(text))]
+                x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
             params = {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}
             if draft.fields and draft.fieldBase is not None:
                 params["base"] = dict(draft.fieldBase)

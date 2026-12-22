@@ -229,6 +229,9 @@ class Create(Desk):
         calls.clear()
         self.w.orch.spawn = lambda a, d: (calls.append(a), d(0, "", ""))
         self.w.orch.ensure()
+        self.assertEqual(calls, [])
+        self.clock.tick(seconds=61)
+        self.w.orch.ensure()
         self.assertEqual(calls[0][-3:], ["session", "archive", "O1"])
         self.assertEqual(self.o["archiving"], [])
 

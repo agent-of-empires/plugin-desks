@@ -453,6 +453,7 @@ class Orchestrator:
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
         self.archive_inflight = set()
+        self.archive_next = {}  # sid -> when to retry a failed archive
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
@@ -643,16 +644,27 @@ class Orchestrator:
         def done(code, out, err):
             self.archive_inflight.discard(sid)
             if code:
+                said = f"{err or ''} {out or ''}"
+                if any(g in said.lower() for g in GONE) or "not found" in said.lower() or "already archived" in said.lower():
+                    self.archive_done(sid)
+                    return
+                self.archive_next[sid] = self.clock() + CREATE_GAP
                 log(f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); will retry")
                 return
-            if sid in (self.st.get("archiving") or []):
-                self.st["archiving"].remove(sid)
-                self.save()
+            self.archive_done(sid)
         self.spawn(archive_argv(self.cfg, sid), done)
 
+    def archive_done(self, sid):
+        if sid in (self.st.get("archiving") or []):
+            self.st["archiving"].remove(sid)
+            self.archive_next.pop(sid, None)
+            self.save()
+
     def retry_archives(self):
+        now = self.clock()
         for sid in list(self.st.get("archiving") or []):
-            self.archive(sid)
+            if now >= self.archive_next.get(sid, now):
+                self.archive(sid)
 
     def create_hint(self):
         own = self.overrides() or {}
