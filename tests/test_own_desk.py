@@ -1,5 +1,5 @@
-"""How a desk of the maintainer's own runs, from its definition file: its commands name it, its session cap is on
-its page, and its orchestrator hears when the definition changed."""
+"""How a desk of the maintainer's own runs, from its definition file: its commands name it, and
+its orchestrator hears when the definition changed."""
 import json
 import re
 from dataclasses import replace
@@ -32,25 +32,7 @@ class Own(Desks):
         for at in re.finditer("<<'JSON'\n", brief):
             self.assertTrue(brief[at.end():].startswith('{"desk": "release"'))
         self.assertIn('- Show the notes with desk.card.put {"desk": "release", "key", "body"}', brief)
-        self.assertIn("the desk's menu on the Desks page, under its status", brief)
         self.assertIn('''--params '{"desk": "release"}\'''', self.w.orch.events_cmd())
-
-    def test_its_session_cap_is_three_until_its_page_changes_it(self):
-        state = lambda: self.host.provider_call("provider.desk.state", {"desk": "release"})  # noqa: E731
-        self.assertEqual(self.page("release")["ctx"]["cap"], 3)
-        self.assertNotIn("cap", self.page("build")["ctx"])
-        self.assertFalse(any(m == "config.get" and p["key"] == "cap_release" for m, p in self.calls))
-        for n, origin in ((5, "token"), (0, "dashboard"), (101, "dashboard"), (True, "dashboard"), ("5", "dashboard")):
-            self.host.handle("cap.set", {"desk": "release", "n": n, "origin": origin})
-            self.assertIn("cap", self.page("release")["ctx"]["msgs"])
-        self.assertEqual(self.w.session_cap()[0], 3)
-        self.host.handle("cap.set", {"desk": "release", "n": 1, "origin": "dashboard"})
-        self.assertEqual((self.page("release")["ctx"]["cap"], "1" in json.dumps(state()["sessionCap"])), (1, True))
-        self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": "w1", "role": "work", "files": {}}
-        self.assertIn("cap of 1", self.w.cap_reached())
-        self.assertIn("menu on the Desks page", self.w.cap_reached())
-        self.host.handle("cap.set", {"desk": "build", "n": 9, "origin": "dashboard"})  # a starter's is a setting
-        self.assertNotEqual(self.host.workers["build"].session_cap()[0], 9)
 
     def test_its_orchestrator_hears_once_that_the_definition_changed(self):
         def heard():

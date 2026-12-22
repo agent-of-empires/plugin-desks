@@ -117,15 +117,12 @@ class OtherProfile(Case):
         self.assertIn("go on", (self.w.aoe_dir / "artifacts" / "OLD" / "answers" / "1-note.md").read_text())
         self.assertEqual(self.aoe_calls, [])
 
-    def test_the_cap_and_the_disk_floor_count_sessions_in_every_profile(self):
+    def test_the_disk_floor_counts_sessions_in_every_profile(self):
         self.started(profile="aoe")
         self.w.store.data["sessions"]["S2"] = {"session": "S2", "key": "w9", "role": "work", "state": "running",
                                                "files": {}}  # the plugin's own profile
         self.w.store.data["trashed"]["S3"] = {"key": "w8", "profile": "other"}
         self.assertEqual(self.w.counted_sessions(), 3)
-        key = self.work_item(title="Another")
-        self.assertIn("session limit, 3 sessions count toward the cap of 3",
-                      self.run_("session.plan", key=key, role="work")["error"])
         del self.w.store.data["trashed"]["S3"]
         floor, W.DISK_FLOOR_GB = W.DISK_FLOOR_GB, 40
         try:

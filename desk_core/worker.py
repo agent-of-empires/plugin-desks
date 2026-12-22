@@ -26,8 +26,8 @@ from datetime import datetime, timedelta, timezone
 from . import card as cards
 from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (CAP_MAX, CAP_DEFAULT, DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin,
-                     aoe_profile, cap_in, cap_key, cap_label, cap_where, orch_settings, repo_from_remote)
+from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
+                     orch_settings, repo_from_remote)
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
@@ -49,7 +49,6 @@ REFRESH_MINUTES = 15
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
                "starting": "Starting"}
-VIEWS = ("terminal", "acp")  # the views an orchestrator can have
 LIST_WIDTH = (224, 960)  # the card list's width bounds in px; the page also keeps it under half the frame
 DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo", "design.drop", "design.approve")
 # a question from the page: how long, and how the orchestrator answers it (the event carries it)
@@ -59,7 +58,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "cap.set", "notify.set", "view.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -342,8 +341,8 @@ class Worker:
             raise CommandError(f"the session did not take the message ({e.kind or e.message})") from None
 
     def session_guard(self, sandbox=False):
-        """Refused when no session may start: paused, the cap, the disk floors (one of them for a sandboxed
-        session only), the quota floor."""
+        """Refused when no session may start: paused, the disk floors (one of them for a sandboxed session
+        only), the quota floor."""
         if self.paused():
             raise CommandError("Not started: the desk is paused; the maintainer resumes it.")
         disk = self.disk()
@@ -358,9 +357,6 @@ class Worker:
                           f"have room. {self.host.disk_sessions()} sessions across the desks hold disk until purged: purge "
                           f"finished ones first, and if that is not enough, ask the maintainer to make room in {disk['runtime']}. "
                           'A session that the desk instructions start without a sandbox can start: plan it with "sandbox": false.')
-        full = self.cap_reached()
-        if full:
-            raise CommandError(f"Not started: {full}.")
         r = self.gh.rate
         if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
             raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
@@ -386,22 +382,8 @@ class Worker:
         return self.cfg["sandbox"] if opts.get("sandbox") is None else opts["sandbox"]
 
     def view(self, s=None):
-        """"acp" or "terminal": the view for a session of the desk. From the settings `s` of a running
-        session when given; else the desk's own choice, else the global setting, else the terminal."""
-        if s is None:
-            if self.store.data.get("view") in VIEWS:
-                return self.store.data["view"]
-            s = orch_settings(self.settings)
-        return "acp" if s.get("acp") else "terminal"
-
-    def view_now(self):
-        """The view that runs now: the recorded orchestrator's, else the one the desk is set to."""
-        return self.orch_view() if self.store.data["orch"].get("session") else self.view()
-
-    def orch_session_settings(self):
-        """What the orchestrator is started with: the global settings, with the view the desk resolves."""
-        s = {k: v for k, v in orch_settings(self.settings).items() if k != "acp"}
-        return {**s, "acp": True} if self.view() == "acp" else s
+        """"acp" or "terminal": the view of a session started with the settings `s`, else with the ones set now."""
+        return "acp" if (orch_settings(self.settings) if s is None else s).get("acp") else "terminal"
 
     def suggest_add(self, project, title, branch=None, base=None, opts=None):
         """An example `aoe add` for a start, marked as one: the orchestrator builds its own."""
@@ -426,7 +408,7 @@ class Worker:
         o.paused = self.paused
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
-        o.session_settings = self.orch_session_settings
+        o.session_settings = lambda: orch_settings(self.settings)
         o.title = lambda: self.desk.orch_title
         data = self.store.path.parent
         if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it until its next session (migrate_home)
@@ -507,12 +489,8 @@ class Worker:
             self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
-        elif method == "cap.set":
-            self.set_cap(params)
         elif method == "notify.set":
             self.set_notify(params)
-        elif method == "view.set":
-            self.set_view(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -554,7 +532,6 @@ class Worker:
                 self.keep_media(it)
                 self.host.make(self.desk.id, it["key"])
         self.read_settings()
-        self.take_cap()
         self.identify()
         self.forget_gone_at_start()
         self.orch.upgrade()
@@ -578,11 +555,8 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
-    def own_settings(self):
-        return [*ORCH_SETTINGS, *([] if self.desk.own else [cap_key(self.desk)])]
-
     def read_settings(self, keys=None):
-        for key in keys or self.own_settings():
+        for key in keys or ORCH_SETTINGS:
             try:
                 self.settings[key] = (self.call("config.get", {"key": key}) or {}).get("value")
             except HostError as e:
@@ -590,8 +564,8 @@ class Worker:
 
     def settings_changed(self, params):
         """A change to what the orchestrator runs with replaces its session when it is next Idle;
-        each desk's orchestrator is titled by its desk. The session cap is only read again."""
-        keys = [k for k in params.get("changed_keys") or self.own_settings() if k in self.own_settings()]
+        each desk's orchestrator is titled by its desk."""
+        keys = [k for k in params.get("changed_keys") or ORCH_SETTINGS if k in ORCH_SETTINGS]
         if not keys or params.get("project_path"):
             return
         before = orch_settings(self.settings)
@@ -985,19 +959,6 @@ class Worker:
             else:
                 self.refresh(force=True)
 
-    def set_cap(self, params):
-        """How many sessions at a time, for a desk of the maintainer's own: a starter's is a setting."""
-        n = params.get("n")
-        if not by_hand(params):
-            self.msg("cap", not_signed_in(params, "Change the session cap"))
-        elif not self.desk.own or type(n) is not int or not 1 <= n <= CAP_MAX:
-            self.msg("cap", f"Not changed: the cap is a number from 1 to {CAP_MAX}.")
-        else:
-            self.store.data["cap"] = {"n": n, "line": "", "at": iso(now())}
-            log(f"session cap: {n}")
-            self.save()
-        self.push()
-
     def set_notify(self, params):
         """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
         on = params.get("on")
@@ -1005,24 +966,6 @@ class Worker:
             self.msg("notify", not_signed_in(params, "Change the notifications"))
         elif isinstance(on, bool):
             self.store.data["notify"] = on
-            self.save()
-        self.push()
-
-    def set_view(self, params):
-        """The view of this desk's orchestrator: "terminal", "acp", or null for the global setting. It is also the
-        conversion: the orchestrator is replaced when it is next Idle or Stopped; work sessions are left as they are."""
-        value = params.get("view")
-        value = None if value == "default" else value
-        if not by_hand(params):
-            self.msg("view", not_signed_in(params, "Change the orchestrator's view"))
-        elif value is not None and value not in VIEWS:
-            self.msg("view", "Not changed: the view is the terminal, ACP, or the global setting.")
-        else:
-            self.store.data["view"] = value
-            log(f"orchestrator view: {value or 'the global setting'}")
-            if (self.store.data["orch"].get("blocked") or {}).get("code") == "create_failed":
-                self.orch.retry()
-            self.orch.ensure()
             self.save()
         self.push()
 
@@ -1063,10 +1006,8 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "notify": data["notify"], "view": data.get("view"), "viewNow": self.view_now(), "viewTarget": self.view(), "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
-        if self.desk.own:
-            ctx["cap"] = self.session_cap()[0]
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
         loose = self.loose_prs()
@@ -1497,44 +1438,10 @@ class Worker:
         return out
 
     def counted_sessions(self):
-        """Sessions toward the cap: every one the desk started until it is purged, trashed ones
-        too; archived and snoozed ones and the orchestrator do not count."""
+        """Sessions the orchestrator counts when its instructions name a number: every one the desk started until
+        it is purged, trashed ones too; archived and snoozed ones and the orchestrator do not count."""
         n = sum(1 for sid in self.store.data["sessions"] if not self.parked.get(sid))
         return n + len(self.store.data["trashed"])
-
-    def session_cap(self):
-        """(How many sessions may count at once, where that number is from)."""
-        v = self.settings.get(cap_key(self.desk))
-        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
-            return v, "the setting"
-        n = (self.store.data["cap"] or {}).get("n")
-        if self.desk.own and n is not None:
-            return n, "the desk's page"
-        return (CAP_DEFAULT, "the default") if n is None else (n, "the desk instructions, before it was a setting")
-
-    def cap_reached(self, sid=None):
-        """Why no session may be added (`sid`: the one asked about, not counted twice), or None."""
-        data = self.store.data
-        n = self.counted_sessions() - (sid in data["trashed"])
-        cap, _ = self.session_cap()
-        where = cap_where(self.desk) if self.desk.own else f'the plugin\'s settings ("{cap_label(self.desk)}")'
-        return (f"session limit, {n} sessions count toward the cap of {cap}; a session counts until it is purged, and "
-                f"the maintainer changes the cap in {where}") if n >= cap else None
-
-    def take_cap(self):
-        """The cap was a line of the instructions before it was a setting: a desk from then keeps its
-        number, read here once, until the maintainer sets another. The orchestrator hears what was taken."""
-        if self.store.data["cap"] is not None or self.desk.own:
-            return
-        n, line = cap_in(self.instructions())
-        self.store.data["cap"] = {"n": n, "line": line, "at": iso(now())}
-        if self.setting_up():
-            return
-        took = f'{n}, taken from this line of them: "{clip(line, 100)}"' if line else \
-            f"{CAP_DEFAULT}, the default: no cap could be read in them"
-        log(f"session cap: {took}")
-        self.orch.note(f'The session cap is a setting now ("{cap_label(self.desk)}" in the plugin\'s settings in aoe), not a '
-                       f"line of the desk instructions. It is {took}. Tell the maintainer here.")
 
     def purge_cmd(self, sid):
         """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never

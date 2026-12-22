@@ -67,19 +67,6 @@ test("the theme's surface paints the page", async ({ page }) => {
   expect(bg).not.toBe("");
 });
 
-test("the menu under the status changes the orchestrator view after a confirm", async ({ page }) => {
-  const { frame } = await open(page);
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const pick = frame.getByRole("combobox", { name: "Orchestrator view" });
-  await expect(frame.getByText("Now: Terminal")).toBeVisible();
-  await pick.selectOption("acp");
-  expect((await sentActions(page)).filter((a) => a.method === "view.set")).toEqual([]);
-  await frame.getByRole("button", { name: "Change the view" }).click();
-  await expect(pick).toHaveValue("acp");
-  const sent = (await sentActions(page)).filter((a) => a.method === "view.set");
-  expect(sent.map((a) => a.params)).toEqual([{ view: "acp", desk: "build" }]);  // every page action carries its desk
-});
-
 test("the menu under the status turns notifications about new cards on and off", async ({ page }) => {
   const { frame } = await open(page);
   await frame.getByRole("button", { name: /^Desk status/ }).click();

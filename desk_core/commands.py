@@ -136,7 +136,6 @@ def state(w, p):
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
-        "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
@@ -514,8 +513,8 @@ def put_approval(w, p):
 
 def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
-    brief written from the role's and the attach. The guards: paused, the session cap, the disk
-    floors, the GitHub quota floor."""
+    brief written from the role's and the attach. The guards: paused, the disk floors, the
+    GitHub quota floor."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     sandbox = w.sandboxed(p)
@@ -578,8 +577,8 @@ def attach(w, p):
     """Track a session: one the orchestrator started from a plan (its brief goes into the session's
     aoe artifact folder), or any live aoe session it takes on, in any profile, with any tool, for
     an item ("key") or a new one ("title"). Its result files are watched in its artifact folder.
-    Refused only for the orchestrator's own session, a session another item holds, one aoe does not
-    list in that profile, or one past the session cap."""
+    Refused only for the orchestrator's own session, a session another item holds, or one aoe does not
+    list in that profile."""
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
@@ -601,10 +600,6 @@ def attach(w, p):
                            "brief yourself")
     profile, row = session_in_profile(w, sid, p)
     tool = session_tool(row, p)
-    full = w.cap_reached(sid)
-    if full:
-        raise CommandError(f"Not tracked: {full}. {sid} is in aoe and the desk does not follow it: purge a finished session "
-                           "and attach it again, or purge it if you started it.")
     warnings = []
     if not item:
         if w.setting_up():
@@ -719,7 +714,7 @@ def forget(w, p):
     out = {"ok": True, "session": sid}
     if trashed:
         out["purge"] = w.purge_cmd(sid)
-        out["warning"] = f"it is in aoe's trash, where it still holds the disk and counts toward the cap: run {w.purge_cmd(sid)}"
+        out["warning"] = f"it is in aoe's trash, where it still holds the disk and is counted: run {w.purge_cmd(sid)}"
     return out
 
 
