@@ -840,7 +840,12 @@ class Orchestrator:
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
                     "your brief. Do not re-read the brief unless a change asks.")
         evs = self.unread()
-        if not evs and not self.look_due():
+        look = self.look_due()
+        if look and not evs and self.st["pendingRefresh"] is True:
+            # a refresh alone never takes a turn: it joins the next message, or goes WAIT after the last one
+            last = ts(self.st.get("nudged"))
+            look = not last or self.clock() - last >= WAIT
+        if not evs and not look:
             if self.host_status == "Error" and self.kept_error():  # ready() allowed it: the retry of a failed turn
                 return RECOVER.format(events=self.events_cmd(), state=self.cmd("state"))
             return None
@@ -892,6 +897,7 @@ class Orchestrator:
         sid = self.st["session"]
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
+        urgent, last = any(e.get("now") for e in self.unread()), ts(self.st.get("nudged"))
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
@@ -908,6 +914,8 @@ class Orchestrator:
             return
         if self.st["session"] != sid:
             return
+        gap = f"{(self.clock() - last).total_seconds():.0f}s" if last else "none"
+        log(f"orchestrator: sent {kind} message, urgent={urgent}, {gap} since the last one")
         self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock())})
         if not self.retrying():  # a kept Error stays "unavailable" until aoe reports Running or Idle (on_status)
             self.st.update({"status": "thinking", "reason": ""})
