@@ -122,7 +122,7 @@ jobs:
   e2e:
     name: End to end (real aoe, fake gh and agent)
     runs-on: ubuntu-latest
-    # Downloads the aoe release named in scripts/e2e/rig.sh (sha256-checked), serves it on
+    # Downloads the aoe release or nightly named in scripts/e2e/rig.sh (sha256-checked), serves it on
     # localhost with passphrase auth, installs this checkout, and drives the dashboard with
     # Playwright. gh and the agent are local fakes: nothing reaches GitHub. About 11 minutes.
     timeout-minutes: 20
