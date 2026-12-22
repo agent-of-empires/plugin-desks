@@ -452,6 +452,7 @@ class Orchestrator:
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
+        self.sending = False  # a sessions.message.send is outstanding; do not retire its session meanwhile
         self.archive_inflight = set()
         self.archive_next = {}  # sid -> when to retry a failed archive
         self.ran = None  # the settings the create in flight started with
@@ -556,9 +557,9 @@ class Orchestrator:
     def ensure(self):
         """A session to talk to: create one when there is none, or replace one created with
         settings the maintainer has since changed, at a quiet moment."""
-        if self.paused() or self.st.get("blocked") or self.creating:
-            return
         self.retry_archives()
+        if self.paused() or self.st.get("blocked") or self.creating or self.sending:
+            return
         if self.st["session"]:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
@@ -933,7 +934,7 @@ class Orchestrator:
         return bool(self.st["session"] and self.assumed)
 
     def nudge(self):
-        if self.paused() or not self.st["session"] or self.creating or self.checking or self.st.get("modeSet") is False:
+        if self.paused() or not self.st["session"] or self.creating or self.sending or self.checking or self.st.get("modeSet") is False:
             return  # a structured session is briefed only once its mode is auto
         if self.check_error():
             return
@@ -952,19 +953,27 @@ class Orchestrator:
         sid = self.st["session"]
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
+        self.sending = True
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
+            error = None
         except HostError as e:
-            if e.kind in PROMPTED:
-                self.st.update({"status": "waiting", "reason": clip(f"{WAITING} ({e.kind})", 400)})
-            elif e.kind == UNSENT:
+            error = e
+        finally:
+            self.sending = False
+        if error is not None:
+            if error.kind in PROMPTED:
+                self.st.update({"status": "waiting", "reason": clip(f"{WAITING} ({error.kind})", 400)})
+            elif error.kind == UNSENT:
                 self.st.update({"status": "unsent", "reason": UNSENT_WHY})  # the next tick tries again
-            elif e.kind in GONE:
-                self.gone(e.kind)
-            elif e.kind in ("session_transient", "session_not_running", "timeout"):
-                log(f"orchestrator {kind} message not sent yet ({e}); the next status or tick sends it")
+            elif error.kind in GONE:
+                self.gone(error.kind)
+            elif error.kind in ("session_transient", "session_not_running", "timeout"):
+                log(f"orchestrator {kind} message not sent yet ({error}); the next status or tick sends it")
             else:
-                self.st.update({"status": "unavailable", "reason": clip(f"Could not reach the orchestrator: {e}", 400)})
+                self.st.update({"status": "unavailable", "reason": clip(f"Could not reach the orchestrator: {error}", 400)})
+            if self.st["session"] == sid and self.runs(self.st.get("settings")) != self.runs(self.session_settings()):
+                self.ensure()
             return
         if self.st["session"] != sid:
             return

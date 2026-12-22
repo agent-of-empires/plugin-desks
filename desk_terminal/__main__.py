@@ -140,7 +140,10 @@ class App:
         elif do["act"] == "do":
             for to, name in (do.get("fields") or {}).items():
                 if draft.fields.get(name) == params[to]:
-                    del draft.fields[name]
+                    draft.fields.pop(name, None)
+                    draft.baseFields.discard(name)
+            if not draft.baseFields:
+                draft.fieldBase = None
             self.note = note or "Done."
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()
@@ -503,11 +506,15 @@ class App:
         if do["act"] == "field":
             if text == do.get("value", ""):
                 draft.fields.pop(do["name"], None)
-                if not draft.fields:
+                draft.baseFields.discard(do["name"])
+                if not draft.baseFields:
                     draft.fieldBase = None
             else:
-                if not draft.fields:
-                    draft.fieldBase = self.field_base(do)
+                base = self.field_base(do)
+                if base is not None:
+                    if draft.fieldBase is None:
+                        draft.fieldBase = base
+                    draft.baseFields.add(do["name"])
                 draft.fields[do["name"]] = text
             return
         draft.sent = False
@@ -587,7 +594,10 @@ class App:
         elif act == "unedit":
             draft.edits.pop(do["i"], None)
         elif act == "set":
-            draft.fields[do["name"]] = "" if draft.fields.get(do["name"]) == do["value"] else do["value"]
+            if draft.fields.get(do["name"]) == do["value"]:
+                draft.fields.pop(do["name"], None)
+            else:
+                draft.fields[do["name"]] = do["value"]
         elif act in ("send", "undo", "do"):
             self.confirm(do)
         else:

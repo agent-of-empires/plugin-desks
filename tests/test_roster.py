@@ -198,6 +198,14 @@ class Remove(Roster):
                 self.set("build", False)
                 (self.root / "build" / "desk.json").write_text(json.dumps(w.store.data))
 
+    def test_a_pending_discarded_session_is_archived_when_the_desk_is_removed(self):
+        self.w.store.data["orch"]["archiving"] = ["O3"]
+        self.w.save()
+        self.ran.clear()
+        self.do("desk.remove", desk="build")
+        self.assertEqual([a[-3:] for a in self.ran],
+                         [["session", "archive", "O1"], ["session", "archive", "O3"], ["session", "archive", "O0"]])
+
     def test_bringing_it_back_gives_its_items_rules_and_history(self):
         before = json.loads((self.root / "build" / "desk.json").read_text())
         self.do("desk.remove", desk="build")

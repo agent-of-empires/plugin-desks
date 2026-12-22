@@ -152,8 +152,8 @@ def retire(root, did):
     o = (d or {}).get("orch")
     if not isinstance(o, dict):
         return []
-    sids = [s for s in [o.get("session"), *(o.get("old") or [])] if isinstance(s, str) and s]
-    o.update({"session": None, "old": [], "briefed": False, "nudged": None, "blocked": None, "status": "starting",
+    sids = [s for s in [o.get("session"), *(o.get("archiving") or []), *(o.get("old") or [])] if isinstance(s, str) and s]
+    o.update({"session": None, "old": [], "archiving": [], "briefed": False, "nudged": None, "blocked": None, "status": "starting",
               "reason": ""})
     write_json(Path(root) / did / "desk.json", d)
     return sids

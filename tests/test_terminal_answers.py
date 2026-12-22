@@ -390,6 +390,9 @@ class Places(unittest.TestCase):
         self.type("\x1b")
         self.click("tag")
         self.click("bug")
+        self.click("bug")
+        self.assertEqual(self.app.draft(do).fields, {"name": "Release desk"})
+        self.click("bug")
         shown = "\n".join(self.draw())
         self.assertIn("Name: Release desk", shown)
         self.assertIn("(•) bug", shown)
@@ -450,6 +453,17 @@ class Places(unittest.TestCase):
         self.type("y")
         self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi"},
                                        "agent": "pisuffix", "model": ""})
+
+    def test_an_orchestrator_field_captures_its_baseline_beside_another_form_field(self):
+        to = {"desk": "build", "key": "desk"}
+        row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": row}])
+        draft = self.app.draft(row)
+        draft.fields["name"] = "Renamed"
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        self.assertEqual((draft.fieldBase, draft.fields), ({"agent": "pi"}, {"name": "Renamed", "agent": "pisuffix"}))
 
     def test_an_unsaved_clear_counts_as_a_pending_field_draft(self):
         to = {"desk": "build", "key": "desk"}

@@ -281,7 +281,7 @@ export default function App({ store }: { store: DeskStore }) {
           ) : page === "instructions" ? (
             <InstructionsView d={d} className={PHONE_SHEET} />
           ) : page === "settings" && p ? (
-            <SettingsView d={d} p={p} className={PHONE_SHEET} />
+            <SettingsView key={desk} d={d} p={p} className={PHONE_SHEET} />
           ) : (
             <>
               <ListColumn d={d} cardOpen={card} />

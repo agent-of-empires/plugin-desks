@@ -235,6 +235,42 @@ class Create(Desk):
         self.assertEqual(calls[0][-3:], ["session", "archive", "O1"])
         self.assertEqual(self.o["archiving"], [])
 
+    def test_a_failed_archive_is_retried_while_the_desk_is_paused_or_blocked(self):
+        self.o["archiving"] = ["O1"]
+        self.o["blocked"] = {"code": "create_failed", "reason": "x", "at": "2026-12-11T15:00:00Z"}
+        self.w.store.data["paused"] = "2026-12-11T14:00:00Z"
+        archives = []
+        self.w.orch.spawn = lambda argv, done: (archives.append(argv), done(0, "", ""))
+        self.w.orch.ensure()
+        self.assertEqual(archives[0][-3:], ["session", "archive", "O1"])
+        self.assertEqual(self.o["archiving"], [])
+
+    def test_a_settings_change_during_a_send_waits_for_that_turn(self):
+        self.w.orch.refresh()
+        self.status("Idle")
+        self.calls.clear()
+        self.spawned.clear()
+        self.o.update({"pendingRefresh": True, "nudged": None})
+        sent = []
+
+        def call(m, p=None, **kw):
+            if m == "sessions.message.send":
+                sent.append(p["session_id"])
+                self.w.set_orch_settings({"origin": "dashboard", "agent": "pi"})
+            return {}
+
+        self.w.orch.call = call
+        self.w.orch.nudge()
+        self.assertEqual((sent, self.o["session"]), (["O1"], "O1"))
+        self.assertEqual([a for a in self.spawned if "add" in a], [])
+        self.assertTrue(self.w.orch.assumed)
+        self.create = (0, "ID: O2", "")
+        self.status("Idle")
+        adds = [a for a in self.spawned if "add" in a]
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(adds[0][adds[0].index("--tool") + 1], "pi")
+        self.assertEqual((self.o["session"], self.o["old"]), ("O2", ["O1"]))
+
     def test_a_title_an_earlier_session_holds_is_numbered_without_a_failure(self):
         answers = [(1, "", "Error: a session titled 'Build orchestrator' already exists here\nTip: use a different title or remove "
                              "the existing session first\n"), (0, "ID: O2", "")]
