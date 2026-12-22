@@ -364,7 +364,7 @@ yourself, such as `claude` where nothing was set, changes nothing.
 Everything about how you work lives in the desk instructions, which the orchestrator writes
 with you in the onboarding interview and keeps (`build.instructions.put`). The page shows them
 read only, with **Change with the orchestrator** (it opens the session) and **History**, where
-any of the last 50 versions can be restored. The interview's instructions take effect when the orchestrator
+any of the last 50 versions can be restored. **Download** saves the text shown as a Markdown file. The interview's instructions take effect when the orchestrator
 saves them. Every later change is a proposal: a banner says one waits, and the Instructions view shows it as a
 diff with **Approve** and **Discard**; it is not in use until you approve it. A change too long to show whole (over
 8 KB of diff) has no Approve: the orchestrator sends it in smaller steps. The terminal view shows the same
