@@ -73,7 +73,7 @@ class Changelog(Desk):
             self.assertLess(len(text.splitlines()), 8)
 
     def test_an_orchestrator_on_the_old_brief_hears_of_the_parts(self):
-        (told,) = [c["text"] for c in changes.since(37, "build")]
+        (told,) = [c["text"] for c in changes.since(37, "build") if c["version"] == 38]
         self.assertIn('build.brief {"part": name}', told)
         self.assertIn("You need not read the brief again", told)
 
