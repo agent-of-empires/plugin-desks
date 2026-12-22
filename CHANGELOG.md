@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **page:** open the next card at once, with an Undo banner ([#143](https://github.com/agent-of-empires/plugin-desks/issues/143)) ([e2e6081](https://github.com/agent-of-empires/plugin-desks/commit/e2e60814bec02f592d2555d94b5d6e4d95d3d8fa))
+
 ## [0.13.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.12.0...v0.13.0) (2026-12-22)
 
 
