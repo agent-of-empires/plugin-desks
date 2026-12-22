@@ -131,6 +131,9 @@ class App:
         self.sending = None
         draft = self.draft(do)
         if error:
+            if "settings changed since you saw them" in error:
+                draft.fieldBase = None
+                draft.baseFields.clear()
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays

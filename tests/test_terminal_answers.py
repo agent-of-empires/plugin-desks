@@ -454,6 +454,30 @@ class Places(unittest.TestCase):
         self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi"},
                                        "agent": "pisuffix", "model": ""})
 
+    def test_a_stale_save_can_be_reviewed_and_sent_again_from_the_new_baseline(self):
+        to = {"desk": "build", "key": "desk"}
+
+        def rows(own):
+            return [{"text": "Orchestrator agent", "open": {"act": "field", **to, "name": "agent", "title": "Orchestrator agent",
+                                                             "max": 80, "hint": "", "value": own, "base": {"agent": own}}},
+                    {"text": "Orchestrator model", "open": {"act": "field", **to, "name": "model", "title": "Orchestrator model",
+                                                             "max": 80, "hint": "", "value": "", "base": {"agent": own}}},
+                    {"text": "[ Save orchestrator session ]", "open": {"act": "do", **to, "method": "orch.set", "title": "Change?",
+                                                                       "say": [], "fields": {"agent": "agent", "model": "model"},
+                                                                       "defaults": {"agent": own, "model": ""}, "params": {"base": {"agent": own}}}}]
+
+        self.at("build", "desk", rows("pi"))
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        save = rows("pi")[-1]["open"]
+        self.app.sent(save, {"method": "orch.set", "desk": "build", "base": {"agent": "pi"}, "agent": "pisuffix", "model": ""},
+                      "Not changed: the desk's orchestrator settings changed since you saw them. Look at them again.")
+        self.at("build", "desk", rows("omp"))
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "omp"}, "agent": "pisuffix", "model": ""})
+
     def test_an_orchestrator_field_captures_its_baseline_beside_another_form_field(self):
         to = {"desk": "build", "key": "desk"}
         row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
