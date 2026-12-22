@@ -138,7 +138,8 @@ def grouped(w, waits):
     out = {g: [] for g in state.GROUPS}
     live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if (aside := asks_note(it) or waits_row(it)) else {})}
+        aside = " · ".join(x for x in (asks_note(it), waits_row(it), answer_note(it)) if x)
+        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)
         if g == "need":
             r = waits.get((w.desk.id, it["key"])) or {}
@@ -155,6 +156,16 @@ def due_note(it):
     """An item's promise at the end of its row: how late it is, or its time."""
     d = it.get("due") or {}
     return f"{age(d['at'])} late" if d.get("late") else f"by {when(d['at'])}" if d else ""
+
+
+def answer_note(it):
+    """The item's last answer and when it was given, for its row; none for an ended item."""
+    a = state.last_answer(it)
+    if not a:
+        return ""
+    word = "Sending" if state.hold_ms(it) else "Sent" if it.get("state") == "answered" else "Answered"
+    ago = age(a.get("at"))
+    return f"{word} {ago} ago: {a['summary']}" if ago else f"{word}: {a['summary']}"
 
 
 def waits_row(it):

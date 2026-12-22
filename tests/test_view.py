@@ -30,6 +30,11 @@ class Groups(Case):
             self.assertIn(want, GROUPS)
         self.assertEqual(group_of({"state": "active", "stage": "waiting"}), "wait")
 
+    def test_waiting_omits_answered_and_ended_items(self):
+        self.assertIsNone(state.waiting("build", {"key": "w1", "state": "answered"}))
+        self.assertIsNone(state.waiting("build", {"key": "w1", "state": "done"}))
+        self.assertEqual(state.waiting("build", {"key": "w1", "state": "open"})["key"], "w1")
+
 
 class Shown(Desks):
     def setUp(self):
@@ -76,6 +81,22 @@ class View(Shown):
         self.assertEqual(list(self.host.workers), ["build"])
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
+
+    def test_a_row_shows_its_last_answer_after_the_orchestrator_read_it(self):
+        it = self.w.store.items[self.key]
+        self.assertEqual(self.host.waiting()[0]["key"], self.key)
+        self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": "dashboard"})
+        self.assertEqual(self.host.waiting(), [])
+        row = next(r for r in view.grouped(self.w, {})["wait"] if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Sending \d+[mhd] ago: Start$")
+        it["answer"].pop("holdUntil", None)
+        self.w.take_answer(it)
+        self.assertNotIn("lastAnswer", state.summary({**it, "state": "done"}))
+        it["stage"] = "waiting"
+        row = next(r for r in view.grouped(self.w, {})["waiting"] if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Answered \d+[mhd] ago: Start$")
+        self.assertTrue(any("Answered " in x["text"] and "Start" in x["text"]
+                            for x in lines({"sections": [{"rows": [row]}]}, 80, compact=True)))
 
     def test_a_late_item_whose_session_works_keeps_its_dot(self):
         key = self.put("item.put", title="The cache", **CONTEXT)["key"]

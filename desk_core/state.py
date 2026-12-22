@@ -89,6 +89,23 @@ def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
+def last_answer(it):
+    """The item's last answer and when it was given, for its row in the list, also once the orchestrator
+    read it. None for an ended item: its history keeps the answer and no marker is added to its row."""
+    if (it.get("state") or "open") in ENDED:
+        return None
+    a, at = it.get("answer"), None
+    if not a:
+        h = next((h for h in reversed(it.get("history") or []) if h.get("answer")), None)
+        if not h:
+            return None
+        a, at = h["answer"], h.get("closedAt")
+    line = a.get("summary") or answer_line(a)
+    if not line:
+        return None
+    return {"at": a.get("at") or at, "summary": clip(line, SUMMARY_MAX)}
+
+
 def summary(it, short=SHORT, desk=None):
     it = {**it, "url": links(it)[0]}
     out = {"group": group_of(it, desk)}
@@ -97,6 +114,8 @@ def summary(it, short=SHORT, desk=None):
         if v in (None, "", [], {}) or (k == "parked" and v is not True):
             continue
         out[k] = v
+    if la := last_answer(it):
+        out["lastAnswer"] = la
     for k, n in short.items():
         if k in out:
             out[k] = clip(out[k], n)
@@ -121,7 +140,10 @@ TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
 
 
 def waiting(did, it):
-    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks."""
+    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks.
+    None for an item that does not wait: an answered or ended item is not in the waiting list."""
+    if (it.get("state") or "open") != "open":
+        return None
     c = it.get("card") or {}
     q = next((q.get("text") for q in c.get("questions") or []), None)
     ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")

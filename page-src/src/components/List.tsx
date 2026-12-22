@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
-import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { age, arr, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -43,6 +43,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
   const stage = stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
   const note = noteOf(it) || (e.group === "done" ? it.result || "" : "");
+  const said = lastAnswerNote(it);
   return (
     <li>
       <button
@@ -98,6 +99,12 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
             <>
               {((!way && stage) || by) && " · "}
               <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
+            </>
+          )}
+          {said && (
+            <>
+              {((!way && stage) || by || note) && " · "}
+              <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
             </>
           )}
         </span>
