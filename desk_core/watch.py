@@ -594,8 +594,9 @@ HEAVY = ("said", "etags", "settled")  # what only a live PR's next read needs
 def slim(it):
     """An ended item keeps the read its PR line shows and drops what only a live PR's next read needs: the
     quoted comments, the conditional-request tags and the settled findings (their text then shows empty)."""
-    for k in HEAVY:
-        (it.get("watch") or {}).pop(k, None)
+    for st in (it.get("watch") or {}, *(it.get("watches") or {}).values()):
+        for k in HEAVY:
+            st.pop(k, None)
 
 
 def settle(it, ids):

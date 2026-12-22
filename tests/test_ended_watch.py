@@ -40,6 +40,20 @@ class EndedWatch(Case):
         self.w.store.save()
         self.assertEqual(self.w.store.path.read_text(), first)
 
+    def test_the_other_prs_of_an_ended_item_are_slimmed_too(self):
+        key = self.merged()
+        other = f"{REPO}#13"
+        self.item(key)["watches"] = {other: {**READ, "pr": other, **BIG}}
+        it = self.item(key)
+        before = (watch.line(it), shown(it))
+        it["state"] = "done"
+        self.w.store.save()
+        self.assertEqual(it["watches"], {other: {**READ, "pr": other}})
+        self.assertEqual((watch.line(it), shown(it)), before)
+        first = self.w.store.path.read_text()
+        self.w.store.save()
+        self.assertEqual(self.w.store.path.read_text(), first)
+
     def test_a_file_written_indented_loads_unchanged_and_is_saved_compact(self):
         ended, live = self.merged(), self.work_item(issue=8)
         self.item(ended)["state"] = "done"
