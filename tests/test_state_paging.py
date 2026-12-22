@@ -59,6 +59,67 @@ class Paging(Case):
             self.assertFalse(out["ok"], p)
             self.assertIn(says, out["error"])
 
+    def stamped(self, n=10):
+        self.jobs(n)
+        for i, k in enumerate(self.w.store.items, 1):
+            self.item(k)["updatedAt"] = f"2026-12-01T00:00:{i:02d}Z"
+
+    def walk(self, limit, between=None):
+        got, p = [], {"limit": limit}
+        for page in range(40):
+            out = self.run_("state", **p)
+            got += self.keys(out)
+            if "more" not in out:
+                return got
+            if between:
+                between(page, out["more"]["cursor"])
+            p = {"limit": limit, "cursor": out["more"]["cursor"]}
+        self.fail("the walk never ended")
+
+    def test_updating_the_cursor_item_between_pages_skips_nothing(self):
+        self.stamped()
+        first = self.run_("state", limit=4)
+        last = first["more"]["cursor"].split("|", 1)[1]
+        self.assertEqual(last, self.keys(first)[-1])
+        self.assertTrue(self.run_("item.put", key=last, title="Renamed", repo=REPO, issue=4, **CONTEXT)["ok"])
+        second = self.run_("state", limit=4, cursor=first["more"]["cursor"])
+        every = set(self.keys(self.run_("state")))
+        self.assertEqual(set(self.keys(first)) | set(self.keys(second)) | {i for i in self.walk(4)}, every)
+        self.assertEqual(self.keys(second), [k for k in self.keys(self.run_("state")) if k not in self.keys(first) and k != last][:4])
+
+    def test_updating_an_earlier_item_between_pages_keeps_every_item_and_reaches_the_end(self):
+        self.stamped()
+        every = set(self.keys(self.run_("state")))
+        first = self.keys(self.run_("state", limit=4))
+
+        def touch(page, cursor):
+            self.item(first[0])["updatedAt"] = f"2027-01-0{page + 1}T00:00:00Z"
+            self.item(first[1])["updatedAt"] = f"2027-02-0{page + 1}T00:00:00Z"
+
+        got = self.walk(4, touch)
+        self.assertEqual(set(got), every)
+
+    def test_an_unseen_item_updated_between_pages_is_still_reached(self):
+        self.stamped()
+        out = self.run_("state", limit=4)
+        ahead = [k for k in self.keys(self.run_("state")) if k not in self.keys(out)]
+        self.item(ahead[0])["updatedAt"] = "2027-03-01T00:00:00Z"
+        got = self.keys(out)
+        p = {"limit": 4, "cursor": out["more"]["cursor"]}
+        while True:
+            out = self.run_("state", **p)
+            got += self.keys(out)
+            if "more" not in out:
+                break
+            p["cursor"] = out["more"]["cursor"]
+        self.assertEqual(set(got), set(self.keys(self.run_("state"))))
+
+    def test_a_cursor_that_is_no_position_is_refused(self):
+        self.stamped(3)
+        for c in ("w1", "|", "|w1", "2026-12-01T00:00:01Z|", 5):
+            out = self.run_("state", limit=2, cursor=c)
+            self.assertFalse(out["ok"], c)
+
 
 class Concise(Case):
     def read(self, feed, history, findings, **p):

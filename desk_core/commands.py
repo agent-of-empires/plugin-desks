@@ -140,7 +140,8 @@ def item_line(w, it, full=False):
 
 def state(w, p):
     """The desk at a glance; items that ended only counted unless "states" asks for them; "limit": the first
-    items only, "more" holding the "cursor" for the next ones; "key": one item in full, whatever its state
+    items only, "more" holding the "cursor" for the next ones (the position after the last one returned, by its
+    updatedAt and key, so an item updated between two pages is not skipped, though it may come again); "key": one item in full, whatever its state
     ("concise": its feed, history and findings cut to the last 3)."""
     limit, cursor = p.get("limit"), p.get("cursor")
     if p.get("key"):
@@ -164,7 +165,7 @@ def state(w, p):
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of item states, such as ["done"]')
     shown, hidden = [], {}
-    for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
+    for it in sorted(w.store.items.values(), key=lambda it: (it.get("updatedAt") or "", it["key"])):
         st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
@@ -173,13 +174,13 @@ def state(w, p):
     more = None
     if limit is not None:
         if cursor is not None:
-            keys = [it["key"] for it in shown]
-            if cursor not in keys:
+            at, bar, last = cursor.partition("|") if isinstance(cursor, str) else ("", "", "")
+            if not bar or not last:
                 raise CommandError(f"cursor: no item {cursor!r} in this list; read it again from the start without a cursor")
-            shown = shown[keys.index(cursor) + 1:]
+            shown = [it for it in shown if (it.get("updatedAt") or "", it["key"]) > (at, last)]
         if len(shown) > limit:
             left, shown = len(shown) - limit, shown[:limit]
-            more = {"cursor": shown[-1]["key"], "left": left}
+            more = {"cursor": f"{shown[-1].get('updatedAt') or ''}|{shown[-1]['key']}", "left": left}
     items = [item_line(w, it) for it in shown]
     return {
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
