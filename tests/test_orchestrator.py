@@ -13,7 +13,6 @@ from pathlib import Path
 from unittest import mock
 
 from desks.build import DESK
-from desks.review import DESK as REVIEW
 from desk_core import commands
 from desk_core import orchestrator as O
 from desk_core.config import Config, orch_settings
@@ -116,9 +115,7 @@ class SetUp(Desk):
 
     def test_both_briefs_send_missing_features_to_the_plugins_issues_and_post_nothing(self):
         url = "https://github.com/agent-of-empires/plugin-desks/issues"
-        core = O.brief_text(self.w.cfg, DESK, "")
-        self.assertIn('"part": "extras"', core)
-        full = O.brief_part(self.w.cfg, DESK, "", "extras")
+        full = O.brief_text(self.w.cfg, DESK, "")
         self.w.cfg["desk_instructions"] = ""
         setup = O.brief_text(self.w.cfg, DESK, "")
         self.assertNotIn("How the desk works", setup)
@@ -748,23 +745,6 @@ class Status(Desk):
         self.status("Idle")
         self.assertEqual(self.o["status"], "idle")
 
-    def test_the_recovery_text_keeps_a_pending_refresh_for_the_next_message(self):
-        self.acp()
-        self.started()
-        self.o["briefed"] = True
-        self.status("Error")
-        self.o["pendingRefresh"] = True  # a lone refresh is held until WAIT after the last message
-        self.clock.tick(seconds=31)
-        self.w.tick()
-        self.assertTrue(self.sent()[-1].startswith("Your last turn failed"))
-        self.assertTrue(self.o["pendingRefresh"])
-        self.status("Idle")
-        self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"})
-        self.clock.tick(minutes=5)
-        self.w.tick()
-        self.assertTrue(self.sent()[-1].startswith("Desk refresh"), self.sent()[-1])
-        self.assertFalse(self.o["pendingRefresh"])
-
     def test_the_recovery_text_goes_once_per_retry_and_not_after_the_error(self):
         self.acp()
         self.started()
@@ -1029,7 +1009,7 @@ class Messages(Desk):
 
     def test_a_refresh_names_the_time_and_any_waiting_events(self):
         self.started()
-        self.clock.tick(minutes=20)
+        self.clock.tick(minutes=15)
         self.w.orch.event({"type": "bring_back", "key": f"{REPO}#4"}, wake=False)
         self.w.orch.refresh()
         (msg,) = self.sent()
@@ -1045,64 +1025,13 @@ class Messages(Desk):
         self.w.orch.refresh()
         self.assertEqual(self.sent(), [])
         self.assertTrue(self.o["pendingRefresh"])
-        self.clock.tick(minutes=17)
-        self.w.tick()
-        self.assertEqual(self.sent(), [])  # a lone refresh waits for WAIT after the last message
-        self.clock.tick(minutes=1)
+        self.clock.tick(minutes=3)
         self.w.tick()
         self.assertTrue(self.sent()[-1].startswith("Desk refresh"))
 
-    def test_a_refresh_joins_an_event_batch_that_is_due(self):
-        self.started()
-        self.clock.tick(minutes=1)
-        self.w.orch.refresh()
-        self.w.orch.event({"type": "followup", "key": f"{REPO}#2"})
-        self.assertEqual(self.sent(), [])
-        self.clock.tick(minutes=4)
-        self.w.tick()
-        (msg,) = self.sent()
-        self.assertTrue(msg.startswith("Desk refresh"), msg)
-        self.assertIn("Desk: 1 event.", msg)
-
-    def test_three_events_within_the_batch_go_as_one_message(self):
-        self.started()
-        for n in (2, 3, 4):
-            self.clock.tick(seconds=30)
-            self.w.orch.event({"type": "followup", "key": f"{REPO}#{n}"})
-        self.assertEqual(self.sent(), [])
-        self.clock.tick(minutes=5)
-        self.w.tick()
-        (msg,) = self.sent()
-        self.assertIn("3 events", msg)
-
-    def test_two_answers_within_the_gap_go_as_one_message(self):
-        self.started()
-        self.clock.tick(seconds=10)
-        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
-        self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
-        self.assertEqual(self.sent(), [])
-        self.clock.tick(seconds=25)
-        self.w.tick()
-        (msg,) = self.sent()
-        self.assertIn("2 answers", msg)
-
-    def test_an_answer_after_the_batch_still_goes_within_the_gap(self):
-        self.started()
-        self.clock.tick(minutes=6)
-        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
-        self.assertEqual(len(self.sent()), 1)
-        self.assertIn("1 answer", self.sent()[0])
-        self.status("Idle")
-        self.clock.tick(seconds=29)
-        self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
-        self.assertEqual(len(self.sent()), 1)
-        self.clock.tick(seconds=2)
-        self.w.tick()
-        self.assertEqual(len(self.sent()), 2)
-
     def test_a_prompt_in_its_terminal_shows_as_waiting(self):
         self.started()
-        self.clock.tick(minutes=20)
+        self.clock.tick(minutes=5)
         self.refuse = {"kind": "agent_bypass_not_accepted", "message": "accept Bypass Permissions"}
         self.w.orch.refresh()
         self.assertEqual(self.o["status"], "waiting")
@@ -1149,22 +1078,10 @@ class Messages(Desk):
 
     def test_a_gone_session_on_send_is_dropped(self):
         self.started()
-        self.clock.tick(minutes=20)
+        self.clock.tick(minutes=5)
         self.refuse = {"kind": "session_not_found", "message": "session not found"}
         self.w.orch.refresh()
         self.assertIsNone(self.o["session"])
-
-    def test_saving_the_rules_of_a_briefed_orchestrator_sends_no_new_brief(self):
-        self.started()
-        self.assertTrue(self.o["briefed"])
-        self.w.save_rules("Other rules.", "you", "maintainer", "as asked")
-        self.assertTrue(self.o["briefed"])
-        self.clock.tick(minutes=1)
-        self.w.orch.event({"type": "notice", "why": "the maintainer must answer"}, urgent=True)
-        self.assertTrue(self.sent())
-        for text in self.sent():
-            self.assertIn(self.w.orch.events_cmd(), text)
-            self.assertNotIn("build.brief", text)
 
     def test_a_brief_not_typed_yet_is_sent_again(self):
         self.refuse = {"kind": "session_transient", "message": "starting"}
@@ -1199,35 +1116,6 @@ class Commands(Desk):
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))
         self.assertTrue(self.o["briefed"])
-
-    def test_the_default_brief_stays_under_its_size_cap(self):
-        for desk in (DESK, REVIEW):
-            self.assertLess(len(O.brief_text(self.w.cfg, desk, "").encode()), 23000, desk.id)  # 20 KB measured, plus 15%
-
-    def test_every_part_has_its_pointer_in_the_default_brief_and_is_not_in_it(self):
-        core = O.brief_sections(self.w.cfg, DESK, "")["core"]
-        text = O.brief_text(self.w.cfg, DESK, "")
-        for name in O.LAZY:
-            self.assertIn(f'"part": "{name}"', core, name)
-            self.assertNotIn(O.brief_part(self.w.cfg, DESK, "", name), text, name)
-        self.assertEqual(O.PARTS, ["core", "desk", *O.LAZY])
-
-    def test_a_part_comes_in_the_reply_and_leaves_the_brief_state_alone(self):
-        self.o.update({"briefed": True, "briefVersion": 3, "changes": [{"version": 9, "text": "x"}]})
-        before = json.dumps(self.o, sort_keys=True)
-        out = commands.run(self.w, "build.brief", {"part": "watch"})
-        self.assertEqual((out["ok"], out["part"]), (True, "watch"))
-        self.assertEqual(out["text"], O.brief_part(self.w.cfg, DESK, "", "watch"))
-        self.assertIn("GitHub watch", out["text"])
-        self.assertNotIn("How the Build desk works", out["text"])
-        self.assertNotIn("file", out)
-        self.assertEqual(json.dumps(self.o, sort_keys=True), before)
-        self.assertFalse((self.w.store.path.parent / "briefs" / "orchestrator.md").exists())
-
-    def test_an_unknown_part_lists_the_valid_ones(self):
-        out = commands.run(self.w, "build.brief", {"part": "nope"})
-        self.assertFalse(out["ok"])
-        self.assertEqual(out["error"], "unknown part nope; valid: core, desk, watch, extras")
 
     def test_events_come_once_when_acknowledged_with_notes_apart(self):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)

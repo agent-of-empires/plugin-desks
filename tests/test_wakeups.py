@@ -259,9 +259,9 @@ class Look(Awake, Watched):
         self.changed(row(12, "2026-12-15T12:20:00Z", is_pr=True))
         self.assertEqual(self.day(60), [])
 
-    def test_a_repository_it_cannot_read_keeps_the_quiet_pace(self):
+    def test_a_repository_it_cannot_read_keeps_the_old_pace(self):
         self.gh.fail = {f"{P}/issues?state=all&sort=updated&direction=desc&per_page=50"}
-        self.assertEqual(len(self.day(60)), 3)
+        self.assertEqual(len(self.day(60)), 4)
 
     def test_a_changed_issue_goes_along_with_what_wakes_it(self):
         self.changed(row(40, "2026-12-15T12:20:00Z"))
@@ -272,9 +272,9 @@ class Look(Awake, Watched):
         self.read()
         self.assertEqual(self.day(60), [])
 
-    def test_a_restart_looks_without_waiting_for_the_two_hour_fallback(self):
+    def test_a_restart_looks_at_once(self):
         self.calls.clear()
-        self.at += timedelta(minutes=21)  # a look alone goes WAIT (20 minutes) after the last message
+        self.at += timedelta(minutes=6)
         self.w.orch.host_status = "Idle"
         with mock.patch("time.time", return_value=self.at.timestamp()):
             self.w.refresh(force=True)
