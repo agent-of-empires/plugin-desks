@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Bridge, Listener } from "./bridge";
-import { cancelSpeech, connectSpeech, edited, finishSpeech, leaveSpeech, replaced, retrySpeech, startSpeech, type Box } from "./speech";
+import { cancelSpeech, connectSpeech, edited, finishSpeech, leaveSpeech, replaced, startSpeech, type Box } from "./speech";
 
 /** aoe as the page sees it: `push` sends what a recording does, `calls` has what the page asked. */
 function host() {
@@ -23,12 +23,11 @@ function field(text: string, at = text.length) {
   return f;
 }
 /** Starts one, and lets aoe answer with its number. */
-async function start(f: ReturnType<typeof field>) {
-  startSpeech("reply", f.box);
+async function start(f: ReturnType<typeof field>, send?: () => void) {
+  startSpeech("reply", f.box, [], send);
   await Promise.resolve();
   await Promise.resolve();
 }
-const FAILED = { message: "No answer", retry: true };
 
 it("writes the words at the cursor, takes an edit back meanwhile, and ends with the final text", async () => {
   const aoe = host();
@@ -87,25 +86,53 @@ it("puts the words after a text the field got meanwhile, instead of undoing it",
   expect(f.text).toBe("");
 });
 
+it("sends once aoe's arrow ended it, with the final text in the field", async () => {
+  const aoe = host();
+  const f = field("");
+  const sent: string[] = [];
+  const send = () => void sent.push(f.text);
+  await start(f, send);
+  f.box.read = () => ({ text: f.text, start: f.text.length, end: f.text.length });
+  aoe.push("recording", "run clipy");
+  aoe.push("done", "Run Clippy.", { send: true });
+  expect(sent).toEqual(["Run Clippy."]);
+  await start(f, send);
+  aoe.push("done", "Then push.");
+  expect(sent).toEqual(["Run Clippy."]);
+});
+
+it("after a failure Try again puts the words in the draft's place, and Cancel undoes that try only", async () => {
+  const aoe = host();
+  const f = field("Yes,");
+  await start(f);
+  f.box.read = () => ({ text: f.text, start: f.text.length, end: f.text.length });
+  aoe.push("recording", "run clipy");
+  const finished = finishSpeech("reply");
+  aoe.push("failed", "run clipy");
+  expect(await finished).toBe(false);
+  aoe.push("finishing", "run clipy");
+  aoe.push("cancelled");
+  expect(f.text).toBe("Yes, run clipy");
+
+  await start(f);
+  aoe.push("failed", "and push");
+  aoe.push("finishing", "and push");
+  aoe.push("done", "And push.");
+  expect(f.text).toBe("Yes, run clipy And push.");
+});
+
 it.each([
-  ["follows an edit around the words", "run clippy", ["Please run clippy", "Please run clippy now"], edited, true, "Please run Clippy. now"],
-  ["goes with the words", "run clippy", [""], edited, false, ""],
-  ["stays without any words, and takes what was typed since", "", ["Please"], edited, true, "Please run Clippy."],
-  ["goes when the text was sent", "run clippy", [""], replaced, false, ""],
-] as const)("after a failure Try again %s", async (_name, draft, edits, change, offered, end) => {
+  ["an edit", edited, "run clipy now"],
+  ["a sent text", replaced, ""],
+] as const)("after a failure %s ends it, and aoe's row with it", async (_name, change, text) => {
   const aoe = host();
   const f = field("");
   await start(f);
   f.box.read = () => ({ text: f.text, start: f.text.length, end: f.text.length });
-  aoe.push("recording", draft);
-  const finished = finishSpeech("reply");
-  aoe.push("failed", draft, FAILED);
-  expect(await finished).toBe(false);
-  expect(f.text).toBe(draft);
-  for (const edit of edits) change("reply", (f.text = edit));
-  retrySpeech();
+  aoe.push("failed", "run clipy");
+  change("reply", (f.text = text));
   await Promise.resolve();
-  expect(aoe.calls.at(-1)).toBe(offered ? "speech.retry 1" : "speech.cancel 1");
-  aoe.push("done", "run Clippy.");
-  expect(f.text).toBe(end);
+  expect(aoe.calls.at(-1)).toBe("speech.cancel 1");
+  aoe.push("done", "late");
+  expect(f.text).toBe(text);
 });

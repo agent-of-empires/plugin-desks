@@ -144,8 +144,10 @@ answer is told on your phone too.
 
 **Dictate.** The microphone in a reply, a question to the orchestrator, a message to the desks, or what you write about a desk of your own types what you
 say. aoe records and sends the sound to the Speech server you set up in it (Settings > Speech; without one the microphone opens
-that form); the page gets only the text. *Stop* puts in the final text, *Cancel* or Esc brings the old text back, and nothing is
-sent until you press the button for it. After a failure the words so far stay, with *Try again*. On a phone every field but a number has it, in the sheet that opens over the keyboard;
+that form); the page gets only the text. The row in the box is aoe's own: *Stop* puts in the final text, *Cancel* or Esc brings the old
+text back, and the up arrow stops and sends with one press, once the final text is in. It sends the box alone, never one of
+a card's buttons, so a card with questions, the form for a new desk, a one-line field and a drafted reply have no arrow. If the final text fails or nothing was
+heard, nothing is sent and the words so far stay, with *Try again* until you edit them. On a phone every field but a number has it, in the sheet that opens over the keyboard;
 on a desktop the one-line fields and a drafted reply's text do not. The microphone needs aoe over https or on localhost.
 
 **Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,

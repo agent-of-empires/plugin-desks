@@ -646,9 +646,13 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           </p>
         )}
         <SpokenField
+          // another card in its place has a box of its own: what was said for this one never answers that one
+          key={field}
           field={field}
           put={put}
           hints={[titleOf(c), c.repo || ""].filter(Boolean)}
+          // "Send", or "Send reply only"; with questions it is one part of the answer
+          onSend={qs.length ? undefined : () => void d.answer(k)}
           value={reply}
           rows={only ? 2 : 1}
           placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
@@ -659,7 +663,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           // one line that grows with its text; while it records it has the size of the recording
           className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
         />
-        {(speech.problem || !!tooMany(reply)) && (
+        {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
             <SpokenProblem field={field} />
             <TooLong text={reply} />
@@ -1202,6 +1206,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
       <SpokenField
         field={field}
         put={put}
+        onSend={() => void send()}
         hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         autoFocus
         value={text}

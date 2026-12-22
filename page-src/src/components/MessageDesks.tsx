@@ -60,8 +60,8 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   };
   const send = async () => {
     if (cant || sending) return;
-    // the ticks and the button it may be on take no focus meanwhile
-    box.current?.focus({ preventScroll: true });
+    // the ticks and the button it may be on take no focus meanwhile; one outside the page keeps it
+    if (document.hasFocus()) box.current?.focus({ preventScroll: true });
     await d.messageDesks(to);
     if (wasOpen.current && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
   };
@@ -106,6 +106,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
           <SpokenField
             field={FIELD}
             spoken={!locked}
+            onSend={() => void send()}
             autoFocus={!phone}
             value={text}
             rows={3}

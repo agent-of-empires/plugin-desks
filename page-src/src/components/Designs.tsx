@@ -79,11 +79,18 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
   const key = `edit:${id}`;
   const note = typed(d, key).trim();
   const { busy: speaking } = useSpeech(key);
+  const cant = d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking || !note || !!tooMany(note);
+  const draft = async () => {
+    if (cant || !(await d.changeDesks("design.start", { note }, id))) return;
+    type(d, key, "");
+    close();
+  };
   return (
     <div data-edit className="grid gap-2 px-3 pb-3">
       <SpokenField
         field={key}
         put={(text) => type(d, key, text)}
+        onSend={() => void draft()}
         hints={[title]}
         value={typed(d, key)}
         rows={3}
@@ -98,12 +105,8 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
         <Button
           small
           main
-          disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking || !note || !!tooMany(note)}
-          onClick={async () => {
-            if (!(await d.changeDesks("design.start", { note }, id))) return;
-            type(d, key, "");
-            close();
-          }}
+          disabled={cant}
+          onClick={() => void draft()}
         >
           Draft the change
         </Button>
@@ -183,6 +186,10 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
   const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking;
   const act = (method: string, params = {}) => d.changeDesks(method, { n: x.n, ...params });
   const busy = (method: string) => (d.s.busy[MANAGE]?.action === method ? "sending" : false);
+  const cantChange = inert || !note || !!tooMany(note);
+  const change = async () => {
+    if (!cantChange && (await act("design.change", { text: note }))) type(d, key, "");
+  };
   return (
     <li data-design={x.n} className="grid gap-3 px-3 py-3">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -222,6 +229,7 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
             <SpokenField
               field={key}
               put={(text) => type(d, key, text)}
+              onSend={() => void change()}
               hints={[x.title]}
               value={typed(d, key)}
               rows={2}
@@ -264,11 +272,9 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
               </Button>
               <Button
                 main={!!note}
-                disabled={inert || !note || !!tooMany(note)}
+                disabled={cantChange}
                 pending={busy("design.change")}
-                onClick={async () => {
-                  if (await act("design.change", { text: note })) type(d, key, "");
-                }}
+                onClick={() => void change()}
               >
                 Ask for the change
               </Button>

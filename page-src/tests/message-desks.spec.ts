@@ -159,10 +159,10 @@ test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ p
 });
 
 test("a message can be dictated: it goes out once the words are final, and Escape ends only the recording", async ({ page }) => {
-  const { frame, errors } = await open(page, { ...DESKTOP, ...DESKS, extra: { speech: { levels: [0.5] } } });
+  const { frame, errors } = await open(page, { ...DESKTOP, ...DESKS, extra: { speech: {} } });
   const heard = (state: string, text: string) =>
     page.evaluate(([s, t]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, {}), [state, text] as const);
-  const stop = sheet(frame).getByRole("button", { name: "Stop dictating" });
+  const stop = page.getByRole("button", { name: "Stop dictating" });
   await button(frame).click();
   await box(frame).fill("Away.");
   await sheet(frame).getByRole("button", { name: "Dictate" }).click();

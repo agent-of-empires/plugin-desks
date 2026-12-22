@@ -4,7 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import { Button, Note, Switch } from "./ui";
 
 import { overLine, tooMany } from "../model";
-import { setOpener, setSpeaker, type Open } from "../sheet";
+import { senderOf, setOpener, setSpeaker, type Open } from "../sheet";
 import { boxOf, cancelSpeech, edited, finishSpeech, focusField, leaveSpeech, startSpeech, useSpeech } from "../speech";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { useUnsent } from "../useUnsent";
@@ -68,7 +68,7 @@ export function TextSheet() {
       if (!o.speak) return box.current!.focus({ preventScroll: true });
       // no keyboard while speaking: there is more room to read
       focusField(box.current!);
-      startSpeech("sheet", boxOf(box.current!, put), o.speak);
+      startSpeech("sheet", boxOf(box.current!, put), o.speak, senderOf(box.current!));
     };
     setOpener(open);
     const tap = (e: MouseEvent) => {
@@ -88,6 +88,7 @@ export function TextSheet() {
           line,
           done: "Done",
           box: { placeholder: el.placeholder, numeric: el.type === "number" },
+          then: senderOf(el),
           // the card may have changed while the sheet was open
           put: (text) => {
             if (!el.isConnected || asks(el) !== was) return false;
@@ -146,13 +147,14 @@ export function TextSheet() {
   // a draft may be too long still: only what goes out from here waits
   // and what is dictated is read before it goes out
   const held = !!field.sends && (!!over || speech.busy);
-  const done = async () => {
+  const finish = async (then?: () => void) => {
     if (held) return;
     const el = box.current!;
     // a failed one keeps the sheet open, with its reason
     if (!(await finishSpeech("sheet")) || !el.isConnected) return;
-    if (field.put(el.value)) close();
-    else setGone(true);
+    if (!field.put(el.value)) return setGone(true);
+    close();
+    then?.();
   };
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
@@ -161,7 +163,7 @@ export function TextSheet() {
     const enters = line && !(e.target as Element).closest("button");
     if (e.key === "Enter" && !e.nativeEvent.isComposing && (enters || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      if (!e.repeat) void done();
+      if (!e.repeat) void finish();
     }
   };
   return createPortal(
@@ -175,7 +177,7 @@ export function TextSheet() {
         className="float-control mx-auto grid max-h-full outline-none min-h-[118px] max-w-2xl landscape:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
       >
         <Button onClick={close}>Cancel</Button>
-        <Button main className="col-start-3" disabled={held} onClick={() => void done()}>
+        <Button main className="col-start-3" disabled={held} onClick={() => void finish()}>
           {field.done}
         </Button>
         <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
@@ -208,6 +210,7 @@ export function TextSheet() {
         <SpokenField
           field="sheet"
           put={put}
+          onSend={field.sends || field.then ? () => void finish(field.then) : undefined}
           spoken={!was.numeric}
           boxRef={box}
           wrap="col-span-3 h-full min-h-0"
