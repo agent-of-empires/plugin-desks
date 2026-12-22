@@ -51,8 +51,8 @@ def empty():
     }
 
 
-def write_json(path, data):
-    write_text(path, json.dumps(data, indent=1, sort_keys=True))
+def write_json(path, data, compact=False):
+    write_text(path, json.dumps(data, separators=(",", ":"), sort_keys=True) if compact else json.dumps(data, indent=1, sort_keys=True))
 
 
 def write_text(path, text):
@@ -143,7 +143,7 @@ class Store:
                 del it["history"][:-HISTORY_MAX]
             if it.get("state") in ENDED:
                 slim(it)
-        write_json(self.path, self.data)
+        write_json(self.path, self.data, compact=True)
 
     @property
     def items(self):
