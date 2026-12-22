@@ -149,7 +149,8 @@ def state(w, p):
             raise CommandError("limit and cursor page the list of items, not one item")
         x = item_line(w, w.item(p), full=True)
         cut = {k: len(x[k]) for k in ("feed", "history", "findings") if p.get("concise") and len(x.get(k) or []) > CONCISE}
-        return {"ok": True, "item": {**x, **{k: x[k][-CONCISE:] for k in cut}, **({"capped": cut} if cut else {})}}
+        lean = {"watch": {k: v for k, v in x["watch"].items() if k not in watch.HEAVY}} if p.get("concise") and x.get("watch") else {}
+        return {"ok": True, "item": {**x, **lean, **{k: x[k][-CONCISE:] for k in cut}, **({"capped": cut} if cut else {})}}
     if p.get("concise") is not None:
         raise CommandError("concise: only with a key")
     if limit is not None:

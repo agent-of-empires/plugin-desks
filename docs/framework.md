@@ -193,7 +193,7 @@ The first read takes a text as answered when the maintainer posted after it. `<p
 next `limit` items of the same list, ordered as before; while items remain the reply has `more: {cursor, left}`, `cursor` being the position after the last
 item returned (its `updatedAt` and key, opaque to you), and `cursor` (with `limit`) continues after it in the same order, so an item updated between two
 pages is not skipped (it may come a second time); a cursor that is no position is refused. With a `key`, `concise: true` cuts `feed`, `history` and
-`findings` to their last 3 entries and adds `capped: {feed?, history?, findings?}`, the totals of the lists it cut (absent when none was cut).
+`findings` to their last 3 entries and adds `capped: {feed?, history?, findings?}`, the totals of the lists it cut (absent when none was cut). It also leaves out the quoted comments, request tags and settled marks of the item's `watch`.
 A reviewer with nothing left open, who did not approve and was not asked again after the maintainer's last post or push, is told
 once as `not_asked_again` and stays in the PR's line. A request to a whole team does not count: not every gh login may see one.
 

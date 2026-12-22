@@ -154,3 +154,14 @@ class Concise(Case):
             item = self.read(10, 10, 5, **p)
             self.assertEqual((len(item["feed"]), len(item["history"]), len(item["findings"])), (10, 10, 5))
             self.assertNotIn("capped", item)
+
+    def test_concise_drops_the_heavy_watch_data_from_the_reply_only(self):
+        key = self.work_item(pr=12)
+        big = {"said": {str(i): {"by": "c", "text": "x" * 300} for i in range(20)}, "etags": {"pr": "W/1"}, "settled": {"r1": "t"}}
+        self.item(key)["watch"] = {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big}
+        whole = self.run_("state", key=key)["item"]
+        lean = self.run_("state", key=key, concise=True)["item"]
+        self.assertEqual(whole["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big})
+        self.assertEqual(lean["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success"})
+        self.assertLess(len(str(lean)), len(str(whole)))
+        self.assertEqual(self.item(key)["watch"], {"pr": f"{REPO}#12", "state": "open", "ci": "success", **big})
