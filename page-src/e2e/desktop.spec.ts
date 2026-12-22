@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { definition, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
+import { definition, deskFrame, deskTabs, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
 
 const KEY = "w1";
 const ASKED = "w2";
@@ -47,7 +47,7 @@ test("the Review desk, off by the setting an older version saved: its page says 
 test("new work from the session becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   // an install from before has both desks and is not asked to choose
-  const tabs = frame.getByRole("tablist", { name: "Desks" }).getByRole("tab");
+  const tabs = deskTabs(frame);
   await expect(tabs).toHaveText(["All", "Build desk", "Review desk"]);
   await expect(tabs.nth(2)).toHaveAccessibleName("Review desk, Off");
 
@@ -97,18 +97,18 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const tab = await popup;
   await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
   await tab.close();
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).first().click();
   await expect(pane).toHaveText("Build orchestrator");
   await openItem(frame);
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
   // and from All, which stays
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).first().click();
   await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
   await session.click();
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
-  await expect(frame.getByRole("tab", { name: /^All desks/ })).toHaveAttribute("aria-selected", "true");
+  await expect(deskTabs(frame).first()).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Close session" }).click();
   await expect(session).toBeVisible();
   await openItem(frame);
@@ -170,7 +170,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const ended = (await toCards(frame)).getByRole("region", { name: "Done" });
   await ended.getByRole("button", { name: /Done/ }).first().click();
   await expect(ended).toContainText("Fix #7");
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).first().click();
   await expect(frame.getByRole("navigation", { name: "What waits" })).toContainText("Nothing needs you");
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
@@ -179,8 +179,10 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
 test("a question from All is an item at once, and its answer a card; Got it on aoe's homepage ends it", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   const sessions = hostSessions().length;
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).first().click();
   const box = frame.getByRole("region", { name: "Build desk" });
+  await expect(box).toBeVisible();
+  await (await deskFrame(page)).evaluate(() => window.focus()); // it was on the tab, in aoe's header
   await frame.locator("body").press("1");
   await expect(box.getByRole("textbox")).toBeFocused();
   await page.keyboard.type(QUESTION);
