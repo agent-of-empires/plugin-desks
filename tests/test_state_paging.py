@@ -121,9 +121,18 @@ class Paging(Case):
 
     def test_a_cursor_that_is_no_position_is_refused(self):
         self.stamped(3)
-        for c in ("w1", "|", "|w1", "2026-12-01T00:00:01Z|", 5):
+        for c in ("w1", "|", "2026-12-01T00:00:01Z|", 5):
             out = self.run_("state", limit=2, cursor=c)
             self.assertFalse(out["ok"], c)
+
+    def test_items_with_no_update_time_page_through_a_cursor_with_an_empty_time(self):
+        self.jobs(5)
+        for k in self.w.store.items:
+            self.item(k).pop("updatedAt", None)
+        every = set(self.keys(self.run_("state")))
+        got = self.walk(2)
+        self.assertEqual((set(got), len(got)), (every, len(every)))
+        self.assertTrue(self.run_("state", limit=2)["more"]["cursor"].startswith("|"))
 
 
 class Concise(Case):
