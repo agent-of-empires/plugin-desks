@@ -1,5 +1,6 @@
 // The list beside the open card, the desk's status, the warnings and the Instructions view, on a
 // desktop. SCREENSHOTS=1 writes pictures of the instructions' change to ../screenshots.
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, menu, open, opened, toSession } from "./harness";
@@ -228,6 +229,32 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
     await expect(hist.getByLabel("Change")).toBeVisible();
     await expect(view.getByText("Not in use.")).toHaveCount(0);
     await expect.poll(() => actions(page, "focus")).toContainEqual({ key: "instructions", version: 4, before: true });
+  });
+
+for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 390 }])
+  test(`${size.name}: Download saves the instructions shown, byte for byte: the ones in use, then the text before a change`, async ({ page }) => {
+    const now = `${RULES_NOW}\n\n- Größe & <b>90 %</b> \u2713\n\n`;
+    const { frame, errors } = await open(page, {
+      link: "instructions", width: size.width, extra: { rules: RULES_VERSIONS, instructions: { text: now, default: "", custom: true } },
+    });
+    const view = frame.getByRole("main", { name: "Instructions" });
+    const download = async () => {
+      const [file] = await Promise.all([page.waitForEvent("download"), view.getByRole("button", { name: "Download as Markdown" }).click()]);
+      return [file.suggestedFilename(), readFileSync(await file.path(), "utf8")];
+    };
+    await expect(view.getByRole("article")).toContainText("Größe");
+    await shot(page, `instructions-download-${size.name}`);
+    expect(await download()).toEqual(["build-desk-instructions.md", now]);
+
+    await view.getByRole("button", { name: "History" }).click();
+    await view.getByRole("button", { name: /Draft PRs without asking/ }).click();
+    // on a phone the change has the text's place: nothing on screen to save
+    await expect(view.getByRole("button", { name: "Download as Markdown" })).toHaveCount(size.name === "phone" ? 0 : 1);
+    await view.getByRole("button", { name: "Show the text before" }).click();
+    await expect(view.getByRole("article")).toContainText("Not in use.");
+    // the change's time, on this machine's clock
+    expect(await download()).toEqual([expect.stringMatching(/^build-desk-instructions-before-2026-12-\d\d-\d{4}\.md$/), RULES_VERSIONS[2].text]);
+    expect(errors).toEqual([]);
   });
 
 test("warnings: the orchestrator stalled on a usage limit, with Open session", async ({ page }) => {
