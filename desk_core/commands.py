@@ -755,9 +755,14 @@ def instructions_put(w, p):
                            "approve: send it in smaller steps, the next after they approve one")
     replaced = w.propose_rules(entry["text"], entry["why"])
     prop = w.store.data["proposed"]
-    if not prop["told"] and w.host.phone.proposed(w, prop):  # until one went: a replacement tries again
-        prop["told"] = True
-    return {"ok": True, "proposed": w.store.data["proposed"]["id"],
+    pid = prop["id"]  # aoe answers with the lock free: another thread may replace or decide the proposal meanwhile
+    if not prop["told"]:
+        prop["told"] = True  # first: a change that replaces this one meanwhile copies it and sends no second notification
+        if not w.host.phone.proposed(w, prop):  # it did not go: whichever change waits now is untold, the next tries again
+            prop["told"] = False
+            if w.store.data.get("proposed"):
+                w.store.data["proposed"]["told"] = False
+    return {"ok": True, "proposed": pid,
             "note": ("not in use yet: it takes effect when the maintainer approves it, on the page's Instructions view or in the terminal view"
                      + (", in place of the change that waited there" if replaced else "")
                      + ". Tell them here what you changed and why; a rules_changed event says when they approved it")}
