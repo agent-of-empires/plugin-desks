@@ -184,8 +184,10 @@ class Notifications(unittest.TestCase):
         out = commands.run(self.host.workers["notes"], "notes.instructions.put", {"text": "Ask first.", "why": "Set up"})
         self.assertTrue(out["ok"] and not out.get("proposed"), out)
         for what in ("approve", "discard"):
+            self.clock += phone.WINDOW  # room again, so that nothing told is down to the decision
             pid = self.propose("Ask first.\nAsk twice.")
-            self.told()
+            self.assertEqual(len(self.told()), 1)
+            self.clock += phone.WINDOW
             self.host.workers["build"].handle(f"instructions.{what}", {"id": pid, "origin": "dashboard"})
             self.assertEqual(self.told(), [], what)
         self.assertEqual(self.told(), [])
