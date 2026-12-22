@@ -22,7 +22,7 @@ def of(text="", number="", flag="", list_=""):
 KEY = of("key")
 ITEM = {**of("title repo branch base link stage note about now", number="issue pr", list_="otherPrs"), "origin": "origin", "due": "object", "waits": "object"}
 COMMANDS = {
-    "brief": {},
+    "brief": of("part"),
     "events": of(number="ack"),
     "state": of("key", list_="states"),
     "view.set": of("memory", list_="order"),

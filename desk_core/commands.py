@@ -44,14 +44,21 @@ def run(w, name, p):
 # ---- reading the desk ------------------------------------------------------------------------
 
 def brief(w, p):
-    """The orchestrator's brief, written to a file: it can run past what a shell shows."""
-    from .orchestrator import brief_text
-    text = brief_text(w.cfg, w.desk, w.store.data["orch"]["memory"])
+    """The orchestrator's brief, written to a file: it can run past what a shell shows. With "part", that
+    section of it in the reply: it writes no file and leaves what the orchestrator was told alone."""
+    from .orchestrator import PARTS, brief_part, brief_text
+    memory = w.store.data["orch"]["memory"]
+    if p.get("part") is not None:
+        if p["part"] not in PARTS:
+            raise CommandError(f"unknown part {p['part']}; valid: {', '.join(PARTS)}")
+        return {"ok": True, "part": p["part"], "text": brief_part(w.cfg, w.desk, memory, p["part"])}
+    text = brief_text(w.cfg, w.desk, memory)
     path = w.store.path.parent / "briefs" / "orchestrator.md"
     write_text(path, text)
     w.store.data["orch"].update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
     return {"ok": True, "file": str(path), "bytes": len(text.encode()),
-            "note": "read it once, in parts, and follow it; do not read it again unless a desk note asks"}
+            "note": 'read it once, in parts, and follow it; do not read it again unless a desk note asks. '
+                    'Rare sections are not in it: fetch one with {"part": name} when its line says so'}
 
 
 def events(w, p):

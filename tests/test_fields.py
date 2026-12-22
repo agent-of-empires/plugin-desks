@@ -4,7 +4,7 @@ import copy
 import re
 
 from desk_core import changes, commands, fields
-from desk_core.orchestrator import brief_text
+from desk_core.orchestrator import LAZY, brief_part, brief_text
 from tests.base import CONTEXT, REPO, Case, ask
 from tests.live import BUILD, REVIEW, live
 
@@ -12,7 +12,7 @@ from tests.live import BUILD, REVIEW, live
 Q = [{"header": "Push", "question": "Push it?", "options": [{"label": "Yes", "description": "Now"}, {"label": "No"}],
       "rec": "Yes", "multi": True}]
 CALLS = [
-    ("brief", {}), ("state", {}), ("state", {"states": ["done"]}), ("state", {"key": "KEY"}), ("events", {"ack": 0}), ("events", {}),
+    ("brief", {}), ("brief", {"part": "watch"}), ("state", {}), ("state", {"states": ["done"]}), ("state", {"key": "KEY"}), ("events", {"ack": 0}), ("events", {}),
     ("item.put", {"title": "A job", "repo": REPO, "issue": 7, "pr": 8, "branch": "b", "link": "https://example.com/x", "stage": "plan",
                   "parked": True, "note": "Waits.", **CONTEXT, "now": "n"}),
     ("item.put", {"key": "KEY", "pr": "#12", "parked": False, "origin": {"text": "An issue", "url": "https://example.com/7"}}),
@@ -56,7 +56,8 @@ class Documented(Case):
         for desk in (BUILD, REVIEW):
             cfg = {**self.w.cfg, "desk_instructions": "Rules.", "profile": ""}
             notes = "\n".join(c["text"] for c in changes.since(1, desk.id)).replace("{P}", desk.prefix).replace("{{", "{").replace("}}", "}")
-            for text in (brief_text(cfg, desk, ""), brief_text({**cfg, "desk_instructions": ""}, desk, ""), notes):
+            parts = [brief_part(cfg, desk, "", name) for name in LAZY]
+            for text in (brief_text(cfg, desk, ""), brief_text({**cfg, "desk_instructions": ""}, desk, ""), notes, *parts):
                 for cmd, names in documented(text, desk.prefix).items():
                     self.assertLessEqual(names - {"attach"}, set(fields.COMMANDS[cmd]), cmd)
         found = documented(brief_text({**self.w.cfg, "desk_instructions": "Rules."}, BUILD, ""), "build")
@@ -98,7 +99,8 @@ class Refused(Case):
                 ("view.set", {"order": ["w1"], "memory": ["x"]}, '"memory" is a string'),
                 ("view.set", {"order": [1]}, "order: a list of item keys"),
                 ("card.drop", {"key": "w1", "why": "x"}, 'no field "why"; it takes key, card'),
-                ("brief", {"memory": "x"}, "it takes none"),
+                ("brief", {"memory": "x"}, 'no field "memory"; it takes part'),
+                ("brief", {"part": 5}, '"part" is a string, not 5'),
                 ("card.put", {"key": "w1", "body": "b", "questions": [{**ask("H", "q", "a", "b"), "multi": "true"}]},
                  'questions[1]: "multi" is true or false, not "true"; it takes header, question'),
                 ("card.put", {"key": "w1", "body": "b", "questions": [ask("H", "q", {"label": "a", "desc": "x"}, "b")]},
