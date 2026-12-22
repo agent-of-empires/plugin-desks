@@ -22,6 +22,7 @@ PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
+CONCISE = 3  # entries of an item's feed, history and findings that state with "concise" keeps
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
@@ -138,32 +139,57 @@ def item_line(w, it, full=False):
 
 
 def state(w, p):
-    """The desk at a glance; items that ended only counted unless "states" asks for them; "key":
-    one item in full, whatever its state."""
+    """The desk at a glance; items that ended only counted unless "states" asks for them; "limit": the first
+    items only, "more" holding the "cursor" for the next ones; "key": one item in full, whatever its state
+    ("concise": its feed, history and findings cut to the last 3)."""
+    limit, cursor = p.get("limit"), p.get("cursor")
     if p.get("key"):
-        return {"ok": True, "item": item_line(w, w.item(p), full=True)}
+        if limit is not None or cursor is not None:
+            raise CommandError("limit and cursor page the list of items, not one item")
+        x = item_line(w, w.item(p), full=True)
+        cut = {k: len(x[k]) for k in ("feed", "history", "findings") if p.get("concise") and len(x.get(k) or []) > CONCISE}
+        return {"ok": True, "item": {**x, **{k: x[k][-CONCISE:] for k in cut}, **({"capped": cut} if cut else {})}}
+    if p.get("concise") is not None:
+        raise CommandError("concise: only with a key")
+    if limit is not None:
+        limit = int(limit) if isinstance(limit, str) and limit.isdigit() else limit
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise CommandError("limit: a number above 0, such as 20")
+    elif cursor is not None:
+        raise CommandError("cursor needs limit")
     data, o = w.store.data, w.store.data["orch"]
     inner = w.host.sandbox_disk.state()
     focus = data.get("focus")
     want = p.get("states")
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of item states, such as ["done"]')
-    items, hidden = [], {}
+    shown, hidden = [], {}
     for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
         st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
             continue
-        items.append(item_line(w, it))
+        shown.append(it)
+    more = None
+    if limit is not None:
+        if cursor is not None:
+            keys = [it["key"] for it in shown]
+            if cursor not in keys:
+                raise CommandError(f"cursor: no item {cursor!r} in this list; read it again from the start without a cursor")
+            shown = shown[keys.index(cursor) + 1:]
+        if len(shown) > limit:
+            left, shown = len(shown) - limit, shown[:limit]
+            more = {"cursor": shown[-1]["key"], "left": left}
+    items = [item_line(w, it) for it in shown]
     return {
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"],
                          **({"folder": str(own)} if (own := w.session_dir(o["session"])) else {})}, "order": o["order"],
-        "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
-        **({"hidden": hidden} if hidden else {}),
-        "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
+        "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
+        **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
+        "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
