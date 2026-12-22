@@ -43,7 +43,7 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
-        "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
+        "proposed": None,  # {id, at, why, text, told}: a change instructions.put sent, until the page approves or discards it; told: its notification went
         "notify": False,  # whether the maintainer wants a notification for each new card
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them

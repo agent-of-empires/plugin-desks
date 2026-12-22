@@ -80,14 +80,15 @@ class Phone:
 
     def proposed(self, w, prop):
         """A change to the desk instructions waits for approval: told at once, whether or not the desk's switch is on, as
-        it waits for the maintainer. Only when none waited: a change that replaces one sends nothing. Past ANSWERS in WINDOW
-        it is on the page only."""
+        it waits for the maintainer. Past ANSWERS in WINDOW it is on the page only. True when the notification went (or may
+        have), False when it did not: the caller asks again with the next change."""
         if not self.room():
             log(f"no notification for a change to the instructions: {ANSWERS} went in the last 10 minutes")
-            return
+            return False
         title = slots.at_word("Instructions change: " + w.desk.name, TITLE_MAX)
         body = slots.at_word(plain(prop["why"]) or "Waits for your approval", BODY_MAX)
-        self.send(title, body, slots.link_to(w.desk, "instructions"), f"proposed:{w.desk.id}")
+        said = self.send(title, body, slots.link_to(w.desk, "instructions"), f"proposed:{w.desk.id}")
+        return said not in ("rate_limited", REFUSED)
 
     def room(self):
         """Take one of the ANSWERS places, when there is one."""

@@ -356,7 +356,7 @@ accepted only with the host-set origin `dashboard`: a signed-in browser session 
 that a person did. The desk commands carry no caller: any agent that reaches the daemon can run them.
 
 **A change to the instructions.** `instructions.put` saves the first instructions at once (the setup).
-After that it stores a proposal (`proposed: {id, at, why, text}`, one at a time, a later put replacing it):
+After that it stores a proposal (`proposed: {id, at, why, text, told}`, one at a time, a later put replacing it):
 the page's banner and Instructions view show it as a diff from the text in use, and it takes effect only on
 `instructions.approve` with its `id` (a version `by: "you"`, `kind: "approved"`, and a `rules_changed`
 event); `instructions.discard` drops it (a `rules_discarded` event). Approve needs the whole diff on the page: a put whose
