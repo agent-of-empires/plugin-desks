@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from desks.build import DESK
+from desks.review import DESK as REVIEW
 from desk_core import commands
 from desk_core import orchestrator as O
 from desk_core.config import Config, orch_settings
@@ -1134,6 +1135,18 @@ class Messages(Desk):
         self.w.orch.refresh()
         self.assertIsNone(self.o["session"])
 
+    def test_saving_the_rules_of_a_briefed_orchestrator_sends_no_new_brief(self):
+        self.started()
+        self.assertTrue(self.o["briefed"])
+        self.w.save_rules("Other rules.", "you", "maintainer", "as asked")
+        self.assertTrue(self.o["briefed"])
+        self.clock.tick(minutes=1)
+        self.w.orch.event({"type": "notice", "why": "the maintainer must answer"}, urgent=True)
+        self.assertTrue(self.sent())
+        for text in self.sent():
+            self.assertIn(self.w.orch.events_cmd(), text)
+            self.assertNotIn("build.brief", text)
+
     def test_a_brief_not_typed_yet_is_sent_again(self):
         self.refuse = {"kind": "session_transient", "message": "starting"}
         self.w.orch.refresh()
@@ -1167,6 +1180,35 @@ class Commands(Desk):
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))
         self.assertTrue(self.o["briefed"])
+
+    def test_the_default_brief_stays_under_its_size_cap(self):
+        for desk in (DESK, REVIEW):
+            self.assertLess(len(O.brief_text(self.w.cfg, desk, "").encode()), 23000, desk.id)  # 20 KB measured, plus 15%
+
+    def test_every_part_has_its_pointer_in_the_default_brief_and_is_not_in_it(self):
+        core = O.brief_sections(self.w.cfg, DESK, "")["core"]
+        text = O.brief_text(self.w.cfg, DESK, "")
+        for name in O.LAZY:
+            self.assertIn(f'"part": "{name}"', core, name)
+            self.assertNotIn(O.brief_part(self.w.cfg, DESK, "", name), text, name)
+        self.assertEqual(O.PARTS, ["core", "desk", *O.LAZY])
+
+    def test_a_part_comes_in_the_reply_and_leaves_the_brief_state_alone(self):
+        self.o.update({"briefed": True, "briefVersion": 3, "changes": [{"version": 9, "text": "x"}]})
+        before = json.dumps(self.o, sort_keys=True)
+        out = commands.run(self.w, "build.brief", {"part": "watch"})
+        self.assertEqual((out["ok"], out["part"]), (True, "watch"))
+        self.assertEqual(out["text"], O.brief_part(self.w.cfg, DESK, "", "watch"))
+        self.assertIn("GitHub watch", out["text"])
+        self.assertNotIn("How the Build desk works", out["text"])
+        self.assertNotIn("file", out)
+        self.assertEqual(json.dumps(self.o, sort_keys=True), before)
+        self.assertFalse((self.w.store.path.parent / "briefs" / "orchestrator.md").exists())
+
+    def test_an_unknown_part_lists_the_valid_ones(self):
+        out = commands.run(self.w, "build.brief", {"part": "nope"})
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "unknown part nope; valid: core, desk, watch, extras")
 
     def test_events_come_once_when_acknowledged_with_notes_apart(self):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)

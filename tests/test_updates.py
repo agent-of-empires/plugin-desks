@@ -72,6 +72,11 @@ class Changelog(Desk):
         for _, text, _ in changes.CHANGES:
             self.assertLess(len(text.splitlines()), 8)
 
+    def test_an_orchestrator_on_the_old_brief_hears_of_the_parts(self):
+        (told,) = [c["text"] for c in changes.since(37, "build")]
+        self.assertIn('build.brief {"part": name}', told)
+        self.assertIn("You need not read the brief again", told)
+
 
 class Replaced(Desk):
     def test_archived_by_hand_a_new_session_starts_with_the_whole_brief(self):
