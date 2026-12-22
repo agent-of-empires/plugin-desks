@@ -1025,9 +1025,60 @@ class Messages(Desk):
         self.w.orch.refresh()
         self.assertEqual(self.sent(), [])
         self.assertTrue(self.o["pendingRefresh"])
-        self.clock.tick(minutes=3)
+        self.clock.tick(minutes=17)
+        self.w.tick()
+        self.assertEqual(self.sent(), [])  # a lone refresh waits for WAIT after the last message
+        self.clock.tick(minutes=1)
         self.w.tick()
         self.assertTrue(self.sent()[-1].startswith("Desk refresh"))
+
+    def test_a_refresh_joins_an_event_batch_that_is_due(self):
+        self.started()
+        self.clock.tick(minutes=1)
+        self.w.orch.refresh()
+        self.w.orch.event({"type": "followup", "key": f"{REPO}#2"}, wake=False)
+        self.assertEqual(self.sent(), [])
+        self.clock.tick(minutes=4)
+        self.w.tick()
+        (msg,) = self.sent()
+        self.assertTrue(msg.startswith("Desk refresh"), msg)
+        self.assertIn("Desk: 1 event.", msg)
+
+    def test_three_events_within_the_batch_go_as_one_message(self):
+        self.started()
+        for n in (2, 3, 4):
+            self.clock.tick(seconds=30)
+            self.w.orch.event({"type": "followup", "key": f"{REPO}#{n}"})
+        self.assertEqual(self.sent(), [])
+        self.clock.tick(minutes=5)
+        self.w.tick()
+        (msg,) = self.sent()
+        self.assertIn("3 events", msg)
+
+    def test_two_answers_within_the_gap_go_as_one_message(self):
+        self.started()
+        self.clock.tick(seconds=10)
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
+        self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
+        self.assertEqual(self.sent(), [])
+        self.clock.tick(seconds=25)
+        self.w.tick()
+        (msg,) = self.sent()
+        self.assertIn("2 answers", msg)
+
+    def test_an_answer_after_the_batch_still_goes_within_the_gap(self):
+        self.started()
+        self.clock.tick(minutes=6)
+        self.w.orch.event({"type": "answer", "key": "w3", "card": 1})
+        self.assertEqual(len(self.sent()), 1)
+        self.assertIn("1 answer", self.sent()[0])
+        self.status("Idle")
+        self.clock.tick(seconds=29)
+        self.w.orch.event({"type": "answer", "key": "w4", "card": 2})
+        self.assertEqual(len(self.sent()), 1)
+        self.clock.tick(seconds=2)
+        self.w.tick()
+        self.assertEqual(len(self.sent()), 2)
 
     def test_a_prompt_in_its_terminal_shows_as_waiting(self):
         self.started()
