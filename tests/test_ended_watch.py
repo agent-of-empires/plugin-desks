@@ -1,4 +1,4 @@
-"""An ended item keeps what its PR line shows and drops the rest of its watch data; the store saves compact JSON,
+"""An ended item keeps what its PR line shows and its settled marks, and drops the rest of its watch data; the store saves compact JSON,
 and a file written before either (indented, with the whole watch) loads unchanged."""
 import json
 from pathlib import Path
@@ -12,6 +12,7 @@ PR = f"{REPO}#12"
 BIG = {"said": {str(i): {"by": "carol", "text": "x" * 300} for i in range(50)}, "etags": {"pr": "W/\"1\""}, "settled": {"r1": "2026-12-10T10:00:00Z"}}
 READ = {"pr": PR, "state": "merged", "ci": "success", "mine": True, "t": 1.0, "head": "a" * 40, "shape": 4,
         "reviewers": {"carol": "APPROVED"}, "moves": [{"by": "carol", "state": "APPROVED", "at": "2026-12-10T10:00:00Z", "headMoved": False}]}
+KEPT = {**READ, "settled": BIG["settled"]}  # an ended item keeps its settled marks
 
 
 class EndedWatch(Case):
@@ -25,7 +26,7 @@ class EndedWatch(Case):
         it = self.item(key)
         before = (watch.line(it), shown(it), S.full(it)["watch"])
         self.run_("item.end", key=key, **{"as": "done"}, why="Merged.")
-        self.assertEqual(self.item(key)["watch"], READ)
+        self.assertEqual(self.item(key)["watch"], KEPT)
         self.assertEqual((watch.line(it), shown(it), S.full(it)["watch"]), before)
 
     def test_save_slims_an_ended_item_once_and_leaves_a_live_one(self):
@@ -35,7 +36,7 @@ class EndedWatch(Case):
         was = json.dumps(self.item(live)["watch"], sort_keys=True)
         self.w.store.save()
         first = self.w.store.path.read_text()
-        self.assertEqual(self.item(ended)["watch"], READ)
+        self.assertEqual(self.item(ended)["watch"], KEPT)
         self.assertEqual(json.dumps(self.item(live)["watch"], sort_keys=True), was)
         self.w.store.save()
         self.assertEqual(self.w.store.path.read_text(), first)
@@ -48,11 +49,18 @@ class EndedWatch(Case):
         before = (watch.line(it), shown(it))
         it["state"] = "done"
         self.w.store.save()
-        self.assertEqual(it["watches"], {other: {**READ, "pr": other}})
+        self.assertEqual(it["watches"], {other: {**KEPT, "pr": other}})
         self.assertEqual((watch.line(it), shown(it)), before)
         first = self.w.store.path.read_text()
         self.w.store.save()
         self.assertEqual(self.w.store.path.read_text(), first)
+
+    def test_slim_keeps_the_settled_findings_so_a_poll_in_flight_cannot_reopen_them(self):
+        it = {"watch": {**READ, **BIG}, "watches": {f"{REPO}#13": {**READ, **BIG}}}
+        watch.slim(it)
+        self.assertEqual(it["watch"]["settled"], BIG["settled"])
+        self.assertEqual(it["watches"][f"{REPO}#13"]["settled"], BIG["settled"])
+        self.assertTrue(all(k not in it["watch"] for k in ("said", "etags")))
 
     def test_a_file_written_indented_loads_unchanged_and_is_saved_compact(self):
         ended, live = self.merged(), self.work_item(issue=8)
@@ -66,7 +74,7 @@ class EndedWatch(Case):
         text = path.read_text()
         self.assertNotIn("\n", text)
         self.assertEqual(json.loads(text)["items"][live], s.items[live])
-        self.assertEqual(json.loads(text)["items"][ended]["watch"], READ)
+        self.assertEqual(json.loads(text)["items"][ended]["watch"], KEPT)
 
     def test_an_ended_item_with_no_watch_reads_and_shows(self):
         key = self.work_item(pr=12)

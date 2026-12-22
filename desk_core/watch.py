@@ -588,14 +588,16 @@ def findings(st):
     return sorted(rows, key=lambda f: f["at"])
 
 
-HEAVY = ("said", "etags", "settled")  # what only a live PR's next read needs
+SLIM = ("said", "etags")  # what only a live PR's next read needs and an ended item drops
+HEAVY = (*SLIM, "settled")  # what a concise read of an item leaves out as well
 
 
 def slim(it):
-    """An ended item keeps the read its PR line shows and drops what only a live PR's next read needs: the
-    quoted comments, the conditional-request tags and the settled findings (their text then shows empty)."""
+    """An ended item keeps the read its PR line shows and drops the quoted comments and the conditional-request
+    tags (the text of a finding then shows empty). It keeps "settled": a poll in flight would add the findings
+    back as open."""
     for st in (it.get("watch") or {}, *(it.get("watches") or {}).values()):
-        for k in HEAVY:
+        for k in SLIM:
             st.pop(k, None)
 
 
