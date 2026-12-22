@@ -70,7 +70,7 @@ class UnreadableStore(unittest.TestCase):
             w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(path))
             w.call = lambda *a, **kw: {}
             self.assertEqual([it["key"] for it in commands.run(w, "build.state", {})["items"]], ["w1", "w2"])
-            self.assertTrue(commands.run(w, "build.state", {"key": "w1"})["ok"])
+            self.assertNotIn("approvals", commands.run(w, "build.state", {"key": "w1"})["item"])
             self.assertEqual(len(commands.run(w, "build.events", {})["events"]), 4)
             self.assertTrue(commands.run(w, "build.item.put", {"key": "w1", "note": "Installs it"})["ok"])
             w.push()

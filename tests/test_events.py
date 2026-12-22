@@ -55,6 +55,16 @@ class Queue(Case):
         self.assertEqual([(e["session"], e["status"]) for e in self.run_("events")["events"]],
                          [("S2", "Idle"), ("S1", "Error")])
 
+    def test_what_is_told_once_is_never_dropped_to_make_room(self):
+        once = ["due", "wait_old"]
+        for kind in [*once, *["session_file"] * 60]:
+            self.w.event({"type": kind})
+        self.assertEqual([e["type"] for e in self.w.store.data["orch"]["events"]][:len(once)], once)
+        for _ in range(60):
+            for kind in once:
+                self.w.event({"type": kind, "key": "w1", "session": "S1"})
+        self.assertEqual(sum(e["type"] in once for e in self.w.orch.take()["events"]), 2 * len(once), "one for each thing they are about")
+
 
 class Batches(Case):
     """A reply can get lost on its way: what it held stays until the orchestrator acknowledges it."""

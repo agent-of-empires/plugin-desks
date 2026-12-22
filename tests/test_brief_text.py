@@ -5,17 +5,17 @@ import hashlib
 import re
 import unittest
 
-from desk_core import changes, definition, fields
+from desk_core import changes, definition
 from desk_core.orchestrator import ONCE, brief_text
 from desks import registry
 from tests.helpers import cfg
 
 # sha256 of the brief, {(desk, with instructions)}
-AT = (39, {
+AT = (40, {
     ("build", False): "039288e8869c4f0c0bb1481036a50cfdd34232a8623eda8a536807a523036cc5",
-    ("build", True): "242ff57b1b7c105db0242a973d44b47f8f5c214e80c833ec268c5fd8d035fdd4",
+    ("build", True): "98f4e87173d31e1d5e12bdf8ab231e02d24b0a866e92360ca79411311f428361",
     ("review", False): "841b900f24613a86cc95a891d39bf06330bcdc63e16c744a93a74dcee6167d64",
-    ("review", True): "88aee53d9c41f2625eec266327831156be988b5f663cfb3889b6624224b8afc1",
+    ("review", True): "268eabd93b6622ac847d1f889d64f1d764a24180b4335db98ebad68f0c9acb85",
 })
 
 
@@ -31,8 +31,7 @@ class BriefText(unittest.TestCase):
 
     def test_one_briefed_by_0_6_0_hears_of_every_command_and_event_since(self):
         told = " ".join(c["text"] for c in changes.since(25, "build"))
-        new = [*ONCE, "loose_prs", "unread", "not_asked_again", *fields.COMMANDS["approval.put"],
-               "approval.put", "otherPrs", "settled", "due", "waits"]
+        new = [*ONCE, "loose_prs", "unread", "not_asked_again", "otherPrs", "settled", "due", "waits"]
         self.assertEqual([x for x in new if not re.search(rf"\b{re.escape(x)}\b", told)], [])
 
     def test_a_desk_read_from_either_form_of_definition_has_the_same_brief(self):
