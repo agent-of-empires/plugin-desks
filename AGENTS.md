@@ -39,9 +39,11 @@ ready for review.
 A change must not break a desk, an orchestrator or a setup that an earlier plugin version made.
 
 - Saved data (`desk.json` and the other files in a desk's folder) written by an earlier version loads
-  unchanged. A new field is optional; a changed shape gets a migration.
-- A running orchestrator keeps the brief it was given. A command it already runs keeps its name,
-  its optional parameters and the keys of its reply. Add keys and optional parameters; do not
-  rename or drop them. Tell a running orchestrator what is new through `desk_core/changes.py`.
+  unchanged. A new field is optional; a changed shape gets a migration. A migration may be deleted
+  once no install can still have data in the old shape; the PR says why none can.
+- A running orchestrator keeps the brief it was given. A PR may remove or change a command, a
+  parameter or a reply key when `desk_core/changes.py` tells running orchestrators in the same
+  release. Otherwise a command it already runs keeps its name, its optional parameters and the keys
+  of its reply: add keys and optional parameters, do not rename or drop them.
 - A PR that cannot keep this says what breaks and for whom, and is not ready for review without
   njbrake's agreement.
