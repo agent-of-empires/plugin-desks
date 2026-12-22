@@ -887,8 +887,10 @@ class Orchestrator:
                 c["told"] = True
         if not running:
             self.st["pendingRefresh"] = False
+        setup = kind == "brief" and not self.cfg["desk_instructions"].strip()
         for e in self.st["events"]:
-            e["told"] = True
+            if not (setup and e.get("type") == "to_all"):  # the brief of the setup sends it to no events
+                e["told"] = True
 
     def cmd(self, name):
         return command(self.cfg, self.desk, name)

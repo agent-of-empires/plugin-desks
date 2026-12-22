@@ -63,12 +63,17 @@ for (const size of SIZES)
   });
 
 test("a refused send says why in place and keeps the text", async ({ page }) => {
-  const { frame } = await open(page, { ...SIZES[1], ...DESKS, desks: { messageRefused: "Refused: sign in first." } });
+  const { frame } = await open(page, { ...SIZES[1], ...DESKS, desks: { messageRefused: "Refused: sign in first.", messageLate: 1500 } });
   await part(frame).getByRole("button", { name: "Message all desks" }).click();
   await box(frame).fill(TEXT);
   await box(frame).press("Control+Enter");
   await box(frame).press("Escape"); // closed before the answer came: it opens again to say why
+  await expect(box(frame)).toHaveCount(0);
+  await frame.getByRole("list", { name: "Needs you" }).getByRole("button").first().click();
+  const reply = frame.getByRole("main", { name: "Card" }).getByRole("textbox", { name: /^Reply on/ });
+  await reply.click();
   await expect(part(frame).getByRole("alert")).toHaveText("Refused: sign in first.");
+  await expect(reply).toBeFocused(); // and takes no word meant for the card
   await expect(box(frame)).toHaveValue(TEXT);
   await expect(last(frame)).toHaveCount(0);
   await change(page, { messageRefused: "" });

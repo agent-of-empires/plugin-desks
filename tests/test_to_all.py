@@ -128,6 +128,14 @@ class ToAll(Base):
         self.send("Which repositories do you watch?")
         self.assertIn("answer here in your session", self.read("build")[0][0]["reply"])
 
+    def test_a_message_from_before_the_setups_brief_is_told_after_it(self):
+        w = self.host.workers["build"]
+        w.store.data["instructions"] = w.cfg["desk_instructions"] = ""
+        w.orch.st["briefed"] = False
+        self.send()  # the wake types the brief, which names no events
+        self.assertTrue(w.orch.st["briefed"])
+        self.assertEqual(len(w.orch.unread()), 1)
+
     def test_a_new_desk_under_a_removed_ones_id_was_not_sent_it(self):
         self.send()
         self.host.handle("desk.remove", {"desk": "build", "origin": "dashboard"})

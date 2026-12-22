@@ -25,7 +25,7 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
   const phone = usePhone();
   const button = useRef<HTMLButtonElement>(null);
   const { desks } = d.s;
-  // the box takes the focus from the click that opens it, never by coming back with All
+  // the box takes the focus from the click that opens it, never when it comes back with All or opens to say why a send failed
   const [clicked, setClicked] = useState(false);
   const { open, text, sending, why, held } = d.s.toAll;
   if (!desks) return null;
@@ -36,6 +36,7 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
   const set = (is: Partial<typeof d.s.toAll>) => d.dispatch({ type: "toAll", is });
   const cant = d.ro || !d.s.connected || !on || !text.trim() || !!tooMany(text);
   const close = () => {
+    setClicked(false);
     set({ open: false });
     button.current?.focus();
   };
@@ -50,7 +51,7 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
   return (
     <section aria-label="Message to all desks" className={clsx("grid gap-2", className)}>
       <Button ref={button} small aria-expanded={open} disabled={d.ro} onClick={() => {
-          setClicked(true);
+          setClicked(!open);
           set({ open: !open });
         }} className="justify-self-start">
         <Megaphone size={14} aria-hidden />
