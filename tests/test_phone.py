@@ -161,16 +161,27 @@ class Notifications(unittest.TestCase):
         self.assertTrue(out.get("proposed"), out)
         return out["proposed"]
 
-    def test_a_change_to_the_instructions_is_told_also_when_the_desk_is_off_and_a_newer_one_replaces_it(self):
+    def test_a_change_to_the_instructions_is_told_also_when_the_desk_is_off_and_once_while_it_waits(self):
         self.switch("build", on=False)
         w = self.host.workers["build"]
         self.propose("Ask first.\nAsk twice.", "**Fewer** sessions")
         link = "build.instructions"
         self.assertEqual(self.told(), [{"title": f"Instructions change: {w.desk.name}", "body": "Fewer sessions",
                                         "link": {"page": "desks", "value": link}, "push": {"tag": "proposed:build"}, "toast": False}])
-        self.propose("Ask first.\nAsk thrice.", "")
-        (again,) = self.told()
-        self.assertEqual((again["body"], again["push"]), ("Waits for your approval", {"tag": "proposed:build"}))
+        self.propose("Ask first.\nAsk thrice.", "")  # a newer text replaces it: no second notification, no place taken
+        self.propose("Ask first.\nAsk thrice.", "")  # the same text sent again
+        self.assertEqual(self.told(), [])
+        self.assertEqual(len(w.host.phone.answered), 1)
+        self.assertIn("Ask thrice.", w.store.data["proposed"]["text"])
+
+    def test_after_a_decision_the_next_change_is_told_again(self):
+        w = self.host.workers["build"]
+        pid = self.propose("Ask first.\nAsk twice.")
+        self.assertEqual(len(self.told()), 1)
+        w.handle("instructions.discard", {"id": pid, "origin": "dashboard"})
+        self.assertEqual(self.told(), [])
+        self.propose("Ask first.\nAsk thrice.")
+        self.assertEqual(len(self.told()), 1)
 
     def test_past_its_share_of_the_cap_a_change_is_on_the_page_only(self):
         w = self.host.workers["build"]
