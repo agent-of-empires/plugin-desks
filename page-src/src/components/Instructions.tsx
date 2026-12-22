@@ -4,14 +4,22 @@
 // The worker publishes the text only while this view is shown (focus "instructions"), so the
 // rest of the time the page stays well under the 64 KiB payload cap.
 import clsx from "clsx";
-import { ChevronLeft, History } from "lucide-react";
-import { INSTRUCTIONS, lastChange, when } from "../model";
+import { ChevronLeft, Download, History } from "lucide-react";
+import { INSTRUCTIONS, instructionsFile, lastChange, when } from "../model";
 import type { Desk } from "../useDesk";
 import { Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Diff, RulesHistory } from "./RulesHistory";
 import { SetUp } from "./SetUp";
 import { Button, Label, Msg, Note } from "./ui";
+
+/** Saves the text as a file. */
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  // an iPhone reads it only once the download is confirmed
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export function InstructionsView({
   d,
@@ -53,6 +61,19 @@ export function InstructionsView({
             {ins ? lastChange(ins.history?.[0], ins.custom) : "Loading…"}
           </p>
         </div>
+        {ins && !none && (
+          <Button
+            small
+            aria-label="Download as Markdown"
+            title="Download as Markdown"
+            onClick={() => save(instructionsFile(s.payload!), ins.text)}
+            // where the History has the text's place, there is none on screen to save
+            className={clsx("phone:min-w-11 phone:px-1.5", history && !changed && "max-[720px]:hidden")}
+          >
+            <Download size={13} aria-hidden />
+            <span className="phone:hidden">Download</span>
+          </Button>
+        )}
         <Button
           small
           aria-pressed={history}

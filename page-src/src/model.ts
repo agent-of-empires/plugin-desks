@@ -1149,6 +1149,17 @@ export function lastChange(v: RulesVersion | undefined, custom: boolean | undefi
   return `Changed ${when(v.at)} ${v.by === "orchestrator" ? "by" : v.by === "terminal" ? "in" : "on"} ${changedBy(v)}${why ? `: ${why.replace(/\.$/, "")}` : ""}.`;
 }
 
+/** The name of the file the shown instructions are saved in: "build-desk-instructions.md". For the text before a change
+ *  it says so, with that change's time, as the note over the text does. */
+export function instructionsFile(p: Payload) {
+  const desk = deskTitle(p).toLowerCase().replace(/\p{Variation_Selector}/gu, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "desk";
+  const { shows, history, version } = p.instructions!;
+  const at = new Date(history?.find((v) => v.id === version?.id)?.at || "");
+  const two = (n: number) => String(n).padStart(2, "0");
+  const time = isNaN(at.getTime()) ? "" : `-${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`;
+  return `${desk}-instructions${shows === "before" ? `-before${time}` : ""}.md`;
+}
+
 export interface HomeData {
   need: Item[];
   /** answered: with the orchestrator */
