@@ -166,6 +166,72 @@ class Create(Desk):
         self.status("Idle")
         self.assertIsNone(self.w.orch.public()["failure"])
 
+    def test_a_superseded_numbered_create_spends_its_title_for_the_replacement(self):
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.numbered = True
+        self.o["gen"] = 2
+        self.w.orch.ensure()
+        (argv, done), = pending
+        self.assertEqual(argv[argv.index("-t") + 1], "Build orchestrator 3")
+        self.w.settings = {"orchestrator_agent": "codex"}
+        def spawn(a, d):
+            self.spawned.append(a)
+            if "add" in a:
+                title = a[a.index("-t") + 1]
+                if title == "Build orchestrator 3":
+                    d(1, "", "Error: a session titled 'Build orchestrator 3' already exists here\n")
+                else:
+                    d(0, "ID: O2", "")
+            else:
+                d(0, "", "")
+        self.w.orch.spawn = spawn
+        done(0, "ID: O1", "")
+        self.assertEqual((self.o["session"], self.o["title"], self.o["gen"], self.o["fails"]),
+                         ("O2", "Build orchestrator 4", 4, 0))
+
+    def test_a_title_conflict_waits_for_resume_and_then_retries(self):
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.ensure()
+        (_, done), = pending
+        self.w.store.data["paused"] = "2026-01-01T00:00:00Z"
+        def spawn(a, d):
+            self.spawned.append(a)
+            d(0, "ID: O2", "")
+        self.w.orch.spawn = spawn
+        done(1, "", "Error: a session titled 'Build orchestrator' already exists here\nTip: use a different title\n")
+        self.assertEqual(self.spawned, [])
+        self.assertIsNone(self.o["lastCreate"])
+        self.w.store.data["paused"] = None
+        self.w.orch.ensure()
+        self.assertEqual((self.o["session"], self.o["title"]), ("O2", "Build orchestrator 1"))
+        self.assertEqual(self.spawned[0][self.spawned[0].index("-t") + 1], "Build orchestrator 1")
+
+    def test_a_failed_archive_of_a_superseded_session_is_retried(self):
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.ensure()
+        (_, done), = pending
+        self.w.settings = {"orchestrator_agent": "codex"}
+        calls = []
+        def spawn(a, d):
+            calls.append(a)
+            if "archive" in a:
+                d(1, "", "Error: archive failed")
+            elif "add" in a:
+                d(0, "ID: O2", "")
+            else:
+                d(0, "", "")
+        self.w.orch.spawn = spawn
+        done(0, "ID: O1", "")
+        self.assertEqual((self.o["session"], self.o["archiving"]), ("O2", ["O1"]))
+        calls.clear()
+        self.w.orch.spawn = lambda a, d: (calls.append(a), d(0, "", ""))
+        self.w.orch.ensure()
+        self.assertEqual(calls[0][-3:], ["session", "archive", "O1"])
+        self.assertEqual(self.o["archiving"], [])
+
     def test_a_title_an_earlier_session_holds_is_numbered_without_a_failure(self):
         answers = [(1, "", "Error: a session titled 'Build orchestrator' already exists here\nTip: use a different title or remove "
                              "the existing session first\n"), (0, "ID: O2", "")]

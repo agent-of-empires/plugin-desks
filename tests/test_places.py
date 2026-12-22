@@ -101,6 +101,7 @@ class Places(Designs):
         rows = {r["text"]: r["open"] for r in flat(self.view("build", "desk")) if r.get("open", {}).get("act") == "field"}
         self.assertEqual(rows["Orchestrator agent (now omp, global omp)"]["value"], "pi")
         self.assertEqual(rows["Orchestrator model (now omp-big, global omp-big)"]["value"], "aoe-free")
+        self.assertEqual(rows["Orchestrator agent (now omp, global omp)"]["base"], {"agent": "pi", "model": "aoe-free"})
         save = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
         self.assertEqual(save["defaults"], {"agent": "pi", "model": "aoe-free"})
         self.w.store.data["orch"].update({"session": None, "settings": {}})

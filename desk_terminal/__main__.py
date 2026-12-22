@@ -124,7 +124,7 @@ class App:
     def unsent(self):
         """Whose words an update of the program would lose: an answer counts while its card waits."""
         cards = {(x["desk"], x["key"]) for x in self.waiting()}
-        return [key or desk for (desk, key), d in self.drafts.items() if d.question.strip() or any(map(str.strip, d.fields.values())) or (desk, key) in cards and d.unsent()]
+        return [key or desk for (desk, key), d in self.drafts.items() if d.question.strip() or d.fields or (desk, key) in cards and d.unsent()]
 
     def sent(self, do, params, error, lost=False, note=""):
         """What became of it."""
@@ -468,6 +468,30 @@ class App:
             self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
             self.out.append((box.do, box.params))
 
+    def field_base(self, do):
+        """The saved overrides a field draft starts from, as the view before a refresh named them."""
+        if "base" in do:
+            return dict(do["base"])
+        views = [self.cards.get((do.get("desk"), do.get("key"))), self.list]
+        found = False
+        for view in views:
+            for s in (view or {}).get("sections") or []:
+                for r in s.get("rows") or []:
+                    o = r.get("open") or {}
+                    if o.get("act") == "do" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") \
+                            and do.get("name") in (o.get("fields") or {}).values() and "base" in (o.get("params") or {}):
+                        return dict(o["params"]["base"])
+        base = {}
+        for view in views:
+            for s in (view or {}).get("sections") or []:
+                for r in s.get("rows") or []:
+                    o = r.get("open") or {}
+                    if o.get("act") == "field" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") and "value" in o:
+                        found = True
+                        if o.get("value"):
+                            base[o["name"]] = o["value"]
+        return base if found else None
+
     def keep(self):
         """The field's words into the draft."""
         box, self.box = self.box, None
@@ -479,7 +503,11 @@ class App:
         if do["act"] == "field":
             if text == do.get("value", ""):
                 draft.fields.pop(do["name"], None)
+                if not draft.fields:
+                    draft.fieldBase = None
             else:
+                if not draft.fields:
+                    draft.fieldBase = self.field_base(do)
                 draft.fields[do["name"]] = text
             return
         draft.sent = False
@@ -528,8 +556,11 @@ class App:
             defaults = do.get("defaults") or {}
             words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
             say = [x for text in do.get("say") or [] for x in rows(text)] + [
-                x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
-            self.box = Confirm(do, say, {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}, self.clock())
+                x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}", "style": "dim"}, *rows(text))]
+            params = {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}
+            if draft.fields and draft.fieldBase is not None:
+                params["base"] = dict(draft.fieldBase)
+            self.box = Confirm(do, say, params, self.clock())
         elif form:
             do = {**do, "title": do.get("send") or do["title"]}
             params = {**draft.answer(form, do.get("button")), **to}

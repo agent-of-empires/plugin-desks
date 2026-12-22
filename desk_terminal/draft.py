@@ -7,7 +7,8 @@ class Draft:
         self.card = None  # the number of the card the picks are for
         self.reply, self.question, self.sent = "", "", False
         self.old = []  # words for a card that is gone
-        self.fields = {}  # name -> words for what a row sends
+        self.fields = {}  # name -> words for what a row sends, changed from the row's value
+        self.fieldBase = None  # the saved overrides the field drafts started from
         self.clear()
 
     def clear(self):

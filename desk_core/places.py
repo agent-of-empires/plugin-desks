@@ -53,9 +53,9 @@ def do(did, key, text, method, title, *say, **more):
     return {"text": f"[ {text} ]", "open": {"act": "do", "desk": did, "key": key, "method": method, "title": title, "say": [x for x in say if x], **more}}
 
 
-def field(did, key, name, label, most, hint, value=""):
+def field(did, key, name, label, most, hint, value="", base=None):
     return {"text": label, "open": {"act": "field", "desk": did, "key": key, "name": name, "title": label, "max": most, "hint": hint,
-                                    **({"value": value} if value else {})}}
+                                    **({"value": value} if value else {}), **({"base": base} if base is not None else {})}}
 
 
 def to(did, text, key):
@@ -154,10 +154,10 @@ def desk(host, did, asks):
         rows += [
             field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
                   "Blank uses the global setting. A change restarts the orchestrator at its next idle moment.",
-                  base.get("agent", "")),
+                  base.get("agent", ""), base),
             field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
                   "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment.",
-                  base.get("model", "")),
+                  base.get("model", ""), base),
             do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
                "The orchestrator restarts at its next idle moment. Running sessions are untouched.",
                fields={"agent": "agent", "model": "model"}, defaults={"agent": base.get("agent", ""), "model": base.get("model", "")},

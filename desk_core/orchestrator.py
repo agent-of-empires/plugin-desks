@@ -298,6 +298,7 @@ def empty_state():
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
         "batch": 0, "sent": [],
         "old": [], "order": [],
+        "archiving": [],  # sessions the desk made but did not keep, until aoe confirms the archive
         "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it;
                      # only "orchestrator" is renamed (migrate_home), before the next session is created
         # {code, reason, hint, at}: the last create or session that failed, until one works
@@ -451,6 +452,7 @@ class Orchestrator:
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
+        self.archive_inflight = set()
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
@@ -555,6 +557,7 @@ class Orchestrator:
         settings the maintainer has since changed, at a quiet moment."""
         if self.paused() or self.st.get("blocked") or self.creating:
             return
+        self.retry_archives()
         if self.st["session"]:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
@@ -593,7 +596,9 @@ class Orchestrator:
         if code != 0 and "different title" in f"{err}{out}" and not self.numbered:
             self.numbered = True
             log("orchestrator: aoe refused the title an earlier session holds; numbering it")
-            self.create()
+            self.st.update({"status": "starting", "reason": "", "lastCreate": None})
+            self.save()
+            self.ensure()
             return
         sid = m.group(1) if code == 0 and m else None
         if self.ran is not None and self.runs(self.ran) != self.runs(self.session_settings()):
@@ -601,8 +606,8 @@ class Orchestrator:
             # Never adopt or brief it, and do not let its failure count against the current target.
             if sid:
                 log(f"orchestrator session {sid} came after its settings changed; archiving it")
-                self.spawn(archive_argv(self.cfg, sid), lambda code, out, err: code and log(
-                    f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); archive it in aoe"))
+                self.st["gen"] = self.st.get("gen", 0) + 1  # its title is spent; number the replacement on
+                self.archive(sid)
             else:
                 log("orchestrator: a create with superseded settings failed; trying the current settings")
             self.st.update({"status": "starting", "reason": "", "lastCreate": None})
@@ -625,6 +630,29 @@ class Orchestrator:
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
         self.nudge()
+
+    def archive(self, sid):
+        """Archive a session the desk made but does not keep, and keep its id until aoe confirms."""
+        if sid in self.archive_inflight:
+            return
+        pending = self.st.setdefault("archiving", [])
+        if sid not in pending:
+            pending.append(sid)
+            self.save()
+        self.archive_inflight.add(sid)
+        def done(code, out, err):
+            self.archive_inflight.discard(sid)
+            if code:
+                log(f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); will retry")
+                return
+            if sid in (self.st.get("archiving") or []):
+                self.st["archiving"].remove(sid)
+                self.save()
+        self.spawn(archive_argv(self.cfg, sid), done)
+
+    def retry_archives(self):
+        for sid in list(self.st.get("archiving") or []):
+            self.archive(sid)
 
     def create_hint(self):
         own = self.overrides() or {}
