@@ -91,7 +91,7 @@ first question (else the first one in its body, else how its body begins), at mo
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
 are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
 about a card is told at once, up to two in 10 minutes. A change to the desk instructions that waits for your approval is
-told at once too, whether or not the desk's switch is on, and shares those two. They all go to every device with
+told at once too, whether or not the desk's switch is on, and shares those two; one that replaces a change still waiting is not told again. They all go to every device with
 [aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/) on, also while you use aoe, which shows
 no toast of its own; without such a device, nothing tells you but the desk's page and its count. This needs aoe plugin
 API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
@@ -376,8 +376,8 @@ any of the last 50 versions can be restored. **Download** saves the text shown a
 saves them. Every later change is a proposal: a banner says one waits, and the Instructions view shows it as a
 diff with **Approve** and **Discard**; it is not in use until you approve it. A change too long to show whole (over
 8 KB of diff) has no Approve: the orchestrator sends it in smaller steps. The terminal view shows the same
-notice and diff, and sends you to the page to approve. A proposal also sends one notification, whether or not the desk's
-notifications are on. They hold, among what you tell it:
+notice and diff, and sends you to the page to approve. One notification goes out when a change starts waiting, whether or not the desk's
+notifications are on, and not again for one that replaces it. They hold, among what you tell it:
 
 - `## Asking first`: what waits for your answer on a card and what does not. The starter's
   defaults include a Who acts line you can edit or delete, then: post only what you approved,
