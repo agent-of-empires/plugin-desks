@@ -338,7 +338,7 @@ Each desk has the same 13:
 
 | Command | What it does |
 |---|---|
-| `build.brief` | The orchestrator's brief, written to a file. With `part` (`core`, `desk`, `watch` or `extras`), that section in the reply, and nothing else changes. |
+| `build.brief` | The orchestrator's brief, written to a file. |
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records; with `concise` too, only the last 3 of its feed, history and findings, and `capped` gives the totals of those it cut. It also leaves the quoted comments, request tags and settled marks out of `watch`. With `limit`, the first items only; `more` (`cursor`, `left`) is there while items remain, and `cursor` continues from it: it marks a position in the list, ordered by last update then key, so an item updated between two pages is not skipped (it may come again). A page with a `cursor` has only `items`, `more`, `viewing`, `paused` and `pending`; the rest of the desk is in the first page. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
@@ -411,22 +411,18 @@ starts new sessions in a sandbox by default) and types short lines into when it 
 answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
-listings, long files in parts) and to read the brief once. The rarely needed sections (the GitHub watch, quota, findings and approval rules, and the rules on
-removing sessions, page text and missing features) are not in it: a line in the brief names each, and the
-orchestrator fetches it with `brief` and a `part` when it needs it.
+listings, long files in parts) and to read the brief once.
 
 - **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
-  session gets the whole brief. After you downgrade the plugin, start a new orchestrator session so it gets a full
-  brief: an older plugin does not serve the brief parts.
+  session gets the whole brief.
 - **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
   in aoe: it gets the full brief and the memory the last one saved. So does an orchestrator from before the desk kept them out
   of the sandbox, once, when it got its brief and then sat idle for 10 minutes without ever running a desk command: aoe
   doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
-  changed in your projects' repositories, else every 2 hours. A refresh never goes alone: it waits for the next
-  message that is due, or 20 minutes after the last one. An answer and a
+  changed in your projects' repositories, else every 2 hours. An answer and a
   session's question file wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why, changed issues and PRs. Two failed creates or

@@ -72,13 +72,8 @@ class Changelog(Desk):
         for _, text, _ in changes.CHANGES:
             self.assertLess(len(text.splitlines()), 8)
 
-    def test_an_orchestrator_on_the_old_brief_hears_of_the_parts(self):
-        (told,) = [c["text"] for c in changes.since(37, "build") if c["version"] == 38]
-        self.assertIn('{P}.brief {{"part": name}}', told)  # the text as stored, before {P} is filled in
-        self.assertIn("You need not read the brief again", told)
-
     def test_an_orchestrator_on_the_old_brief_hears_of_paged_and_concise_state(self):
-        (told,) = [c["text"] for c in changes.since(38, "build")]
+        (told,) = [c["text"] for c in changes.since(37, "build")]
         for word in ("limit", "cursor", "concise", "capped", "no longer keeps the quoted text"):
             self.assertIn(word, told)
 

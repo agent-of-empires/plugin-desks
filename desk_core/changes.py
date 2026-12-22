@@ -40,8 +40,6 @@ CHANGES = [
 - A card with no "session" can show "media" from your own folder ("orchestrator" in {P}.state has its path in "folder"; make it if it is not there): start no session only to show a picture. The desk keeps a copy, so the card shows it also after you are replaced.
 - An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
     (39, """\
-- The brief now has parts: its rarely needed sections (GitHub quota and watch, open findings, approvals to merge, loose PRs, promises, waits, contradictions; removing sessions, page text, missing features) are fetched with {P}.brief {{"part": name}} ("watch" or "extras"), as their line in the brief says. You need not read the brief again.""", None),
-    (39, """\
 - To read less: for your first read of the desk, use {P}.state {{"limit": 20}} and page on with the "cursor" of its "more" ({P}.state {{"limit": 20, "cursor": the cursor}}). When you do not need an item's whole feed and history, use {P}.state {{"key": k, "concise": true}}: the last 3 of its feed, history and findings, and "capped" with the totals of those it cut.
 - An ended item no longer keeps the quoted text of its review threads (read it on GitHub); nothing else in {P}.state changed.""", None),
 ]
