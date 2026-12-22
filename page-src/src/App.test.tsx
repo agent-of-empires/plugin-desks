@@ -561,7 +561,7 @@ describe("the desk", () => {
     expect(agent.value).toBe("new");
   });
 
-  it("a conflict appearing while the orchestrator confirmation is open disables Change the session", async () => {
+  it("an external saved-value change closes an open orchestrator confirmation", async () => {
     const data = deskPayload();
     data.ctx = {
       ...data.ctx,
@@ -577,8 +577,7 @@ describe("the desk", () => {
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     await t.user.type(agent, "mine");
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
-    const change = m.getByRole("button", { name: "Change the session" }) as HTMLButtonElement;
-    expect(change.disabled).toBe(false);
+    expect(m.getByRole("button", { name: "Change the session" })).toBeTruthy();
     data.ctx = {
       ...data.ctx,
       rev: (data.ctx?.rev || 0) + 1,
@@ -591,10 +590,28 @@ describe("the desk", () => {
     } as PayloadCtx;
     await act(() => t.store.poll());
     expect(m.getByRole("alert").textContent).toContain("changed elsewhere to new");
-    expect(change.disabled).toBe(true);
+    expect(m.queryByRole("button", { name: "Change the session" })).toBeNull();
     expect(sent(t.calls, "orch.set")).toEqual([]);
     await t.user.click(m.getByRole("button", { name: "Keep mine" }));
-    expect((m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();
+  });
+
+  it("the orchestrator session editor reports that no session is running before a launch", async () => {
+    const data = deskPayload();
+    data.ctx = {
+      ...data.ctx,
+      orchSession: {
+        own: { agent: "pi" },
+        global: { agent: "claude", model: "" },
+        running: false,
+        now: null,
+        target: { agent: "pi", model: "" },
+      },
+    } as PayloadCtx;
+    const t = await setup(data);
+    const m = await settings(t.user);
+    expect(m.getByText(/No orchestrator session is running\./)).toBeTruthy();
+    expect(m.queryByText(/Now: pi/)).toBeNull();
   });
 
   it("the orchestrator session editor shows the running backend separately from a pending switch", async () => {

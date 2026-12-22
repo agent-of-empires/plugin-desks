@@ -145,11 +145,15 @@ def desk(host, did, asks):
                    "No more notifications?" if on else "Notify your phone about each new card?", "" if on else about, params={"on": not on}))
     if not w.setting_up():  # a change of session retires the idle setup orchestrator and its conversation
         eff, active, glob = w.effective_orch_settings(), w.active_orch_settings(), orch_settings(w.settings)
-        now_agent, global_agent = active.get("agent") or AGENT, glob.get("agent") or f"{AGENT} (default)"
-        now_model, global_model = active.get("model") or "agent default", glob.get("model") or "agent default"
+        global_agent = glob.get("agent") or f"{AGENT} (default)"
+        global_model = glob.get("model") or "agent default"
         target_agent, target_model = eff.get("agent") or AGENT, eff.get("model") or "agent default"
-        if (target_agent, target_model) != (now_agent, now_model):
-            rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
+        if active is None:
+            now_agent, now_model = "no session", "no session"
+        else:
+            now_agent, now_model = active.get("agent") or AGENT, active.get("model") or "agent default"
+            if (target_agent, target_model) != (now_agent, now_model):
+                rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
         base = orch_overrides(w.store.data.get("orchestrator"))
         rows += [
             field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,

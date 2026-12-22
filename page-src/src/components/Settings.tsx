@@ -112,6 +112,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
   const [confirm, setConfirm] = useState(false);
 
   if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
+    setConfirm(false);
     setForm((f) => {
       const next = { ...f, savedAgent, savedModel };
       if (savedAgent !== f.savedAgent) {
@@ -144,8 +145,8 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
   if (form.model.trim() !== savedModel) changes.model = form.model.trim();
   const dirty = "agent" in changes || "model" in changes;
   useUnsent(dirty || confirm || conflict);
-  const now = `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}`;
-  const targetInfo = info.target ?? info.now;
+  const now = info.now ? `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}` : null;
+  const targetInfo = info.target ?? info.now ?? { agent: "", model: "" };
   const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
   const resolve = (fld: "agent" | "model", useSaved: boolean) => {
     setConfirm(false);
@@ -165,9 +166,10 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
     >
       <h3 className="m-0 text-note font-semibold text-text-primary">Orchestrator session</h3>
       <p className="m-0 text-xs leading-normal text-text-secondary">
-        Now: {now}. Blank uses the global setting ({info.global.agent || "claude (default)"}
+        {now === null ? "No orchestrator session is running. " : `Now: ${now}. `}
+        Blank uses the global setting ({info.global.agent || "claude (default)"}
         {info.global.model ? ` / ${info.global.model}` : ""}); with a desk agent, a blank model uses that agent&apos;s default.
-        {target !== now && ` Switches to ${target} at its next idle moment.`}
+        {now !== null && target !== now && ` Switches to ${target} at its next idle moment.`}
       </p>
       <div className={LIST}>
         <div className={ROW}>

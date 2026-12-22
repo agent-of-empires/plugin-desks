@@ -369,7 +369,8 @@ export interface PayloadCtx {
   orchSession?: {
     own: { agent?: string; model?: string };
     global: { agent: string; model: string };
-    now: { agent: string; model: string };
+    running?: boolean;
+    now: { agent: string; model: string } | null;
     target: { agent: string; model: string };
   };
   /** the last one went through an aoe that sends nothing to a phone */

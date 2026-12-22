@@ -418,11 +418,11 @@ class Worker:
         return orch_effective(self.settings, self.store.data.get("orchestrator"))
 
     def active_orch_settings(self):
-        """The settings the running orchestrator was started with, else the effective settings when none runs."""
+        """The settings the selected orchestrator session was started with, or None when no session is selected."""
         orch = self.store.data.get("orch") or {}
         if orch.get("session") and isinstance(orch.get("settings"), dict):
             return orch["settings"]
-        return self.effective_orch_settings()
+        return None
 
     def orch_session_settings(self):
         """What the orchestrator is started with: the effective settings."""
@@ -1105,7 +1105,9 @@ class Worker:
                "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
                "orchSession": {"own": orch_overrides(data.get("orchestrator")),
                                "global": {k: (global_orch.get(k) or "") for k in DESK_ORCH_FIELDS},
-                               "now": {"agent": active_orch.get("agent") or AGENT, "model": active_orch.get("model") or ""},
+                               "running": active_orch is not None,
+                               "now": {"agent": active_orch.get("agent") or AGENT, "model": active_orch.get("model") or ""}
+                               if active_orch is not None else None,
                                "target": {"agent": effective_orch.get("agent") or AGENT, "model": effective_orch.get("model") or ""}},
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:

@@ -385,12 +385,14 @@ class Settings(unittest.TestCase):
         got = self.w.payload(60_000)["ctx"]["orchSession"]
         self.assertEqual(got, {"own": {"agent": "pi", "model": "aoe-free"},
                                "global": {"agent": "omp", "model": "omp-big"},
+                               "running": True,
                                "now": {"agent": "omp", "model": "omp-big"},
                                "target": {"agent": "pi", "model": "aoe-free"}})
         self.w.store.data["orch"].update({"session": None, "settings": {}})
         got = self.w.payload(60_000)["ctx"]["orchSession"]
-        self.assertEqual(got["now"], {"agent": "pi", "model": "aoe-free"})
-        self.assertEqual(got["target"], got["now"])
+        self.assertFalse(got["running"])
+        self.assertIsNone(got["now"])
+        self.assertEqual(got["target"], {"agent": "pi", "model": "aoe-free"})
 
 
 class AoeDir(unittest.TestCase):
