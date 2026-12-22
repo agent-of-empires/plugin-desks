@@ -548,7 +548,7 @@ class Orchestrator:
         if self.st["session"]:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
-                            "The maintainer changed the orchestrator's session settings")
+                            "The orchestrator's session settings changed")
             else:
                 return
         why = self.nothing_to_watch()
