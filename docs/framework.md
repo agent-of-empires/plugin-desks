@@ -268,7 +268,7 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
@@ -295,7 +295,8 @@ drafted. On a drafted review the answer also gets `review`, what became of each 
 picks and Other text, the replies changed, the reply) and, as it reads it, closes the card into its record, puts the
 answer on the item's feed and, after the reply, writes it into the card's session (a file in its
 folder and one line pointing there; kept in the store's `relays` until done; one that does not
-arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item ended meanwhile). For a replies card it lists every reply
+arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item ended meanwhile; when
+the desk no longer tracks the session nothing is sent, and the answer's `relay` says so). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
 optional.

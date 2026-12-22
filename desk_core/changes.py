@@ -114,6 +114,9 @@ JSON
 - Whether sessions use the structured (ACP) view is one setting for every desk now.""", None),
     (37, """\
 - A card's body is no longer cut at about 600 characters: the page cuts it only where the window has no room for it. Keep what must be read first at the top all the same.""", None),
+    (38, """\
+- A card with no "session" can show "media" from your own folder ("orchestrator" in {P}.state has its path in "folder"; make it if it is not there): start no session only to show a picture. The desk keeps a copy, so the card shows it also after you are replaced.
+- An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

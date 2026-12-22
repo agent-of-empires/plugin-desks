@@ -234,6 +234,11 @@ class Worker:
     def session_dir(self, sid):
         return self.aoe_dir / "artifacts" / sid if sid and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) else None
 
+    def card_dir(self, it):
+        """The folder the open card's media is in: its session's, or the one it was found in (commands.media_from)."""
+        c = it.get("card") or {}
+        return self.session_dir(c.get("session") or c.get("mediaFrom") or it.get("session"))
+
     def item_sessions(self, item):
         """The tracked sessions working on an item, its first one first."""
         out = [s for s in self.store.data["sessions"].values() if s.get("key") == item.get("key")]
@@ -288,7 +293,9 @@ class Worker:
                **{k: a[k] for k in ("button", "answers", "text", "replies", "review") if a.get(k)},
                **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
         sid = c.get("session")
-        if sid:
+        if sid and sid not in self.store.data["sessions"]:
+            out.update({"session": sid, "relay": "the session is gone: nothing was sent to it"})
+        elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
                                               "text": cards.session_text(c, a)})
@@ -755,7 +762,7 @@ class Worker:
     def keep_media(self, it, looked=None):
         """The open card's media pick copied into the desk's store, so it outlives its session."""
         c = it.get("card") or {}
-        folder = self.session_dir(c.get("session") or it.get("session"))
+        folder = self.card_dir(it)
         if c.get("media") and folder:
             media.keep(self.media_dir, it["key"], c, folder, self.media_shown, looked)
 
@@ -859,7 +866,7 @@ class Worker:
         stamp_ = json.dumps(picks)
         if (self.media.get(key) or {}).get("for") == stamp_:
             return
-        folder = self.session_dir(c.get("session") or it.get("session"))
+        folder = self.card_dir(it)
         items, files = media.load(folder, picks, root=self.media_dir)
         self.media[key] = {"for": stamp_, "n": c.get("n"), "items": items, "files": files}
         while len(self.media) > RECENT:

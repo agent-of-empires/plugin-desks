@@ -178,7 +178,8 @@ questions (pick one or several, each with an Other answer), or up to four button
 neither. A reply box is always there. The desk attaches no meaning to any option: a button means
 what the body says it does. A task (something only you can do, such as a sign-in) is a card
 whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
-session's folder (the desk keeps a copy until the item goes, so they outlive the session), and
+session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
+outlive the session), and
 one option or button may be marked as recommended.
 
 **Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the

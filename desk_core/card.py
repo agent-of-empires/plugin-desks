@@ -104,16 +104,16 @@ def buttons(bs, rec):
 
 
 def media(folder, picks):
-    """The session's pick: files it wrote in its artifact folder, each with a caption."""
+    """The card's pick: files in its session's artifact folder or the orchestrator's, each with a caption."""
     if not isinstance(picks, list):
-        raise CommandError('media: a list of {"file", "caption"} from the session\'s own folder; [] for none')
-    out, warnings = [], []
+        raise CommandError('media: a list of {"file", "caption"} from the session\'s folder, or your own; [] for none')
+    out, warnings, where = [], [], folder or "a session's folder"
     for i, x in enumerate(picks, 1):
         x = x if isinstance(x, dict) else {"file": x}
         fields.check(f"media[{i}]", x, fields.MEDIA)
         f = (x.get("file") or "").strip()
         if folder is None or not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", f) or not folders.is_file(folder, f):
-            warnings.append(f"media: {f[:120]!r} is not a file in the session's folder; left out")
+            warnings.append(f"media: {f[:120]!r} is not a file in {where}; left out")
             continue
         cap = one_line(x.get("caption"), 200, "media caption")
         link = x.get("link") or ""
