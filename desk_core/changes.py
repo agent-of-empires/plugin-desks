@@ -41,6 +41,9 @@ CHANGES = [
 - An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
     (39, """\
 - The brief now has parts: its rarely needed sections (GitHub quota and watch, open findings, approvals to merge, loose PRs, promises, waits, contradictions; removing sessions, page text, missing features) are fetched with {P}.brief {{"part": name}} ("watch" or "extras"), as their line in the brief says. You need not read the brief again.""", None),
+    (39, """\
+- To read less: for your first read of the desk, use {P}.state {{"limit": 20}} and page on with the "cursor" of its "more" ({P}.state {{"limit": 20, "cursor": the cursor}}). When you do not need an item's whole feed and history, use {P}.state {{"key": k, "concise": true}}: the last 3 of its feed, history and findings, and "capped" with the totals of those it cut.
+- Nothing else changed: {P}.state {{}} and {P}.state {{"key"}} answer as before.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
