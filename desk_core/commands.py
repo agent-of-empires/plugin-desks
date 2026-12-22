@@ -141,7 +141,8 @@ def item_line(w, it, full=False):
 def state(w, p):
     """The desk at a glance; items that ended only counted unless "states" asks for them; "limit": the first
     items only, "more" holding the "cursor" for the next ones (the position after the last one returned, by its
-    updatedAt and key, so an item updated between two pages is not skipped, though it may come again); "key": one item in full, whatever its state
+    updatedAt and key, so an item updated between two pages is not skipped, though it may come again; a page
+    with a cursor holds only the items, "more", "viewing", "paused" and "pending"); "key": one item in full, whatever its state
     ("concise": its feed, history and findings cut to the last 3)."""
     limit, cursor = p.get("limit"), p.get("cursor")
     if p.get("key"):
@@ -183,7 +184,7 @@ def state(w, p):
             left, shown = len(shown) - limit, shown[:limit]
             more = {"cursor": f"{shown[-1].get('updatedAt') or ''}|{shown[-1]['key']}", "left": left}
     items = [item_line(w, it) for it in shown]
-    return {
+    out = {
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
@@ -195,6 +196,9 @@ def state(w, p):
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
+    if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
+        return {k: out[k] for k in ("ok", "items", "more", "viewing", "paused", "pending") if k in out}
+    return out
 
 
 def view_set(w, p):

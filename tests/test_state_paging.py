@@ -34,8 +34,12 @@ class Paging(Case):
         for page in range(5):
             out = self.run_("state", **p)
             got += self.keys(out)
-            self.assertEqual({k: v for k, v in out.items() if k not in ("items", "more")},
-                             {k: v for k, v in whole.items() if k != "items"})
+            if page == 0:
+                self.assertEqual({k: v for k, v in out.items() if k not in ("items", "more")},
+                                 {k: v for k, v in whole.items() if k != "items"})
+            else:
+                self.assertLessEqual(set(out), {"ok", "items", "more", "viewing", "paused", "pending"})
+                self.assertTrue({"ok", "items", "paused", "pending"} <= set(out))
             if page < 4:
                 self.assertEqual(out["more"]["left"], 30 - len(got))
                 self.assertEqual(out["more"]["cursor"].split("|", 1)[1], got[-1])
