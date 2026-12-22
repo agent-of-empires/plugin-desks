@@ -33,3 +33,15 @@ ready for review.
 - Don't add what aoe already has a setting for, such as how many agents may run at once.
 - How a desk works goes in its instructions, not in a setting or a new `DESK_*` variable.
 - A PR that removes or merges a setting says what happens to the values people saved.
+
+## Existing installs keep working
+
+A change must not break a desk, an orchestrator or a setup that an earlier plugin version made.
+
+- Saved data (`desk.json` and the other files in a desk's folder) written by an earlier version loads
+  unchanged. A new field is optional; a changed shape gets a migration.
+- A running orchestrator keeps the brief it was given. A command it already runs keeps its name,
+  its optional parameters and the keys of its reply. Add keys and optional parameters; do not
+  rename or drop them. Tell a running orchestrator what is new through `desk_core/changes.py`.
+- A PR that cannot keep this says what breaks and for whom, and is not ready for review without
+  njbrake's agreement.
