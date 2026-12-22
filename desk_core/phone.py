@@ -80,8 +80,8 @@ class Phone:
 
     def proposed(self, w, prop):
         """A change to the desk instructions waits for approval: told at once, whether or not the desk's switch is on, as
-        it waits for the maintainer. A newer one replaces the notification of the one before. Past ANSWERS in WINDOW it is
-        on the page only."""
+        it waits for the maintainer. Only when none waited: a change that replaces one sends nothing. Past ANSWERS in WINDOW
+        it is on the page only."""
         if not self.room():
             log(f"no notification for a change to the instructions: {ANSWERS} went in the last 10 minutes")
             return
