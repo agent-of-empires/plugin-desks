@@ -1246,14 +1246,17 @@ class Worker:
         return self.view(self.store.data["orch"].get("settings") or {})
 
     def orch_stopped(self):
-        """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane; also when it can't be
-        read. A structured one is signed out before this (check_stall)."""
+        """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane or history. Also when
+        that can't be read, or the desk was turned off meanwhile."""
+        return self.orch_held_up() or self.host.workers.get(self.desk.id) is not self
+
+    def orch_held_up(self):
         sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
         if self.orch_view() == "acp":
-            return (self.store.data.get("orchStall") or {}).get("session") == sid
+            return self.acp_stall(sid, prof or "") is not None
         code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,
                                         "-n", str(stall.CAPTURE_LINES), "--strip-ansi"], timeout=20)
-        return code != 0 or bool(stall.scan(out)) or stall.signed_out(out)
+        return code != 0 or not out.strip() or bool(stall.scan(out)) or stall.signed_out(out)
 
     def orch_prompted(self):
         """Whether the orchestrator's pane shows a prompt or an error now, read afresh: aoe's status is up

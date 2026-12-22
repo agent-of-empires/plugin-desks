@@ -446,14 +446,14 @@ class Orchestrator:
         self.claude_projects = (Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude") / "projects"
         self.run_aoe = lambda args, timeout=60: (1, "", "")  # the worker's: the aoe CLI at once, (code, out, err)
         self.sleep = time.sleep
-        self.stopped = lambda: False  # the worker's: a quota, an error or a sign-in holds its session up, or it can't be read
+        self.stopped = lambda: False  # the worker's: a quota, an error or a sign-in holds its session up, or the desk can't tell
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
-        self.idle_at = None  # when it was first seen idle; a turn since, such as on a line of the desk's, leaves it
+        self.idle_at = None  # since when it was idle, for never_ran; a turn since, such as on a line of the desk's, leaves it
         self.checking = False  # mode_auto is mid-check: modeSet stays False in the store until the history confirms it
         self.numbered = False
 
@@ -683,7 +683,12 @@ class Orchestrator:
                     and not self.worked() and bool(self.st["genStarted"] or not self.st.get("seen"))
                     and self.idle_at is not None and self.clock() - self.idle_at >= NEVER_RAN
                     and not self.paused() and not self.nothing_to_watch())
-        return stuck() and not self.stopped() and stuck()  # the look gives up the lock
+        if not stuck():
+            return False
+        if self.stopped():
+            self.idle_at = self.clock()  # once that is over, it has its time again
+            return False
+        return stuck()  # the look gave up the lock
 
     def on_status(self, status):
         """A status of the current session, from session.status.changed or sessions.list."""

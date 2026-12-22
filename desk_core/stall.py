@@ -29,7 +29,7 @@ QUOTA = re.compile(
 # aoe's AgentStartupError of an agent that is signed out: no turn can run until the maintainer signs in
 AUTH = re.compile(r"authentication required", re.I)
 # the same in a terminal session's pane
-LOGIN = re.compile(r"\bnot logged in\b|\brun /login\b|\bselect login method\b", re.I)
+LOGIN = re.compile(r"\bnot logged in\b|\brun /login\b|\bselect login method\b|\bsign in with chatgpt\b", re.I)
 # an error the harness stopped on
 ERROR = re.compile(
     rf"api error\s*[:(].*|{FROM}(?:overloaded(?:_error)?|internal server error|request timed out|connection error"

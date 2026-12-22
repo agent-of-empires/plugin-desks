@@ -1207,7 +1207,9 @@ class NeverRan(Desk):
                             ("a prompt", lambda: self.status("Waiting")),
                             ("quota", lambda: setattr(self, "pane", "Claude AI usage limit reached|1734000000\n> ")),
                             ("signed out", lambda: setattr(self, "pane", "Not logged in · Please run /login\n> ")),
+                            ("Codex signed out", lambda: setattr(self, "pane", "  1. Sign in with ChatGPT\n")),
                             ("pane not read", lambda: setattr(self.w, "run_aoe", unread)),
+                            ("nothing in the pane", lambda: setattr(self, "pane", "")),
                             ("nothing to watch", lambda: setattr(self.w, "no_projects", "No projects"))):
             with self.subTest(why=why):
                 self.setUp()
@@ -1215,17 +1217,72 @@ class NeverRan(Desk):
                 self.assertEqual(self.later(), "O1")
                 self.assertEqual(len(self.spawned), 1)
 
-    def test_a_quota_of_a_structured_one_keeps_it(self):
+    def structured(self):
+        """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
         self.o["settings"] = {"acp": True}
         self.w.settings = {"orchestrator_acp": True}
-        self.w.store.data["orchStall"] = {"session": "O1", "kind": "quota", "line": "limit"}
+        self.history = []
+
+        def aoe(args, timeout=60):
+            if self.history is None:
+                return 1, "", "unread"
+            if "status" in args:
+                return 0, json.dumps({"highest_seq": len(self.history)}), ""
+            since = int(args[args.index("--since") + 1]) if "--since" in args else None
+            return 0, "" if since is None else "\n".join(
+                json.dumps({"seq": n, "event": e}) for n, e in enumerate(self.history, 1) if n > since), ""
+        self.w.run_aoe = aoe
+        self.w.orch_seen_status = None
+
+    def test_a_structured_one_is_kept_while_its_quota_stops_turn_after_turn(self):
+        self.structured()
+        turn = [{"UserPromptSent": {}}, {"RateLimit": {"info": {"status": "rejected", "kind": "five_hour"}}}, {"Stopped": {"reason": "rate_limited"}}]
+        self.history += turn
+        self.status("Running")
+        self.status("Idle")
         self.assertEqual(self.later(), "O1")
-        self.w.store.data["orchStall"] = None
+        self.clock.tick(minutes=11)
+        self.status("Running")  # on a line of the desk's
+        self.history += turn
+        self.status("Idle")
+        self.assertEqual(self.o["session"], "O1")
+        self.history = None
+        self.assertEqual(self.later(), "O1")
+        self.history = [{"UserPromptSent": {}}, {"Stopped": {"reason": "end_turn"}}]
+        self.w.store.data["acpSaid"].clear()
+        self.assertEqual(self.later(), "O2")
+
+    def test_the_ten_minutes_start_again_after_what_held_it_up(self):
+        for why, held, over in (("a sign-in", lambda: setattr(self, "pane", "Not logged in · Please run /login"), lambda: setattr(self, "pane", "> ")),
+                                ("a prompt", lambda: self.status("Waiting"), lambda: self.status("Idle")),
+                                ("the brief", lambda: (self.o.update(briefed=False), self.clock.tick(minutes=60), self.w.orch.nudge()),
+                                 lambda: self.status("Idle"))):
+            with self.subTest(why=why):
+                self.setUp()
+                held()
+                self.assertEqual(self.later(), "O1")
+                over()
+                self.assertEqual(self.later(9), "O1")
+                self.assertEqual(self.later(2), "O2")
+
+    def test_when_an_old_store_does_not_say_when_it_began_a_command_ever_keeps_it(self):
+        self.o.update(genStarted=None, seen="2026-01-01T00:00:00Z")
+        self.assertEqual(self.later(), "O1")
+        self.o["seen"] = None
         self.assertEqual(self.later(1), "O2")
 
-    def test_one_that_runs_a_command_during_the_look_is_kept(self):
-        self.w.orch.stopped = lambda: self.w.orch.seen()
-        self.assertEqual(self.later(), "O1")
+    def test_what_changes_during_the_look_counts(self):
+        def replaced():
+            self.o["session"] = "O9"
+
+        def off():
+            self.w.host.workers.pop(self.w.desk.id)
+        for change, left in ((replaced, "O9"), (off, "O1"), (self.w.orch.seen, "O1")):
+            with self.subTest(change=change.__name__):
+                self.setUp()
+                self.w.run_aoe = lambda args, timeout=60: (change() if change.__name__ != "seen" else self.w.orch.seen(), (0, "> ", ""))[1]
+                self.assertEqual(self.later(), left)
+                self.assertEqual((len(self.spawned), self.o["old"]), (1, []))
 
 
 class StoreState(unittest.TestCase):

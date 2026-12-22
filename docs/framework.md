@@ -83,7 +83,7 @@ that is no project, a label on a watched PR, a duty by the clock). When no repos
 be read it goes out every time. A start, a resume and the first look always send it. The code never
 picks work: it says what changed.
 
-**Orchestrator lifecycle.** Created with `aoe add` (terminal view, the desk's group and title),
+**Orchestrator lifecycle.** Created with `aoe add` (`--no-sandbox`, terminal view, the desk's group and title),
 messaged with `sessions.message.send` when it is Idle, at most one batch every 5 minutes
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
@@ -96,7 +96,10 @@ holds text someone typed and did not send (`input_line_busy`), the status is `un
 tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
 failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
 brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
-removes in aoe, is replaced by a new one with the full brief and the memory. With no instructions its brief is the
+removes in aoe, is replaced by a new one with the full brief and the memory. `orch.onHost` marks the session made with
+`--no-sandbox`. One without the mark, from before, is replaced once when it was briefed and stayed idle for 10 minutes with no desk command
+since it began: aoe reports no sandbox to a plugin, and in one there are no desk commands. A quota, an error, a sign-in or a pane
+that can't be read starts the 10 minutes again. With no instructions its brief is the
 onboarding interview; it owns the instructions (`<prefix>.instructions.put`), with history and
 Restore on the page. Its brief is the core's rules (acting with its own tools, wake-ups, items,
 cards, answers, sessions, page text, instructions, missing features, small output), the desk's
