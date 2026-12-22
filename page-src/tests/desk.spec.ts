@@ -90,15 +90,15 @@ test("the desk's Settings page turns notifications about new cards on and off", 
   await frame.getByRole("button", { name: /^Desk status/ }).click();
   await frame.getByRole("button", { name: "Settings", exact: true }).click();
   const view = frame.getByRole("main", { name: "Settings" });
-  const box = view.getByRole("checkbox", { name: "Notify my phone about new cards" });
-  await expect(box).not.toBeChecked();
-  await box.check();
+  const box = view.getByRole("switch", { name: "Notify my phone about new cards" });
+  await expect(box).toHaveAttribute("aria-checked", "false");
+  await box.click();
   await expect(box).toBeEnabled();
-  await expect(box).toBeChecked();
+  await expect(box).toHaveAttribute("aria-checked", "true");
   await expect(frame.getByText("turn on push notifications in aoe")).toBeVisible();
-  await box.uncheck();
+  await box.click();
   await expect(box).toBeEnabled();
-  await expect(box).not.toBeChecked();
+  await expect(box).toHaveAttribute("aria-checked", "false");
   const sent = (await sentActions(page)).filter((a) => a.method === "notify.set");
   expect(sent.map((a) => a.params)).toEqual([
     { on: true, desk: "build" },

@@ -415,12 +415,12 @@ describe("the desk", () => {
   it("the notification switch is off at first, sends notify.set and follows the desk", async () => {
     const data = deskPayload();
     const t = await setup(data);
-    const box = (await settings(t.user)).getByRole("checkbox", { name: "Notify my phone about new cards" }) as HTMLInputElement;
-    expect(box.checked).toBe(false);
+    const box = (await settings(t.user)).getByRole("switch", { name: "Notify my phone about new cards" }) as HTMLButtonElement;
+    expect(box.getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByText(/turn on push notifications/)).toBeNull();
     await t.user.click(box);
     expect(sent(t.calls, "notify.set")).toEqual([{ on: true }]);
-    expect([box.checked, box.disabled]).toEqual([true, true]);
+    expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
   });
 
   it("the orchestrator session control sends orch.set after a confirm", async () => {
@@ -611,7 +611,7 @@ describe("the desk", () => {
     const t = await setup(data);
     const m = await settings(t.user);
     expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
-    expect(m.getByText("Switches to pi / aoe-free at its next idle moment.")).toBeTruthy();
+    expect(m.getByText(/Switches to pi \/ aoe-free at its next idle moment\./)).toBeTruthy();
   });
 
   it("Ctrl+Enter in the orchestrator session editor does not press the open card's button", async () => {
@@ -629,17 +629,17 @@ describe("the desk", () => {
     const t = await setup(data);
     const m = await settings(t.user);
     expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
-    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+    expect(m.getByRole("switch", { name: "Notify my phone about new cards" })).toBeTruthy();
   });
   it("Settings opens in place of the cards, and the menu keeps its controls", async () => {
     const t = await setup(deskPayload());
     const controls = (await menu(t.user)).getByRole("toolbar", { name: "Desk controls" });
     expect(within(controls).getByRole("button", { name: "Settings" })).toBeTruthy();
-    expect(within(controls).queryByRole("checkbox", { name: "Notify my phone about new cards" })).toBeNull();
+    expect(within(controls).queryByRole("switch", { name: "Notify my phone about new cards" })).toBeNull();
     expect(within(controls).queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
     await t.user.click(within(controls).getByRole("button", { name: "Settings" }));
     const m = within(screen.getByRole("main", { name: "Settings" }));
-    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+    expect(m.getByRole("switch", { name: "Notify my phone about new cards" })).toBeTruthy();
     expect(m.getByRole("textbox", { name: "Orchestrator agent" })).toBeTruthy();
     await t.user.click(m.getByRole("button", { name: "Back to the cards" }));
     expect(screen.getByRole("main", { name: "Card" })).toBeTruthy();
@@ -1518,6 +1518,42 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
     expect(t.store.get().cur).toBe("w1");
     expect([tab(/Build desk/).tabIndex, tab(/Review desk/).tabIndex]).toEqual([0, -1]);
+  });
+
+  it("Settings keeps separate drafts per desk and saves to the desk being edited", async () => {
+    const t = twoDesks({});
+    await screen.findByRole("heading", { name: "Build desk", level: 1 });
+    const info = {
+      own: {},
+      global: { agent: "claude", model: "" },
+      now: { agent: "claude", model: "" },
+      target: { agent: "claude", model: "" },
+    };
+    t.bodies.build.ctx = { ...t.bodies.build.ctx, orchSession: info };
+    t.bodies.review.ctx = { ...t.bodies.review.ctx, orchSession: info };
+    await act(() => t.store.poll());
+
+    const openSettings = async () => {
+      await t.user.click(await screen.findByRole("button", { name: /^Desk status/ }));
+      await t.user.click(within(screen.getByRole("dialog", { name: "Desk status" })).getByRole("button", { name: "Settings" }));
+      return within(screen.getByRole("main", { name: "Settings" }));
+    };
+    const buildView = await openSettings();
+    await t.user.type(buildView.getByRole("textbox", { name: "Orchestrator agent" }), "pi");
+    await t.user.click(tab(/Review desk/));
+    expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
+    const reviewView = await openSettings();
+    await t.user.type(reviewView.getByRole("textbox", { name: "Orchestrator agent" }), "codex");
+    await t.user.click(tab(/Build desk/));
+    expect(await screen.findByRole("heading", { name: "Build desk", level: 1 })).toBeTruthy();
+
+    const view = within(screen.getByRole("main", { name: "Settings" }));
+    const agent = view.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
+    expect(agent.value).toBe("");
+    await t.user.type(agent, "pi");
+    await t.user.click(view.getByRole("button", { name: "Save orchestrator session" }));
+    await t.user.click(view.getByRole("button", { name: "Change the session" }));
+    expect(actionsOf(t.calls, "orch.set")).toEqual([{ desk: "build", base: {}, agent: "pi" }]);
   });
 
   it("another window on another desk changes nothing here; the worker is told again only when it lost this page", async () => {

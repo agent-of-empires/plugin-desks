@@ -9,34 +9,74 @@ import type { Desk } from "../useDesk";
 import { useUnsent } from "../useUnsent";
 import { Button, FIELD, Msg } from "./ui";
 
+const SECTION = "grid grid-cols-[minmax(0,1fr)] gap-2";
+const LIST = "m-0 list-none divide-y divide-surface-700 rounded-lg border border-surface-700 p-0";
+// A Settings row: the name and its short line on the left, the control on the right; under the text on a phone.
+const ROW =
+  "grid grid-cols-1 gap-x-4 gap-y-2 px-3 py-3 min-[720px]:grid-cols-[minmax(0,1fr)_auto] min-[720px]:items-center";
+const DESC = "m-0 mt-0.5 text-xs leading-normal text-text-secondary";
+
+function Toggle({ checked, disabled, describedBy, onChange }: { checked: boolean; disabled: boolean; describedBy?: string; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby="settings-notify-label"
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        "relative inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200",
+        "before:absolute before:inset-x-0 before:-inset-y-[9px] before:content-['']",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        checked ? "bg-brand-600" : "bg-surface-600",
+      )}
+    >
+      <span
+        className={clsx(
+          "inline-block h-[22px] w-[22px] rounded-full bg-white shadow-(--float-shadow) transition-transform duration-200",
+          checked ? "translate-x-[20px]" : "translate-x-[2px]",
+        )}
+      />
+    </button>
+  );
+}
+
 /** Whether each new card on the desk sends a notification. */
 export function Notify({ d, p }: { d: Desk; p: Payload }) {
   const sent = d.s.busy.notify;
   const on = sent ? sent.state === "true" : !!p.ctx?.notify;
   const msg = d.s.msgs.notify || p.ctx?.msgs?.notify;
+  const note = p.ctx?.noPhone
+    ? "This aoe shows them on the dashboard only. Update aoe to get them on your phone."
+    : on
+      ? "On the phone, turn on push notifications in aoe\u2019s settings first."
+      : "Send a notification when a new card needs you.";
   return (
-    <section data-notify aria-labelledby="settings-notify" className="rounded-lg border border-surface-700 bg-surface-950/40 p-3">
-      <h3 id="settings-notify" className="m-0 pb-2 text-note font-semibold text-text-primary">
-        Notifications
-      </h3>
-      <label className="flex min-h-8 cursor-pointer items-center gap-2.5 tap:min-h-11">
-        <input
-          type="checkbox"
-          checked={on}
-          aria-describedby="notify-about"
-          disabled={d.ro || !d.s.connected || !!sent}
-          onChange={(e) => void d.setNotify(e.target.checked)}
-          className="size-4 flex-none accent-brand-500 tap:size-5"
-        />
-        <span className="flex-1 text-text-primary">Notify my phone about new cards</span>
-      </label>
-      {on && (
-        <p id="notify-about" className={clsx("m-0 pt-1 text-xs", p.ctx?.noPhone ? "text-status-warning" : "text-text-secondary")}>
-          {p.ctx?.noPhone
-            ? "This aoe shows them on the dashboard only. Update aoe to get them on your phone."
-            : "On the phone, turn on push notifications in aoe\u2019s settings first."}
-        </p>
-      )}
+    <section data-notify aria-label="Notifications" className={SECTION}>
+      <h3 className="m-0 text-note font-semibold text-text-primary">Notifications</h3>
+      <div className={LIST}>
+        <div className={ROW}>
+          <div className="min-w-0">
+            <span id="settings-notify-label" className="text-note text-text-primary">
+              Notify my phone about new cards
+            </span>
+            <p id="notify-about" className={clsx(DESC, on && p.ctx?.noPhone && "text-status-warning")}>
+              {note}
+            </p>
+          </div>
+          <div className="min-w-0 min-[720px]:justify-self-end">
+            <Toggle
+              checked={on}
+              disabled={d.ro || !d.s.connected || !!sent}
+              describedBy="notify-about"
+              onChange={(v) => void d.setNotify(v)}
+            />
+          </div>
+        </div>
+      </div>
       {msg && <Msg>{msg}</Msg>}
     </section>
   );
@@ -117,107 +157,138 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
   };
   return (
     // Ctrl/Cmd+Enter in here is not for the open card's button
-    <section data-orch-session aria-labelledby="settings-orch-session" className="rounded-lg border border-surface-700 bg-surface-950/40 p-3" onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
-      <h3 id="settings-orch-session" className="m-0 pb-1 text-note font-semibold text-text-primary">
-        Orchestrator session
-      </h3>
-      <p className="m-0 pb-1 text-xs text-text-secondary">
+    <section
+      data-orch-session
+      aria-label="Orchestrator session"
+      className={SECTION}
+      onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}
+    >
+      <h3 className="m-0 text-note font-semibold text-text-primary">Orchestrator session</h3>
+      <p className="m-0 text-xs leading-normal text-text-secondary">
         Now: {now}. Blank uses the global setting ({info.global.agent || "claude (default)"}
         {info.global.model ? ` / ${info.global.model}` : ""}); with a desk agent, a blank model uses that agent&apos;s default.
+        {target !== now && ` Switches to ${target} at its next idle moment.`}
       </p>
-      {target !== now && <p className="m-0 pb-1 text-xs text-text-secondary">Switches to {target} at its next idle moment.</p>}
-      <label className="flex min-h-8 items-center gap-2.5">
-        <span className="w-12 flex-none text-text-secondary">Agent</span>
-        <input
-          aria-label="Orchestrator agent"
-          value={form.agent}
-          placeholder={info.global.agent || "claude (default)"}
-          disabled={off}
-          onChange={(e) => {
-            setConfirm(false);
-            const value = e.target.value;
-            setForm((f) => ({
-              ...f,
-              agent: value,
-              touchedAgent: value.trim() !== savedAgent,
-              conflictAgent: f.conflictAgent === null ? null : value.trim() === savedAgent ? null : savedAgent,
-            }));
-          }}
-          className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
-        />
-      </label>
-      {form.conflictAgent !== null && (
-        <div data-orch-conflict className="flex flex-col gap-1 py-1 text-xs text-status-warning" role="alert">
-          <span>The saved agent changed elsewhere to {form.conflictAgent || "blank"}. Resolve it before saving.</span>
-          <span className="flex gap-2">
-            <Button small onClick={() => resolve("agent", true)}>
-              Use saved agent
-            </Button>
-            <Button small onClick={() => resolve("agent", false)}>
-              Keep mine
-            </Button>
-          </span>
-        </div>
-      )}
-      <label className="flex min-h-8 items-center gap-2.5">
-        <span className="w-12 flex-none text-text-secondary">Model</span>
-        <input
-          aria-label="Orchestrator model"
-          value={form.model}
-          placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
-          disabled={off}
-          onChange={(e) => {
-            setConfirm(false);
-            const value = e.target.value;
-            setForm((f) => ({
-              ...f,
-              model: value,
-              touchedModel: value.trim() !== savedModel,
-              conflictModel: f.conflictModel === null ? null : value.trim() === savedModel ? null : savedModel,
-            }));
-          }}
-          className={`${FIELD} h-7 min-h-0 flex-1 px-2 py-0 text-text-primary tap:h-11`}
-        />
-      </label>
-      {form.conflictModel !== null && (
-        <div data-orch-conflict className="flex flex-col gap-1 py-1 text-xs text-status-warning" role="alert">
-          <span>The saved model changed elsewhere to {form.conflictModel || "blank"}. Resolve it before saving.</span>
-          <span className="flex gap-2">
-            <Button small onClick={() => resolve("model", true)}>
-              Use saved model
-            </Button>
-            <Button small onClick={() => resolve("model", false)}>
-              Keep mine
-            </Button>
-          </span>
-        </div>
-      )}
-      {confirm ? (
-        <div data-confirm-orch className="flex flex-col gap-2 pt-2">
-          <p className="m-0">Change the orchestrator session? It restarts at its next idle moment. Running sessions are untouched.</p>
-          <div className="flex gap-2">
-            <Button
-              small
-              disabled={off || conflict}
-              onClick={() => {
+      <div className={LIST}>
+        <div className={ROW}>
+          <div className="min-w-0">
+            <label htmlFor="orch-agent" className="text-note text-text-primary">
+              Agent
+            </label>
+            <p className={DESC}>Blank uses the global agent.</p>
+          </div>
+          <div className="min-w-0 min-[720px]:w-64">
+            <input
+              id="orch-agent"
+              aria-label="Orchestrator agent"
+              value={form.agent}
+              placeholder={info.global.agent || "claude (default)"}
+              disabled={off}
+              onChange={(e) => {
                 setConfirm(false);
-                void d.setOrchSettings(changes, { agent: savedAgent, model: savedModel });
+                const value = e.target.value;
+                setForm((f) => ({
+                  ...f,
+                  agent: value,
+                  touchedAgent: value.trim() !== savedAgent,
+                  conflictAgent: f.conflictAgent === null ? null : value.trim() === savedAgent ? null : savedAgent,
+                }));
               }}
-            >
-              Change the session
-            </Button>
-            <Button small onClick={() => setConfirm(false)}>
-              Cancel
-            </Button>
+              className={`${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`}
+            />
           </div>
         </div>
-      ) : (
-        <div className="pt-2">
-          <Button small disabled={off || !dirty || conflict} onClick={() => setConfirm(true)}>
-            Save orchestrator session
-          </Button>
+        {form.conflictAgent !== null && (
+          <div data-orch-conflict className="flex flex-col gap-1 px-3 py-2 text-xs text-status-warning" role="alert">
+            <span>The saved agent changed elsewhere to {form.conflictAgent || "blank"}. Resolve it before saving.</span>
+            <span className="flex gap-2">
+              <Button small onClick={() => resolve("agent", true)}>
+                Use saved agent
+              </Button>
+              <Button small onClick={() => resolve("agent", false)}>
+                Keep mine
+              </Button>
+            </span>
+          </div>
+        )}
+        <div className={ROW}>
+          <div className="min-w-0">
+            <label htmlFor="orch-model" className="text-note text-text-primary">
+              Model
+            </label>
+            <p className={DESC}>Blank uses the agent&apos;s default model.</p>
+          </div>
+          <div className="min-w-0 min-[720px]:w-64">
+            <input
+              id="orch-model"
+              aria-label="Orchestrator model"
+              value={form.model}
+              placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
+              disabled={off}
+              onChange={(e) => {
+                setConfirm(false);
+                const value = e.target.value;
+                setForm((f) => ({
+                  ...f,
+                  model: value,
+                  touchedModel: value.trim() !== savedModel,
+                  conflictModel: f.conflictModel === null ? null : value.trim() === savedModel ? null : savedModel,
+                }));
+              }}
+              className={`${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`}
+            />
+          </div>
         </div>
-      )}
+        {form.conflictModel !== null && (
+          <div data-orch-conflict className="flex flex-col gap-1 px-3 py-2 text-xs text-status-warning" role="alert">
+            <span>The saved model changed elsewhere to {form.conflictModel || "blank"}. Resolve it before saving.</span>
+            <span className="flex gap-2">
+              <Button small onClick={() => resolve("model", true)}>
+                Use saved model
+              </Button>
+              <Button small onClick={() => resolve("model", false)}>
+                Keep mine
+              </Button>
+            </span>
+          </div>
+        )}
+        {confirm ? (
+          <div data-confirm-orch className={ROW}>
+            <div className="min-w-0">
+              <p className="m-0 text-note text-text-primary">Change the orchestrator session?</p>
+              <p className={DESC}>It restarts at its next idle moment. Running sessions are untouched.</p>
+            </div>
+            <div className="flex gap-2 min-[720px]:justify-self-end">
+              <Button
+                small
+                main
+                disabled={off || conflict}
+                onClick={() => {
+                  setConfirm(false);
+                  void d.setOrchSettings(changes, { agent: savedAgent, model: savedModel });
+                }}
+              >
+                Change the session
+              </Button>
+              <Button small onClick={() => setConfirm(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className={ROW}>
+            <div className="min-w-0">
+              <p className="m-0 text-note text-text-primary">Orchestrator session changes</p>
+              <p className={DESC}>It restarts at its next idle moment. Running sessions are untouched.</p>
+            </div>
+            <div className="min-w-0 min-[720px]:justify-self-end">
+              <Button small disabled={off || !dirty || conflict} onClick={() => setConfirm(true)}>
+                Save orchestrator session
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
       {msg && <Msg>{msg}</Msg>}
     </section>
   );
@@ -246,7 +317,7 @@ export function SettingsView({ d, p, className }: { d: Desk; p: Payload; classNa
         </div>
       </div>
       <div className="scroll-box min-h-0 flex-1 overflow-auto p-3 max-sm:p-2">
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-2 py-3 max-sm:px-1">
           {notify && <Notify d={d} p={p} />}
           {orch && <OrchSession d={d} p={p} />}
           {!notify && !orch && <p className="m-0 text-note text-text-secondary">This desk has no settings to change.</p>}

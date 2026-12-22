@@ -59,8 +59,8 @@ read, and a card with room has what led to it, the updates and the history besid
 
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
 
-The status at the top of a desk's cards opens its menu: Pause, Instructions, Rename
-and Turn off, and with one desk Manage desks. **Rename** gives any desk another name to read, also the Build and Review desks; its
+The status at the top of a desk's cards opens its menu: Pause, Instructions, Settings, Rename
+and Turn off, and with one desk Manage desks. Settings holds the desk's notifications and its orchestrator agent and model. **Rename** gives any desk another name to read, also the Build and Review desks; its
 cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Where the page draws the
 tabs itself, a right click on a tab, or on a phone a press and hold, has it too. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
@@ -85,7 +85,7 @@ commands, while their orchestrators would run on. Their data stays.
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
 and starts a new orchestrator session with the desk's memory.
 
-**Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
+**Notifications.** *Notify my phone about new cards*, in Settings under a desk's status, is off until you turn it on
 for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
 first question (else the first one in its body, else how its body begins), at most 140 characters, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
@@ -365,7 +365,7 @@ still finds its folder.
 A saved change that a session is started with replaces the orchestrator's session when it is next Idle. Choosing a default
 yourself, such as `claude` where nothing was set, changes nothing.
 
-Each desk can also override **agent** and **model** in its own menu on the page or in the terminal, under *Orchestrator
+Each desk can also override **agent** and **model** in its own Settings on the page or in its menu in the terminal, under *Orchestrator
 session*. Blank uses the global setting; blanking a set override returns to it. A desk that sets an agent but no model
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
