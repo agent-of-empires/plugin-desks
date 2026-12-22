@@ -80,6 +80,11 @@ const menu = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: /^Desk status/ }));
   return within(screen.getByRole("dialog", { name: "Desk status" }));
 };
+/** The desk's Settings page, opened from its status menu. */
+const settings = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click((await menu(user)).getByRole("button", { name: "Settings" }));
+  return within(screen.getByRole("main", { name: "Settings" }));
+};
 const row = (key: string) => screen.getAllByRole("button").find((b) => b.getAttribute("data-key") === key)!;
 /** Open an item's card in full. */
 const openCard = async (key: string, p = deskPayload(), ctx?: Record<string, unknown>) => {
@@ -410,7 +415,7 @@ describe("the desk", () => {
   it("the notification switch is off at first, sends notify.set and follows the desk", async () => {
     const data = deskPayload();
     const t = await setup(data);
-    const box = (await menu(t.user)).getByRole("checkbox", { name: "Notify my phone about new cards" }) as HTMLInputElement;
+    const box = (await settings(t.user)).getByRole("checkbox", { name: "Notify my phone about new cards" }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(screen.queryByText(/turn on push notifications/)).toBeNull();
     await t.user.click(box);
@@ -430,7 +435,7 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
     expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
@@ -465,7 +470,7 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
     await t.user.type(model, "fast");
@@ -498,7 +503,7 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     const save = m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement;
     await t.user.clear(agent);
@@ -537,7 +542,7 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     await t.user.type(agent, "mine");
     await t.user.clear(agent);
@@ -568,7 +573,7 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
     await t.user.type(agent, "mine");
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
@@ -604,14 +609,14 @@ describe("the desk", () => {
       },
     } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
     expect(m.getByText("Switches to pi / aoe-free at its next idle moment.")).toBeTruthy();
   });
 
   it("Ctrl+Enter in the orchestrator session editor does not press the open card's button", async () => {
     const t = await openCard("w2");
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     const agent = m.getByRole("textbox", { name: "Orchestrator agent" });
     await t.user.click(agent);
     await t.user.keyboard("{Control>}{Enter}{/Control}");
@@ -622,9 +627,22 @@ describe("the desk", () => {
     const data = deskPayload();
     data.ctx = { ...data.ctx, setup: true } as PayloadCtx;
     const t = await setup(data);
-    const m = await menu(t.user);
+    const m = await settings(t.user);
     expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
     expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+  });
+  it("Settings opens in place of the cards, and the menu keeps its controls", async () => {
+    const t = await setup(deskPayload());
+    const controls = (await menu(t.user)).getByRole("toolbar", { name: "Desk controls" });
+    expect(within(controls).getByRole("button", { name: "Settings" })).toBeTruthy();
+    expect(within(controls).queryByRole("checkbox", { name: "Notify my phone about new cards" })).toBeNull();
+    expect(within(controls).queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
+    await t.user.click(within(controls).getByRole("button", { name: "Settings" }));
+    const m = within(screen.getByRole("main", { name: "Settings" }));
+    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
+    expect(m.getByRole("textbox", { name: "Orchestrator agent" })).toBeTruthy();
+    await t.user.click(m.getByRole("button", { name: "Back to the cards" }));
+    expect(screen.getByRole("main", { name: "Card" })).toBeTruthy();
   });
   it("read-only: no focus action, nothing to send", async () => {
     const t = await setup(deskPayload("w2"), { readOnly: true, link: "w2" });

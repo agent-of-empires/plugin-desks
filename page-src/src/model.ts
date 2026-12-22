@@ -532,7 +532,7 @@ export interface DeskState {
    *  under its token; `held`: it may still go out, so nothing else does meanwhile. `desks`: the ones it was for, while
    *  it has not gone out. `sent`: how many it just went to, and `done` counts the ones that went out */
   broadcast: { text: string; sending: boolean; why: string; out: { by: string; text: string; desks: string[] } | null; held: boolean; desks: string[]; sent: number; done: number };
-  page: "desk" | "instructions";
+  page: "desk" | "instructions" | "settings";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
   /** an item the selection moved to on its own, and when; `ms`: how long its buttons take no press, if not ARM_MS */
@@ -649,7 +649,7 @@ export type Action =
   | { type: "fold"; group: GroupName; folded: boolean }
   | { type: "layout"; width?: number | null; collapsed?: boolean }
   | { type: "view"; view: "list" | "card" }
-  | { type: "page"; page: "desk" | "instructions" }
+  | { type: "page"; page: "desk" | "instructions" | "settings" }
   | { type: "draft"; key: string; text: string }
   | { type: "reread"; n: number }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
@@ -1117,9 +1117,9 @@ function step(s: DeskState, a: Action): DeskState {
       const i = Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
       return list[i].key === s.cur ? s : pick(s, list[i].key);
     }
-    // the open desk's tab: back from its Instructions, else the cards from the top, with the first that needs you
+    // the open desk's tab: back from its Instructions or Settings, else the cards from the top, with the first that needs you
     case "home": {
-      if (s.page === "instructions") return { ...s, page: "desk" };
+      if (s.page !== "desk") return { ...s, page: "desk" };
       const first = groups(s.payload).need[0];
       return { ...(first ? pick(s, first.key) : s), view: "list", fromAll: false };
     }

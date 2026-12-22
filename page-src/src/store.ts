@@ -121,7 +121,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
   // view focuses "instructions", so the worker publishes the text only while it is shown; Home
-  // focuses nothing, so the orchestrator never reads a card that is no longer open
+  // and Settings focus nothing, so the orchestrator never reads a card that is no longer open
   const syncFocus = () => {
     if (!state.payload || !state.desk || isReadOnly(state)) return;
     if (focusDesk !== state.desk) {
@@ -132,7 +132,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const sel = selOf(state);
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
-    const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
+    const k = ins ? INSTRUCTIONS : state.page === "settings" ? "" : sel.entry ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
     const id = aside ? `${k} aside` : k;

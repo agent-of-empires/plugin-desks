@@ -45,10 +45,12 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
   {
-    on: "a desk's menu",
+    on: "a desk's settings",
     fields: ["Orchestrator agent", "Orchestrator model"],
     opts: { data: { payload: MENU as never, full: {} } },
-    to: menu,
+    to: async (frame) => {
+      await (await menu(frame)).getByRole("button", { name: "Settings" }).click();
+    },
   },
   {
     on: "another name for a desk", fields: [/^Another name/], opts: {},

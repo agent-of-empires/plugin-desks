@@ -11,6 +11,7 @@ import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { HomeView } from "./components/Home";
 import { InstructionsView } from "./components/Instructions";
+import { SettingsView } from "./components/Settings";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
@@ -170,7 +171,7 @@ export default function App({ store }: { store: DeskStore }) {
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&
-        store.get().page !== "instructions"
+        store.get().page === "desk"
       ) {
         const b = document.querySelector<HTMLButtonElement>(
           'main [data-primary="true"]',
@@ -195,7 +196,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       if (
-        store.get().page === "instructions" ||
+        store.get().page !== "desk" ||
         t?.matches?.("textarea,input,select,[role=separator],[role=tab]") ||
         e.metaKey ||
         e.ctrlKey ||
@@ -279,6 +280,8 @@ export default function App({ store }: { store: DeskStore }) {
             <DeskOff d={d} className={PHONE_SHEET} />
           ) : page === "instructions" ? (
             <InstructionsView d={d} className={PHONE_SHEET} />
+          ) : page === "settings" && p ? (
+            <SettingsView d={d} p={p} className={PHONE_SHEET} />
           ) : (
             <>
               <ListColumn d={d} cardOpen={card} />
