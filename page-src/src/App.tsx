@@ -239,11 +239,13 @@ export default function App({ store }: { store: DeskStore }) {
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
-  // the open desk's own, and on All the card's desk's
+  // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
   const news = (
     <>
       <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
-      <AskSaid d={d} desk={desk} className="flex-none px-4 pb-1.5" />
+      {[desk, ...(all ? arr(s.desks?.rows).map((r) => r.id).filter((id) => id !== desk) : [])].map((id) => (
+        <AskSaid key={id} d={d} desk={id} className="flex-none px-4 pb-1.5" />
+      ))}
     </>
   );
   return (

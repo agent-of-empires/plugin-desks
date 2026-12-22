@@ -1433,6 +1433,20 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("alert").textContent).toContain("signed-in");
   });
 
+  it("All: a question that its desk refuses once another desk's card has opened is still said, with the desk's name", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    await t.user.click(await screen.findByRole("button", { name: "Ask the Review orchestrator" }));
+    await t.user.keyboard("What waits?");
+    t.bodies.build.items!.push(structuredClone(deskPayload().items!.find((x) => x.key === "w2")!));
+    t.bodies.build.ctx!.rev! += 1;
+    await act(() => t.store.poll());
+    await t.user.keyboard("{Control>}{Enter}{/Control}");
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    t.bodies.review.ctx = { ...t.bodies.review.ctx, msgs: { "ask:": "Questions go through a signed-in dashboard." } };
+    await act(() => t.store.poll());
+    expect(screen.getByRole("alert").textContent).toBe("Review orchestrator: Questions go through a signed-in dashboard.");
+  });
+
   it("All with nothing waiting: each desk with its lines, what was cut, and what it finished today; its name opens it", async () => {
     const t = twoDesks({ link: "all", calm: true });
     t.more.progress = {
