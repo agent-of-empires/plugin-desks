@@ -65,7 +65,7 @@ def events(w, p):
         ack = int(ack)
     w.orch.acknowledge(ack)
     out = w.orch.take()
-    answers = [w.take_answer(it) for it in w.answered()]
+    answers = [w.take_answer(it) for it in w.answered() if not it["answer"].get("holdUntil")]
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
@@ -85,7 +85,20 @@ def events(w, p):
     return res
 
 
+def told(it):
+    """The item as the orchestrator may know it: a held answer can still be taken back, so its card reads as open."""
+    return {**it, "answer": None, "state": "open"} if (it.get("answer") or {}).get("holdUntil") else it
+
+
+def unread(it):
+    """Why a command on an item waits for the maintainer's answer."""
+    held = (it.get("answer") or {}).get("holdUntil")
+    return (f"{it['key']}: the maintainer answered its card"
+            f"{' just now and may still take it back; it comes with events in a few seconds' if held else '; read it with events first'}")
+
+
 def item_line(w, it, full=False):
+    it = told(it)
     c = it.get("card") or {}
     nxt = (watch.line(it) or {}).get("next")
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
@@ -123,7 +136,7 @@ def state(w, p):
         raise CommandError('states: a list of item states, such as ["done"]')
     items, hidden = [], {}
     for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
-        st = it.get("state")
+        st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
             continue
@@ -353,7 +366,7 @@ def end_item(w, p):
     if how not in ENDED:
         raise CommandError('as: "done" or "dropped"')
     if item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first")
+        raise CommandError(unread(item))
     why = " ".join(str(p.get("why") or "").split())
     if not why or len(why) > 200:
         raise CommandError("why: a short reason, at most 200 characters, shown as its result")
@@ -419,8 +432,7 @@ def put_card(w, p):
         raise CommandError(SETTING_UP)
     item = live_item(w, p) if p.get("key") else None
     if item and item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first; nothing "
-                           "changed")
+        raise CommandError(f"{unread(item)}; nothing changed")
     c = cards.shape(p)
     if not item and not (p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
@@ -485,7 +497,7 @@ def put_card(w, p):
 def drop_card(w, p):
     item = live_item(w, p)
     if item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first")
+        raise CommandError(unread(item))
     if not item.get("card"):
         raise CommandError(f"{item['key']} has no open card")
     n = item["card"]["n"]

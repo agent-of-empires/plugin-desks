@@ -1,6 +1,10 @@
 """The one card kind: its shape (body, questions or buttons or neither, rec, session, media),
 the answer from the page (button or picks plus the reply), Undo until the orchestrator reads it,
 the relay into the session the card names, and the record each card leaves."""
+import json
+from datetime import datetime, timezone
+from unittest import mock
+
 from desk_core import card as cards
 from desk_core.errors import CommandError
 from desk_core.rpc import HostError
@@ -116,6 +120,71 @@ class Answer(Case):
         self.run_("events")
         self.w.undo({"key": "w1", "origin": "dashboard"})
         self.assertIn("Too late to undo", self.w.msgs["w1"][0])
+
+    def test_an_answer_waits_out_its_hold_before_the_orchestrator_hears_of_it(self):
+        self.run_("card.put", title="Second", body="Go?", buttons=["Go"], **CONTEXT)
+        self.answer(button="Start", held=True)
+        self.assertEqual(self.w.store.data["orch"]["events"], [])  # nothing to wake it
+        self.assertEqual(self.run_("events")["answers"], [])  # nor to read
+        self.w.release()
+        self.assertEqual(self.w.store.data["orch"]["events"], [])  # its time is not up
+        self.answer("w2", button="Go", held=True)
+        self.item()["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"  # a timer a restart lost: the tick sends it
+        self.w.tick()
+        (ev,) = self.w.store.data["orch"]["events"]
+        self.assertEqual((ev["key"], ev.get("now")), ("w1", True))
+        self.assertEqual([a["key"] for a in self.run_("events")["answers"]], ["w1"])  # w2 keeps its own hold
+        self.w.undo({"key": "w2", "origin": "dashboard"})
+        self.w.release()
+        self.assertEqual((self.item("w2")["state"], self.w.store.data["orch"]["events"]), ("open", []))
+
+    def test_the_orchestrator_can_not_read_a_held_answer_another_way(self):
+        self.answer(button="Not now", held=True)
+        for x in (self.run_("state", key="w1")["item"], self.run_("state")["items"][0]):
+            self.assertEqual((x["state"], x["card"]["n"]), ("open", 1))
+            self.assertNotIn("Not now", json.dumps({k: v for k, v in x.items() if k not in ("card", "context")}))
+        for name, p in (("card.put", {"body": "Again?"}), ("card.drop", {}), ("item.end", {"as": "done", "why": "x"})):
+            self.assertIn("may still take it back", self.run_(name, key="w1", **p)["error"])
+        self.assertIsNotNone(self.item()["answer"])
+        self.hold_ends(self.w)
+        self.assertIn("Not now", self.run_("state", key="w1")["item"]["answered"])
+        self.assertIn("read it with events first", self.run_("card.drop", key="w1")["error"])
+
+    def test_a_release_leaves_alone_the_answer_given_while_it_wakes_the_orchestrator(self):
+        self.run_("card.put", title="Second", body="Go?", buttons=["Go"], **CONTEXT)
+        for key, button in (("w1", "Start"), ("w2", "Go")):
+            self.answer(key, held=True, button=button)
+            self.item(key)["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"
+
+        def wake():  # it gives up the lock, and the maintainer answers again
+            if not self.item("w2")["answer"].get("text"):
+                self.w.undo({"key": "w2", "origin": "dashboard"})
+                self.answer("w2", held=True, text="Wait.")
+        self.w.wake = self.w.orch.wake = wake
+        self.w.release()
+        self.assertGreater(self.item("w2")["answer"]["holdUntil"], "2020")
+        self.assertEqual([a["key"] for a in self.run_("events")["answers"]], ["w1"])
+
+    def test_undo_refuses_an_answer_given_again_within_the_same_second(self):
+        at = []
+        for ms in (100, 200):
+            with mock.patch("desk_core.worker.now", lambda: datetime(2026, 12, 22, 3, 0, 0, ms * 1000, tzinfo=timezone.utc)):
+                self.answer(button="Start", held=True)
+                at.append(self.item()["answer"]["at"])
+                if ms == 100:
+                    self.w.undo({"key": "w1", "origin": "dashboard", "at": at[0]})
+        self.w.undo({"key": "w1", "origin": "dashboard", "at": at[0]})
+        self.assertIn("a newer answer", self.w.msgs["w1"][0])
+        self.assertEqual(self.item()["answer"]["at"], at[1])
+
+    def test_a_restart_times_what_is_still_held(self):
+        with mock.patch.object(self.w, "release_later") as later, mock.patch.object(self.w, "refresh"):
+            self.w.start()
+            later.assert_not_called()
+            self.answer(button="Start", held=True)
+            later.reset_mock()
+            self.w.start()
+            later.assert_called_once()
 
     def test_only_the_page_answers_and_only_the_card_it_showed(self):
         self.w.answer({"key": "w1", "card": 1, "button": "Start", "origin": "socket"})

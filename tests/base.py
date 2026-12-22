@@ -95,12 +95,23 @@ class Case(unittest.TestCase):
     def item(self, key="w1"):
         return self.w.store.items[key]
 
-    def answer(self, key="w1", **kw):
-        """The maintainer's answer from the page: {button?, answers?, text?} on the open card."""
+    def answer(self, key="w1", held=False, **kw):
+        """The maintainer's answer from the page: {button?, answers?, text?} on the open card, past its hold
+        unless `held`."""
         it = self.item(key)
         self.w.msgs.pop(key, None)
         self.w.answer({"key": key, "origin": "dashboard", "card": (it.get("card") or {}).get("n"), **kw})
+        if not held:
+            self.hold_ends(self.w)
         return self.w.msgs.get(key, ("",))[0]
+
+    @staticmethod
+    def hold_ends(w):
+        """The answers' hold ran out: the orchestrator hears of them."""
+        for it in w.store.items.values():
+            if (it.get("answer") or {}).get("holdUntil"):
+                it["answer"]["holdUntil"] = "2000-01-01T00:00:00.000Z"
+        w.release()
 
     def events(self):
         return self.w.orch.take()

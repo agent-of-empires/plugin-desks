@@ -289,23 +289,24 @@ function say(key, text) {
   p.ctx.msgs = { ...(p.ctx.msgs || {}), [key]: text };
   p.ctx.msgAt = { ...(p.ctx.msgAt || {}), [key]: Date.now() / 1000 };
 }
-const SUMMARY = ["state", "group", "note", "result", "lastFeed"];
-function setItem(key, change) {
-  const p = D.payload;
+const SUMMARY = ["state", "group", "note", "result", "lastFeed", "holdMs"];
+function setItem(key, change, desk = D) {
+  const p = desk.payload;
   const at = new Date().toISOString();
-  D.full[key] = { ...D.full[key], ...change, updatedAt: at };
-  for (const f of Object.keys(change)) if (change[f] === undefined) delete D.full[key][f];
+  desk.full[key] = { ...desk.full[key], ...change, updatedAt: at };
+  for (const f of Object.keys(change)) if (change[f] === undefined) delete desk.full[key][f];
   p.items = p.items.map((x) => {
     if (x.key !== key) return x;
     const y = { ...x, updatedAt: at };
     for (const f of SUMMARY) if (f in change) change[f] === undefined ? delete y[f] : (y[f] = change[f]);
     return y;
   });
-  if (p.focus && p.focus.key === key) p.focus = structuredClone(D.full[key]);
+  if (p.focus && p.focus.key === key) p.focus = structuredClone(desk.full[key]);
 }
 function answer(q) {
-  const p = D.payload;
-  const it = D.full[q.key];
+  const desk = D;
+  const p = desk.payload;
+  const it = desk.full[q.key];
   const apply = () => {
     const c = it && it.card;
     const text = String(q.text || "").trim();
@@ -319,10 +320,11 @@ function answer(q) {
     else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
     else if (bs.length && (q.button || !text) && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
     else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
-    else
+    else {
       setItem(q.key, {
         state: "answered",
         group: "wait",
+        ...(H.hold ? { holdMs: H.hold } : {}),
         answer: {
           n: c.n,
           at: new Date().toISOString(),
@@ -332,7 +334,15 @@ function answer(q) {
             ? { answers: qs.filter(has).map((x) => ({ id: x.id, header: x.header, question: x.text, picks: q.answers[x.id].picks || [], ...(q.answers[x.id].other ? { other: q.answers[x.id].other } : {}) })) }
             : {}),
         },
-      });
+      }, desk);
+      // the hold ends: the worker pushes the item without it
+      const { answer: given } = desk.full[q.key];
+      if (H.hold) setTimeout(() => {
+        if (desk.full[q.key].answer !== given) return; // taken back, or another by now
+        setItem(q.key, { holdMs: undefined }, desk);
+        p.ctx.rev += 1;
+      }, H.hold);
+    }
     p.ctx.rev += 1;
   };
   if (H.answerDelay) setTimeout(apply, H.answerDelay);
@@ -341,7 +351,7 @@ function answer(q) {
 function undo(q) {
   const it = D.full[q.key];
   if (!it || it.state !== "answered") say(q.key, "Nothing to undo.");
-  else setItem(q.key, { state: "open", group: "need", answer: undefined });
+  else setItem(q.key, { state: "open", group: "need", answer: undefined, holdMs: undefined });
   D.payload.ctx.rev += 1;
 }
 /** The bytes of a base64 text. */
