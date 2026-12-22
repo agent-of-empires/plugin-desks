@@ -3,11 +3,11 @@
 import { Undo2 } from "lucide-react";
 import { heldUntil, HOLD_MS, undoable, type DeskState } from "../model";
 import type { Desk } from "../useDesk";
-import { useArming, useNow } from "./timing";
+import { useAnswered, useNow } from "./timing";
 import { Button } from "./ui";
 
 export function UndoBanner({ d }: { d: Desk }) {
-  const arming = useArming(d, d.sel.key);
+  const arming = useAnswered(d, d.sel.key);
   const now = useNow(Math.max(0, ...d.s.given.map((x) => heldUntil(d.s, x))));
   const [x, ...more] = undoable(d.s, now);
   return (

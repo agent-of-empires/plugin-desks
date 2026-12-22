@@ -30,3 +30,6 @@ export function useArming(d: Desk, key: string) {
   }, [armed, key]);
   return !!armed && armed.key === key && over !== armed;
 }
+
+/** The same, only right after an answer: a second press meant for its card reaches nothing that came in its place. */
+export const useAnswered = (d: Desk, key: string) => useArming(d, key) && !!d.s.armed?.ms;

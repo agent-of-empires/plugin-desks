@@ -458,7 +458,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     undo,
     async undoGiven(desk, key) {
       if (isReadOnly(state)) return;
-      dispatch({ type: "card", desk, key, fromAll: state.fromAll });
+      dispatch({ type: "card", desk, key, fromAll: state.fromAll || state.desk === ALL });
       await undo(key);
     },
     async ask(key, card, text) {

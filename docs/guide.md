@@ -189,8 +189,8 @@ to the first one without an answer; only *Submit* sends. A card's text is cut, w
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
 two seconds first, as *Sending* in the list. Meanwhile a banner under the desks' tabs says what you answered, with
 **Undo** and a line that runs out. Undo, or `u` (or Ctrl/Cmd+Z outside a text field), brings the card back with your choices and
-words. After several answers in a row it is the newest one's, and `+1` says that one more can be taken back after it. The last
-card stays for the two seconds, with its own Undo. Then the answer
+words. After several answers in a row it is the newest one's, and `+1` says that one more can be taken back after it. After the last
+card the overview comes, or with one desk its list, with the same banner. Then the answer
 goes to the orchestrator as an urgent event, and into the session the card names, if any. Until the orchestrator reads
 it you can still **Undo**. The orchestrator re-checks what the answer depends on (a PR's head and state, CI) before
 acting; if it moved, it asks again. It reports what it did on the item's feed, linked to the
