@@ -128,13 +128,11 @@ on its card; nothing acts on it. The worker reads and writes in that folder only
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
-orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
-session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
+orchestrator at once. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
 of the container VM's disk (`sandbox_disk.py`), the GitHub quota floor (1,500
 requests), and Pause. No number of sessions is one; `sessionsCounted` in `<prefix>.state` counts each session
 until it is purged (trashed and taken-on ones too), whatever its
-profile, and `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+profile. What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
@@ -272,8 +270,7 @@ folder and one line pointing there; kept in the store's `relays` until done; one
 arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item ended meanwhile; when
 the desk no longer tracks the session nothing is sent, and the answer's `relay` says so). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
-answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
-optional.
+answer only. The desk instructions decide who posts, pushes, or merges.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
@@ -564,7 +561,7 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
 brief says to push only to its own branch, and that the orchestrator tells it who posts, pushes, or merges), role `review`
 for a second look, role `job` for a session taken on. Its rules: plan a work session with
 `build.session.plan`, read its result files, ask on cards. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, pushes, or merges is the
-desk instructions. `posted.json` is an optional result file. Its starter instructions suggest
+desk instructions. Its starter instructions suggest
 who acts, and that line can be edited or deleted; they also suggest post only what was
 approved, as approved; merge, close, push to others' branches or post only after an answer;
 check the head and state first.

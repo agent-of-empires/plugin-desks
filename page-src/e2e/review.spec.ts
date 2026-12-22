@@ -2,7 +2,7 @@
 // orchestrator (scripts/e2e/fake_review.py) finds the open PRs with gh, starts a real review
 // session for each one to review and writes a card from the session's result file. Every answer
 // relayed to the card's session. The relay has no posting rule. This fake chooses to post what
-// the answer approved, after a re-check of the head, and writes posted.json, whose link the desk
+// the answer approved, after a re-check of the head, whose link the orchestrator
 // reports on the card's record; the orchestrator merges, approves runs and posts its own drafts.
 // The fake gh's write log
 // is the record of what reached GitHub. The desk writes nothing to GitHub.
@@ -110,10 +110,9 @@ test("approve: the recommended button first and filled, pending at once; a doubl
   expect(posted[0].body).toMatchObject({ event: "APPROVE", body: draft(11), commit_id: expect.stringMatching(/^a0011a0/) });
   expect(readAnswers(key), "one answer for a double click").toHaveLength(1);
   expect(it.history?.at(-1)).toMatchObject({ n: 1, closed: "answered", answer: { button: "Approve" } });
-  // the session posted it and named the link in posted.json: the desk's report on the card
+  // the orchestrator's report on the card
   expect(it.history?.at(-1)?.reports?.map((r) => r.text)).toEqual([
     `Posted: [PR #11 approve review](https://github.com/acme/widgets/pull/11#pullrequestreview-1010)`]);
-  expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/posted.json`, "utf8")).toContain("pullrequestreview-1010");
   // the done card, opened again, offers nothing to press
   await onCard(page, 11);
   await expect(actions(frame)).toHaveCount(0);

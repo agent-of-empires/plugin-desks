@@ -43,7 +43,6 @@ RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
-POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
@@ -1136,43 +1135,13 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
-                if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, folder)
-                self.event(ev, urgent=f.urgent)
+                self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
         role = self.desk.role(s.get("role") or "")
         files = {f["name"]: File(**f) for f in s.get("watch") or []}
         return {**files, **{f.name: f for f in (role.watched if role else [])}}.values()
-
-    def posted(self, sid, s, folder):
-        """Links from an optional posted.json: each new one goes on its item's feed, as a report
-        on the latest answered card relayed to that session."""
-        try:
-            got = folders.read_json(folder, "posted.json")
-        except (OSError, ValueError):
-            return []
-        rows = got.get("posted") if isinstance(got, dict) else got
-        new, seen = [], s.setdefault("posted", [])
-        for r in rows if isinstance(rows, list) else []:
-            url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
-            if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
-                continue
-            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
-            seen.append(url)
-        del seen[:-POSTED_KEEP]
-        it = self.store.items.get(s.get("key") or "")
-        if new and it:
-            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
-            rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
-            at = iso(now())
-            if rec:
-                rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": line}][-commands.REPORTS_MAX:]
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
-            it["lastFeed"] = at
-        return new
 
     def session_status(self, sid, status, row=None):
         s = self.store.data["sessions"].get(sid)
@@ -1456,21 +1425,6 @@ class Worker:
         for x in out:
             for f in self.parked.get(x["id"], []):
                 x[f] = True
-        return out
-
-    def by_tool(self):
-        """The tracked sessions by harness (aoe's tool), for the orchestrator to spread work across
-        them as the instructions say: per tool how many are running now and how many it tracks,
-        and per session its profile, start time and last aoe status. Nothing here limits a tool."""
-        out = {}
-        for sid, s in self.store.data["sessions"].items():
-            t = out.setdefault(s.get("tool") or "unrecorded", {"running": 0, "total": 0, "sessions": []})
-            status = s.get("lastStatus") or ""
-            t["total"] += 1
-            t["running"] += status == "Running"
-            t["sessions"].append({k: v for k, v in {
-                "id": sid, "key": s.get("key"), "profile": self.profile_of(sid) or "default",
-                "since": s.get("created"), "status": status or None}.items() if v})
         return out
 
     def counted_sessions(self):

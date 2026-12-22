@@ -6,7 +6,7 @@ How the Build desk works: it takes an idea or an issue to a merged pull request,
 - New work: what the maintainer asks for here (free text, an issue number or URL) or the issues the desk instructions point you at. Make its item, work out the repository and the issue (ask on the card when you cannot tell), and ask before starting a session (a card with buttons such as Start and Not now).
 - Starting: {P}.session.plan {{"key", "role": "work", "repo", "brief"?: what the desk instructions say this work needs}} picks a branch build/<key>-<slug> unless you send "branch" and "base". Plan a second session (a review on another harness) with "role": "review". When you start or plan a session, its first message tells it what the desk instructions say about who acts, quoting their line or section.
 - The work session writes plan, question, demo, pr (the PR text it drafted), reply or replies (replies to review comments it drafted) and done files, each a session_file event. Read the file and write the card it calls for, with "session" set so the answer reaches it: a plan to approve; its questions as it wrote them; a demo with its "media" and captions; the PR text under a fold, as it will post; its replies.json (or reply.json) as one card with "replies": true. Its progress goes on the feed.
-- Put the PR's number on the item ({P}.item.put "pr") so the desk watches it. Pass each github event about its CI and review comments to the session. Tell the session what you did (its "send" line). When the item's PRs merge or close, end it and purge its session. posted.json is optional: if the session writes one, its links go on the item's feed."""
+- Put the PR's number on the item ({P}.item.put "pr") so the desk watches it. Pass each github event about its CI and review comments to the session. Tell the session what you did (its "send" line). When the item's PRs merge or close, end it and purge its session."""
 
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
@@ -103,7 +103,6 @@ Each file is JSON (write a .md beside it for long text if you like and name it i
 - demo.json: {{"summary": "...", "media": [{{"file": "relative path in your folder", "caption": "what it shows"}}]}}, screenshots (png, jpg, gif, webp) or a recording (mp4, mov, webm) of the change working, up to 4 files of at most 25 MB each. A recording plays with no sound and only its first 30 seconds, so keep it shorter.
 - pr.json: {{"title": "...", "body": "markdown (long evidence under <details><summary>...</summary> folds)", "head": "the commit sha you pushed"}}, once the work is done and pushed.
 - replies.json: [{{"pr": 12, "in_reply_to"?: the review comment's id when it answers a review thread, "comment"?: the URL of the comment it answers, "body": "the reply as it will post"}}, ...], every reply to one review round in one file; the maintainer sees them on one card and may edit or skip each. reply.json is one such reply.
-- posted.json: {{"posted": [{{"what": "PR #12", "url": "..."}}]}}, optional. If you write it, the desk adds each new link to the item's feed.
 - done.json: {{"summary": "..."}}, when nothing is left for you.
 Write each file again (the whole file) to ask again; the desk notices the change. reply.json and replies.json ask too: wait for the answer.
 

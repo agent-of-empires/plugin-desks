@@ -150,7 +150,7 @@ def state(w, p):
                          **({"folder": str(own)} if (own := w.session_dir(o["session"])) else {})}, "order": o["order"],
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
-        "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
+        "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }

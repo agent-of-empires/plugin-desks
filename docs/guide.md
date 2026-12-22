@@ -321,7 +321,7 @@ Each desk has the same 13:
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
-| `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records. |
+| `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
 | `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
@@ -424,8 +424,7 @@ listings, long files in parts) and to read the brief once.
 - **Acting**: a relayed answer is what you decided. It does not say who posts, pushes, or
   merges. Your desk instructions do. The orchestrator carries answers out as those instructions
   say, with `gh`, `git` and `aoe`, after re-checking what each depends on, and reports on the
-  item's feed. `posted.json` is optional: when a session writes one, the desk adds its new
-  links to the item.
+  item's feed.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
@@ -504,9 +503,6 @@ unless a custom agent you chose for it says so.
 GitHub text the desk passes to the orchestrator (titles, logins of changed issues and PRs, review and
 comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder
 readable by you alone and deleted when their item ends.
-
-`posted.json` is optional. When a session writes one, new links are added to the item. Nothing
-requires the file.
 
 ## Limits
 

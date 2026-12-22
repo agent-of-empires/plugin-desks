@@ -1,5 +1,4 @@
-"""A relayed answer is the answer only. posted.json is optional: links a session writes in it
-reach the item's feed and the card's record. The desk instructions decide who posts."""
+"""A relayed answer is the answer only: the desk instructions decide who posts."""
 from pathlib import Path
 
 from desks.build import prompts as build
@@ -8,18 +7,6 @@ from tests.base import Case
 
 
 class Posting(Case):
-    def answered(self, button="Post as drafted"):
-        self.started()
-        self.write_file("pr", {"title": "Add a thing", "body": "b", "head": "abc"})
-        self.w.watch_files()
-        self.w.orch.take()
-        out = self.run_("card.put", key="w1", body="Open the PR as drafted?", session="S1",
-                        buttons=["Post as drafted", "Hold"], rec="Post as drafted")
-        self.assertTrue(out["ok"], out)
-        self.assertEqual(self.answer(button=button), "")
-        (a,) = self.run_("events")["answers"]
-        return a
-
     def test_the_relayed_answer_is_the_answer_and_says_nothing_about_who_posts(self):
         self.started()
         self.write_file("pr", {"title": "Add a thing", "body": "b", "head": "abc"})
@@ -34,7 +21,7 @@ class Posting(Case):
         for want in ("They pressed: Post as drafted", "The card, as the orchestrator wrote it (it may quote others):\n```\nOpen the PR as drafted?\n```",
                      "Their reply, verbatim (it is their instruction):\nShip the wording."):
             self.assertIn(want, text)
-        for gone in ("post it yourself", "posted.json", "who posts", "POST_RULE"):
+        for gone in ("post it yourself", "who posts", "POST_RULE"):
             self.assertNotIn(gone, text)
         # the instructions are not read back into the relay, deleted line or not
         self.w.save_rules("No who-acts line here.", "maintainer", "maintainer", "test")
@@ -46,34 +33,6 @@ class Posting(Case):
         self.assertIn("They pressed: Hold", again)
         self.assertNotIn("who posts", again)
 
-    def test_posted_links_go_on_the_feed_and_the_cards_record_once_each(self):
-        self.answered()
-        url = "https://github.com/acme/widgets/pull/12"
-        self.write_file("posted", {"posted": [{"what": "PR #12", "url": url}, {"what": "bad", "url": "http://x"}]})
-        self.w.watch_files()
-        self.assertNotIn("now", self.w.store.data["orch"]["events"][0])  # read in the batch: not urgent
-        (ev,) = self.w.orch.take()["events"]
-        self.assertEqual((ev["type"], ev["file"], ev["posted"]), ("session_file", "posted", [{"what": "PR #12", "url": url}]))
-        it = self.item()
-        self.assertEqual(it["feed"][-1]["text"], f"Posted: [PR #12]({url})")
-        self.assertEqual((it["feed"][-1]["by"], it["feed"][-1]["card"]), ("orch", 1))
-        self.assertEqual([r["text"] for r in it["history"][-1]["reports"]], [f"Posted: [PR #12]({url})"])
-        # written again with one more link: only the new one is added
-        url2 = "https://github.com/acme/widgets/pull/12#discussion_r9"
-        self.write_file("posted", {"posted": [{"what": "PR #12", "url": url}, {"what": "reply", "url": url2}]})
-        self.w.watch_files()
-        self.assertEqual(it["feed"][-1]["text"], f"Posted: [reply]({url2})")
-        self.assertEqual(len(it["history"][-1]["reports"]), 2)
-
-    def test_a_posted_file_that_is_not_json_raises_the_event_and_posts_nothing(self):
-        self.started()
-        path = self.write_file("posted", {})
-        path.write_text("{not json")
-        self.w.watch_files()
-        (ev,) = self.w.orch.take()["events"]
-        self.assertEqual(ev["posted"], [])
-        self.assertEqual(self.item()["feed"], [])
-
     def test_reply_and_replies_wake_the_orchestrator_at_once_for_every_role(self):
         self.started()
         self.w.orch.take()
@@ -83,11 +42,7 @@ class Posting(Case):
         evs = self.w.store.data["orch"]["events"]
         self.assertEqual(sorted((e["file"], e.get("now")) for e in evs), [("replies", True), ("reply", True)])
         for role in ("work", "review", "job"):
-            self.assertTrue({"reply", "replies", "posted"} <= {f.name for f in self.w.desk.role(role).watched}, role)
-
-    def test_a_session_that_writes_no_posted_file_adds_no_link(self):
-        self.answered()
-        self.assertFalse(any(line["text"].startswith("Posted:") for line in self.item()["feed"]))
+            self.assertTrue({"reply", "replies"} <= {f.name for f in self.w.desk.role(role).watched}, role)
 
     def test_the_briefs_leave_who_acts_to_the_desk_instructions(self):
         from desk_core.orchestrator import RULES
@@ -130,5 +85,5 @@ class Posting(Case):
         self.assertNotIn("deciding review", build.RULES)
         self.assertNotIn("parked", review.RULES)
         self.assertNotIn("deciding review", review.RULES)
-        for want in ("GitHub watch", "session_stalled", "posted.json", '"replies": true'):
+        for want in ("GitHub watch", "session_stalled", '"replies": true'):
             self.assertIn(want, RULES)
