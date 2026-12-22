@@ -130,12 +130,19 @@ once, under In progress, and the answer is that item's card, with *Got it* to en
 has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
 
+**Message desks.** On **All**, beside *Add or manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
+orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time (after a send that failed, the ones you had picked); untick the ones that should not
+get it. A paused desk gets it when you resume it, and one that is off can't be picked. A desk answers with a card only if you ask something (one
+that is not set up yet answers in its session). The message changes no desk's instructions, and where those say otherwise, they win. The box also
+has the last message and which desks read it: *read* says that the orchestrator was given the text, not that it follows it. Only the page sends
+one, from a signed-in browser; the terminal view does not.
+
 **Ask about a card.** *Ask about this card* (over the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
-**Dictate.** The microphone in a reply, a question to the orchestrator, or what you write about a desk of your own types what you
+**Dictate.** The microphone in a reply, a question to the orchestrator, a message to the desks, or what you write about a desk of your own types what you
 say. aoe records and sends the sound to the Speech server you set up in it (Settings > Speech; without one the microphone opens
 that form); the page gets only the text. *Stop* puts in the final text, *Cancel* or Esc brings the old text back, and nothing is
 sent until you press the button for it. After a failure the words so far stay, with *Try again*. On a phone every field but a number has it, in the sheet that opens over the keyboard;
@@ -299,7 +306,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
 `desks.view` and `desks.act`, which give the terminal its list and cards and take what you send there, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

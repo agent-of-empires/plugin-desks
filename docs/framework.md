@@ -316,7 +316,7 @@ field or a wrong type is refused with its name and the fields the command takes,
 changes; `card.put` is checked whole, the session's files it shows included, before it changes the
 item. What is cut or left out is in the reply's `warnings`.
 
-**The maintainer's own words.** A question, a reply, an Other, an edited draft and what the designer is told take up to
+**The maintainer's own words.** A question, a message to the desks, a reply, an Other, an edited draft and what the designer is told take up to
 20,000 characters each (`WORDS_MAX` in `card.py`). A longer one is refused and stays in its box: nothing cuts it. The item and the event have
 the text whole. The page gets the first 600 characters, and `more: {id, type, size}` to ask for all of it as for a picture ("Pictures").
 
@@ -339,11 +339,18 @@ orchestrator's line (at most 1000 characters) on the item's feed, refused with n
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
 text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
 
+**A message to the desks.** (`desk_core.broadcast`) The page action `desks.message {text, desks, by}` gives the orchestrator of each desk in `desks`
+an urgent `broadcast` event `{id, text, reply}`, never dropped to make room; `reply` says that it changes no instructions and when to
+answer with a card. It is accepted only with the origin `dashboard`: there is no desk command for it, and `desks.act` refuses it. It goes to all of
+them or to none: one that is off or gone, or a store that can't be saved, refuses it, and a desk not named is not woken. `by` is the page's token:
+its answer is in `desks.named` ("" or why not), and a token taken once is not taken again. `broadcast.json` keeps the last message, the desks it
+went to and the last 20 tokens taken; the row of each has `told`: `read` once an events reply gave it to the orchestrator, else `waits`, `paused` or `off`.
+
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Approve, Discard, Retry, Turn on and Turn off are
+**The origin guard.** `answer`, `undo`, Pause, Restore, Approve, Discard, Retry, Turn on, Turn off and a message to the desks are
 accepted only with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof
 that a person did. The desk commands carry no caller: any agent that reaches the daemon can run them.
 

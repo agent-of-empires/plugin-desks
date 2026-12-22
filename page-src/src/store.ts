@@ -17,6 +17,7 @@ import {
   pauseOf,
   reducer,
   selOf,
+  tooMany,
   unsent,
   type Action,
   type DeskState,
@@ -60,6 +61,8 @@ export interface DeskStore {
   ask(key: string, card: number | undefined, text: string): Promise<boolean>;
   /** a question to the desk's orchestrator about no card */
   askDesk(desk: string, text: string): Promise<boolean>;
+  /** the message to the desks, as typed, to these */
+  messageDesks(desks: string[]): Promise<void>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -489,6 +492,24 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       } finally {
         dispatch({ type: "busy", key: k, busy: null, desk: on });
       }
+    },
+    async messageDesks(desks) {
+      const { text: typed, sending, out: was, held } = state.broadcast;
+      const text = typed.trim();
+      if (!text || tooMany(text) || !desks.length || sending || isReadOnly(state)) return;
+      // with no answer yet it is the same message to the same desks again, and they take it once
+      const same = was && (held || (was.text === text && was.desks.join() === desks.join()));
+      const out = same ? was : { text, desks, by: `${me}.m${++asks}` };
+      dispatch({ type: "broadcast", is: { sending: true, why: "", out, desks: out.desks } });
+      const waits = () => state.broadcast.out?.by === out.by;
+      let is: Partial<DeskState["broadcast"]> = { held: true, why: "The desks have not answered yet, so it may still go out. Send it again if nothing happens: it goes out once." };
+      try {
+        await act("desks.message", out);
+        await follow(out.by, () => !waits(), 15_000);
+      } catch (e) {
+        is = { why: "Could not send that: " + errText(e) };
+      }
+      if (waits()) dispatch({ type: "broadcast", is: { ...is, sending: false } });
     },
     async retryOrch() {
       const key = "retry";

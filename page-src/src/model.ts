@@ -528,6 +528,10 @@ export interface DeskState {
   /** that question as typed, per desk; once `sent` it shows again only when the desk refused it.
    *  `was`: when the desk last refused one before it went out */
   typed: Record<string, { text: string; sent?: boolean; was?: number }>;
+  /** the message to the desks as typed, until it went out; `why` it did not. `out`: what was sent and has no answer yet,
+   *  under its token; `held`: it may still go out, so nothing else does meanwhile. `desks`: the ones it was for, while
+   *  it has not gone out. `sent`: how many it just went to, and `done` counts the ones that went out */
+  broadcast: { text: string; sending: boolean; why: string; out: { by: string; text: string; desks: string[] } | null; held: boolean; desks: string[]; sent: number; done: number };
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
@@ -578,6 +582,7 @@ export const initialState: DeskState = {
   aside: "",
   asking: null,
   typed: {},
+  broadcast: { text: "", sending: false, why: "", out: null, held: false, desks: [], sent: 0, done: 0 },
   page: "desk",
   cache: [],
   holds: {},
@@ -627,6 +632,7 @@ export type Action =
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
   | { type: "typed"; desk: string; text: string; sent?: boolean }
+  | { type: "broadcast"; is: Partial<DeskState["broadcast"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
   | { type: "onward"; now: number }
@@ -752,6 +758,18 @@ function reopened(s: DeskState): DeskState {
   return back.length ? { ...s, typed: { ...s.typed, ...Object.fromEntries(back.map(([id, t]) => [id, { ...t, sent: false }])) } } : s;
 }
 
+/** The desks' answer to a message to them, also one that comes late: sent, or why not. */
+function messaged(s: DeskState): DeskState {
+  const { out, text, done } = s.broadcast;
+  const why = out ? s.desks?.named?.[out.by] : undefined;
+  if (!out || why === undefined) return s;
+  const now = { ...s.broadcast, sending: false, held: false, out: null, why };
+  if (why) return { ...s, broadcast: now };
+  const went = { ...now, desks: [], sent: out.desks.length };
+  // written anew since: that stays, and its box open
+  return { ...s, broadcast: text.trim() === out.text ? { ...went, done: done + 1, text: "" } : went };
+}
+
 /** What a question is about: the words of the switch above a card and of the phone's sheet. */
 export const THIS_CARD = "This card";
 export const ELSE = "Anything else";
@@ -794,7 +812,7 @@ export function unsent(s: DeskState, now = Date.now()): boolean {
     const p = bodyOf(s, desk);
     return !typed.sent && !!typed.text.trim() && (!p?.items || !!p.omitted || p.items.some((c) => c.key === key));
   });
-  if (asking) return true;
+  if (asking || s.broadcast.sending || s.broadcast.text.trim()) return true;
   return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
     const p = bodyOf(s, desk) ?? x.payload;
     // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
@@ -972,6 +990,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "asking":
       return { ...s, asking: a.at };
+    case "broadcast":
+      return { ...s, broadcast: { ...s.broadcast, ...a.is } };
     case "typed":
       if (!a.sent) return { ...s, typed: { ...s.typed, [a.desk]: { text: a.text, was: refusalAt(s, a.desk) } } };
       // another one was typed while this one was on its way
@@ -983,7 +1003,7 @@ function step(s: DeskState, a: Action): DeskState {
       const was = s;
       // while a piece of a picture has their room, the desks no page shows are as they last came
       s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
-      s = reopened(s);
+      s = messaged(reopened(s));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;

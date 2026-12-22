@@ -13,6 +13,7 @@ import type { Desk } from "../useDesk";
 import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
+import { MessageDesks } from "./MessageDesks";
 import { DeskIcon, Pager } from "./Tabs";
 import { Button, DoneToday, DueChip, Msg, Note } from "./ui";
 
@@ -339,7 +340,10 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
           ))}
         </ul>
         {desks && <Pager d={d} list={desks} className="px-1.5 pt-2" />}
-        <AddDesks d={d} className="mt-4" />
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <AddDesks d={d} />
+          <MessageDesks d={d} top />
+        </div>
       </div>
     </main>
   );
@@ -401,7 +405,10 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
             </ul>
           </>
         )}
-        <AddDesks d={d} small className="mx-2 mt-4" />
+        <div className="mx-2 mt-4 flex flex-wrap items-center gap-2">
+          <AddDesks d={d} small />
+          <MessageDesks d={d} />
+        </div>
       </nav>
       {children || <Progress d={d} />}
     </>

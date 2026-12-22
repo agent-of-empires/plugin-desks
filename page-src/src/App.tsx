@@ -143,6 +143,8 @@ export default function App({ store }: { store: DeskStore }) {
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // no key is for the card behind it, wherever the focus is
+      if (document.querySelector("[data-message-desks]")) return;
       const t = e.target as HTMLElement | null;
       // the card behind a text sheet, or behind words still being spoken, takes no key for its answer
       const behind = !!document.querySelector("[data-sheet], [data-recording]");

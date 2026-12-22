@@ -34,6 +34,10 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
       await frame.locator("[data-sheet]").getByRole("button", { name: "Cancel" }).click();
     },
   },
+  {
+    on: "a message to the desks", fields: ["Your message to the desks"], opts: { desk: null },
+    to: (frame) => frame.getByRole("button", { name: "Message desks" }).click(),
+  },
 ];
 
 const PHONE = { ...UPRIGHT, extra: { strip: true } };

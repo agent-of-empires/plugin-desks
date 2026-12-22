@@ -395,6 +395,7 @@ export const DueChip = ({ at, late }: { at: string; late?: boolean }) => (
 
 /** A panel that opens under the control that owns it (the desk's status and warnings), as
  *  aoe's dropdowns do: Escape or a click outside closes it and focus goes back to the control.
+ *  Over the control instead when that is in the lower half of the frame.
  *  Fixed to the frame, so a pane's overflow never clips it; under 640px it spans the width. */
 export function Popover({
   anchor,
@@ -403,6 +404,7 @@ export function Popover({
   label,
   id,
   align = "end",
+  top,
   className,
   children,
 }: {
@@ -412,6 +414,8 @@ export function Popover({
   label: string;
   id?: string;
   align?: "start" | "end";
+  /** at the top of the frame, for a button that can be anywhere on it */
+  top?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -422,18 +426,19 @@ export function Popover({
     const place = () => {
       const r = anchor.current!.getBoundingClientRect();
       const narrow = innerWidth < 640;
+      const y = top ? { top: 8 } : r.top > innerHeight / 2 ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 };
       setPos(
         narrow
-          ? { top: r.bottom + 6, left: 8, right: 8 }
+          ? { ...y, left: 8, right: 8 }
           : align === "end"
-            ? { top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }
-            : { top: r.bottom + 6, left: Math.max(8, Math.min(r.left, innerWidth - (panel.current?.offsetWidth || 0) - 8)) },
+            ? { ...y, right: Math.max(8, innerWidth - r.right) }
+            : { ...y, left: Math.max(8, Math.min(r.left, innerWidth - (panel.current?.offsetWidth || 0) - 8)) },
       );
     };
     place();
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
-  }, [open, anchor, align]);
+  }, [open, anchor, align, top]);
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
@@ -466,7 +471,7 @@ export function Popover({
       role="dialog"
       aria-label={label}
       // not yet placed: unseen, but a field in it can take the focus
-      style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top) + 8}px - var(--safe-bottom))` : undefined }}
+      style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top ?? pos.bottom) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
         "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary",
         className,

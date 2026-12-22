@@ -388,7 +388,7 @@ def headline(evs):
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
 # the store by that version)
 ONCE = ("ready_to_merge", "approval_outdated", "due", "wait_old")
-KEPT = (*URGENT, "message", "question", *ONCE)
+KEPT = (*URGENT, "message", "question", "broadcast", *ONCE)
 
 
 def about(e):
@@ -480,6 +480,10 @@ class Orchestrator:
         self.st["events"] = capped([*evs, ev])
         if wake is True:
             self.wake()
+
+    def withdraw(self, kind, eid):
+        """An event it was not told of, taken back."""
+        self.st["events"] = [e for e in self.st["events"] if (e.get("type"), e.get("id")) != (kind, eid)]
 
     def take(self):
         """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""
@@ -886,6 +890,8 @@ class Orchestrator:
             return
         kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
+        # as typed: the call gives up the lock, and more can come meanwhile
+        setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
@@ -909,14 +915,16 @@ class Orchestrator:
             self.host_status, self.assumed = "Running", True
         if kind == "brief":
             self.idle_at = None
-            self.st.update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
+            # set up meanwhile: the full brief is still to come (Worker.save_rules)
+            self.st.update({"briefed": not (setup and self.cfg["desk_instructions"].strip()), "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":
             for c in self.st["changes"]:
                 c["told"] = True
         if not running:
             self.st["pendingRefresh"] = False
-        for e in self.st["events"]:
-            e["told"] = True
+        for e in of:
+            if not (setup and e.get("type") == "broadcast"):  # the brief of the setup sends it to no events
+                e["told"] = True
 
     def cmd(self, name):
         return command(self.cfg, self.desk, name)

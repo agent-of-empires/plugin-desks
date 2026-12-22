@@ -28,6 +28,7 @@ export function useDesk(store: DeskStore) {
     undo: store.undo,
     ask: store.ask,
     askDesk: store.askDesk,
+    messageDesks: store.messageDesks,
     openSession: store.openSession,
     setPaused: store.setPaused,
     setNotify: store.setNotify,

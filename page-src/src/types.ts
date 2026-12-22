@@ -401,6 +401,8 @@ export interface DeskRow {
   late?: number;
   /** the maintainer's own desk, not a starter: its definition can be edited */
   own?: boolean;
+  /** whether it was given the last message to the desks, or what that waits for; none: it was not sent to this desk */
+  told?: "read" | "waits" | "paused" | "off";
 }
 
 /** Every desk, or the part of them from `from` on that fits the page. */
@@ -408,6 +410,8 @@ export interface DeskList {
   rows: DeskRow[];
   from: number;
   total: number;
+  /** the last message to the desks: how it begins, and how many it went to */
+  message?: { at: string; text: string; n: number };
   /** cards that need the maintainer, across every desk */
   cards: number;
   /** and what waits in all, with the desks that stopped or are not set up */
@@ -416,7 +420,7 @@ export interface DeskList {
   drafts?: number;
   /** the first of them */
   designs?: Pick<Design, "title" | "icon" | "state">[];
-  /** the token of a page's rename, and why it was not taken, or "" */
+  /** the token of a page's rename or message to the desks, and why it was not taken, or "" */
   named?: Record<string, string>;
 }
 
