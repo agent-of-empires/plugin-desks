@@ -858,14 +858,23 @@ export function pauseOf(s: DeskState, desk: string) {
 export const isShut = (s: DeskState, desk: string) => (s.ctx.readOnly || s.ctx.cityhall) && !s.bodies[desk];
 
 /** All shows a card while it waits. One that was taken back, with none after it on its desk, or whose desk was turned
- *  off, makes way for the progress. */
-const settled = (s: DeskState, now: number) => (inAll(s) && (s.off || (s.payload && selOf(s).key === HOME)) ? toDesk(s, ALL, now) : s);
+ *  off, makes way for the next, or with none waiting for the work. */
+const settled = (s: DeskState, now: number) => (inAll(s) && (s.off || (s.payload && selOf(s).key === HOME)) ? { ...toDesk(s, ALL, now), asked: "" } : s);
 
-/** The card after or before the open one on All; with none open, the first. */
+/** A wide All shows a card while one waits: the longest waiting opens, but not in place of a question being written. */
+function opens(s: DeskState): DeskState {
+  // a desk with very many cards comes without some of them
+  const came = (c: WaitingCard) => !s.bodies[c.desk] || entries(bodyOf(s, c.desk)).some((e) => e.key === c.key);
+  const writes = !!s.asking && askOf(s, s.asking.desk).asks;
+  const first = s.wide && s.desk === ALL && !writes && s.waiting.find((c) => !isShut(s, c.desk) && came(c));
+  return first ? { ...openCard(s, first.desk, first.key, true), armed: { key: first.key, at: Date.now() } } : s;
+}
+
+/** The card after or before the open one on All. */
 function nextInAll(s: DeskState, by: 1 | -1): DeskState {
   const q = turnsOf(s).filter((c) => !isShut(s, c.desk));
-  const at = s.desk === ALL ? -1 : placeIn(q, s.desk, selOf(s).key);
-  const to = at < 0 ? (by > 0 ? q[0] : undefined) : q[at + by];
+  const at = placeIn(q, s.desk, selOf(s).key);
+  const to = at < 0 ? undefined : q[at + by];
   return to ? openCard(s, to.desk, to.key, true) : s;
 }
 
@@ -946,7 +955,7 @@ export function reducer(s: DeskState, a: Action): DeskState {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }
-  const next = step(s, a);
+  const next = opens(step(s, a));
   return next.aside && next.aside !== selOf(next).key ? { ...next, aside: "" } : next;
 }
 
@@ -1095,7 +1104,7 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...x, cur: sel.key, idx: sel.idx, fromNeed: sel.entry ? sel.entry.group === "need" || x.fromNeed : x.fromNeed };
     }
     case "go": {
-      if (inAll(s) || (s.wide && s.desk === ALL)) return nextInAll(s, a.to === "prev" ? -1 : 1);
+      if (inAll(s)) return nextInAll(s, a.to === "prev" ? -1 : 1);
       if (lingers(s)) {
         const q = turnsOf(s, true);
         const to = q[placeIn(q, s.desk, s.cur) + (a.to === "prev" ? -1 : 1)];

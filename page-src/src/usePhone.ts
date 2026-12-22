@@ -59,11 +59,5 @@ export function useRoom(box: RefObject<HTMLElement | null>, rem: number) {
 }
 /** A mouse that can rest on something: a tooltip is in reach. */
 export const useHover = () => useMedia("(hover: hover) and (pointer: fine)");
-/** How many columns of desks fit beside what waits. */
-export function useColumns() {
-  const two = useMedia("(width >= 1000px)");
-  const three = useMedia("(width >= 1680px)");
-  return three ? 3 : two ? 2 : 1;
-}
 /** The system asks for less motion: a video shows its still frame until it is played. */
 export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)");

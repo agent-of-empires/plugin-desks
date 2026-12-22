@@ -73,8 +73,8 @@ for (const width of [740, 1024])
     const full = structuredClone(FULL);
     full.w1.card!.body = WIDE_BODY;
     const { frame, errors } = await open(page, { width, height: 900, touch: true, desk: null, data: { payload: payloadFor("desk"), full } });
-    const box = frame.locator("[data-box]").first();
-    expect((await swipe(page, box, 200))[0]).toMatchObject({ phase: "start", roomLeft: false, roomRight: false });
+    const waits = frame.getByRole("navigation", { name: "What waits" });
+    expect((await swipe(page, waits, 200))[0]).toMatchObject({ phase: "start", roomLeft: false, roomRight: false });
     await frame.locator('[data-key="build:w1"]').click();
     const main = await loaded(frame);
     const color = (e: Element) => getComputedStyle(e).backgroundColor;

@@ -1191,9 +1191,10 @@ describe("what the orchestrator reads as open", () => {
 
 /** A dashboard with two desks on the one page: `on` says which are on, and desk.set changes it; `desk` is the one
  *  the page is opened on, and link "all" no desk: the overview. `gone`: the desks the worker has no room for. */
-function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object }) {
+function twoDesks(o: { on?: string[]; desk?: string; link?: string; off?: object; calm?: boolean }) {
   const calls: Call[] = [];
   const bodies = { build: deskPayload(), review: reviewPayload() };
+  if (o.calm) for (const b of Object.values(bodies)) b.items = b.items!.filter((x) => x.state !== "open");
   const acks: Record<string, string> = {};
   const worker = { viewed: [o.desk ?? "build"], gone: [] as string[] };
   const more: { progress?: Frame["progress"]; way?: Record<string, number>; refuse?: string; refuseAsk?: string; refusePause?: string; state?: Record<string, DeskRow["state"]>; paused?: string } = {};
@@ -1329,7 +1330,6 @@ describe("one page for every desk", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
     expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual(["build:w2"]);
-    expect(actionsOf(t.calls, "desk.open")).toMatchObject([{ desk: "build" }]);
     expect(actionsOf(t.calls, "focus")).toContainEqual({ key: "w2", desk: "build" });
     await t.user.type(await main().findByRole("textbox", { name: /Reply/ }), "half a thought{ArrowDown}{Escape}");
     expect(main().getByDisplayValue("half a thought")).toBeTruthy(); // keys in a box are the box's
@@ -1337,7 +1337,7 @@ describe("one page for every desk", () => {
     await t.user.click(tab(/Build desk/));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
     await t.user.click(tab(/All desks/));
-    expect(screen.getByRole("main", { name: "All desks" })).toBeTruthy();
+    expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual([list[0].dataset.key]); // from the top again
     await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!);
     expect(await main().findByDisplayValue("half a thought")).toBeTruthy();
     await t.user.click(main().getByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
@@ -1376,21 +1376,65 @@ describe("one page for every desk", () => {
     expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
   });
 
-  it("All: Close and Escape bring the progress back; an arrow opens the first card", async () => {
+  it("All opens the longest waiting card by itself; Escape and [ leave it", async () => {
     const t = twoDesks({ link: "all" });
     await screen.findByRole("list", { name: "Needs you" });
-    await t.user.keyboard("{ArrowDown}");
-    const first = waits().getAllByRole("button", { current: true })[0].dataset.key;
-    expect(first).toBe(t.store.get().waiting.map((c) => `${c.desk}:${c.key}`)[0]);
-    await t.user.click(await main().findByRole("button", { name: "Close the card" }));
-    expect(within(screen.getByRole("main", { name: "All desks" })).getByRole("heading", { name: /^In progress/ })).toBeTruthy();
-    await t.user.keyboard("{ArrowDown}[[{Escape}");
-    expect(screen.getByRole("main", { name: "All desks" })).toBeTruthy();
+    const open = () => waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key);
+    const q = t.store.get().waiting.map((c) => `${c.desk}:${c.key}`);
+    expect(open()).toEqual([q[0]]);
+    expect(screen.queryByRole("main", { name: "All desks" })).toBeNull();
+    await t.user.keyboard("{ArrowDown}{Escape}[[1");
+    expect(open()).toEqual([q[1]]);
+    expect(screen.queryByRole("textbox", { name: /question/ })).toBeNull(); // the digits are the desks' while they are listed
     expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
   });
 
-  it("All: a box per desk with its lines, what was cut, and what it finished today; its head opens the desk", async () => {
+  it("a card that comes leaves a question and a message being written alone", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    await t.user.click(await screen.findByRole("button", { name: "Ask the Build orchestrator" }));
+    await t.user.keyboard("Half a qu");
+    const card = structuredClone(deskPayload().items!.find((x) => x.key === "w2")!);
+    t.bodies.build.items!.push(card);
+    t.bodies.build.ctx!.rev! += 1;
+    await act(() => t.store.poll());
+    expect(waits().getAllByRole("listitem")).toHaveLength(1);
+    await t.user.keyboard("estion{Control>}{Enter}{/Control}");
+    expect(actionsOf(t.calls, "ask")).toMatchObject([{ desk: "build", text: "Half a question" }]);
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy(); // sent: now it opens
+
+    cleanup();
+    const m = twoDesks({ link: "all", calm: true });
+    await m.user.click(await screen.findByRole("button", { name: "Message desks" }));
+    await m.user.click(screen.getByRole("checkbox", { name: /Review desk/ }));
+    await m.user.type(screen.getByRole("textbox"), "Keep ");
+    m.bodies.build.items!.push(structuredClone(card));
+    m.bodies.build.ctx!.rev! += 1;
+    await act(() => m.store.poll());
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    await m.user.keyboard("plans short{Control>}{Enter}{/Control}");
+    expect(actionsOf(m.calls, "desks.message")).toMatchObject([{ text: "Keep plans short", desks: ["build"] }]);
+    expect(actionsOf(m.calls, "answer")).toEqual([]);
+  });
+
+  it("All: what became of a question to the open card's desk is said over the card", async () => {
     const t = twoDesks({ link: "all" });
+    t.more.refuseAsk = "the plugin is restarting";
+    await t.user.click(await screen.findByRole("button", { name: /^Ask about this card/ }));
+    await t.user.click(main().getByRole("radio", { name: "Anything else" }));
+    await t.user.keyboard("What waits?");
+    const send = () => t.user.click(main().getByRole("button", { name: "Send question" }));
+    await send();
+    expect(screen.getByRole("alert").textContent).toContain("the plugin is restarting");
+    t.more.refuseAsk = undefined;
+    await send();
+    expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("Sent. The answer comes back as a card on this desk.");
+    t.bodies.build.ctx = { ...t.bodies.build.ctx, msgs: { "ask:": "Questions go through a signed-in dashboard." } };
+    await act(() => t.store.poll());
+    expect(screen.getByRole("alert").textContent).toContain("signed-in");
+  });
+
+  it("All with nothing waiting: each desk with its lines, what was cut, and what it finished today; its name opens it", async () => {
+    const t = twoDesks({ link: "all", calm: true });
     t.more.progress = {
       build: { rows: [{ key: "w8", title: "Plugin config format", stage: "Build", note: "Tests pass.", live: true }, { key: "w9", title: "Docs" }], done: { n: 4, titles: ["A", "B", "C"] } },
     };
@@ -1401,7 +1445,7 @@ describe("one page for every desk", () => {
     expect(lines).toEqual(["Its session works: Plugin config formatBuildTests pass.", "Docs", "+3 more"]);
     expect(box("Build desk").getByText("Done today:").parentElement!.textContent).toBe("Done today: A, B, C +1 more");
     expect(box("Review desk").getByRole("listitem").textContent).toBe("2 in progress"); // no room for a line of it
-    expect(screen.getByRole("heading", { name: "In progress 7" })).toBeTruthy();
+    expect(waits().getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
     await t.user.click(box("Review desk").getByRole("button", { name: /Review desk/ }));
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
   });
@@ -1410,7 +1454,7 @@ describe("one page for every desk", () => {
   const deskBox = (name: string) => within(screen.getByRole("region", { name: `${name} desk` }));
 
   it("All: a desk is asked by its button and its key, one box at a time; the question goes to that desk", async () => {
-    const t = twoDesks({ link: "all" });
+    const t = twoDesks({ link: "all", calm: true });
     await screen.findByRole("button", { name: "Ask the Review orchestrator" });
     expect(askAll("Review")!.getAttribute("aria-keyshortcuts")).toBe("2");
     await t.user.keyboard("1");
@@ -1433,7 +1477,7 @@ describe("one page for every desk", () => {
   });
 
   it("All: a question that did not go says why and keeps its text, also when the desk refused it", async () => {
-    const t = twoDesks({ link: "all" });
+    const t = twoDesks({ link: "all", calm: true });
     t.more.refuseAsk = "the plugin is restarting";
     await t.user.click(await screen.findByRole("button", { name: "Ask the Review orchestrator" }));
     await t.user.keyboard("What waits?");
@@ -1453,7 +1497,7 @@ describe("one page for every desk", () => {
   });
 
   it("All: the box has the way to the session, and says why it can't open; a paused desk says the question waits", async () => {
-    const t = twoDesks({ link: "all" });
+    const t = twoDesks({ link: "all", calm: true });
     const opened = () => t.calls.filter((c) => c.method === "openSession").map((c) => c.params);
     t.more.refuse = "the session is gone";
     t.more.state = { review: "paused" };
@@ -1469,7 +1513,7 @@ describe("one page for every desk", () => {
   });
 
   it("All: a desk that is not set up opens its session by the button and its key; one that is off has neither", async () => {
-    const t = twoDesks({ link: "all", on: ["review"] });
+    const t = twoDesks({ link: "all", on: ["review"], calm: true });
     const opened = () => t.calls.filter((c) => c.method === "openSession").map((c) => c.params);
     t.more.state = { review: "setup" };
     await act(() => t.store.poll());
