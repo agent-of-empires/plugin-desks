@@ -188,9 +188,7 @@ class Worker:
         self.host = host
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
-        self.store = store or Store(host.root / desk.id / "desk.json", desk.convert)
-        if store is not None and desk.convert and not store.converted:
-            store.convert(desk.convert)
+        self.store = store or Store(host.root / desk.id / "desk.json")
         self.media = {}  # item -> its open card's media for the page, {for, n, items, files}: the last RECENT shown
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})

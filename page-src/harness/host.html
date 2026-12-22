@@ -79,7 +79,6 @@ const manageBody = () => ({
   removed: H.desks.removed,
   designs: H.desks.designs || [],
   ...(H.desks.design ? { design: H.desks.design } : {}),
-  ...(H.desks.wait ? { wait: H.desks.wait } : {}),
   ...(H.desks.allMsg || {}),
 });
 // the page's changes to the set of desks (desk_core/host.py), cut down

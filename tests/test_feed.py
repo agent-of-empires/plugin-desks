@@ -4,7 +4,7 @@ import io
 import json
 from unittest import mock
 
-from desk_core import changes, commands, state
+from desk_core import commands, state
 from desk_core.commands import FEED_MAX
 from desk_core.config import Config
 from desk_core.store import Store
@@ -70,12 +70,6 @@ class Feed(Case):
         full = state.build(data, latest=lines, recent=["w1"])
         tight = state.build(data, latest=lines, recent=["w1"], limit=state.size(full) - 1)
         self.assertEqual((list(tight["details"]), "latest" in tight), (["w1"], False))  # a card's details come first
-
-    def test_the_change_note_for_a_running_orchestrator(self):
-        note = changes.since(7, "review")[0]
-        self.assertIn("no message box", note["text"])
-        self.assertIn('"viewing"', note["text"])
-
 
 class Viewing(Case):
     """<prefix>.state "viewing": the stored focus, when it is an item."""

@@ -240,31 +240,25 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
               <Msg className="wrap-anywhere">{msg}</Msg>
             </div>
           )}
-          {all.wait ? (
-            <Note>{all.wait}</Note>
-          ) : (
-            <>
-              {designs && (
-                <Section title="Being designed">
-                  <Designs d={d} all={all} className={LIST} />
-                </Section>
-              )}
-              {!!desks?.total && (
-                <Section title="Your desks">
-                  <ul className={LIST}>
-                    {arr(desks?.rows).map((r) => (
-                      <DeskLine key={r.id} d={d} r={r} all={all} />
-                    ))}
-                  </ul>
-                  <Pager d={d} list={desks} />
-                </Section>
-              )}
-              <Section title={first ? "Desks to start with" : "Add a desk"}>
-                <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
-              </Section>
-              {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
-            </>
+          {designs && (
+            <Section title="Being designed">
+              <Designs d={d} all={all} className={LIST} />
+            </Section>
           )}
+          {!!desks?.total && (
+            <Section title="Your desks">
+              <ul className={LIST}>
+                {arr(desks?.rows).map((r) => (
+                  <DeskLine key={r.id} d={d} r={r} all={all} />
+                ))}
+              </ul>
+              <Pager d={d} list={desks} />
+            </Section>
+          )}
+          <Section title={first ? "Desks to start with" : "Add a desk"}>
+            <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
+          </Section>
+          {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
         </div>
       )}
     </main>

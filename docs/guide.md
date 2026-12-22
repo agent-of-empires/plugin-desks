@@ -253,11 +253,6 @@ installs from a folder only as a dev plugin, which keeps `aoe serve --remote` fr
 the manifest, `desks/`, `desk_core/`, `desk_terminal/`, the built page and the build script. The checkout
 itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
 
-**Data from before the one card kind.** A store written by an earlier version is converted once,
-when it loads: an open card of any old kind becomes the one kind with its body, its choices as
-options or buttons, and the item's context; a decision you made that was not carried out yet
-reaches the orchestrator as an answer; done items keep their history as card records.
-
 ## In the terminal
 
 The desks also open as a session in aoe's terminal interface:
@@ -547,11 +542,7 @@ requires the file.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
 - **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
-  `DESK_DATA_DIR` overrides it. An install from before the rename has it under `dev.njbrake.desks/`:
-  disable that plugin, move the folder to `agent-of-empires.desks/`, and archive each orchestrator session, whose
-  folder was inside it (a new one takes over with its memory). Until the folder is moved, the new id
-  writes nothing and its page says where the data is. The plugin's settings in aoe (the
-  Orchestrator session) stay with the old id: under the new one they are at their defaults until you set them again.
+  `DESK_DATA_DIR` overrides it.
 
 ## Development
 

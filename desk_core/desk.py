@@ -2,7 +2,6 @@
 with their briefs, its part of the orchestrator's brief and its onboarding interview. The core
 runs everything else; no desk has effects or card kinds of its own."""
 from dataclasses import dataclass
-from typing import Callable, Optional
 
 
 def setup_parts(setup):
@@ -72,7 +71,6 @@ class Desk:
     setup: str  # the interview's questions, then "---" and what the instructions hold
     about: str = ""  # one line on what it does
     item_prefix: str = "w"  # an item key the core makes: "w12"
-    convert: Optional[Callable] = None  # convert(store data): a store from before in today's shape, at load
     renamed: str = ""  # what the maintainer calls it (definition.rename)
 
     @property

@@ -1,4 +1,4 @@
-// End to end on a real aoe: the Review desk is off by the setting an older version saved and its page
+// End to end on a real aoe: the Review desk is off and its page
 // says so; on the Build desk new work typed in the orchestrator's session becomes a merged PR, and a
 // question to the desk gets its answer on a card. The fake
 // orchestrator (scripts/e2e/fake_claude.py) writes each card, carries out each answer with gh and
@@ -29,7 +29,7 @@ const press = async (frame: FrameLocator, name: string) => {
 /** The card numbered n is open on the item. */
 const card = (n: number, what: string) => until(KEY, (it) => it.state === "open" && it.card?.n === n, what);
 
-test("the Review desk, off by the setting an older version saved: its page says so and its commands refuse", async ({ page }) => {
+test("the Review desk, off: its page says so and its commands refuse", async ({ page }) => {
   const { frame, errors } = await openDesk(page, undefined, "review");
   const off = frame.getByRole("main", { name: "Desk off" });
   await expect(off).toContainText("The Review desk is off. Its data is kept.");

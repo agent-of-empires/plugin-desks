@@ -37,7 +37,7 @@ BRANCH_FIELDS = ("key", "slug")
 
 STARTER = ("version", "starter", "enabled")
 FULL = ("version", "enabled", "id", "title", "prefix", "icon", "about", "orchTitle", "group", "issuesUrl",
-        "itemPrefix", "convert", "stages", "roles", "rules", "setup")
+        "itemPrefix", "stages", "roles", "rules", "setup")
 
 
 class Bad(ValueError):
@@ -113,12 +113,11 @@ def starter(did, enabled):
 
 
 def full(desk, enabled, templates):
-    """A Desk as a full definition; its conversion is named by the starter it belongs to."""
+    """A Desk as a full definition."""
     return {
         "version": VERSION, "enabled": enabled, "id": desk.id, "title": desk.title, "prefix": desk.prefix,
         "icon": desk.icon, "about": desk.about, "orchTitle": desk.orch_title, "group": desk.group,
         "issuesUrl": desk.issues_url, "itemPrefix": desk.item_prefix,
-        "convert": next(n for n, t in templates.items() if t.convert is desk.convert) if desk.convert else None,
         "stages": [stage_fields(s) for s in desk.stages],
         "roles": [{"name": r.name, "brief": r.brief, "branch": r.branch,
                    "files": [{"name": f.name, "urgent": f.urgent} for f in r.files]} for r in desk.roles],
@@ -129,6 +128,7 @@ def desk_of(d, did, templates):
     """The Desk a definition in the folder `did` declares; Bad says the first thing wrong with it."""
     if not isinstance(d, dict):
         raise Bad(f"it holds {shown(d)}, not an object")
+    d = {k: v for k, v in d.items() if k != "convert"}  # written until 0.14
     if type(d.get("version")) is not int or d["version"] != VERSION:
         raise Bad(f'"version" is {shown(d.get("version"))}, and this version of the plugin reads {VERSION}')
     has(d, "it", STARTER if "starter" in d else FULL)
@@ -151,8 +151,6 @@ def desk_of(d, did, templates):
     matches("icon", d["icon"], ICON, "a lucide icon's name")
     matches("issuesUrl", d["issuesUrl"], URL, "an https link")
     matches("itemPrefix", d["itemPrefix"], re.compile("[a-z]"), "one lower case letter")
-    if d["convert"] is not None and not (isinstance(d["convert"], str) and d["convert"] in templates):
-        raise Bad(f'"convert" is {shown(d["convert"])}, not {", ".join(json.dumps(n) for n in templates)} or null')
     text("rules", d["rules"], RULES_MAX)
     text("setup", d["setup"], SETUP_MAX)
     if "\n---\n" not in d["setup"]:
@@ -163,8 +161,7 @@ def desk_of(d, did, templates):
     unique("roles", [r.name for r in roles])
     return Desk(id=did, title=d["title"], prefix=prefix, icon=d["icon"], orch_title=d["orchTitle"], group=d["group"],
                 issues_url=d["issuesUrl"], stages=stages, roles=roles, rules=d["rules"], setup=d["setup"],
-                about=d["about"], item_prefix=d["itemPrefix"],
-                convert=templates[d["convert"]].convert if d["convert"] else None)
+                about=d["about"], item_prefix=d["itemPrefix"])
 
 
 def stage(s, what):

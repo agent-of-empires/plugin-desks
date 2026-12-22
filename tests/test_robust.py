@@ -18,7 +18,8 @@ from tests.helpers import REPO, FakeGh, page_of
 class UnreadableStore(unittest.TestCase):
     def test_a_store_that_does_not_parse_is_set_aside_and_the_worker_starts(self):
         for text in ('{"items": {"x"', "null", "[]", '"s"', '{"items": null, "sessions": [], "orch": 3, "status": null}',
-                     '{"version": "3", "orch": {"events": null, "old": {}}}'):
+                     '{"version": "3", "orch": {"events": null, "old": {}}}',
+                     '{"version": 1, "items": {"w1": {"key": "w1", "card": {"kind": "merge"}}}}'):  # from before 0.2.0
             with tempfile.TemporaryDirectory() as d:
                 path = os.path.join(d, "desk.json")
                 with open(path, "w") as f:
@@ -34,7 +35,7 @@ class UnreadableStore(unittest.TestCase):
                     parsed = json.loads(text)
                 except ValueError:
                     parses = False
-                self.assertEqual(bool(kept), not parses or not isinstance(parsed, dict), text)
+                self.assertEqual(bool(kept), not parses or not isinstance(parsed, dict) or parsed.get("version") == 1, text)
 
     def test_a_good_store_loads_as_it_was(self):
         with tempfile.TemporaryDirectory() as d:

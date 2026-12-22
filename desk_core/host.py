@@ -19,14 +19,14 @@ from pathlib import Path
 
 from . import definition, roster, slots, state, view
 from .commands import CORE
-from .config import OLD_PLUGIN_ID, PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
+from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
 from .orchestrator import archive_argv
 from .phone import Phone
 from .pieces import Pieces, number
-from .rpc import NAME, HostError, Transport, log
+from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
 from .store import data_dir
@@ -35,7 +35,6 @@ from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Wor
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 SAID_FOR = 120  # seconds a refused click on the homepage is told there
-OFF_WORDS = {"false", "0", "off", "no"}
 # in place of a desk's id, which no desk may have:
 ALL = "all"  # the overview: what waits on every desk, and the desks
 MANAGE = "manage"  # where desks are chosen, added and removed
@@ -54,23 +53,18 @@ PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
 
 
-def setting_key(desk):
-    """The plugin setting that turned a desk on or off before its definition did: desk_build."""
-    return f"desk_{desk.id}"
-
-
 NO_DESKS = "There is no desk yet: nothing done. The maintainer chooses them on the Desks page."
 
 
 def off_body(desk, held=None, msg=None):
     """The page on a desk with no Worker: off, or held back ("why"), with the last refusal of a click."""
-    return {"v": 1, "off": True, "id": desk.id, "title": desk.name, "turnOn": not held or held[1],
-            **({"why": held[0]} if held else {}), **(msg or {})}
+    return {"v": 1, "off": True, "id": desk.id, "title": desk.name, "turnOn": not held,
+            **({"why": held} if held else {}), **(msg or {})}
 
 
 def off_reason(desk, held=None):
     if held:
-        return f"The {desk.name} has not started: nothing done. {held[0]}"
+        return f"The {desk.name} has not started: nothing done. {held}"
     return f"The {desk.name} is off: nothing done. The maintainer turns it on on its page."
 
 
@@ -99,10 +93,8 @@ class Host:
         self.templates = dict(registry)  # desk id -> the Desk its module declares, in the page's order
         self.registry = dict(registry)  # desk id -> the Desk its definition gives, for the desks there are
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
-        self.settled = True  # False: aoe has not said yet whether this is a new install, so nothing starts
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.home_said = {}  # {desk: (why its last click on the homepage did nothing, when)}
-        self.moving = False  # the data was under the old id at start, so its designs are read once it is moved
         self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
@@ -121,7 +113,7 @@ class Host:
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
-        self.held = {}  # desk id -> (why it has not started, whether its page can turn it on)
+        self.held = {}  # desk id -> why it has not started
         self.refused = {}  # desk id -> its page's last refused click, {msg, msgAt}
         self.unnamed = {}  # desk id -> why its last new name was not taken, {msg}
         self.named = {}  # the token of a page's rename or message to the desks -> why not, or ""; the last few
@@ -142,48 +134,17 @@ class Host:
 
     # which desks there are -------------------------------------------------------------------
     def read_roster(self):
-        """The desks of this install. One from before registry.json has both starters; a new one has none until
+        """The desks of this install: with no registry.json, both starters where one has data, and none on a new one until
         the maintainer chooses."""
-        if self.unmoved():
-            self.settled, self.registry, self.moving = False, {}, True
-            return
-        if self.moving:
-            self.moving = False
-            self.designing("load")
         ids = roster.read(self.root)
         if ids is None:
-            try:
-                new = self.new_install()
-            except HostError as e:
-                if self.settled:
-                    log(f"aoe did not say yet whether a desk was set up here before: {e}")
-                self.settled, self.registry = False, {}
-                return
+            new = not any(roster.has_data(self.root, did) for did in self.templates)
             ids = [] if new else list(dict.fromkeys([*self.templates, *roster.found(self.root)]))
-            self.settled, self.registry = True, {did: None for did in ids}
+            self.registry = {did: None for did in ids}
             if not new:
                 self.save_roster()
         self.registry = {did: self.templates.get(did) or definition.blank(did) for did in ids}
         self.read_definitions(ids)
-
-    def unmoved(self):
-        """The data under the old id, while there is none under this one. Nothing is written until it is moved,
-        so that a move by hand does not land inside a fresh folder."""
-        old = self.root.parent / OLD_PLUGIN_ID
-        return old if old.is_dir() and not self.root.exists() else None
-
-    def wait_text(self):
-        old = self.unmoved()
-        if old:
-            return (f"Your desks are in {old}, the folder of this plugin's old id. Disable the old plugin, then move "
-                    f"that folder to {self.root}; the desks start within a minute.")
-        return "aoe has not said yet whether desks were set up here before. It is asked again every minute."
-
-    def new_install(self):
-        """No starter has data here, and neither setting from before definitions was ever saved."""
-        if any(roster.has_data(self.root, did) for did in self.templates):
-            return False
-        return all(self.old_setting(did) is None for did in self.templates)
 
     def save_roster(self):
         try:
@@ -202,7 +163,7 @@ class Host:
         ids = [did for did in self.templates if did not in self.registry and isinstance(want, list) and did in want]
         if not by_hand(params):
             return self.say(not_signed_in(params, "Choose desks"))
-        if not self.settled or not (ids or forms):
+        if not (ids or forms):
             return self.say("Nothing added: choose a desk that is not there yet.")
         try:
             forms = [form(f) for f in forms]
@@ -226,8 +187,6 @@ class Host:
         """A click on a desk being designed (designer.py)."""
         if not by_hand(params):
             return self.say(not_signed_in(params, "Design a desk"))
-        if self.unmoved():
-            return self.say(self.wait_text())
         n, go = params.get("n"), None
         try:
             if method == "design.start":
@@ -360,38 +319,26 @@ class Host:
             except definition.Bad as e:
                 or_new = ", or delete it and the plugin writes a new one" if did in self.templates else ""
                 self.hold(did, f"{definition.path(self.root, did)} can't be used: {e}. The file is left as it is, and the "
-                               f"desk's data is kept. Correct the file{or_new}; the desk then starts within a minute.", False)
-            except HostError as e:
-                self.hold(did, f"aoe did not say whether it was on in the plugin's settings ({e}). The desk asks again "
-                               "every minute.", True)
+                               f"desk's data is kept. Correct the file{or_new}; the desk then starts within a minute.")
             else:
                 self.registry[did], self.enabled[did] = desk, saved["enabled"]
                 self.held.pop(did, None)
 
-    def hold(self, did, why, can_turn_on):
-        if self.held.get(did) != (why, can_turn_on):
+    def hold(self, did, why):
+        if self.held.get(did) != why:
             log(f"{did}: not started: {why}")
-        self.held[did] = (why, can_turn_on)
+        self.held[did] = why
         self.enabled.pop(did, None)
 
-    def old_setting(self, did):
-        """What the setting that turned a starter on or off before definitions still holds; None: never saved."""
-        answer = self.call("config.get", {"key": setting_key(self.templates[did])})
-        if not isinstance(answer, dict) or "value" not in answer:
-            raise HostError({"message": "no value in the answer", "code": "config.get"})
-        return answer["value"]
-
     def adopt(self, did):
-        """The first definition of a starter: on unless the setting from before definitions says off. Nothing is
-        written until aoe has answered (a null value is a setting never saved)."""
+        """The first definition of a starter, on."""
         if did not in self.templates:
             raise definition.Bad("it is not there")
-        v = self.old_setting(did)
-        saved = definition.starter(did, not (v is False or str(v).strip().lower() in OFF_WORDS))
+        saved = definition.starter(did, True)
         try:
             definition.save(self.root, did, saved)
-            log(f"{did}: definition.json written, {'on' if saved['enabled'] else 'off'}")
-        except OSError as e:  # the setting is still there at the next start
+            log(f"{did}: definition.json written")
+        except OSError as e:  # tried again at the next start
             log(f"{did}: definition.json not written: {e}")
         return self.templates[did], saved
 
@@ -597,8 +544,7 @@ class Host:
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
             with self.lock:
-                if not self.unmoved():
-                    self.seal.ready()
+                self.seal.ready()
                 return view.view(self, params)
         if name == "desks.act":
             if self.threaded and not self.started.wait(7):
@@ -785,10 +731,7 @@ class Host:
             self.start()
         elif method == "__tick__":
             self.designing("tick")
-            if not self.settled:
-                self.read_roster()
-                self.apply()
-            elif self.held:
+            if self.held:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
@@ -857,14 +800,11 @@ class Host:
         if self.fixed:
             self.each(lambda w: w.start(), "start")
             return
-        if self.unmoved():
-            log(self.wait_text())
-        else:
-            self.root.mkdir(parents=True, exist_ok=True)
-            self.seal.ready()
-            with contextlib.suppress(OSError):  # the compile line's, of 0.7
-                (self.root / "compile-line.json").unlink()
-            self.designing("load")
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.seal.ready()
+        with contextlib.suppress(OSError):  # the compile line's, of 0.7
+            (self.root / "compile-line.json").unlink()
+        self.designing("load")
         self.broadcast.load()
         self.read_roster()
         self.apply()
@@ -892,7 +832,7 @@ class Host:
         told = self.broadcast.state(did)
         row = {"id": did, "title": desk.name, "icon": desk.icon, **({"own": True} if desk.own else {}), **({"told": told} if told else {})}
         if not w:
-            return {**row, **({"state": "held", "why": state.clip(self.held[did][0], 200)} if did in self.held else {"state": "off"})}
+            return {**row, **({"state": "held", "why": state.clip(self.held[did], 200)} if did in self.held else {"state": "off"})}
         need, way, st = [] if w.setting_up() else w.needs_you(), w.under_way(), w.orch.st
         late = sum(bool((it.get("due") or {}).get("late")) for it in way)
         word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
@@ -1013,7 +953,6 @@ class Host:
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
-                **({} if self.settled else {"wait": self.wait_text()}),
                 **(self.designing("public") or {}),
                 **(self.said if time.time() - self.said.get("msgAt", 0) < 120 else {})}
         return {**body, **(self.designing("full", limit - state.size(body) - 100) or {})}
@@ -1092,8 +1031,7 @@ class Host:
                      "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects, "setup": w.setting_up(),
                      "answered": w.answered(), "said": said.get(w.desk.id), "way": way, "done": done}
                     for w in self.workers.values() for way, done in [w.progress()]]
-        for slot, sid, payload in slots.build_slots(sections, bool(self.registry) or not self.settled,
-                                                    self.designing("waiting") or []):
+        for slot, sid, payload in slots.build_slots(sections, bool(self.registry), self.designing("waiting") or []):
             if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
                 continue
             self.send_state(slot, sid, payload)

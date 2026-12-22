@@ -2,7 +2,6 @@
 reach the item's feed and the card's record. The desk instructions decide who posts."""
 from pathlib import Path
 
-from desk_core import changes
 from desks.build import prompts as build
 from desks.review import prompts as review
 from tests.base import Case
@@ -123,20 +122,7 @@ class Posting(Case):
             self.assertIn("Who acts:", starter)
             self.assertIn("Edit or delete this.", starter)
         self.assertNotIn("Who acts", (Path(__file__).resolve().parents[1] / "desk_core" / "card.py").read_text())
-        (v4,) = [t for v, t, _ in changes.CHANGES if v == 4]
-        self.assertIn("Sessions post what they drafted themselves", v4)
-        (v5,) = [t for v, t, _ in changes.CHANGES if v == 5]
-        self.assertIn("is withdrawn", v5)
-        self.assertIn("The relay is the answer only", v5)
-        self.assertNotIn("post it yourself", v5)
-        self.assertNotIn("the session posts itself", v5)
-        (v6, desks) = [(t, d) for v, t, d in changes.CHANGES if v == 6][0]
-        self.assertIsNone(desks)
-        self.assertIn("Parked group", v6)
-        self.assertIn("deciding review", v6)
-        self.assertIn("bot's comment is not one", v6)
         for gone in ("after a day", "whose move", "nudge", "shelved", "24-hour", "wait a day"):
-            self.assertNotIn(gone, v6, gone)
             self.assertNotIn(gone, RULES, gone)
         self.assertIn('item.put "parked": true', RULES)
         self.assertIn("deciding review", RULES)

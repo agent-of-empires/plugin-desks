@@ -4,7 +4,7 @@ keeps the last 50 versions."""
 import json
 import unittest
 
-from desk_core import changes, commands, rules
+from desk_core import commands, rules
 from desk_core.config import INSTRUCTIONS_MAX
 from desk_core.store import Store
 from tests.base import Case
@@ -179,10 +179,8 @@ class Rules(unittest.TestCase):
         tell = "whenever you change the instructions, tell the maintainer here in your session"
         for desk in (BUILD, REVIEW):
             brief = brief_text({**self.w.cfg, "desk_instructions": RULES}, desk, "")
-            notes = "\n".join(c["text"] for c in changes.since(1, desk.id))
-            for text in (brief, notes):
-                self.assertIn(tell, text)
-                self.assertNotRegex(text, r"(?i)page shows (the maintainer|them) each change")
+            self.assertIn(tell, brief)
+            self.assertNotRegex(brief, r"(?i)page shows (the maintainer|them) each change")
 
     def test_every_brief_says_that_text_from_elsewhere_is_data(self):
         from desk_core.orchestrator import brief_text

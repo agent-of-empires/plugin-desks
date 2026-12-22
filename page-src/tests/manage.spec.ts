@@ -69,12 +69,6 @@ test("a refused click says why, and the choice stays", async ({ page }) => {
   await expect(frame.getByRole("button", { name: "Start 2 desks" })).toBeEnabled();
 });
 
-test("until aoe says whether the install is new, there is nothing to choose", async ({ page }) => {
-  const { frame } = await open(page, { ...NEW, desks: { ...NEW.desks, wait: "aoe has not said yet whether desks were set up here before." } });
-  await expect(frame.getByText("aoe has not said yet")).toBeVisible();
-  await expect(frame.getByRole("checkbox")).toHaveCount(0);
-});
-
 test("a desk whose place is taken can't come back yet", async ({ page }) => {
   const removed = [{ ...DESK_META[0], folder: "build-20261201-090000", at: "20261201-090000" }];
   const { frame } = await open(page, { desk: "manage", desks: { starters: STARTERS, removed } });

@@ -87,7 +87,7 @@ class Replaced(Desk):
             with self.subTest(state=state):
                 self.setUp()
                 self.started()
-                self.o["briefVersion"] = 13
+                self.o["briefVersion"] = 22
                 self.o["fresh"] = {"state": state, "at": "2026-12-11T14:00:00Z", "toldAt": "2026-12-11T14:00:00Z", "from": "O1"}
                 self.w.store.save()
                 self.w.store.data = Store(self.w.store.path).data
@@ -101,7 +101,6 @@ class Replaced(Desk):
                 self.assertEqual(self.o["session"], "O1")
                 self.assertIn("The desk plugin was updated", self.sent()[-1])
                 out = commands.run(self.w, "build.events", {})
-                self.assertIn("carry on instead", out["changes"][0]["text"])
                 self.assertEqual([e["type"] for e in out["events"]], ["session_file"])
 
     def test_a_replacement_under_way_at_the_update_still_starts(self):

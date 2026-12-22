@@ -5,8 +5,6 @@ import shutil
 from unittest import mock
 
 from desk_core import media, roster
-from desk_core.config import OLD_PLUGIN_ID
-from desk_core.rpc import HostError
 from tests.helpers import png
 from tests.test_desks import FIX, Desks
 
@@ -64,22 +62,6 @@ class FirstStart(Roster):
         self.do("desk.add", starters=["build", "notes"])
         self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["notes", "build"]))
 
-    def test_an_install_from_before_keeps_its_desks_and_is_not_asked(self):
-        for case, files, settings, on in (("a store", ["build"], {}, ["build", "notes"]),
-                                          ("a saved setting", [], {"desk_notes": False}, ["build"]),
-                                          ("both off", [], {"desk_build": False, "desk_notes": "off"}, [])):
-            with self.subTest(case):
-                shutil.rmtree(self.root, ignore_errors=True)
-                self.host.workers.clear()
-                self.host.enabled.clear()
-                for did in files:
-                    (self.root / did).mkdir(parents=True)
-                    shutil.copy(FIX / f"{did}-store-v1.json", self.root / did / "desk.json")
-                self.settings = settings
-                self.host.start()
-                self.assertEqual((self.on(), self.ids()), (on, ["build", "notes"]))
-                self.assertNotIn("all", self.shown())
-
     def test_the_first_start_after_the_update_changes_no_store(self):
         (self.root / "build").mkdir(parents=True)
         (self.root / "notes").mkdir()
@@ -89,33 +71,6 @@ class FirstStart(Roster):
             (self.root / did / "definition.json").write_text(json.dumps({"version": 1, "starter": did, "enabled": False}))
         self.host.start()
         self.assertEqual((self.ids(), (self.root / "build" / "desk.json").read_bytes()), (["build", "notes"], before))
-        self.assertEqual((self.asked("build"), self.asked("notes")), (0, 0))
-
-    def test_aoe_not_saying_whether_the_install_is_new_waits(self):
-        self.unread = HostError({"code": -32603, "message": "config is locked"})
-        self.host.start()
-        self.assertEqual((self.on(), self.home_pane()["blocks"][0]["label"]), ([], "No desk is on"))
-        self.assertIn("aoe has not said yet", self.shown()["wait"])
-        self.assertIn("Nothing added", self.do("desk.add", starters=["build"])["msg"])
-        self.unread, self.settings = None, {"desk_notes": False}
-        self.host.handle("__tick__", {})
-        self.assertEqual((self.on(), self.ids()), (["build"], ["build", "notes"]))
-        self.assertNotIn("wait", self.page("manage"))
-
-    def test_data_under_the_old_id_waits_for_its_move_and_nothing_is_made_beside_it(self):
-        old = self.root.parent / OLD_PLUGIN_ID
-        (old / "build").mkdir(parents=True)
-        shutil.copy(FIX / "build-store-v1.json", old / "build" / "desk.json")
-        design = {"n": 1, "title": "Docs desk", "state": "failed", "try": 1, "notes": [], "desk": "docs"}
-        (old / "designs.json").write_text(json.dumps({"v": 1, "next": 2, "titles": 2, "designs": [design]}))
-        self.host.start()
-        self.assertEqual((self.on(), self.root.exists()), ([], False))
-        self.assertIn(f"move that folder to {self.root}", self.shown()["wait"])
-        self.assertIn("move that folder", self.do("design.start", note="a docs desk")["msg"])
-        old.rename(self.root)
-        self.host.handle("__tick__", {})
-        self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["build", "notes"]))
-        self.assertEqual(self.host.designer.designs, [design])  # read once moved, so a save keeps them
 
     def test_only_a_signed_in_click_changes_the_set(self):
         self.host.start()

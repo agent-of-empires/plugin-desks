@@ -1,6 +1,5 @@
 """The Build desk: an idea or an issue to a merged pull request, declared on desk_core
 (docs/framework.md "The Build desk")."""
-from desk_core import convert
 from desk_core.desk import Desk, File, Role
 
 from . import prompts
@@ -20,5 +19,4 @@ DESK = Desk(
     issues_url=ISSUES, stages=STAGES, roles=[WORK, REVIEW], rules=prompts.RULES,
     setup=prompts.SETUP.replace("STARTER", prompts.STARTER),
     about="Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on.",
-    convert=convert.store,
 )

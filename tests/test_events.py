@@ -201,9 +201,6 @@ class Update(Case):
         out = commands.run(w, "build.events", {})  # as its brief of version 6 says
         self.assertEqual(([a["button"] for a in out["answers"]], [(m["type"], m["text"]) for m in out["events"]], out["notes"]),
                          (["Merge"], [("message", "Hi")], ["n"]))
-        v7, v8 = out["changes"][:2]
-        self.assertIn('build.events {"ack": the "batch" of your last events reply}', v7["text"])
-        self.assertIn('"message" event', v8["text"])
         out = commands.run(w, "build.events", {"ack": out["batch"]})
         self.assertEqual((out["answers"], out["events"], out["notes"]), ([], [], []))
 

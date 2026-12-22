@@ -6,8 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from desk_core import changes
-from desk_core.orchestrator import brief_text, fill
+from desk_core.orchestrator import brief_text
 from tests.base import Case
 from tests.live import BUILD, REVIEW
 
@@ -22,7 +21,6 @@ class Form(Case):
             for rules in ("Rules.", ""):
                 cfg = {**self.w.cfg, "desk_instructions": rules}
                 yield brief_text(cfg, desk, ""), cfg, desk
-            yield fill(next(t for v, t, _ in changes.CHANGES if v == 11), cfg, desk), cfg, desk
         yield (Path(__file__).parent.parent / "docs/guide.md").read_text(), cfg, desk
 
     def test_every_shown_command_runs_as_written_and_holds_any_text(self):

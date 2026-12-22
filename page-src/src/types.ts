@@ -621,8 +621,6 @@ export interface ManageBody {
   design?: DraftBody;
   /** how many more there are than fit */
   moreDesigns?: number;
-  /** nothing can be chosen yet, and why */
-  wait?: string;
   /** why the last click did nothing, and when */
   msg?: string;
   msgAt?: number;

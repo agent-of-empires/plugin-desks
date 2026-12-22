@@ -445,7 +445,7 @@ class Designer:
         name = re.sub(r"\s+desk$", "", title, flags=re.I)
         data = {"version": definition.VERSION, "enabled": True, "id": did, "prefix": SHARED,
                 "orchTitle": f"{name[:definition.LABEL_MAX - 13].rstrip()} orchestrator", "group": title,
-                "issuesUrl": next(iter(host.templates.values())).issues_url, "itemPrefix": prefix, "convert": None,
+                "issuesUrl": next(iter(host.templates.values())).issues_url, "itemPrefix": prefix,
                 **{k: draft[k] for k in DRAFT}}
         definition.desk_of(data, did, host.templates)
         return did, data

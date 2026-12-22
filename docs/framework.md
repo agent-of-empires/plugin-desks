@@ -23,9 +23,7 @@ pane its count across desks.
 **The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
 which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
-starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
-nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters, as it had. Until aoe answers,
-nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
+starter has data: then nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
 running. Manage desks names a session aoe did not archive. `desk.restore {folder}` moves the folder back, unless its id is in use;
 files written in its place meanwhile are set aside as `removed/<id>-<date>-<time>.late/`.
@@ -49,20 +47,15 @@ written as atomically, in one of two forms. A starter's holds only what the main
 itself, checked whole (an unknown or missing field, a wrong type or a text past its limit is
 refused by name); an approved draft is written as one. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
-`issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
-stores), `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
+`issuesUrl`, `itemPrefix`, `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
 files: [{name, urgent}]}`), `rules` and `setup`.
 
 A desk's `name.json`, `{"v": 1, "name": ...}`, has the name the maintainer gave it (`desk.rename {desk, name}`), read
 in place of the title on the page and in the terminal view; everything the orchestrator has keeps the title. A change to the desk that gives it
 a new title takes the name's place.
 
-A starter with no definition gets one at start, its `enabled` from the setting that did this
-before (`desk_<id>`, no longer in the manifest; aoe still returns a saved value): off when that says
-off, else on. The store is not opened for it, and the setting is never read again. Until aoe answers
-that read, nothing is written and the desk is held back: no Worker, its page entry and its commands say
-why, and the Host asks again at every tick; Turn on settles it too. A definition that can't be read (damaged, another
-version, another desk's) holds back its own desk the same way, without Turn on. The file is left as
+A starter with no definition gets one at start, on. The store is not opened for it. A definition that can't be read (damaged, another
+version, another desk's) holds back its own desk: no Worker, its page entry and its commands say why. The file is left as
 it is, and once it is corrected or deleted the next tick starts the desk.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
@@ -365,11 +358,8 @@ no Approve, and the worker refuses its approval. History lists each version with
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
-**Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
-is older (`desk_core.convert` holds the shared part): an open card of any old kind becomes the
-one kind with its body, its choices as options or buttons, and the item's context; a decision not
-yet carried out becomes the item's answer with its event; history entries become records; the
-old sections and event types go. Nothing else in the code reads the old shapes.
+**Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
+`desk.json.unreadable-<time>`, as one that does not parse is.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
@@ -512,7 +502,6 @@ fields instead, and nothing in the manifest: its commands are `desk.<command>` w
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
 | `rules`, `setup` | The desk's part of the brief, and the onboarding interview's questions, then `---` and what the proposed instructions hold, with the starter instructions. |
 | `item_prefix` | The letter of new item keys (`w12`, the Review desk's `j12`). |
-| `convert` | The desk's conversion of an older store. |
 
 ### The page schema
 

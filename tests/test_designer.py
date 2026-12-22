@@ -118,7 +118,7 @@ class Draft(Designs):
         self.assertEqual((self.on(), json.loads((self.root / "registry.json").read_text())["ids"]),
                          (["build", "notes", "release"], ["build", "notes", "release"]))
         d = self.definition("release")
-        self.assertEqual((d["orchTitle"], d["group"], d["itemPrefix"], d["convert"]), ("Release orchestrator", "Release desk", "w", None))
+        self.assertEqual((d["orchTitle"], d["group"], d["itemPrefix"]), ("Release orchestrator", "Release desk", "w"))
         self.assertEqual(self.ran[-1][0][-3:], ["session", "archive", "D1"])
         self.assertEqual((self.designs(), json.loads((self.root / "designs.json").read_text())["designs"]), ([], []))
         self.assertTrue(next(r for r in self.all()["desks"]["rows"] if r["id"] == "release")["own"])
