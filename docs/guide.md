@@ -417,7 +417,8 @@ orchestrator fetches it with `brief` and a `part` when it needs it.
 
 - **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
-  session gets the whole brief.
+  session gets the whole brief. After you downgrade the plugin, start a new orchestrator session so it gets a full
+  brief: an older plugin does not serve the brief parts.
 - **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
   in aoe: it gets the full brief and the memory the last one saved. So does an orchestrator from before the desk kept them out
   of the sandbox, once, when it got its brief and then sat idle for 10 minutes without ever running a desk command: aoe
