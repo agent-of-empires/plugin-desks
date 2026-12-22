@@ -1,6 +1,7 @@
 """The desks themselves in the terminal: a desk's menu and warnings, its instructions, Manage desks and a draft; each row sends what
 a click on the page sends."""
 
+import json
 from desk_core import definition, roster, view
 from desk_core.designer import ICONS
 from desk_core.worker import DESIGN_ACTIONS
@@ -51,32 +52,14 @@ class Places(Designs):
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
 
-    def test_the_view_row_converts_after_a_confirm_and_survives_a_restart(self):
-        self.assertEqual(self.w.view(), "terminal")
-        self.assertNotIn("[ Orchestrator view: the global setting", "".join(self.texts("build", "desk")))
-        do = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Orchestrator view: ACP"))
-        self.assertIn("restarts at its next idle moment", " ".join(do["say"]))
-        self.assertIn("running sessions are untouched", " ".join(do["say"]))
-        self.assertEqual(self.press("build", "desk", "Orchestrator view: ACP"), "ok")
-        self.assertEqual((self.w.store.data["view"], self.w.view()), ("acp", "acp"))
-        self.assertTrue(self.w.orch_session_settings()["acp"])
-        self.assertNotIn("[ Orchestrator view: ACP", "".join(self.texts("build", "desk")))
-        self.restart()
-        self.assertEqual(self.host.workers["build"].view(), "acp")
-        self.assertEqual(self.press("build", "desk", "Orchestrator view: the global setting"), "ok")
-        self.assertIsNone(self.host.workers["build"].store.data["view"])
-
-    def test_no_view_row_while_the_desk_is_set_up(self):
-        self.w.store.data["instructions"] = None
-        self.assertTrue(self.w.setting_up())
-        self.assertNotIn("view.set", [r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r])
-        self.assertNotIn("Orchestrator view", "".join(self.texts("build", "desk")))
-
-    def test_the_view_rows_say_a_convert_waits_for_the_running_orchestrator(self):
-        self.w.store.data["orch"].update(session="S", settings={"acp": False})
-        self.w.store.data["view"] = "acp"
-        say = " ".join(next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Orchestrator view: the global"))["say"])
-        self.assertIn("It is the terminal now, and it switches to ACP at its next idle moment.", say)
+    def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
+        methods = {r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r} - {None}
+        self.assertLessEqual({"desk.pause", "desk.rename", "desk.set"}, methods)
+        self.assertFalse({"cap.set", "view.set"} & methods)
+        for method, p in (("cap.set", {"n": 5}), ("view.set", {"view": "acp"})):  # an older page or terminal still open
+            before = json.dumps(self.w.store.data, sort_keys=True, default=str)
+            self.host.handle(method, {"desk": "build", "origin": "dashboard", **p})
+            self.assertEqual(json.dumps(self.w.store.data, sort_keys=True, default=str), before)
 
     def test_all_desks_pause_and_resume(self):
         self.assertEqual(self.press("manage", "manage", "Pause all"), "ok")
@@ -187,10 +170,7 @@ class Places(Designs):
         self.assertEqual(self.press("manage", key, "Start the desk"), "ok")
         self.assertIn("release", self.host.workers)
         self.assertEqual(self.texts("manage", key), ["That design is gone: it was started or dropped."])
-        # its cap, a change to it
-        self.assertIn("from 1 to 100", self.press("release", "desk", "Save the number", n="many"))
-        self.assertEqual(self.press("release", "desk", "Save the number", n=" 5 "), "ok")
-        self.assertEqual(self.host.workers["release"].session_cap()[0], 5)
+        # a change to it
         self.assertEqual(self.press("release", "desk", "Draft the change", note="A stage for notes."), "ok")
         self.assertEqual(self.host.designer.designs[0]["desk"], "release")
         self.assertEqual(self.press("manage", f"design.{self.host.designer.designs[0]['n']}", "Drop"), "ok")
@@ -261,11 +241,10 @@ class Places(Designs):
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])
         for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.add", {"starters": ["review"]}),
-                          ("notify.set", {"on": True}), ("view.set", {"view": "acp"}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
+                          ("notify.set", {"on": True}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
         self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)
         self.assertFalse(self.w.store.data["notify"])
-        self.assertIsNone(self.w.store.data["view"])
 
     def test_the_groups_stay_as_the_desk_keeps_them(self):
         for i in range(2):

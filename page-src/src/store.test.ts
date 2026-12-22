@@ -4,13 +4,11 @@ import type { Bridge } from "./bridge";
 import { INSTRUCTIONS } from "./model";
 import { createDeskStore } from "./store";
 
-const PRESSED = ["cap.set", "notify.set", "view.set", "desk.set", "instructions.restore"];
+const PRESSED = ["notify.set", "desk.set", "instructions.restore"];
 
 describe("a page action that fails after the desk was switched", () => {
   const setters = [
-    ["setCap", "cap", (s: ReturnType<typeof createDeskStore>) => s.setCap(3)],
     ["setNotify", "notify", (s: ReturnType<typeof createDeskStore>) => s.setNotify(true)],
-    ["setView", "view", (s: ReturnType<typeof createDeskStore>) => s.setView("acp")],
     ["setOn", "power", (s: ReturnType<typeof createDeskStore>) => s.setOn(false)],
     ["restoreInstructions", INSTRUCTIONS, (s: ReturnType<typeof createDeskStore>) => s.restoreInstructions(1)],
   ] as const;

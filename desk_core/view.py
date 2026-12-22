@@ -34,7 +34,7 @@ from .worker import DESIGN_ACTIONS
 
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "cap.set", "notify.set", "view.set", "instructions.approve",
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.approve",
            "instructions.discard", "instructions.restore"}
 ACTS = AT_WORK | {"desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
@@ -91,9 +91,7 @@ def named(it):
 
 
 def typed(p):
-    """What a form in the terminal sends, as the page's form does: words become a number or a desk to design."""
-    if p["method"] == "cap.set" and str(p.get("n") or "").strip().isdecimal():
-        return {**p, "n": int(str(p["n"]).strip()[:9])}
+    """What a form in the terminal sends, as the page's form does: words become a desk to design."""
     if p["method"] == "desk.add" and "name" in p:
         return {"method": "desk.add", "desk": p["desk"], "starters": [], "forms": [{k: p.get(k) for k in ("name", "purpose", "icon")}]}
     return p

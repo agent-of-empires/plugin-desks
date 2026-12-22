@@ -275,7 +275,7 @@ class AcpStall(Case):
         self.assertEqual(len([e for e in self.w.orch.take()["events"] if e["type"] == "session_stalled"]), 1)
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "status": "idle", "settings": {"acp": True}})
-        self.w.store.data["view"] = "acp"  # the desk's view: ensure() retires a session started with other settings
+        self.w.settings["orchestrator_acp"] = True  # ensure() retires a session started with other settings
         self.acp()
         self.w.orch_status("Idle")
         shown = self.w.store.data["orchStall"]
@@ -286,7 +286,7 @@ class AcpStall(Case):
     def test_an_acp_orchestrators_stall_is_read_from_its_history_and_never_captured(self):
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "status": "idle", "settings": {"acp": True}})
-        self.w.store.data["view"] = "acp"  # the desk's view: ensure() retires a session started with other settings
+        self.w.settings["orchestrator_acp"] = True  # ensure() retires a session started with other settings
         self.acp()
         self.w.orch_status("Idle")
         self.assertEqual(self.w.store.data["orchStall"]["session"], "O1")
@@ -326,7 +326,7 @@ class AcpStall(Case):
     def test_a_restarted_worker_does_not_show_an_orchestrators_notice_again_after_a_recovery(self):
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "status": "idle", "settings": {"acp": True}})
-        self.w.store.data["view"] = "acp"  # the desk's view: ensure() retires a session started with other settings
+        self.w.settings["orchestrator_acp"] = True  # ensure() retires a session started with other settings
         self.acp()
         self.w.orch_status("Idle")
         self.w.orch_status("Running")
@@ -339,7 +339,7 @@ class AcpStall(Case):
     def test_a_restarted_worker_does_not_show_an_orchestrators_notice_again(self):
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "status": "idle", "settings": {"acp": True}})
-        self.w.store.data["view"] = "acp"  # the desk's view: ensure() retires a session started with other settings
+        self.w.settings["orchestrator_acp"] = True  # ensure() retires a session started with other settings
         self.acp()
         self.w.orch_status("Idle")
         first = dict(self.w.store.data["orchStall"])
@@ -362,7 +362,7 @@ class AcpStall(Case):
     def acp_orch(self):
         o = self.w.store.data["orch"]
         o.update({"session": "O1", "briefed": True, "settings": {"acp": True}})
-        self.w.store.data["view"] = "acp"  # the desk's view: ensure() retires a session started with other settings
+        self.w.settings["orchestrator_acp"] = True  # ensure() retires a session started with other settings
         self.listed.append({"id": "O1", "status": "Idle"})
         return o
 

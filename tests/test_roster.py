@@ -206,7 +206,7 @@ class Remove(Roster):
         page = self.do("desk.restore", folder=folder, by="tab.1")
         self.assertEqual((page["desk"]["id"], list(page["acks"])[-1], self.on(), self.ids()), ("build", "tab.1", ["build", "notes"], ["notes", "build"]))
         now = self.host.workers["build"].store.data
-        for part in ("items", "nextId", "instructions", "rulesHistory", "cap"):
+        for part in ("items", "nextId", "instructions", "rulesHistory"):
             self.assertEqual(now[part], before[part], part)
         self.assertEqual((now["orch"]["memory"], now["orch"]["session"], now["orch"]["old"]), ("Remember this.", None, []))
         self.assertEqual((list(now["sessions"]), self.removed()), (["S1"], []))

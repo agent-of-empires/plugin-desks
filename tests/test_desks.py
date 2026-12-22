@@ -424,9 +424,6 @@ class SideBySide(Desks):
         self.assertIn("plugin call agent-of-empires.desks notes.brief", self.n.orch.cmd("brief"))
         self.b.save_rules("Build rules.", "orchestrator", "edit", "")
         self.n.save_rules("Notes rules.", "orchestrator", "edit", "")
-        self.settings = {"cap_build": 2, "cap_notes": 5}
-        self.host.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["cap_build", "cap_notes"]})
-        self.assertEqual((self.b.session_cap()[0], self.n.session_cap()[0]), (2, 5))
         self.assertEqual(len(self.b.store.data["rulesHistory"]), len(self.n.store.data["rulesHistory"]))
         self.b.event({"type": "intake", "key": "w1", "text": "x"})
         self.assertEqual([e["type"] for e in self.b.orch.take()["events"]], ["intake"])
