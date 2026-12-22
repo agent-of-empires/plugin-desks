@@ -277,9 +277,10 @@ class Create(Desk):
         self.assertEqual(self.spawned[1][self.spawned[1].index("--tool") + 1], "codex")
         self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"], ["O2"])
 
-    def test_a_failed_create_from_superseded_settings_does_not_count(self):
+    def test_a_failed_create_from_superseded_settings_does_not_count_or_wait(self):
         pending = []
         self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.o["fails"] = 2
         self.w.orch.ensure()
         self.w.settings = {"orchestrator_agent": "codex"}
         (_, done), = pending
@@ -288,7 +289,7 @@ class Create(Desk):
             d(*((0, "ID: O2", "") if "add" in a else (0, "", "")))
         self.w.orch.spawn = spawn
         done(1, "", "Error: unknown tool")
-        self.assertEqual((self.o["session"], self.o["settings"], self.o["fails"], self.o["blocked"]), ("O2", {"agent": "codex"}, 0, None))
+        self.assertEqual((self.o["session"], self.o["settings"], self.o["fails"], self.o["blocked"]), ("O2", {"agent": "codex"}, 2, None))
         self.assertIsNone(self.o["failure"])
 
 

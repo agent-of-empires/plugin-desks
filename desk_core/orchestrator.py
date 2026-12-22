@@ -604,7 +604,7 @@ class Orchestrator:
                     f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); archive it in aoe"))
             else:
                 log("orchestrator: a create with superseded settings failed; trying the current settings")
-            self.st.update({"status": "starting", "reason": ""})
+            self.st.update({"status": "starting", "reason": "", "lastCreate": None})
             self.save()
             self.ensure()
             return
