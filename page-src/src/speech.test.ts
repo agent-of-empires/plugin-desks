@@ -98,6 +98,8 @@ it("sends once aoe's arrow ended it, with the final text in the field", async ()
   expect(sent).toEqual(["Run Clippy."]);
   await start(f, send);
   aoe.push("done", "Then push.");
+  await start(f, send);
+  aoe.push("done", "", { send: true }); // nothing was heard: what the field had stays there
   expect(sent).toEqual(["Run Clippy."]);
 });
 

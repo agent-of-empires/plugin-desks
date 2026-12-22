@@ -65,7 +65,7 @@ import { useArming } from "./timing";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
-import { useSpeech } from "../speech";
+import { useSendTo, useSpeech } from "../speech";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 
 /** What the PR needs now and by whom; a tap shows all the desk knows of the item's PRs. */
@@ -1201,12 +1201,13 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
   const send = async () => {
     if (text.trim() && !tooMany(text) && !sending && !speech.busy) done(await d.ask(c.key, n, text.trim()));
   };
+  const sendSpoken = useSendTo(String(n), () => void send());
   return (
     <div data-ask-about className="grid gap-2">
       <SpokenField
         field={field}
         put={put}
-        onSend={() => void send()}
+        onSend={sendSpoken}
         hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         autoFocus
         value={text}

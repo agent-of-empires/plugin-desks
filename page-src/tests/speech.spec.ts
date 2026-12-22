@@ -7,6 +7,14 @@ import { UPRIGHT } from "./iphone";
 
 const heard = (page: Page, state: string, text: string, more = {}) =>
   page.evaluate(([s, t, m]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, m), [state, text, more] as const);
+/** The orchestrator puts a new card in w2's place; the harness moves the page's revision with it. */
+const replaceCard = (page: Page) =>
+  page.evaluate(() => {
+    const { full, payload } = (window as unknown as { __HARNESS: { full: Record<string, Item>; payload: { focus: Item; ctx: { rev: number } } } }).__HARNESS;
+    full.w2 = { ...full.w2, card: { ...full.w2.card!, n: 2 } };
+    payload.focus = structuredClone(full.w2);
+    payload.ctx.rev += 1;
+  });
 /** Once the new words have faded in. */
 async function shot(page: Page, name: string) {
   if (!process.env.SCREENSHOTS) return;
@@ -346,6 +354,31 @@ test("desktop: aoe's row lies on the strip in the box as it grows, and at the bo
   await expect.poll(same).toBe(true);
 });
 
+test("desktop: a question spoken about a card waits in its box when another card came before the last words", async ({ page }) => {
+  const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w2", extra: { speech: {} } });
+  const main = await loaded(frame);
+  await main.getByRole("button", { name: "Ask about this card" }).click();
+  const box = main.getByRole("textbox", { name: /^Your question about / });
+  const ask = async (words: string, meanwhile?: () => Promise<void>) => {
+    const arrow = page.getByRole("button", { name: "Stop and send" });
+    await main.locator("[data-ask-about]").getByRole("button", { name: "Dictate" }).press("Enter");
+    await expect(arrow).toBeVisible();
+    await heard(page, "recording", words);
+    await arrow.click();
+    await meanwhile?.();
+    await heard(page, "done", words);
+  };
+  await ask("Why?", async () => {
+    await main.locator("[data-reply=w2]").evaluate((e) => e.setAttribute("data-was", "card 1"));
+    await replaceCard(page);
+    await expect(main.locator("[data-reply=w2]:not([data-was])")).toBeVisible();
+  });
+  await expect(box).toHaveValue("Why?");
+  await ask("And why now?");
+  await expect.poll(async () => (await actions(page, "ask")).map((a) => [a.card, a.text])).toEqual([[2, "Why? And why now?"]]);
+  expect(errors).toEqual([]);
+});
+
 test("phone: words spoken for a card never answer the one that came in its place", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
   await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
@@ -354,13 +387,7 @@ test("phone: words spoken for a card never answer the one that came in its place
   await heard(page, "recording", "approve it");
   await tap(page, page.getByRole("button", { name: "Stop and send" }));
   await frame.locator("[data-reply=w2]").evaluate((e) => e.setAttribute("data-was", "card 1"));
-  // the orchestrator puts a new card in its place; the harness moves the page's revision with it
-  await page.evaluate(() => {
-    const { full, payload } = (window as unknown as { __HARNESS: { full: Record<string, Item>; payload: { focus: Item; ctx: { rev: number } } } }).__HARNESS;
-    full.w2 = { ...full.w2, card: { ...full.w2.card!, n: 2 } };
-    payload.focus = structuredClone(full.w2);
-    payload.ctx.rev += 1;
-  });
+  await replaceCard(page);
   await expect(frame.locator("[data-reply=w2]")).toHaveCount(1);
   await expect(async () => expect(await frame.locator("[data-reply=w2]").getAttribute("data-was")).toBe(null)).toPass();
   await heard(page, "done", "Approve it.");

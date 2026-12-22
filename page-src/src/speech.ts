@@ -1,6 +1,6 @@
 // Dictation through aoe (plugin-api.md "Dictation"): aoe records and draws its row; the page gets the text.
 // One recording at a time, into the field whose microphone was pressed; components/SpokenField.tsx keeps room for the row.
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { errText, type Bridge } from "./bridge";
 
@@ -106,7 +106,7 @@ function heard(p: Push) {
   const { start, end } = r.original;
   if (state === "cancelled" || !said) r.box.write(words, start, end);
   else r.box.write(words, r.before.length + said.length);
-  if (p.send) r.send?.();
+  if (p.send && said) r.send?.();
 }
 
 export function connectSpeech(b: Bridge) {
@@ -205,6 +205,19 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
+
+/** `send` for a field whose words go to `what`, a card or some desks: once that is another than when aoe's arrow was
+ *  pressed, the text waits in the field instead. */
+export function useSendTo(what: string, send: () => void) {
+  const { run } = useSyncExternalStore(subscribe, () => now);
+  const was = useRef(what);
+  useLayoutEffect(() => {
+    if (run && run.state !== "finishing") was.current = what;
+  });
+  return () => {
+    if (was.current === what) send();
+  };
+}
 
 export function useSpeech(field: string) {
   const { offered, run } = useSyncExternalStore(subscribe, () => now);
