@@ -109,6 +109,13 @@ class ToAll(Base):
         self.assertEqual(self.send(), "")
         self.assertEqual(len(self.read("build")[0]), 1)
 
+    def test_after_a_try_that_was_cut_off_no_desk_gets_it_twice(self):
+        self.send()
+        self.host.named.clear()
+        self.host.to_all.last = None
+        self.assertEqual(self.send(), "")
+        self.assertEqual([len(self.read(did)[0]) for did in ("build", "notes")], [1, 1])
+
     def test_many_events_do_not_push_it_out(self):
         self.send()
         w = self.host.workers["build"]

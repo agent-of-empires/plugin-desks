@@ -528,8 +528,9 @@ export interface DeskState {
   /** that question as typed, per desk; once `sent` it shows again only when the desk refused it.
    *  `was`: when the desk last refused one before it went out */
   typed: Record<string, { text: string; sent?: boolean; was?: number }>;
-  /** the message to all desks as typed, until it went out; `why` it did not */
-  toAll: { open: boolean; text: string; sending: boolean; why: string };
+  /** the message to all desks as typed, until it went out; `why` it did not. `out`: what was sent and has no answer yet,
+   *  under its token; `held`: it may still go out, so the box takes no other text meanwhile */
+  toAll: { open: boolean; text: string; sending: boolean; why: string; out: { by: string; text: string } | null; held: boolean };
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
@@ -580,7 +581,7 @@ export const initialState: DeskState = {
   aside: "",
   asking: null,
   typed: {},
-  toAll: { open: false, text: "", sending: false, why: "" },
+  toAll: { open: false, text: "", sending: false, why: "", out: null, held: false },
   page: "desk",
   cache: [],
   holds: {},
@@ -754,6 +755,16 @@ const refusalAt = (s: DeskState, id: string) => {
 function reopened(s: DeskState): DeskState {
   const back = Object.entries(s.typed).filter(([id, t]) => t.sent && (refusalAt(s, id) ?? t.was) !== t.was);
   return back.length ? { ...s, typed: { ...s.typed, ...Object.fromEntries(back.map(([id, t]) => [id, { ...t, sent: false }])) } } : s;
+}
+
+/** The desks' answer to a message to them all, also one that comes late: sent, or why not. */
+function messaged(s: DeskState): DeskState {
+  const { out, text } = s.toAll;
+  const why = out ? s.desks?.named?.[out.by] : undefined;
+  if (!out || why === undefined) return s;
+  const now = { ...s.toAll, sending: false, held: false, out: null, why };
+  // written anew since: that stays, and what went out shows as the last message
+  return { ...s, toAll: why || text.trim() !== out.text ? { ...now, open: true } : { ...now, open: false, text: "" } };
 }
 
 /** What a question is about: the words of the switch above a card and of the phone's sheet. */
@@ -989,7 +1000,7 @@ function step(s: DeskState, a: Action): DeskState {
       const was = s;
       // while a piece of a picture has their room, the desks no page shows are as they last came
       s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
-      s = reopened(s);
+      s = messaged(reopened(s));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;

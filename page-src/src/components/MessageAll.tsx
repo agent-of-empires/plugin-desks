@@ -1,7 +1,7 @@
 // A message to every desk that is on, written on All, and which of them were given the last one (desk_core/to_all.py).
 import clsx from "clsx";
 import { Megaphone } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { age, arr, tooMany } from "../model";
 import type { DeskRow } from "../types";
 import type { Desk } from "../useDesk";
@@ -25,7 +25,9 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
   const phone = usePhone();
   const button = useRef<HTMLButtonElement>(null);
   const { desks } = d.s;
-  const { open, text, sending, why } = d.s.toAll;
+  // the box takes the focus from the click that opens it, never by coming back with All
+  const [clicked, setClicked] = useState(false);
+  const { open, text, sending, why, held } = d.s.toAll;
   if (!desks) return null;
   const rows = arr(desks.rows);
   const on = desks.on ?? 0;
@@ -37,8 +39,9 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
     set({ open: false });
     button.current?.focus();
   };
-  const send = () => {
-    if (!cant && !sending) void d.messageAll();
+  const send = async () => {
+    if (cant || sending || !(await d.messageAll())) return;
+    if (document.activeElement === document.body) button.current?.focus();
   };
   const last = desks.message;
   const ago = age(last?.at);
@@ -46,7 +49,10 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
   const shown = rows.filter((r) => r.told).length;
   return (
     <section aria-label="Message to all desks" className={clsx("grid gap-2", className)}>
-      <Button ref={button} small aria-expanded={open} disabled={d.ro} onClick={() => set({ open: !open })} className="justify-self-start">
+      <Button ref={button} small aria-expanded={open} disabled={d.ro} onClick={() => {
+          setClicked(true);
+          set({ open: !open });
+        }} className="justify-self-start">
         <Megaphone size={14} aria-hidden />
         Message all desks
       </Button>
@@ -58,7 +64,7 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
-              if (!e.repeat) send();
+              if (!e.repeat) void send();
             } else if (e.key === "Escape") {
               e.stopPropagation();
               close();
@@ -66,10 +72,10 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
           }}
         >
           <textarea
-            autoFocus={!phone}
+            autoFocus={clicked && !phone}
             value={text}
             rows={3}
-            readOnly={sending}
+            readOnly={sending || held}
             onChange={(e) => set({ text: e.target.value })}
             aria-label="Your message to all desks"
             placeholder="A message for every desk"
@@ -85,7 +91,7 @@ export function MessageAll({ d, className }: { d: Desk; className?: string }) {
             </div>
           )}
           <span className="flex flex-wrap gap-2">
-            <Button small main disabled={cant} pending={sending ? "sending" : false} onClick={send}>
+            <Button small main disabled={cant} pending={sending ? "sending" : false} onClick={() => void send()}>
               {on ? `Send to ${on} desk${on === 1 ? "" : "s"}` : "No desk is on"}
             </Button>
             <Button small onClick={close}>

@@ -67,29 +67,40 @@ test("a refused send says why in place and keeps the text", async ({ page }) => 
   await part(frame).getByRole("button", { name: "Message all desks" }).click();
   await box(frame).fill(TEXT);
   await box(frame).press("Control+Enter");
+  await box(frame).press("Escape"); // closed before the answer came: it opens again to say why
   await expect(part(frame).getByRole("alert")).toHaveText("Refused: sign in first.");
   await expect(box(frame)).toHaveValue(TEXT);
   await expect(last(frame)).toHaveCount(0);
   await change(page, { messageRefused: "" });
   await part(frame).getByRole("button", { name: "Send to 3 desks" }).click();
   await expect(last(frame)).toContainText(TEXT);
+  await expect(part(frame).getByRole("button", { name: "Message all desks" })).toBeFocused();
   const [a, b] = await sent(page);
   expect(b.by).not.toBe(a.by); // answered, so it is another try
 });
 
-test("with no answer it keeps the text, and the next try is the same message", async ({ page }) => {
+test("with no answer the text stays as it is, the next try is the same message, and a late answer counts", async ({ page }) => {
   test.setTimeout(60_000);
   const { frame } = await open(page, { ...SIZES[1], ...DESKS, desks: { mute: true } });
   await part(frame).getByRole("button", { name: "Message all desks" }).click();
   await box(frame).fill(TEXT);
   await part(frame).getByRole("button", { name: "Send to 3 desks" }).click();
-  await expect(part(frame).getByRole("alert")).toContainText("The desks did not answer", { timeout: 25_000 });
+  await expect(part(frame).getByRole("alert")).toContainText("The desks have not answered yet", { timeout: 25_000 });
   await expect(box(frame)).toHaveValue(TEXT);
+  await expect(box(frame)).not.toBeEditable(); // other words would go out beside these
   await change(page, { mute: false });
   await part(frame).getByRole("button", { name: "Send to 3 desks" }).click();
   await expect(last(frame)).toContainText(TEXT);
   const [a, b] = await sent(page);
   expect(b.by).toBe(a.by);
+
+  await change(page, { mute: true });
+  await part(frame).getByRole("button", { name: "Message all desks" }).click();
+  await box(frame).fill("Another one");
+  await part(frame).getByRole("button", { name: "Send to 3 desks" }).click();
+  await expect(part(frame).getByRole("alert")).toBeVisible({ timeout: 25_000 });
+  await change(page, { named: { [(await sent(page))[2].by as string]: "" } });
+  await expect(box(frame)).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("what is typed stays while a card is open, and nothing goes out with no desk on or on a read-only page", async ({ page }) => {
@@ -98,6 +109,12 @@ test("what is typed stays while a card is open, and nothing goes out with no des
   await box(frame).fill("Half a message");
   await frame.getByRole("list", { name: "Needs you" }).getByRole("button").first().click();
   await expect(box(frame)).toHaveValue("Half a message");
+  // All comes back with the text and without the focus: Ctrl+Enter meant for a card must not send it
+  await frame.getByRole("tab", { name: /Review desk/ }).click();
+  await expect(part(frame)).toHaveCount(0);
+  await frame.getByRole("tab", { name: /^All/ }).click();
+  await expect(box(frame)).toHaveValue("Half a message");
+  await expect(box(frame)).not.toBeFocused();
   await change(page, { on: [] });
   await expect(part(frame).getByRole("button", { name: "No desk is on" })).toBeDisabled();
   const other = await open(await page.context().newPage(), { ...SIZES[1], ...DESKS, readOnly: true });

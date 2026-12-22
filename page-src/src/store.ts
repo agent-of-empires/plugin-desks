@@ -62,7 +62,7 @@ export interface DeskStore {
   /** a question to the desk's orchestrator about no card */
   askDesk(desk: string, text: string): Promise<boolean>;
   /** the message to all desks, as typed, to every one that is on */
-  messageAll(): Promise<void>;
+  messageAll(): Promise<boolean>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
@@ -267,9 +267,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     await act("ask", { ...params, id }, desk);
     asked.delete(of);
   };
-
-  // a message to all desks no answer came for keeps its id too
-  let unanswered = { text: "", by: "" };
 
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
@@ -497,23 +494,22 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
     },
     async messageAll() {
-      const text = state.toAll.text.trim();
-      if (!text || tooMany(text) || state.toAll.sending || isReadOnly(state)) return;
-      const by = unanswered.text === text ? unanswered.by : `${me}.m${++asks}`;
-      unanswered = { text, by };
-      const said = () => state.desks?.named?.[by];
-      dispatch({ type: "toAll", is: { sending: true, why: "" } });
-      let why: string | undefined;
+      const { text: typed, sending, out: was } = state.toAll;
+      const text = typed.trim();
+      if (!text || tooMany(text) || sending || isReadOnly(state)) return false;
+      // with no answer yet it is the same message again, and the desks take it once
+      const out = was?.text === text ? was : { text, by: `${me}.m${++asks}` };
+      dispatch({ type: "toAll", is: { sending: true, why: "", out } });
+      const waits = () => state.toAll.out?.by === out.by;
+      let is: Partial<DeskState["toAll"]> = { held: true, why: "The desks have not answered yet, so it may still go out. Send it again if nothing happens: it goes out once." };
       try {
-        await act("message.all", { text, by });
-        await follow(by, () => said() !== undefined, 15_000);
-        why = said();
-        if (why === undefined) why = "The desks did not answer. Send it again: it goes out once.";
-        else unanswered = { text: "", by: "" };
+        await act("message.all", out);
+        await follow(out.by, () => !waits(), 15_000);
       } catch (e) {
-        why = "Could not send that: " + errText(e);
+        is = { why: "Could not send that: " + errText(e) };
       }
-      dispatch({ type: "toAll", is: why ? { sending: false, why } : { sending: false, open: false, text: "" } });
+      if (waits()) dispatch({ type: "toAll", is: { ...is, sending: false, open: true } });
+      return !state.toAll.open;
     },
     async retryOrch() {
       const key = "retry";

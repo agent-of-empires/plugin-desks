@@ -62,7 +62,7 @@ export function TextSheet() {
     setOpener(open);
     const tap = (e: MouseEvent) => {
       const el = under(e);
-      if (!el || el.matches(":disabled")) return;
+      if (!el || el.matches(":disabled, :read-only")) return;
       e.preventDefault();
       const was = asks(el);
       const line = el.tagName === "INPUT";

@@ -312,7 +312,7 @@ field or a wrong type is refused with its name and the fields the command takes,
 changes; `card.put` is checked whole, the session's files it shows included, before it changes the
 item. What is cut or left out is in the reply's `warnings`.
 
-**The maintainer's own words.** A question, a reply, an Other, an edited draft and what the designer is told take up to
+**The maintainer's own words.** A question, a message to all desks, a reply, an Other, an edited draft and what the designer is told take up to
 20,000 characters each (`WORDS_MAX` in `card.py`). A longer one is refused and stays in its box: nothing cuts it. The item and the event have
 the text whole. The page gets the first 600 characters, and `more: {id, type, size}` to ask for all of it as for a picture ("Pictures").
 

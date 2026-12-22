@@ -46,6 +46,8 @@ class ToAll:
             return "Nothing sent: no desk is on."
         try:
             for w in workers:
+                if mid in (roster.unread(w.store.data, KIND) or []):
+                    continue  # a try that was cut off reached this desk
                 w.event({"type": KIND, "id": mid, "text": text, "reply": REPLY + (ASKS_IN_SETUP if w.setting_up() else ASKS)},
                         wake=None, urgent=True)
                 w.save()
