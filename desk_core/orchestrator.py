@@ -876,7 +876,7 @@ class Orchestrator:
             look = not last or self.clock() - last >= WAIT
         if not evs and not look:
             if self.host_status == "Error" and self.kept_error():  # ready() allowed it: the retry of a failed turn
-                return RECOVER.format(events=self.events_cmd(), state=self.cmd("state"))
+                return self.recovery()
             return None
         if not self.due(any(e.get("now") for e in evs)):
             return None
@@ -886,6 +886,10 @@ class Orchestrator:
             return (f"Desk refresh {at}: look for new work as your brief says and check "
                     f"{self.cmd('state')}." + (f" Desk: {more}" if more else ""))
         return f"Desk: {more}"
+
+    def recovery(self):
+        """The line that retries a failed turn: it does not ask for the look for new work."""
+        return RECOVER.format(events=self.events_cmd(), state=self.cmd("state"))
 
     def ready(self):
         """Whether a message may be typed: it is between turns, or a kept Error has waited ERROR_RETRY
@@ -957,7 +961,7 @@ class Orchestrator:
         if kind == "changes":
             for c in self.st["changes"]:
                 c["told"] = True
-        if not running:
+        if not running and text != self.recovery():  # the recovery line does not ask for the look
             self.st["pendingRefresh"] = False
         for e in of:
             if not (setup and e.get("type") == "broadcast"):  # the brief of the setup sends it to no events

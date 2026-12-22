@@ -748,6 +748,23 @@ class Status(Desk):
         self.status("Idle")
         self.assertEqual(self.o["status"], "idle")
 
+    def test_the_recovery_text_keeps_a_pending_refresh_for_the_next_message(self):
+        self.acp()
+        self.started()
+        self.o["briefed"] = True
+        self.status("Error")
+        self.o["pendingRefresh"] = True  # a lone refresh is held until WAIT after the last message
+        self.clock.tick(seconds=31)
+        self.w.tick()
+        self.assertTrue(self.sent()[-1].startswith("Your last turn failed"))
+        self.assertTrue(self.o["pendingRefresh"])
+        self.status("Idle")
+        self.w.orch.event({"type": "set_aside", "key": f"{REPO}#4"})
+        self.clock.tick(minutes=5)
+        self.w.tick()
+        self.assertTrue(self.sent()[-1].startswith("Desk refresh"), self.sent()[-1])
+        self.assertFalse(self.o["pendingRefresh"])
+
     def test_the_recovery_text_goes_once_per_retry_and_not_after_the_error(self):
         self.acp()
         self.started()
