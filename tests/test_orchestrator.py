@@ -185,6 +185,14 @@ class Create(Desk):
         self.w.orch.refresh()
         self.assertEqual(self.o["failure"]["code"], "create_failed")
 
+    def test_a_failed_create_hints_at_the_desk_menu_when_an_override_is_set(self):
+        self.w.store.data["orchestrator"] = {"agent": "claud"}
+        self.create = (1, "", "Error: unknown tool 'claud'\n")
+        self.w.orch.refresh()
+        self.assertIn("Orchestrator agent", self.o["failure"]["hint"])
+        self.assertIn("desk's menu", self.o["failure"]["hint"])
+        self.assertNotIn("plugin's settings", self.o["failure"]["hint"])
+
     def test_no_projects_and_pause_create_nothing(self):
         self.w.no_projects = "No registered projects in this aoe profile"
         self.w.orch.refresh()

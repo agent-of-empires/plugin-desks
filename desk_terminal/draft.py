@@ -120,7 +120,7 @@ def filled(view, draft):
             elif act == "set":
                 text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
             elif act == "field":
-                words = one_line(d.fields.get(do["name"], ""))
+                words = one_line(d.fields.get(do["name"], do.get("value", "")))
                 text += f": {words}" if words else ""
             elif act in ("reply", "ask"):
                 words = one_line(d.reply if act == "reply" else d.question)

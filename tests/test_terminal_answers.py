@@ -409,6 +409,29 @@ class Places(unittest.TestCase):
         self.app.sent(do, {**sent, "name": "Release desks"}, "")
         self.assertEqual(self.app.unsent(), [])
 
+    def test_a_prefilled_field_and_save_defaults_send_the_untouched_override(self):
+        to = {"desk": "build", "key": "desk"}
+        agent = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi"}
+        model = {"act": "field", **to, "name": "model", "title": "Orchestrator model", "max": 80, "hint": "", "value": "aoe-free"}
+        do = {"act": "do", **to, "method": "orch.set", "title": "Change the orchestrator session?", "say": [],
+              "fields": {"agent": "agent", "model": "model"}, "defaults": {"agent": "pi", "model": "aoe-free"},
+              "params": {"base": {"agent": "pi", "model": "aoe-free"}}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": agent}, {"text": "Orchestrator model", "open": model},
+                                  {"text": "[ Save orchestrator session ]", "open": do}])
+        shown = "\n".join(self.draw())
+        self.assertIn("Orchestrator agent: pi", shown)
+        self.assertIn("Orchestrator model: aoe-free", shown)
+        self.click("Orchestrator model")
+        self.type("\x1b")
+        self.assertEqual(self.app.draft(do).fields, {})
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi", "model": "aoe-free"},
+                                       "agent": "pisuffix", "model": "aoe-free"})
+
     def test_esc_goes_back_the_way_it_came_and_the_worker_hears_which_card_is_open(self):
         self.assertEqual(self.app.quiet, [{"method": "focus", "desk": "build", "key": "w1"}])
         self.type("\x1b")

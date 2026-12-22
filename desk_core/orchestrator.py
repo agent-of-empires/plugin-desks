@@ -440,6 +440,7 @@ class Orchestrator:
         self.save = lambda: None
         self.nothing_to_watch = lambda: None  # a reason no session can do anything, or None
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
+        self.overrides = lambda: {}  # this desk's orchestrator agent/model overrides
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in
         # where Claude Code keeps a folder's memory: under CLAUDE_CONFIG_DIR when aoe sets it, else ~/.claude
@@ -612,7 +613,7 @@ class Orchestrator:
             said = [ln.strip() for ln in f"{err or ''}\n{out or ''}".splitlines() if ln.strip()]
             said = [ln for ln in said if ln.lower().startswith("error")] or said[-1:]
             self.failed({"code": "create_failed", "reason": clip(said[0] if said else f"aoe add exited {code}", 400),
-                         "hint": SETTINGS_HINT})
+                         "hint": self.create_hint()})
             return
         sid, name, self.numbered = sid, self.session_name(), False
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
@@ -624,6 +625,11 @@ class Orchestrator:
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
         self.nudge()
+
+    def create_hint(self):
+        own = self.overrides() or {}
+        names = " and ".join(f"Orchestrator {fld}" for fld in ("agent", "model") if fld in own)
+        return f"change this desk's {names} in the desk's menu on the page or in the terminal" if names else SETTINGS_HINT
 
     def unwanted(self, code, out, err, spawn):
         """`aoe add` ended after the desk was turned off: the session it made was told nothing, and is archived."""

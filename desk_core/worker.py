@@ -455,6 +455,7 @@ class Worker:
         o.save = self.save
         o.nothing_to_watch = lambda: self.no_projects if self.projects_read else "the desk has not listed the projects yet"
         o.session_settings = self.orch_session_settings
+        o.overrides = lambda: orch_overrides(self.store.data.get("orchestrator"))
         o.title = lambda: self.desk.orch_title
         data = self.store.path.parent
         if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it until its next session (migrate_home)

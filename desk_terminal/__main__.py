@@ -477,7 +477,10 @@ class App:
             draft.question = text
             return
         if do["act"] == "field":
-            draft.fields[do["name"]] = text
+            if text == do.get("value", ""):
+                draft.fields.pop(do["name"], None)
+            else:
+                draft.fields[do["name"]] = text
             return
         draft.sent = False
         if do["act"] == "reply":
@@ -522,7 +525,8 @@ class App:
             params = {"method": "ask", **to, **({"card": do["card"]} if "card" in do else {}), "text": draft.question}
             self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
         elif do["act"] == "do":
-            words = {to: draft.fields.get(name, "") for to, name in (do.get("fields") or {}).items()}
+            defaults = do.get("defaults") or {}
+            words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
             say = [x for text in do.get("say") or [] for x in rows(text)] + [
                 x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
             self.box = Confirm(do, say, {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}, self.clock())
@@ -556,7 +560,8 @@ class App:
         elif act in ("send", "undo", "do"):
             self.confirm(do)
         else:
-            text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""), "field": lambda: draft.fields.get(do["name"], ""),
+            text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""),
+                    "field": lambda: draft.fields.get(do["name"], do.get("value", "")),
                     "edit": lambda: draft.edits.get(do["i"]) or self.drafted(do)}[act]()
             self.box = Editor(do if act in ("ask", "field") else {**do, "card": draft.card}, text)
 
