@@ -37,7 +37,8 @@ class Paging(Case):
             self.assertEqual({k: v for k, v in out.items() if k not in ("items", "more")},
                              {k: v for k, v in whole.items() if k != "items"})
             if page < 4:
-                self.assertEqual(out["more"], {"cursor": got[-1], "left": 30 - len(got)})
+                self.assertEqual(out["more"]["left"], 30 - len(got))
+                self.assertEqual(out["more"]["cursor"].split("|", 1)[1], got[-1])
                 p = {"limit": 7, "cursor": out["more"]["cursor"]}
         self.assertEqual((len(out["items"]), "more" in out), (2, False))
         self.assertEqual(got, self.keys(whole))
