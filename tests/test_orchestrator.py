@@ -116,7 +116,9 @@ class SetUp(Desk):
 
     def test_both_briefs_send_missing_features_to_the_plugins_issues_and_post_nothing(self):
         url = "https://github.com/agent-of-empires/plugin-desks/issues"
-        full = O.brief_text(self.w.cfg, DESK, "")
+        core = O.brief_text(self.w.cfg, DESK, "")
+        self.assertIn('"part": "extras"', core)
+        full = O.brief_part(self.w.cfg, DESK, "", "extras")
         self.w.cfg["desk_instructions"] = ""
         setup = O.brief_text(self.w.cfg, DESK, "")
         self.assertNotIn("How the desk works", setup)
@@ -1010,7 +1012,7 @@ class Messages(Desk):
 
     def test_a_refresh_names_the_time_and_any_waiting_events(self):
         self.started()
-        self.clock.tick(minutes=15)
+        self.clock.tick(minutes=20)
         self.w.orch.event({"type": "bring_back", "key": f"{REPO}#4"}, wake=False)
         self.w.orch.refresh()
         (msg,) = self.sent()
@@ -1037,7 +1039,7 @@ class Messages(Desk):
         self.started()
         self.clock.tick(minutes=1)
         self.w.orch.refresh()
-        self.w.orch.event({"type": "followup", "key": f"{REPO}#2"}, wake=False)
+        self.w.orch.event({"type": "followup", "key": f"{REPO}#2"})
         self.assertEqual(self.sent(), [])
         self.clock.tick(minutes=4)
         self.w.tick()
@@ -1083,7 +1085,7 @@ class Messages(Desk):
 
     def test_a_prompt_in_its_terminal_shows_as_waiting(self):
         self.started()
-        self.clock.tick(minutes=5)
+        self.clock.tick(minutes=20)
         self.refuse = {"kind": "agent_bypass_not_accepted", "message": "accept Bypass Permissions"}
         self.w.orch.refresh()
         self.assertEqual(self.o["status"], "waiting")
@@ -1130,7 +1132,7 @@ class Messages(Desk):
 
     def test_a_gone_session_on_send_is_dropped(self):
         self.started()
-        self.clock.tick(minutes=5)
+        self.clock.tick(minutes=20)
         self.refuse = {"kind": "session_not_found", "message": "session not found"}
         self.w.orch.refresh()
         self.assertIsNone(self.o["session"])
