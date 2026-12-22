@@ -84,8 +84,9 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
-  /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears. */
-  setOrchSettings(changes: { agent?: string; model?: string }): Promise<void>;
+  /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears.
+   *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. */
+  setOrchSettings(changes: { agent?: string; model?: string }, base?: { agent?: string; model?: string }): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -572,7 +573,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
-    async setOrchSettings(changes) {
+    async setOrchSettings(changes, base) {
       const { desk } = state;
       const key = "orch";
       if (state.busy[key] || isReadOnly(state)) return;
@@ -582,8 +583,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       if (!("agent" in sent) && !("model" in sent)) return;
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now(), state: JSON.stringify(sent) } });
+      const payload: { agent?: string; model?: string; base?: { agent?: string; model?: string } } = { ...sent };
+      if (base) {
+        const seen: { agent?: string; model?: string } = {};
+        if (base.agent?.trim()) seen.agent = base.agent.trim();
+        if (base.model?.trim()) seen.model = base.model.trim();
+        payload.base = seen;
+      }
       try {
-        await act("orch.set", sent);
+        await act("orch.set", payload);
       } catch (e) {
         dispatch({ type: "busy", key, busy: null, desk });
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });

@@ -260,19 +260,36 @@ class Create(Desk):
         self.w.settings_changed({"changed_keys": ["orchestrator_acp"]})
         self.assertEqual((self.o["session"], self.o["blocked"], self.o["settings"]), ("O7", None, {"acp": True}))
 
-    def test_a_view_changed_while_a_create_runs_is_replaced_at_idle(self):
+    def test_a_setting_changed_while_a_create_runs_archives_it_and_starts_the_new_target(self):
         pending = []
         self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
         self.w.orch.ensure()
-        self.w.settings = {"orchestrator_acp": True}  # flips after the argv was built
+        self.w.settings = {"orchestrator_agent": "codex"}  # flips after the argv was built
         (argv, done), = pending
-        self.assertNotIn("--structured-view", argv)
+        self.assertEqual(argv[argv.index("--tool") + 1], "claude")
+        def spawn(a, d):
+            self.spawned.append(a)
+            d(*((0, "ID: O2", "") if "add" in a else (0, "", "")))
+        self.w.orch.spawn = spawn
         done(0, "ID: O1", "")
-        self.assertEqual(self.o["settings"], orch_settings({}))  # what ran, not what is set now
-        self.w.orch.host_status = "Idle"
-        self.w.orch.spawn = lambda argv, done: (self.spawned.append(argv), done(0, "ID: O2", ""))
+        self.assertEqual((self.o["session"], self.o["settings"], self.o["old"]), ("O2", {"agent": "codex"}, []))
+        self.assertEqual(self.spawned[0][-3:], ["session", "archive", "O1"])
+        self.assertEqual(self.spawned[1][self.spawned[1].index("--tool") + 1], "codex")
+        self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"], ["O2"])
+
+    def test_a_failed_create_from_superseded_settings_does_not_count(self):
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
         self.w.orch.ensure()
-        self.assertEqual((self.o["session"], self.o["settings"]), ("O2", {"acp": True}))
+        self.w.settings = {"orchestrator_agent": "codex"}
+        (_, done), = pending
+        def spawn(a, d):
+            self.spawned.append(a)
+            d(*((0, "ID: O2", "") if "add" in a else (0, "", "")))
+        self.w.orch.spawn = spawn
+        done(1, "", "Error: unknown tool")
+        self.assertEqual((self.o["session"], self.o["settings"], self.o["fails"], self.o["blocked"]), ("O2", {"agent": "codex"}, 0, None))
+        self.assertIsNone(self.o["failure"])
 
 
 class ClaudeProjects(Desk):

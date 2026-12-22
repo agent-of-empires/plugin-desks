@@ -435,6 +435,11 @@ describe("the desk", () => {
     const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
     expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
     expect((m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(model.placeholder).toBe("omp-big");
+    await t.user.type(agent, " pi ");
+    expect(model.placeholder).toBe("Agent default");
+    await t.user.clear(agent);
+    expect(model.placeholder).toBe("omp-big");
     await t.user.type(agent, " pi ");
     await t.user.type(model, " aoe-free ");
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
@@ -444,7 +449,7 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.set")).toEqual([]);
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
     await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "aoe-free" }]);
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "aoe-free", base: {} }]);
     expect([agent.disabled, model.disabled]).toEqual([true, true]);
   });
 
@@ -478,7 +483,7 @@ describe("the desk", () => {
     expect([agent.value, model.value]).toEqual(["pi", "fast"]);
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
     await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ model: "fast" }]);
+    expect(sent(t.calls, "orch.set")).toEqual([{ model: "fast", base: { agent: "pi" } }]);
   });
 
   it("the orchestrator session editor requires an external change to be resolved before saving", async () => {
@@ -517,7 +522,7 @@ describe("the desk", () => {
     expect(save.disabled).toBe(false);
     await t.user.click(save);
     await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine" }]);
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine", base: { agent: "new" } }]);
   });
 
   it("an orchestrator field returned to its saved value follows a later external update", async () => {

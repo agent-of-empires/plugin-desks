@@ -594,13 +594,27 @@ class Orchestrator:
             log("orchestrator: aoe refused the title an earlier session holds; numbering it")
             self.create()
             return
+        sid = m.group(1) if code == 0 and m else None
+        if self.ran is not None and self.runs(self.ran) != self.runs(self.session_settings()):
+            # The settings changed while aoe was creating this session: it belongs to a superseded target.
+            # Never adopt or brief it, and do not let its failure count against the current target.
+            if sid:
+                log(f"orchestrator session {sid} came after its settings changed; archiving it")
+                self.spawn(archive_argv(self.cfg, sid), lambda code, out, err: code and log(
+                    f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); archive it in aoe"))
+            else:
+                log("orchestrator: a create with superseded settings failed; trying the current settings")
+            self.st.update({"status": "starting", "reason": ""})
+            self.save()
+            self.ensure()
+            return
         if code != 0 or not m:
             said = [ln.strip() for ln in f"{err or ''}\n{out or ''}".splitlines() if ln.strip()]
             said = [ln for ln in said if ln.lower().startswith("error")] or said[-1:]
             self.failed({"code": "create_failed", "reason": clip(said[0] if said else f"aoe add exited {code}", 400),
                          "hint": SETTINGS_HINT})
             return
-        sid, name, self.numbered = m.group(1), self.session_name(), False
+        sid, name, self.numbered = sid, self.session_name(), False
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
                         "title": name, "settings": self.ran, "status": "starting",
                         "reason": "", "turns": 0, "briefed": False, "nudged": None, "pendingRefresh": False,

@@ -4,7 +4,7 @@ Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
 from . import rules
-from .config import AGENT, ORCH_VALUE_MAX, orch_settings
+from .config import AGENT, ORCH_VALUE_MAX, orch_overrides, orch_settings
 from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import setup_parts
 from .plain import raw
@@ -149,15 +149,18 @@ def desk(host, did, asks):
         target_agent, target_model = eff.get("agent") or AGENT, eff.get("model") or "agent default"
         if (target_agent, target_model) != (now_agent, now_model):
             rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
+        base = orch_overrides(w.store.data.get("orchestrator"))
         rows += [
             field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
                   "Blank uses the global setting. A change restarts the orchestrator at its next idle moment."),
             do(did, DESK, "Save orchestrator agent", "orch.set", f"Change the {d.name}'s orchestrator agent?",
-               "The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"agent": "agent"}),
+               "The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"agent": "agent"},
+               params={"base": base}),
             field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
                   "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment."),
             do(did, DESK, "Save orchestrator model", "orch.set", f"Change the {d.name}'s orchestrator model?",
-               "Blank uses the global model, or the agent's default when the desk sets its own agent. The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"model": "model"}),
+               "Blank uses the global model, or the agent's default when the desk sets its own agent. The orchestrator restarts at its next idle moment. Running sessions are untouched.", fields={"model": "model"},
+               params={"base": base}),
         ]
     rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
              do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "

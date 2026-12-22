@@ -187,7 +187,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
         <input
           aria-label="Orchestrator model"
           value={form.model}
-          placeholder={info.global.model || "Agent default"}
+          placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
           disabled={off}
           onChange={(e) => {
             setConfirm(false);
@@ -224,7 +224,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
               disabled={off || conflict}
               onClick={() => {
                 setConfirm(false);
-                void d.setOrchSettings(changes);
+                void d.setOrchSettings(changes, { agent: savedAgent, model: savedModel });
               }}
             >
               Change the session

@@ -1032,6 +1032,10 @@ class Worker:
             self.msg("orch", not_signed_in(params, "Change the orchestrator's session"))
             return self.push()
         own, before = dict(orch_overrides(self.store.data.get("orchestrator"))), self.orch_session_settings()
+        base = params.get("base")
+        if base is not None and (not isinstance(base, dict) or orch_overrides(base) != own):
+            self.msg("orch", "Not changed: the desk's orchestrator settings changed since you saw them. Look at them again.")
+            return self.push()
         for fld in DESK_ORCH_FIELDS:
             if fld not in params or params[fld] is None:
                 continue

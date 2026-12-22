@@ -80,7 +80,7 @@ test("the menu under the status sets the orchestrator agent and model after a co
   await frame.getByRole("button", { name: "Change the session" }).click();
   await expect(frame.getByText(/Now: pi \/ aoe-free/)).toBeVisible();
   const sent = (await sentActions(page)).filter((a) => a.method === "orch.set");
-  expect(sent.map((a) => a.params)).toEqual([{ agent: "pi", model: "aoe-free", desk: "build" }]);
+  expect(sent.map((a) => a.params)).toEqual([{ agent: "pi", model: "aoe-free", base: {}, desk: "build" }]);
 });
 
 test("the menu under the status turns notifications about new cards on and off", async ({ page }) => {

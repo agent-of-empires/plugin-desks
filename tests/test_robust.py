@@ -346,6 +346,36 @@ class Settings(unittest.TestCase):
         self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi"})
         self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
         self.assertNotIn("orch", self.w.msgs)
+        self.w.msgs.clear()
+        self.w.handle("orch.set", {"origin": "dashboard", "model": "fast", "base": {"agent": ""}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
+        self.assertIn("changed since you saw", self.w.msgs["orch"][0])
+        self.w.msgs.clear()
+        self.w.handle("orch.set", {"origin": "dashboard", "model": "fast", "base": {"agent": "pi"}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "fast"})
+        self.assertNotIn("orch", self.w.msgs)
+
+    def test_a_save_while_aoe_is_creating_archives_the_older_launch_and_starts_the_saved_target(self):
+        self.values = {"orchestrator_agent": "omp"}
+        self.w.read_settings()
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.refresh()
+        ((argv, done),) = pending
+        self.assertEqual(argv[argv.index("--tool") + 1], "omp")
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi", "model": "aoe-free", "base": {}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(len(pending), 1)
+        def spawn(a, d):
+            self.spawned.append(a)
+            d(*((0, "ID: O2", "") if "add" in a else (0, "", "")))
+        self.w.orch.spawn = spawn
+        done(0, "ID: O1", "")
+        o = self.w.store.data["orch"]
+        self.assertEqual((o["session"], o["settings"], o["old"]), ("O2", {"agent": "pi", "model": "aoe-free"}, []))
+        self.assertEqual(self.spawned[0][-3:], ["session", "archive", "O1"])
+        self.assertEqual(self.spawned[1][self.spawned[1].index("--tool") + 1], "pi")
+        self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"], ["O2"])
 
     def test_payload_reports_the_running_session_and_the_saved_target(self):
         self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
