@@ -19,7 +19,7 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx, LinksCtx } from "./links";
-import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
+import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, refOf, THIS_CARD, titleOf, turnsOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -30,7 +30,7 @@ import { isPhone, usePhone } from "./usePhone";
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
  *  card or anything else, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
 function CardBar({ d }: { d: Desk }) {
-  const q = queueOf(d.s);
+  const q = turnsOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
   const orch = d.s.payload?.orch?.session;
   const desk = useAsk(d, d.s.desk, "card");
@@ -133,17 +133,35 @@ export default function App({ store }: { store: DeskStore }) {
   const { s } = d;
   const p = s.payload;
   const dispatch = useRef(d.dispatch);
+  // a card just answered stays until its answer's hold ends, then the next one opens
+  const until = s.linger?.end;
+  useEffect(() => {
+    // a timer can fire a moment early, and nothing would ask again
+    const t = until !== undefined && setTimeout(() => dispatch.current({ type: "onward", now: Math.max(until, Date.now()) }), Math.max(0, until - Date.now()));
+    return () => clearTimeout(t || undefined);
+  }, [until]);
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
+      // the card behind a text sheet, or behind words still being spoken, takes no key for its answer
+      const behind = !!document.querySelector("[data-sheet], [data-recording]");
+      // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows
+      const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
+      if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
+        const b = document.querySelector<HTMLButtonElement>("main [data-undo]");
+        if (b && !b.disabled && !behind) {
+          e.preventDefault();
+          if (!e.repeat) b.click();
+        }
+        return;
+      }
       // Ctrl/Cmd+Enter, from the reply box or anywhere on the card, presses the filled button:
       // whatever the card recommends, never a fixed Approve; in a question about the card it sends the question
       if (
         e.key === "Enter" &&
         !t?.closest?.("[data-ask-about]") &&
-        // the card behind a text sheet, or behind words still being spoken, takes no answer
-        !document.querySelector("[data-sheet], [data-recording]") &&
+        !behind &&
         // with a question open the keys may be meant for it, unless they come from the card's own answer
         (!document.querySelector("[data-ask-about]") || !!t?.closest?.("[data-ask], [data-actions]")) &&
         (e.metaKey || e.ctrlKey) &&

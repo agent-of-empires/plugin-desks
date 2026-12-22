@@ -1,5 +1,4 @@
-"""What a desk runs with. The only settings are each desk's session cap (cap_key) and the orchestrator
-sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions,
+"""What a desk runs with. The only settings are the orchestrator sessions' (ORCH_SETTINGS); everything else about how the maintainer works is in the desk instructions,
 which the orchestrator writes with them."""
 import os
 import re
@@ -20,8 +19,7 @@ SANDBOX = os.environ.get("DESK_E2E_NO_SANDBOX") != "1"
 
 # The orchestrator's session settings (the manifest's "Orchestrator session"): setting key -> the
 # field of the normalized dict a running session is compared with.
-ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "orchestrator_mode": "mode",
-                 "orchestrator_dir": "dir", "orchestrator_acp": "acp"}
+ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "orchestrator_acp": "acp"}
 
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
@@ -34,43 +32,8 @@ SANDBOX_DISK_FLOOR_GB = float(os.environ.get("DESK_SANDBOX_DISK_FLOOR_GB", "15")
 QUOTA_FLOOR = 1500
 
 
-# The session cap: a setting per desk, 0 or unset while the maintainer has set none.
-CAP_DEFAULT = 3
-CAP_MAX = 100  # as the manifest bounds the setting
-COUNTS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
-# what the cap was read from before it was a setting, and how else people write it
-CAP_LINE = re.compile(r"at most (\d+) (?:[a-z]+ )?sessions", re.I)
-CAP_LOOSE = re.compile(rf"\bat most\s+[*_`]*(\d+|{'|'.join(COUNTS)})[*_`]*\s+(?:[\w-]+\s+){{0,3}}sessions\b"
-                       r"(?!\s+(?:per|for each|on (?:a|one|each|the same))\b)", re.I)
-
-
-def cap_key(desk):
-    return f"cap_{desk.id}"
-
-
-def cap_label(desk):
-    return f"{desk.title}: sessions at a time"
-
-
-def cap_where(desk):
-    """Where the maintainer changes it. aoe takes settings from the manifest alone, so a desk of their own has
-    it on its page."""
-    return "the desk's menu on the Desks page, under its status" if desk.own else "the plugin's settings in aoe"
-
-
-def cap_in(text):
-    """(the session cap the desk instructions name, its line), or (None, "") when they name none. Read once,
-    for a desk from before the setting."""
-    m = CAP_LINE.search(text) or CAP_LOOSE.search(text)
-    if not m:
-        return None, ""
-    n = m.group(1).lower()
-    line = text[text.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0].strip()
-    return int(n) if n.isdigit() else COUNTS.index(n), line
-
-
 def orch_settings(raw):
-    """{agent, model, mode, dir, acp} with blank, unset and false values left out, so a setting left blank
+    """{agent, model, acp} with blank, unset and false values left out, so a setting left blank
     or off compares equal to one never saved (config.get returns null for those)."""
     out = {}
     for key, fld in ORCH_SETTINGS.items():

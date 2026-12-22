@@ -13,7 +13,7 @@ SETUP = """\
 2. Which issues should it pick up without being asked (a label, issues assigned to them, none: only what they ask for)?
 3. How do they want work sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`, whatever aoe offers), its permission flags and the model, and whether a second session on another harness should review a change. Offer: sandboxed, in the harness's auto mode (Claude: `--extra-args '--permission-mode auto'`), never a mode that skips permission prompts.
 4. Which harnesses do they have credits on, and how should work spread across them? You may check each harness's remaining usage with its CLI before choosing.
-5. How many work sessions at a time? It is a setting, 3 unless they change it: "Build desk: sessions at a time" in the plugin's settings in aoe. Only they can change it. A sandboxed session is a container that holds several GB until it is purged.
+5. How many work sessions at a time, if they want a limit? Nothing enforces one: you keep to the number the instructions give. A sandboxed session is a container that holds several GB until it is purged.
 6. What are this machine's limits: memory, free disk (and the container disk, if sessions are sandboxed), and does CI run on it too? How many heavy builds (a full compile or test suite) may run at once, and who watches the machine's health?
 7. When does work need a plan approved before building? Offer: anything beyond one small file, and none for a fix the issue spells out.
 8. When does a change need a demo, and how is it recorded? For agent-of-empires offer: the session runs a real `aoe serve`, drives it in Chromium and attaches the MP4 to the PR. The page shows a poster frame or screenshots and links the recording.
@@ -22,7 +22,7 @@ SETUP = """\
 11. How should PRs merge (the merge queue, a method), and when is an admin merge acceptable?
 12. Besides building, which one-off jobs may the desk take on, and may it take on sessions it did not start?
 ---
-- a "## Sessions" section: how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use, and how to spread work across the harnesses they have credits on.
+- a "## Sessions" section: how to start each session (profile, sandbox, harness and its flags, model, any second session), written as the `aoe add` flags you will use, how many may run at once if they gave a number, and how to spread work across the harnesses they have credits on.
 - a "## Asking first" section with what waits for their answer and what does not, starting from the starter's defaults. Keep the Who acts line, in their words; they may edit or delete it. The plugin does not read it.
 - a "## Machine" section: its limits, how many heavy builds run at once, whether CI shares it, and who to tell when it runs short.
 - a "## Card style" section: the item's context written first and kept current, a card answerable from the page alone, the decision first, evidence under folds, plain words.

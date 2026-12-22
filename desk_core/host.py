@@ -780,7 +780,7 @@ class Host:
             self.each(lambda w: w.push(), "push")
         elif method == "__spawned__":
             self.spawned(**params)
-        elif method in ("__nudge__", "__refresh__", "__relay__", "__media__", "__again__"):
+        elif method in ("__nudge__", "__release__", "__refresh__", "__relay__", "__media__", "__again__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):

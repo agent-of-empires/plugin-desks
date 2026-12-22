@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from desk_core import commands
+from tests.base import Case
 from desk_core.config import Config
 from desk_core.store import VERSION, Store
 from desk_core.worker import Worker
@@ -91,6 +92,7 @@ class BuildStore(Converted):
     def test_a_card_answered_after_the_change(self):
         w = self.load(BUILD, "build-store-v1.json")
         w.answer({"key": "w4", "card": 1, "button": "Done", "origin": "dashboard"})
+        Case.hold_ends(w)
         self.assertEqual(w.store.items["w4"]["state"], "answered")
         keys = [a["key"] for a in commands.run(w, "build.events", {})["answers"]]
         self.assertEqual(sorted(keys), ["w2", "w4"])

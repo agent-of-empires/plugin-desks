@@ -8,7 +8,6 @@ import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
-import { useUnsent } from "../useUnsent";
 import { AskBox } from "./AskDesk";
 import { useRename } from "./Rename";
 import { Button, Msg, Popover } from "./ui";
@@ -37,35 +36,6 @@ function Item({ icon: Icon, busy, children, ...rest }: ComponentProps<"button"> 
   );
 }
 
-/** How many sessions a desk of the maintainer's own may have at once. */
-function Cap({ d, cap }: { d: Desk; cap: number }) {
-  const [typed, setTyped] = useState("");
-  useUnsent(!!typed);
-  const n = Number(typed || cap);
-  const ok = Number.isInteger(n) && n >= 1 && n <= 100;
-  const msg = d.s.msgs.cap || d.s.payload?.ctx?.msgs?.cap;
-  return (
-    <div data-cap className="flex flex-col gap-2 px-2 pb-2">
-      <label className="flex items-center gap-2">
-        <span className="flex-1 text-text-secondary">Sessions at a time; each counts until it is purged</span>
-        <input
-          type="number"
-          min={1}
-          max={100}
-          value={typed || cap}
-          disabled={d.ro || !d.s.connected}
-          onChange={(e) => setTyped(e.target.value)}
-          className="h-7 w-16 rounded-lg border border-surface-700 bg-surface-850 px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
-        />
-        <Button small disabled={d.ro || !d.s.connected || !ok || n === cap} onClick={() => void d.setCap(n).then(() => setTyped(""))}>
-          Save
-        </Button>
-      </label>
-      {msg && <Msg>{msg}</Msg>}
-    </div>
-  );
-}
-
 /** Whether each new card on the desk sends a notification. */
 function Notify({ d, p }: { d: Desk; p: Payload }) {
   const sent = d.s.busy.notify;
@@ -90,68 +60,6 @@ function Notify({ d, p }: { d: Desk; p: Payload }) {
             ? "This aoe shows them on the dashboard only. Update aoe to get them on your phone."
             : "On the phone, turn on push notifications in aoe\u2019s settings first."}
         </p>
-      )}
-      {msg && <Msg>{msg}</Msg>}
-    </div>
-  );
-}
-
-const VIEWS: [string, string][] = [
-  ["default", "The global setting"],
-  ["terminal", "Terminal"],
-  ["acp", "ACP"],
-];
-
-/** The view of the desk's orchestrator. Choosing one converts it: the orchestrator restarts at its next idle moment. */
-function View({ d, p }: { d: Desk; p: Payload }) {
-  const [pending, setPending] = useState<string | null>(null);
-  const sent = d.s.busy.view;
-  const now = sent ? sent.state : (p.ctx?.view ?? "default");
-  const msg = d.s.msgs.view || p.ctx?.msgs?.view;
-  const switching = !!p.ctx?.viewNow && !!p.ctx.viewTarget && p.ctx.viewNow !== p.ctx.viewTarget;
-  const nowIn = (now === "default" || switching) && p.ctx?.viewNow ? VIEWS.find(([v]) => v === p.ctx?.viewNow)?.[1] : undefined;
-  return (
-    <div data-view className="border-t border-surface-700 px-2 py-1">
-      <label className="flex min-h-8 items-center gap-2.5 tap:min-h-11">
-        <span className="flex-1 text-text-primary">Orchestrator view</span>
-        <select
-          aria-label="Orchestrator view"
-          value={pending ?? now}
-          disabled={d.ro || !d.s.connected || !!sent}
-          onChange={(e) => setPending(e.target.value === now ? null : e.target.value)}
-          className="h-7 rounded-lg border border-surface-700 bg-surface-850 px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11"
-        >
-          {VIEWS.map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {nowIn && <p className="m-0 pb-1 text-xs text-text-secondary">Now: {nowIn}</p>}
-      {switching && <p className="m-0 pb-1 text-xs text-text-secondary">Switches at the next idle moment</p>}
-      {pending && (
-        <div data-confirm-view className="flex flex-col gap-2 pt-1 pb-1">
-          <p className="m-0">
-            Use {VIEWS.find(([v]) => v === pending)?.[1]} for the orchestrator? It restarts at its next idle moment. Running sessions are
-            untouched; new ones use the new view.
-          </p>
-          <div className="flex gap-2">
-            <Button
-              small
-              onClick={() => {
-                const v = pending;
-                setPending(null);
-                void d.setView(v);
-              }}
-            >
-              Change the view
-            </Button>
-            <Button small onClick={() => setPending(null)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
       )}
       {msg && <Msg>{msg}</Msg>}
     </div>
@@ -237,9 +145,7 @@ export function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) 
               <Msg key={m}>{m}</Msg>
             ))}
           </div>
-          {p.ctx?.cap !== undefined && <Cap d={d} cap={p.ctx.cap} />}
           {p.ctx?.notify !== undefined && <Notify d={d} p={p} />}
-          {p.ctx?.viewNow !== undefined && !p.ctx.setup && <View d={d} p={p} />}
           {confirm ? (
             <div data-confirm className="flex flex-col gap-2 border-t border-surface-700 px-2 pt-2 pb-1">
               <p className="m-0">

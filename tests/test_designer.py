@@ -387,7 +387,7 @@ class Own(Designs):
         w = self.host.workers["release"]
         self.assertIs(w, self.w)  # a command still running saves to the store in use
         self.assertEqual((w.desk.title, w.desk.rules, w.desk.id), ("Shipping desk", "- New rules.", "release"))
-        for part in ("items", "instructions", "nextId", "cap"):
+        for part in ("items", "instructions", "nextId"):
             self.assertEqual(w.store.data[part], before[part], part)
         self.assertIn(key, w.store.items)
         self.assertEqual((w.store.data["orch"]["session"], w.orch.title()), ("O1", "Shipping orchestrator"))

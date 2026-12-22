@@ -14,12 +14,12 @@ SETUP = """\
 4. What may you do without asking, and what always waits for their answer (posting a review or a reply, merging, approving fork CI, closing a PR or an issue)? Ask who posts, pushes, and merges (the orchestrator, the session, or a split). Offer: the orchestrator does all three. Write their words as the Who acts line; they may edit or delete it. The plugin does not read that line.
 5. How do they want review sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`), its permission flags and the model, and whether a second review on another harness is wanted. Offer: sandboxed, in the harness's auto mode (Claude: `--extra-args '--permission-mode auto'`), never a mode that skips permission prompts. Ask whose PRs a review session may run (build, test, lint); offer: authors who are an owner, member or collaborator of the repository, and every other PR read from its diff only.
 6. Which harnesses do they have credits on, and how should work spread across them?
-7. How many review sessions at a time? It is a setting, 3 unless they change it: "Review desk: sessions at a time" in the plugin's settings in aoe. Only they can change it.
+7. How many review sessions at a time, if they want a limit? Nothing enforces one: you keep to the number the instructions give.
 8. What are this machine's limits: memory, free disk (and the container disk, if sessions are sandboxed), and does CI run on it too? How many heavy builds (a full compile or test suite) may run at once, and who watches the machine's health?
 9. How should reviews and replies read: length, tone, what to lead with, any footer?
 10. Besides reviews, which one-off jobs may the desk take on, and may it take on sessions it did not start?
 ---
-- a "## Sessions" section: how to start each session written as the `aoe add` flags you will use, and how to spread work across the harnesses they have credits on; reviews build and test only what the diff touches.
+- a "## Sessions" section: how to start each session written as the `aoe add` flags you will use, how many may run at once if they gave a number, and how to spread work across the harnesses they have credits on; reviews build and test only what the diff touches.
 - a "## Asking first" section with what waits for their answer and what does not, starting from the starter's defaults. Keep the Who acts line, in their words; they may edit or delete it. The plugin does not read it.
 - a "## Machine" section: its limits, how many heavy builds run at once, whether CI shares it, and who to tell when it runs short.
 - a "## Posting style" section holding how they want posted text to read.

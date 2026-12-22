@@ -82,7 +82,7 @@ class Desk:
 
     @property
     def own(self):
-        """The maintainer's own desk, not a starter: its commands take its id, and its cap is on its page."""
+        """The maintainer's own desk, not a starter: its commands take its id."""
         return self.prefix == SHARED
 
     def stage_group(self, stage):

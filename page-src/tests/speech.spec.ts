@@ -38,6 +38,37 @@ test("desktop: a reply is spoken into its box, and its buttons wait for the fina
   expect(errors).toEqual([]);
 });
 
+test("desktop: a held answer has the dictated words, Undo brings them back, and u spoken over takes nothing back", async ({ page }) => {
+  const { frame, errors } = await open(page, { width: 1440, height: 900, link: "w1", extra: { hold: 60_000, speech: { levels } } });
+  const main = await loaded(frame);
+  const reply = main.getByRole("textbox", { name: /^Reply on/ });
+  const dictate = async (within: string, words: string) => {
+    await main.locator(within).getByRole("button", { name: "Dictate" }).click();
+    await expect(main.getByRole("button", { name: "Stop dictating" })).toBeVisible();
+    await heard(page, "done", words);
+  };
+  const send = main.locator('[data-primary="true"]');
+  const sent = main.getByRole("region", { name: "Your answer" });
+  await dictate("[data-ask]", "Tests first.");
+  await send.click();
+  await expect(sent.locator("[data-hold-left]")).toBeVisible();
+  await expect(sent).toContainText("Tests first.");
+  await sent.getByRole("button", { name: "Undo" }).click();
+  await expect(reply).toHaveValue("Tests first.");
+  await dictate("[data-ask]", "Then merge.");
+  await send.click();
+  await expect.poll(async () => (await actions(page, "answer")).map((a) => a.text)).toEqual(["Tests first.", "Tests first. Then merge."]);
+
+  await main.getByRole("button", { name: "Ask about this card" }).click();
+  await main.locator("[data-ask-about]").getByRole("button", { name: "Dictate" }).click();
+  await main.getByRole("button", { name: "Stop dictating" }).focus();
+  await page.keyboard.press("u");
+  await heard(page, "done", "Why?");
+  await expect(main.getByRole("textbox", { name: /^Your question about / })).toHaveValue("Why?");
+  expect((await actions(page, "undo")).length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("phone: the microphone opens the text sheet and records, and Done waits for the final text", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true, speech: { levels } } });
   const reply = (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ });

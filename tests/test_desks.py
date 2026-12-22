@@ -25,6 +25,7 @@ from desk_core.store import Store
 from desk_core.times import iso
 from desks.build import DESK
 from desks.review import DESK as REVIEW
+from tests.base import Case
 from tests.helpers import REPO, FakeGh, page_of
 
 FIX = Path(__file__).parent / "fixtures"
@@ -423,9 +424,6 @@ class SideBySide(Desks):
         self.assertIn("plugin call agent-of-empires.desks notes.brief", self.n.orch.cmd("brief"))
         self.b.save_rules("Build rules.", "orchestrator", "edit", "")
         self.n.save_rules("Notes rules.", "orchestrator", "edit", "")
-        self.settings = {"cap_build": 2, "cap_notes": 5}
-        self.host.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["cap_build", "cap_notes"]})
-        self.assertEqual((self.b.session_cap()[0], self.n.session_cap()[0]), (2, 5))
         self.assertEqual(len(self.b.store.data["rulesHistory"]), len(self.n.store.data["rulesHistory"]))
         self.b.event({"type": "intake", "key": "w1", "text": "x"})
         self.assertEqual([e["type"] for e in self.b.orch.take()["events"]], ["intake"])
@@ -506,6 +504,9 @@ class SideBySide(Desks):
         self.host.handle(*self.button("notes", "Undo"))
         self.assertEqual((it["state"], it["answer"]), ("open", None))
         self.host.handle(*click)
+        self.n.provider_call("provider.notes.events", {})  # held: the orchestrator does not get it yet
+        self.assertIn("Undo", json.dumps(self.home_pane()))
+        Case.hold_ends(self.n)
         self.n.provider_call("provider.notes.events", {})  # the orchestrator reads it: no Undo any more
         self.n.push()
         self.assertNotIn("Undo", json.dumps(self.home_pane()))

@@ -166,33 +166,23 @@ class Manifest(unittest.TestCase):
         self.assertNotIn("/src/main.tsx", html)  # the dev entry never ships
 
     def test_settings_are_the_orchestrator_session_ones(self):
-        # the maintainer is gh's login and the desk instructions are edited on the page; the only other
-        # settings are each desk's session cap and the shape of the orchestrator's own session, and the worker reads every one of them
-        from desk_core.config import ORCH_SETTINGS, cap_key, cap_label
-        from desks import registry
+        # the maintainer is gh's login and the desk instructions are edited on the page; the worker reads every setting
+        from desk_core.config import ORCH_SETTINGS
         decl = {s["key"]: s for s in M["settings"]}
-        caps = [cap_key(d) for d in registry().values()]
-        self.assertEqual(sorted(decl), sorted([*ORCH_SETTINGS, *caps]))
-        for d in registry().values():  # 0, as an unset integer shows: the desk's own number
-            s = decl[cap_key(d)]
-            self.assertEqual((s["type"], s["label"], s["default"], s["min"]), ("integer", cap_label(d), 0, 0))
+        self.assertEqual(sorted(decl), sorted(ORCH_SETTINGS))
         keys = {"key", "label", "description", "type", "options", "min", "max", "default", "advanced",
                 "multiline", "option_source", "depends_on", "fields", "item_id_key", "min_items",
                 "max_items", "per_project"}
         for s in M["settings"]:
             self.assertLessEqual(set(s), keys, s["key"])  # the documented keys only (plugin-api.md)
-            self.assertTrue(s["label"].startswith("Orchestrator session: ") or s["key"] in caps)
-            self.assertNotIn("default", {k for k in s if s.get("type") not in ("integer",)} - {"key"})
+            self.assertTrue(s["label"].startswith("Orchestrator session: "))
+            self.assertNotIn("default", s)
         sources = {k: (s.get("option_source"), s.get("depends_on"), s.get("advanced", False))
                    for k, s in decl.items() if s["type"] == "dynamic_select"}
         self.assertEqual(sources, {
             "orchestrator_agent": ("acp.agents", None, False),
-            "orchestrator_model": ("acp.models", ["orchestrator_agent"], True),
-            "orchestrator_mode": ("acp.modes", ["orchestrator_agent"], True)})
-        self.assertEqual(decl["orchestrator_dir"]["type"], "string")
+            "orchestrator_model": ("acp.models", ["orchestrator_agent"], True)})
         self.assertEqual(decl["orchestrator_acp"]["type"], "bool")
-        self.assertNotIn("orchestrator_sandbox", decl)
-        self.assertIn("must not be a repository a desk builds in", decl["orchestrator_dir"]["description"])
 
     @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
     def test_crate_parser_accepts_it(self):

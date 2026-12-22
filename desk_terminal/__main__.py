@@ -1,5 +1,6 @@
 """The loop: keys, resizes and fresh views. Threads ask and tell aoe, so that a slow answer never holds up a key."""
 import codecs
+import math
 import os
 import queue
 import re
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 START = ROOT / ".aoe-build" / "bin" / "desk-terminal"
 KEYS = {"\x1b[A": "up", "\x1bOA": "up", "k": "up", "\x1b[B": "down", "\x1bOB": "down", "j": "down", "\r": "enter", "\x1b[C": "enter",
         "\x1bOC": "enter", "\x1b": "back", "\x1b[D": "back", "\x1bOD": "back", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", " ": "pgdn", "b": "browser",
-        "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more"}
+        "n": "next", "p": "prev", "a": "ask", "y": "yes", "o": "order", "<": "less", ">": "more", "u": "undo"}
 # clicks, the wheel and, from a terminal that can, every move, as \x1b[<button;column;row and M or m
 MOUSE_ON, MOUSE_OFF = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
 PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"  # a paste comes between \x1b[200~ and \x1b[201~
@@ -89,6 +90,7 @@ class App:
         self.quiet = []  # for the loop to send too, and nobody waits for it: which card is open, which groups
         self.out, self.sending, self.late = [], None, False  # for the loop to send; what is on its way; an update waits for the drafts
         self.went = None  # the answer's draft as it was sent
+        self.undoable = None  # ((desk, key), the answer's at, until when on self.clock) while u takes it back
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
         self.act = act or {"url": aoe.browse, "page": lambda p: aoe.browse(aoe.page_url(p)), "session": aoe.attach, "copy": aoe.copy}
 
@@ -99,6 +101,12 @@ class App:
             self.list = view
         if card:
             self.cards[want] = card
+            hold, was = card.get("hold"), self.undoable
+            if hold:
+                until = self.clock() + hold["ms"] / 1000
+                self.undoable = want, hold["at"], min(until, was[2]) if was and was[:2] == (want, hold["at"]) else until
+            elif was and was[0] == want:
+                self.undoable = None
             form = card.get("form")
             self.draft({"desk": want[0], "key": want[1]}).see(form)
             box = self.box
@@ -138,6 +146,7 @@ class App:
                 self.leave()
         else:
             draft.sent, self.note = False, "Taken back."
+            self.undoable = None
 
     def draw(self, cols, rows):
         if self.size != (cols, rows):
@@ -188,6 +197,7 @@ class App:
                         *[("↑↓", "more to read", None)] * self.box.pane.more()]
             more = (self.right if self.reading else self.left).more()
             return [*[("↓", "more", "pgdn")] * more, ("↑↓", "move" if self.reading else "select", None), ("Enter", "choose" if self.reading else "open", "enter"),
+                    *[("u", "take it back", "undo")] * bool(self.taking()),
                     *[("Esc", "back", "back"), ("n", "next card", "next"), ("p", "previous", "prev")] * self.reading, ("a", "ask", "ask"),
                     *[("o", "by desk" if self.order else "longest first", "order")] * (not self.reading),
                     *[("<", "narrower", "less"), (">", "wider list", "more")] * wide, ("b", "browser", "browser")]
@@ -197,7 +207,9 @@ class App:
         trouble = self.trouble or ("" if self.list else "Reading the desks…") or (
             f"An update of the Desks waits until you send or empty what you wrote on {', '.join(map(clean, self.unsent()))}."
             if self.late and self.unsent() else "")
-        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else self.note, self.style, build, box, bar)
+        left = self.taking()
+        note = f"Sent. u takes it back ({math.ceil(left)} s); n goes to the next card." if left and not self.box else self.note
+        out, top = frame(cols, rows, head, trouble, "Sending…" if self.sending else note, self.style, build, box, bar)
         named, height = self.body
         self.foot = len(out) - min(len(bar), len(out))
         self.boxed_at = self.foot - len(box)
@@ -387,6 +399,20 @@ class App:
             self.note = ""
             self.box.key(raw)
 
+    def taking(self):
+        """Seconds left in which u takes back the answer on the open card, else 0."""
+        if not self.undoable or not self.reading or self.undoable[0] != self.open:
+            return 0
+        left = self.undoable[2] - self.clock()
+        if left <= 0:
+            self.undoable = None
+        return max(0, left)
+
+    def ticks(self):
+        """Seconds until the countdown shows another number, or None."""
+        left = self.taking()
+        return left - int(left) or 1 if left else None
+
     def press(self, key, calm=None):
         """calm: when it came, if it can be no part of pasted text."""
         self.note = ""
@@ -397,6 +423,12 @@ class App:
             pane.move(1 if key == "down" else -1)
         elif key in ("pgup", "pgdn"):
             pane.scroll((pane.height - 1) * (1 if key == "pgdn" else -1))
+        elif key == "undo":
+            # what was sent goes back: nothing goes out, so no confirm
+            if self.taking() and not self.sending:
+                (desk, key), at, _ = self.undoable
+                self.sending, self.undoable = {"act": "undo", "desk": desk, "key": key}, None
+                self.out.append((self.sending, {"method": "undo", "desk": desk, "key": key, "at": at}))
         elif key == "back" and self.reading and self.trail:
             self.open, self.right = self.trail.pop(), Pane(REACH)
             self.looked()
@@ -680,9 +712,10 @@ def loop(app, ours):
             feed.send(*app.out.pop(0))
         while app.quiet:
             feed.quiet.put(app.quiet.pop(0))
-        waits = [PULL] * bool(app.pulls()) + ([] if until is None else [max(0, until - time.monotonic())])
+        tick = app.ticks()
+        waits = [PULL] * bool(app.pulls()) + ([] if until is None else [max(0, until - time.monotonic())]) + ([] if tick is None else [tick])
         ready = select.select([0, r], [], [], min(waits) if waits else None)[0]
-        fresh = app.pull() or r in ready
+        fresh = app.pull() or r in ready or tick is not None
         if r in ready:
             os.read(r, 4096)
             while not feed.got.empty():

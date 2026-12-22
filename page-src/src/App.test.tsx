@@ -141,28 +141,18 @@ describe("a new version of the page", () => {
     root.remove();
   });
 
-  it.each(["a session limit that is not saved", "a question put away with Cancel"])("waits for %s", async (what) => {
-    const p = deskPayload();
-    p.ctx = { ...p.ctx, cap: 3 };
-    const t = await openCard("w2", p);
+  it("waits for a question put away with Cancel", async () => {
+    const t = await openCard("w2");
     const ask = () => t.user.click(main().getByRole("button", { name: "Ask about this card" }));
     const question = () => main().getByRole("textbox", { name: /^Your question about/ });
-    const limit = () => screen.getByRole("spinbutton");
-    const asks = what.startsWith("a question");
-    if (asks) {
-      await ask();
-      await t.user.type(question(), "Why?");
-      await t.user.click(main().getByRole("button", { name: "Cancel" }));
-    } else {
-      await menu(t.user);
-      await t.user.type(limit(), "5");
-      await t.user.tab();
-    }
+    await ask();
+    await t.user.type(question(), "Why?");
+    await t.user.click(main().getByRole("button", { name: "Cancel" }));
     act(() => t.push("context", { pageUpdated: true }));
     await act(() => t.store.poll());
     expect(reloads(t.calls)).toBe(0);
-    if (asks) await ask();
-    await t.user.clear(asks ? question() : limit());
+    await ask();
+    await t.user.clear(question());
     act(() => (document.activeElement as HTMLElement).blur());
     await act(() => t.store.poll());
     expect(reloads(t.calls)).toBe(1);
@@ -426,43 +416,6 @@ describe("the desk", () => {
     await t.user.click(box);
     expect(sent(t.calls, "notify.set")).toEqual([{ on: true }]);
     expect([box.checked, box.disabled]).toEqual([true, true]);
-  });
-
-  it("the view control sends view.set after a confirm and follows the desk", async () => {
-    const t = await setup(deskPayload());
-    const m = await menu(t.user);
-    const pick = m.getByRole("combobox", { name: "Orchestrator view" }) as HTMLSelectElement;
-    expect(pick.value).toBe("default");
-    expect(m.getByText("Now: Terminal")).toBeTruthy(); // the global setting, and the view it gives
-    await t.user.selectOptions(pick, "acp");
-    expect(pick.value).toBe("acp"); // the pick shows while it waits for the confirm
-    expect(sent(t.calls, "view.set")).toEqual([]);
-    await t.user.click(m.getByRole("button", { name: "Cancel" }));
-    expect([pick.value, sent(t.calls, "view.set")]).toEqual(["default", []]);
-    await t.user.selectOptions(pick, "acp");
-    expect(m.getByText(/restarts at its next idle moment/)).toBeTruthy();
-    await t.user.click(m.getByRole("button", { name: "Change the view" }));
-    expect(sent(t.calls, "view.set")).toEqual([{ view: "acp" }]);
-    expect([pick.value, pick.disabled]).toEqual(["acp", true]);
-  });
-
-  it("the view control says the orchestrator has not switched yet while a convert waits", async () => {
-    const data = deskPayload();
-    data.ctx = { ...data.ctx, view: "acp", viewNow: "terminal", viewTarget: "acp" } as PayloadCtx;
-    const t = await setup(data);
-    const m = await menu(t.user);
-    expect((m.getByRole("combobox", { name: "Orchestrator view" }) as HTMLSelectElement).value).toBe("acp");
-    expect(m.getByText("Now: Terminal")).toBeTruthy();
-    expect(m.getByText("Switches at the next idle moment")).toBeTruthy();
-  });
-
-  it("the view control is not offered while the desk is being set up", async () => {
-    const data = deskPayload();
-    data.ctx = { ...data.ctx, setup: true } as PayloadCtx;
-    const t = await setup(data);
-    const m = await menu(t.user);
-    expect(m.queryByRole("combobox", { name: "Orchestrator view" })).toBeNull();
-    expect(m.getByRole("checkbox", { name: "Notify my phone about new cards" })).toBeTruthy();
   });
 
   it("read-only: no focus action, nothing to send", async () => {

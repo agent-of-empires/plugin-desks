@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import zlib
+from datetime import datetime, timezone
 
 from .card import SUMMARY_MAX, picked, summary as answer_line
 from .due import public as due_public
@@ -103,7 +104,18 @@ def summary(it, short=SHORT, desk=None):
     out.update(due_public(it))
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
+    if hold := hold_ms(it):
+        out["holdMs"] = hold
     return out
+
+
+def hold_ms(it):
+    """How long the item's answer still waits before the orchestrator hears of it, in ms: the page counts from
+    when it gets this, so a clock set apart from the worker's does not matter."""
+    until = (it.get("answer") or {}).get("holdUntil")
+    if not until:
+        return 0
+    return max(0, round((datetime.fromisoformat(until.replace("Z", "+00:00")) - datetime.now(timezone.utc)).total_seconds() * 1000))
 
 
 TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
@@ -207,8 +219,9 @@ def full(it, sessions=None, desk=None):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]
     if it.get("answer"):
         a = it["answer"]  # with no edited text: the page shows which changed, and Undo finds them as typed
-        out["answer"] = {**a, **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
-                                 if a.get("replies") else {})}
+        out["answer"] = {**{k: v for k, v in a.items() if k != "holdUntil"},
+                         **({"replies": [{k: e[k] for k in ("i", "skip") if k in e} for e in a["replies"]]}
+                            if a.get("replies") else {})}
     pr = pr_line(it)
     if pr:
         out["watch"] = pr

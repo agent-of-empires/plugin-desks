@@ -1,4 +1,4 @@
-"""What the desk still bounds in code: the disk floor, the session cap counted until purged, the
+"""What the desk still bounds in code: the disk floor, the sessions counted until purged, the
 GitHub quota floor, an ended item kept 14 days, the page payload under the host's cap, a card's
 media read from its session's folder, and a session gone from aoe leaving its item and card."""
 import shutil

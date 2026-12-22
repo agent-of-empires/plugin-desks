@@ -65,7 +65,7 @@ def events(w, p):
         ack = int(ack)
     w.orch.acknowledge(ack)
     out = w.orch.take()
-    answers = [w.take_answer(it) for it in w.answered()]
+    answers = [w.take_answer(it) for it in w.answered() if not it["answer"].get("holdUntil")]
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
@@ -85,7 +85,20 @@ def events(w, p):
     return res
 
 
+def told(it):
+    """The item as the orchestrator may know it: a held answer can still be taken back, so its card reads as open."""
+    return {**it, "answer": None, "state": "open"} if (it.get("answer") or {}).get("holdUntil") else it
+
+
+def unread(it):
+    """Why a command on an item waits for the maintainer's answer."""
+    held = (it.get("answer") or {}).get("holdUntil")
+    return (f"{it['key']}: the maintainer answered its card"
+            f"{' just now and may still take it back; it comes with events in a few seconds' if held else '; read it with events first'}")
+
+
 def item_line(w, it, full=False):
+    it = told(it)
     c = it.get("card") or {}
     nxt = (watch.line(it) or {}).get("next")
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
@@ -123,7 +136,7 @@ def state(w, p):
         raise CommandError('states: a list of item states, such as ["done"]')
     items, hidden = [], {}
     for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
-        st = it.get("state")
+        st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
             continue
@@ -136,7 +149,6 @@ def state(w, p):
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
-        "sessionCap": w.session_cap()[0], "sessionCapFrom": w.session_cap()[1],
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
@@ -354,7 +366,7 @@ def end_item(w, p):
     if how not in ENDED:
         raise CommandError('as: "done" or "dropped"')
     if item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first")
+        raise CommandError(unread(item))
     why = " ".join(str(p.get("why") or "").split())
     if not why or len(why) > 200:
         raise CommandError("why: a short reason, at most 200 characters, shown as its result")
@@ -420,8 +432,7 @@ def put_card(w, p):
         raise CommandError(SETTING_UP)
     item = live_item(w, p) if p.get("key") else None
     if item and item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first; nothing "
-                           "changed")
+        raise CommandError(f"{unread(item)}; nothing changed")
     c = cards.shape(p)
     if not item and not (p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
@@ -486,7 +497,7 @@ def put_card(w, p):
 def drop_card(w, p):
     item = live_item(w, p)
     if item.get("answer"):
-        raise CommandError(f"{item['key']}: the maintainer answered its card; read it with events first")
+        raise CommandError(unread(item))
     if not item.get("card"):
         raise CommandError(f"{item['key']} has no open card")
     n = item["card"]["n"]
@@ -514,8 +525,8 @@ def put_approval(w, p):
 
 def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
-    brief written from the role's and the attach. The guards: paused, the session cap, the disk
-    floors, the GitHub quota floor."""
+    brief written from the role's and the attach. The guards: paused, the disk floors, the
+    GitHub quota floor."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     sandbox = w.sandboxed(p)
@@ -578,8 +589,8 @@ def attach(w, p):
     """Track a session: one the orchestrator started from a plan (its brief goes into the session's
     aoe artifact folder), or any live aoe session it takes on, in any profile, with any tool, for
     an item ("key") or a new one ("title"). Its result files are watched in its artifact folder.
-    Refused only for the orchestrator's own session, a session another item holds, one aoe does not
-    list in that profile, or one past the session cap."""
+    Refused only for the orchestrator's own session, a session another item holds, or one aoe does not
+    list in that profile."""
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
@@ -601,10 +612,6 @@ def attach(w, p):
                            "brief yourself")
     profile, row = session_in_profile(w, sid, p)
     tool = session_tool(row, p)
-    full = w.cap_reached(sid)
-    if full:
-        raise CommandError(f"Not tracked: {full}. {sid} is in aoe and the desk does not follow it: purge a finished session "
-                           "and attach it again, or purge it if you started it.")
     warnings = []
     if not item:
         if w.setting_up():
@@ -719,7 +726,7 @@ def forget(w, p):
     out = {"ok": True, "session": sid}
     if trashed:
         out["purge"] = w.purge_cmd(sid)
-        out["warning"] = f"it is in aoe's trash, where it still holds the disk and counts toward the cap: run {w.purge_cmd(sid)}"
+        out["warning"] = f"it is in aoe's trash, where it still holds the disk and is counted: run {w.purge_cmd(sid)}"
     return out
 
 

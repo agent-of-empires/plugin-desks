@@ -134,13 +134,11 @@ on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the session cap (the
-setting `cap_<id>`; while it is 0, the number read once from the instructions of a desk from before the
-setting, kept in the store as `cap`, else 3), the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
+report on the latest answered card relayed to that session. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
 of the container VM's disk (`sandbox_disk.py`), the GitHub quota floor (1,500
-requests), and Pause; the attach checks the cap again. A
-session counts toward the cap until purged (trashed and taken-on ones too), whatever its
-profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+requests), and Pause. No number of sessions is one; `sessionsCounted` in `<prefix>.state` counts each session
+until it is purged (trashed and taken-on ones too), whatever its
+profile, and `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
@@ -490,9 +488,8 @@ minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new starter also adds
-its session cap (`cap_<id>`) and its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
-fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example, and its session cap is in its
-store (3 until the page action `cap.set {n}`).
+its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example.
 
 | Field | What |
 |---|---|

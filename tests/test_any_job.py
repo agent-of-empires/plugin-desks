@@ -1,6 +1,6 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
-the session it names, the cap counting taken-on sessions, and the sessions by tool."""
+the session it names, no limit on sessions, taken-on ones counted, and the sessions by tool."""
 from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
 from tests.helpers import page_of
@@ -136,14 +136,13 @@ class Adopt(Case):
         self.assertIn("aoe lists no live session ZZ in profile other", out["error"])
         self.assertNotIn("ZZ", self.w.store.data["sessions"])
 
-    def test_the_cap_counts_taken_on_sessions(self):
-        for i in (1, 2, 3):
+    def test_no_number_of_sessions_stops_a_start_and_taken_on_ones_are_counted(self):
+        for i in range(12):
             self.assertTrue(self.adopt(sid=f"A{i}", title=f"job {i}")["ok"])
-        self.assertEqual(self.w.counted_sessions(), 3)
-        key = self.work_item()
-        out = self.run_("session.plan", key=key, role="work")
-        self.assertFalse(out["ok"])
-        self.assertIn("session limit, 3 sessions count toward the cap of 3", out["error"])
+        self.assertTrue(self.run_("session.plan", key=self.work_item(), role="work")["ok"])
+        st = self.run_("state")
+        self.assertEqual(st["sessionsCounted"], 12)
+        self.assertNotIn("sessionCap", st)
 
     def test_state_lists_the_sessions_by_tool(self):
         self.started(tool="claude")
