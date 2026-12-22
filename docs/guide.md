@@ -38,8 +38,8 @@ The Build and Review desks have no Edit: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
-waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and,
-once the answer has waited its two seconds (below), the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
+waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and
+the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
 and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
 what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
 brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk asks its orchestrator
@@ -185,9 +185,11 @@ one option or button may be marked as recommended.
 card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes
 to the first one without an answer; only *Submit* sends. A card's text is cut, with *Show all*, only where it does not fit.
 
-**Answers.** Submitting keeps your choices and your words for two seconds first: the card stays, with
-**Undo** and a bar that empties, and `u` (or Ctrl/Cmd+Z outside a text field) takes the answer back. Move on
-yourself and the next card opens at once; the answer still waits its two seconds, as *Sending* in the list. Then it
+**Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
+two seconds first, as *Sending* in the list. Meanwhile a banner under the desks' tabs says what you answered, with
+**Undo** and a line that runs out. Undo, or `u` (or Ctrl/Cmd+Z outside a text field), brings the card back with your choices and
+words. After several answers in a row it is the newest one's, and `+1` says that one more can be taken back after it. The last
+card stays for the two seconds, with its own Undo. Then the answer
 goes to the orchestrator as an urgent event, and into the session the card names, if any. Until the orchestrator reads
 it you can still **Undo**. The orchestrator re-checks what the answer depends on (a PR's head and state, CI) before
 acting; if it moved, it asks again. It reports what it did on the item's feed, linked to the

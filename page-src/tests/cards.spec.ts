@@ -50,8 +50,8 @@ for (const size of SIZES)
       await expect
         .poll(() => actions(page, "answer"))
         .toEqual([{ key: "w1", card: 2, answers: { q1: { picks: ["Push now"] }, q2: { picks: ["You"] }, q3: { picks: ["unit"] } }, text: "After the demo." }]);
-      // the next that waits opens; the answered item waits under In progress with Sent
-      await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w6.title!);
+      // the next row opens, though w6 has waited longer; the answered item waits under In progress with Sent
+      await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
       const nav = await toList(frame, phone);
       await expect(nav.locator('[data-key="w1"] [data-chip]')).toHaveText("Sent");
       await nav.locator('[data-key="w1"]').click();

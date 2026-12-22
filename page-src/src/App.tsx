@@ -23,6 +23,7 @@ import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
+import { UndoBanner } from "./components/UndoBanner";
 import { useAsk } from "./useAsk";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
@@ -133,7 +134,7 @@ export default function App({ store }: { store: DeskStore }) {
   const { s } = d;
   const p = s.payload;
   const dispatch = useRef(d.dispatch);
-  // a card just answered stays until its answer's hold ends, then the next one opens
+  // the last card, just answered, stays until its answer's hold ends
   const until = s.linger?.end;
   useEffect(() => {
     // a timer can fire a moment early, and nothing would ask again
@@ -148,10 +149,10 @@ export default function App({ store }: { store: DeskStore }) {
       const t = e.target as HTMLElement | null;
       // the card behind a text sheet, or behind words still being spoken, takes no key for its answer
       const behind = !!document.querySelector("[data-sheet], [data-recording]");
-      // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows
+      // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows, or the last one given
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
       if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
-        const b = document.querySelector<HTMLButtonElement>("main [data-undo]");
+        const b = (document.querySelector<HTMLButtonElement>("main [data-undo]") ?? document.querySelector<HTMLButtonElement>("[data-given] [data-undo]"));
         if (b && !b.disabled && !behind) {
           e.preventDefault();
           if (!e.repeat) b.click();
@@ -251,9 +252,10 @@ export default function App({ store }: { store: DeskStore }) {
         <h1 className="sr-only">{title}</h1>
         {/* the page moved on by itself: said, since focus does not follow */}
         <p role="status" className="sr-only">
-          {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
+          {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}${s.armed.undo ? `. ${s.armed.undo}, U to undo` : ""}` : ""}
         </p>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
+        <UndoBanner d={d} />
         {!all && banner}
         {!all && <AskSaid d={d} desk={desk} className="flex-none px-4 pb-1.5" />}
         <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0">

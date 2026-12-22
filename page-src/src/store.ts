@@ -57,6 +57,8 @@ export interface DeskStore {
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
+  /** Undo of an answer given on another card: that card opens again. */
+  undoGiven(desk: string, key: string): Promise<void>;
   /** ask the orchestrator about the item and its card; the answer comes on the item's feed */
   ask(key: string, card: number | undefined, text: string): Promise<boolean>;
   /** a question to the desk's orchestrator about no card */
@@ -362,6 +364,12 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     });
   };
 
+  const undo = async (key: string) => {
+    if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
+    dispatch({ type: "msg", key, text: null });
+    await send(key, "undo", { key }, "undo");
+  };
+
   return {
     get: () => state,
     subscribe(fn) {
@@ -447,10 +455,11 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       await send(key, "answer", r.params, button ?? "submit");
     },
-    async undo(key) {
-      if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      await send(key, "undo", { key }, "undo");
+    undo,
+    async undoGiven(desk, key) {
+      if (isReadOnly(state)) return;
+      dispatch({ type: "card", desk, key, fromAll: state.fromAll });
+      await undo(key);
     },
     async ask(key, card, text) {
       const k = `ask:${key}`;

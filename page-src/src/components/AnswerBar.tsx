@@ -2,18 +2,19 @@
 // list and the tabs; on a phone under what it answers, and at the lower edge while that is further down.
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
+import { AGAIN_MS } from "../model";
 import { usePhone } from "../usePhone";
 
 /** The second press of a double click or double tap, when another button has come to that spot meanwhile: Undo where the
  *  answer was sent, or the next card's button. */
-const AGAIN = { ms: 400, px: 24 };
+const NEAR = 24;
 let last: { at: number; x: number; y: number; on: Element | null } | undefined;
 function again(e: MouseEvent) {
   // a press by key, or by a script, has no place
   if (!e.detail || (!e.clientX && !e.clientY)) return false;
   const was = last;
   last = { at: performance.now(), x: e.clientX, y: e.clientY, on: (e.target as Element).closest("button") };
-  return !!was && last.on !== was.on && last.at - was.at < AGAIN.ms && Math.hypot(last.x - was.x, last.y - was.y) < AGAIN.px;
+  return !!was && last.on !== was.on && last.at - was.at < AGAIN_MS && Math.hypot(last.x - was.x, last.y - was.y) < NEAR;
 }
 
 /** Goes into the scrolled card itself (a flex column), after what it answers: Tab then comes to it last. */
