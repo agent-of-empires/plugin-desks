@@ -4,11 +4,13 @@ import clsx from "clsx";
 import { Check, Megaphone } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { age, arr, DESK_WORDS, tooMany } from "../model";
+import { useSpeech } from "../speech";
 import type { DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
+import { SpokenField, SpokenProblem } from "./SpokenField";
 import { DeskIcon } from "./Tabs";
-import { Button, FIELD, Msg, Popover, TooLong } from "./ui";
+import { Button, Msg, Popover, TooLong } from "./ui";
 
 const NAMED = 4;
 const names = (rows: DeskRow[]) =>
@@ -23,9 +25,11 @@ const LINE = "m-0 text-xs text-text-secondary";
 const isOn = (r: DeskRow) => r.state !== "off" && r.state !== "held";
 const count = (n: number) => `${n} desk${n === 1 ? "" : "s"}`;
 const SENT_MS = 6000;
+const FIELD = "broadcast";
 
 export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   const phone = usePhone();
+  const speech = useSpeech(FIELD);
   const button = useRef<HTMLButtonElement>(null);
   const { text, sending, why, held, desks: was, sent, done } = d.s.broadcast;
   // open until the message it was opened for has gone out
@@ -48,7 +52,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   const chosen = rows.filter((r) => isOn(r) && !skip.includes(r.id)).map((r) => r.id);
   const locked = sending || held;
   const to = locked ? was : chosen;
-  const cant = d.ro || !d.s.connected || !to.length || !text.trim() || !!tooMany(text);
+  const cant = d.ro || speech.busy || !d.s.connected || !to.length || !text.trim() || !!tooMany(text);
   const start = () => {
     // every desk again, but for one that did not go out
     setSkip(was.length ? rows.filter((r) => !was.includes(r.id)).map((r) => r.id) : []);
@@ -99,20 +103,20 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
             }
           }}
         >
-          <textarea
+          <SpokenField
+            field={FIELD}
+            spoken={!locked}
             autoFocus={!phone}
             value={text}
             rows={3}
             readOnly={locked}
-            onChange={(e) => {
-              const text = e.target.value;
-              // emptied: what did not go out is given up
-              dispatch({ type: "broadcast", is: text.trim() ? { text } : { text, why: "", desks: [], out: null } });
-            }}
+            // emptied: what did not go out is given up
+            put={(text) => dispatch({ type: "broadcast", is: text.trim() ? { text } : { text, why: "", desks: [], out: null } })}
             aria-label="Your message to the desks"
             placeholder="A message for these desks"
-            className={clsx(FIELD, "font-[inherit]")}
+            className="font-[inherit]"
           />
+          <SpokenProblem field={FIELD} />
           <TooLong text={text} />
           <div role="group" aria-label="Desks that get it">
             {rows.map((r) => (

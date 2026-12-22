@@ -230,7 +230,8 @@ The desk starts nothing at a due time.
 `note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
 open; a wait for checks that names its PR while none runs there, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
 one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
-in a text beyond the PRs it names.
+in a text beyond the PRs it names. A name without an owner (`widgets#41`) means the item's own repository when that is its name, else the one owner whose
+PR fits; when several fit, it counts for nothing.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p

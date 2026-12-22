@@ -146,11 +146,13 @@ export default function App({ store }: { store: DeskStore }) {
       // no key is for the card behind it, wherever the focus is
       if (document.querySelector("[data-message-desks]")) return;
       const t = e.target as HTMLElement | null;
+      // the card behind a text sheet, or behind words still being spoken, takes no key for its answer
+      const behind = !!document.querySelector("[data-sheet], [data-recording]");
       // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
       if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
         const b = document.querySelector<HTMLButtonElement>("main [data-undo]");
-        if (b && !b.disabled) {
+        if (b && !b.disabled && !behind) {
           e.preventDefault();
           if (!e.repeat) b.click();
         }
@@ -161,6 +163,9 @@ export default function App({ store }: { store: DeskStore }) {
       if (
         e.key === "Enter" &&
         !t?.closest?.("[data-ask-about]") &&
+        !behind &&
+        // with a question open the keys may be meant for it, unless they come from the card's own answer
+        (!document.querySelector("[data-ask-about]") || !!t?.closest?.("[data-ask], [data-actions]")) &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&

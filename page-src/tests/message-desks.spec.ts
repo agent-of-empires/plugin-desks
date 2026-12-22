@@ -158,6 +158,30 @@ test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ p
   await expect(send(frame, "3 desks")).toBeVisible();
 });
 
+test("a message can be dictated: it goes out once the words are final, and Escape ends only the recording", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...DESKTOP, ...DESKS, extra: { speech: { levels: [0.5] } } });
+  const heard = (state: string, text: string) =>
+    page.evaluate(([s, t]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, {}), [state, text] as const);
+  const stop = sheet(frame).getByRole("button", { name: "Stop dictating" });
+  await button(frame).click();
+  await box(frame).fill("Away.");
+  await sheet(frame).getByRole("button", { name: "Dictate" }).click();
+  await expect(stop).toBeVisible();
+  await heard("recording", "back sunday");
+  await expect(box(frame)).toHaveValue("Away. back sunday");
+  await expect(send(frame, "3 desks")).toBeDisabled();
+  await page.keyboard.press("Control+Enter"); // not while words are to come
+  await page.keyboard.press("Escape");
+  await expect(box(frame)).toHaveValue("Away.");
+  await sheet(frame).getByRole("button", { name: "Dictate" }).click();
+  await expect(stop).toBeVisible();
+  await heard("done", "Back Monday.");
+  await expect(box(frame)).toBeFocused();
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(async () => (await sent(page)).map((a) => a.text)).toEqual(["Away. Back Monday."]);
+  expect(errors).toEqual([]);
+});
+
 test("what is typed stays while the sheet is closed, a desk turned off meanwhile is not sent to, and a read-only page has no sheet", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...DESKS });
   await button(frame).click();
