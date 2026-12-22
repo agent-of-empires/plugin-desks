@@ -2,7 +2,7 @@
 // ask_desk). On a desktop a box under the button, on a phone the text sheet. Each has a way to the session itself.
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { askOf, tooMany } from "../model";
+import { askOf, inAll, tooMany } from "../model";
 import type { Desk } from "../useDesk";
 import { useCloseSent } from "../useAsk";
 import { useSpeech } from "../speech";
@@ -66,12 +66,14 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
 
 /** What became of the last question to the desk: sent, or why not. */
 export function AskSaid({ d, desk, className }: { d: Desk; desk: string; className?: string }) {
-  const { refused, sent } = askOf(d.s, desk);
+  const { name, refused, sent } = askOf(d.s, desk);
+  // over another desk's card it says whose it is
+  const whose = inAll(d.s) && desk !== d.s.desk ? `${name}: ` : "";
   if (!refused && !sent) return null;
   const line = (role: "alert" | "status", tone: string, text: ReactNode) => (
     <p role={role} className={clsx("m-0 text-xs", tone, className)}>
       {text}
     </p>
   );
-  return refused ? line("alert", "text-status-error-text", refused) : line("status", "text-text-secondary", `Sent. ${COMES}`);
+  return refused ? line("alert", "text-status-error-text", whose + refused) : line("status", "text-text-secondary", `Sent. ${COMES}`);
 }

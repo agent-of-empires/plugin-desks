@@ -1,6 +1,6 @@
 // The page as an app shell filling the frame: the desks as tabs (in aoe's own header where it draws them),
 // then the overview of them all, or a desk: its card list and the shown card side by side, each scrolling in its own
-// box. On a wide frame a card opened from the overview shows there, beside what waits. In a narrow frame on a desktop
+// box. On a wide frame the overview shows a card itself, beside what waits. In a narrow frame on a desktop
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
@@ -182,8 +182,8 @@ export default function App({ store }: { store: DeskStore }) {
         }
         return;
       }
-      // 1 to 9 ask a desk's orchestrator from All, in the order it lists the desks; also from its tab, just clicked
-      if (/^[1-9]$/.test(e.key) && (store.get().desk === ALL || inAll(store.get()))) {
+      // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
+      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL) {
         if (isPhone() || e.repeat || t?.matches?.("textarea,input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
         const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
         if (!id) return;
@@ -209,11 +209,6 @@ export default function App({ store }: { store: DeskStore }) {
         if (e.repeat) return;
         const hide = !store.get().layout.collapsed;
         store.setLayout({ collapsed: hide });
-        return;
-      }
-      if (e.key === "Escape" && inAll(store.get())) {
-        e.preventDefault();
-        dispatch.current({ type: "back" });
         return;
       }
       const to =
@@ -244,7 +239,15 @@ export default function App({ store }: { store: DeskStore }) {
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
-  const banner = <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />;
+  // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
+  const news = (
+    <>
+      <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+      {[desk, ...(all ? arr(s.desks?.rows).map((r) => r.id).filter((id) => id !== desk) : [])].map((id) => (
+        <AskSaid key={id} d={d} desk={id} className="flex-none px-4 pb-1.5" />
+      ))}
+    </>
+  );
   return (
     <LinksCtx value={s.ctx.webLinks ? "browser" : s.links ? store.openUrl : null}>
       <ImagesCtx value={!!s.ctx.webImages}>
@@ -256,8 +259,7 @@ export default function App({ store }: { store: DeskStore }) {
         </p>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         <UndoBanner d={d} />
-        {!all && banner}
-        {!all && <AskSaid d={d} desk={desk} className="flex-none px-4 pb-1.5" />}
+        {!all && news}
         <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0">
           {!desk ? (
             <Note className="p-3">Loading…</Note>
@@ -265,8 +267,7 @@ export default function App({ store }: { store: DeskStore }) {
             <AllDesks d={d}>
               {all && (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  {/* the card's desk's own */}
-                  <div className="-mx-2 flex-none">{banner}</div>
+                  <div className="-mx-2 flex-none">{news}</div>
                   <Detail d={d} />
                 </div>
               )}

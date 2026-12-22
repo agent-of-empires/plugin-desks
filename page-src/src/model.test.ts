@@ -844,11 +844,11 @@ describe("a card opened from All on a wide frame", () => {
   const q = queueOf(all);
   const pick = (c: { desk: string; key: string }, s = all) => reducer(s, { type: "card", desk: c.desk, key: c.key, fromAll: true });
 
-  it("stays on All, with its tab, as the desk's own card; closing it, its desk's tab and a link leave", () => {
-    const s = pick(q[0]);
+  it("the longest waiting opens by itself, with All's tab, as the desk's own card; its desk's tab and a link leave", () => {
+    const s = all;
     expect([inAll(s), s.desk, selOf(s).key, tabsOf(s).selected, headerTabs(s).selected]).toEqual([true, q[0].desk, q[0].key, ALL, ALL]);
-    expect(reducer(s, { type: "back" })).toMatchObject({ desk: ALL, payload: null });
-    expect(reducer(s, { type: "link", link: null }).desk).toBe(ALL); // Back, or aoe's Desks row
+    expect(s.armed?.key).toBe(q[0].key); // nobody pressed for it: its buttons wait a moment
+    expect(selOf(reducer(pick(q[2]), { type: "link", link: null })).key).toBe(q[0].key); // Back, or aoe's Desks row
     for (const a of [{ type: "home" }, { type: "link", link: "review.acme~widgets~m19" }, { type: "select", key: "w2", view: true }] as const)
       expect(inAll(reducer(s, a))).toBe(false);
     // the frame gets narrow, as with aoe's split view beside it, and wide again
@@ -859,34 +859,55 @@ describe("a card opened from All on a wide frame", () => {
     expect(inAll(pick(q[0], one))).toBe(false); // one desk: no All to stay on
   });
 
-  it("the arrow keys go through what waits on every desk, from the first", () => {
+  it("a card that comes opens in place of the work, but not of a question being written", () => {
+    const b = bodies();
+    b.review.items = b.review.items!.filter((x) => x.state !== "open");
+    b.build.items = b.build.items!.filter((x) => x.state !== "open");
+    const calm = entry({ ...initialState, wide: true }, frame(b));
+    expect(calm.desk).toBe(ALL);
+    expect(inAll(entry(calm, frame(bodies())))).toBe(true);
+    const asking = entry(reducer(calm, { type: "asking", at: { desk: "build", at: "list" } }), frame(bodies()));
+    expect([asking.desk, asking.waiting.length]).toEqual([ALL, q.length]);
+    expect(selOf(reducer(asking, { type: "asking", at: null })).key).toBe(q[0].key);
+    expect(inAll(entry(asking, frame(bodies(), ["review"])))).toBe(true); // that desk was turned off: its box is gone
+    expect(entry({ ...calm, wide: false }, frame(bodies())).desk).toBe(ALL);
+  });
+
+  it("the arrow keys go through what waits on every desk", () => {
     const go = (s: DeskState, to: "prev" | "next") => reducer(s, { type: "go", to });
     expect(go(all, "prev")).toBe(all);
     let s = all;
-    for (const c of q) {
+    for (const c of q.slice(1)) {
       s = go(s, "next");
       expect([inAll(s), s.desk, selOf(s).key]).toEqual([true, c.desk, c.key]);
     }
     expect(new Set(q.map((c) => c.desk)).size).toBe(2);
     expect(go(s, "next")).toBe(s);
     expect(selOf(go(s, "prev")).key).toBe(q.at(-2)!.key);
-    expect(go({ ...all, wide: false }, "next").desk).toBe(ALL); // a narrow frame's overview has no keys
+    expect(go(entry(initialState, frame(bodies())), "next").desk).toBe(ALL); // a narrow frame's overview has no keys
   });
 
-  it("read-only, the keys pass over a desk the worker had no room for", () => {
+  it("a card its desk came without is passed over", () => {
+    const f = frame(bodies());
+    (f.bodies![q[0].desk] as Payload).items = [];
+    expect(selOf(entry({ ...initialState, wide: true }, f)).key).toBe(q.find((c) => c.desk !== q[0].desk)!.key);
+  });
+
+  it("read-only, a desk the worker had no room for is passed over", () => {
     const f = frame(bodies());
     delete f.bodies!.build;
     const ro = entry({ ...initialState, wide: true, ctx: { ...initialState.ctx, readOnly: true } }, f);
+    expect(ro.desk).toBe("review");
     expect(reducer(ro, { type: "go", to: "next" }).desk).toBe("review");
   });
 
-  it("a card taken back, or whose desk was turned off, makes way for the progress", () => {
+  it("a card taken back, or whose desk was turned off, makes way for the longest waiting", () => {
     const b = bodies();
     const s = pick({ desk: "review", key: RM }, entry(all, frame(b)));
     b.review.items = b.review.items!.filter((x) => x.state !== "open");
     b.review.ctx!.rev! += 1;
-    expect(entry(s, frame(b)).desk).toBe(ALL);
-    expect(entry(pick(q[0]), frame(bodies(), ["review"])).desk).toBe(ALL);
+    expect(entry(s, frame(b))).toMatchObject({ desk: "build", cur: q.find((c) => c.desk === "build")!.key });
+    expect(entry(pick(q.find((c) => c.desk === "build")!), frame(bodies(), ["review"]))).toMatchObject({ desk: "review", cur: q.find((c) => c.desk === "review")!.key });
     expect(entry({ ...s, wide: false }, frame(b)).desk).toBe("review"); // a phone goes to the desk's cards, as before
   });
 
