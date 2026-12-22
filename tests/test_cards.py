@@ -2,6 +2,7 @@
 the answer from the page (button or picks plus the reply), Undo until the orchestrator reads it,
 the relay into the session the card names, and the record each card leaves."""
 import json
+from datetime import datetime, timezone
 from unittest import mock
 
 from desk_core import card as cards
@@ -163,6 +164,18 @@ class Answer(Case):
         self.w.release()
         self.assertGreater(self.item("w2")["answer"]["holdUntil"], "2020")
         self.assertEqual([a["key"] for a in self.run_("events")["answers"]], ["w1"])
+
+    def test_undo_refuses_an_answer_given_again_within_the_same_second(self):
+        at = []
+        for ms in (100, 200):
+            with mock.patch("desk_core.worker.now", lambda: datetime(2026, 12, 22, 3, 0, 0, ms * 1000, tzinfo=timezone.utc)):
+                self.answer(button="Start", held=True)
+                at.append(self.item()["answer"]["at"])
+                if ms == 100:
+                    self.w.undo({"key": "w1", "origin": "dashboard", "at": at[0]})
+        self.w.undo({"key": "w1", "origin": "dashboard", "at": at[0]})
+        self.assertIn("a newer answer", self.w.msgs["w1"][0])
+        self.assertEqual(self.item()["answer"]["at"], at[1])
 
     def test_a_restart_times_what_is_still_held(self):
         with mock.patch.object(self.w, "release_later") as later, mock.patch.object(self.w, "refresh"):

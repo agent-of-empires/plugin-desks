@@ -742,6 +742,15 @@ describe("what waits, over every desk", () => {
     }
   });
 
+  it("two answers taken in one push: the card shown last stays with its Undo", () => {
+    const [a, b] = openOnes(deskPayload());
+    let s = press(reducer(entry(initialState, bodies()), { type: "card", desk: "build", key: a }), a);
+    s = press(reducer(s, { type: "select", key: b }), b);
+    const both = answered(bodies(), "build", a, b);
+    for (const it of both.build.items!) if ([a, b].includes(it.key)) Object.assign(it, { holdMs: 2000 });
+    expect(entry(s, both)).toMatchObject({ cur: b, linger: { key: b } });
+  });
+
   it("a hold counts from when its desk's body came, also one no page showed, and anew for another answer", () => {
     const [a] = openOnes(reviewPayload());
     const sent = (at: string) => {

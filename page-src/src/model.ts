@@ -861,11 +861,10 @@ export const placeIn = (q: { desk: string; key: string }[], desk: string, key: s
 /** Once the worker took an answer, the next card that waits opens, whatever desk it is from; after the last one,
  *  the overview. While the answer is held, its card stays, with Undo, until the hold ends ("onward"). */
 function onward(was: DeskState, s: DeskState, now: number): DeskState {
-  const key = Object.keys(was.busy).find((k) => {
-    const b = was.busy[k];
-    return !s.busy[k] && b.state === "open" && b.action !== "undo" && summaryOf(s.payload, k)?.state === "answered";
-  });
-  if (!key || key !== selOf(was).key || s.page !== "desk") return s;
+  const key = selOf(was).key; // others may have been taken in the same push
+  const b = was.busy[key];
+  const taken = b && !s.busy[key] && b.state === "open" && b.action !== "undo" && summaryOf(s.payload, key)?.state === "answered";
+  if (!taken || s.page !== "desk") return s;
   const idx = placeIn(queueOf(was), was.desk, key);
   const end = s.holds[`${s.desk} ${key}`]?.end;
   // the push already moved the selection on: back to the card, which stays

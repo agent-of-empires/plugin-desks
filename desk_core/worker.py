@@ -881,7 +881,7 @@ class Worker:
             if why:
                 self.msg(key, why)
             else:
-                it["answer"] = {"n": it["card"]["n"], "at": iso(now()), **a,
+                it["answer"] = {"n": it["card"]["n"], "at": iso_ms(now()), **a,  # to the ms: Undo names the answer by it
                                 **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
                                 "holdUntil": iso_ms(now() + timedelta(seconds=HOLD_SECONDS))}
                 it.update({"state": "answered", "updatedAt": stamp()})
