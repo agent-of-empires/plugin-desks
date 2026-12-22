@@ -58,7 +58,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "item.unpark", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -531,6 +531,8 @@ class Worker:
             self.set_paused(params)
         elif method == "notify.set":
             self.set_notify(params)
+        elif method == "item.unpark":
+            self.unpark_item(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -1009,6 +1011,24 @@ class Worker:
             self.msg("notify", not_signed_in(params, "Change the notifications"))
         elif isinstance(on, bool):
             self.store.data["notify"] = on
+            self.save()
+        self.push()
+
+    def unpark_item(self, params):
+        """The page's and the terminal's Unpark control: item.put {key, parked: false}, with the stage unchanged."""
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        if not by_hand(params):
+            self.msg(key, not_signed_in(params, "Unparking goes"))
+        elif not it:
+            self.msg(key, "That item is gone.")
+        elif it.get("state") in ("done", "dropped"):
+            self.msg(key, f"{key} has ended ({it['state']}).")
+        elif not it.get("parked"):
+            self.msg(key, "Nothing changed: it is not parked.")
+        else:
+            commands.apply_parked(it, False)
+            it["updatedAt"] = stamp()
             self.save()
         self.push()
 

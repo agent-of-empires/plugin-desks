@@ -34,7 +34,7 @@ from .worker import DESIGN_ACTIONS
 
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.approve",
+AT_WORK = {"answer", "undo", "ask", "item.unpark", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.approve",
            "instructions.discard", "instructions.restore"}
 ACTS = AT_WORK | {"desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
@@ -209,6 +209,9 @@ def card(w, it, href):
     facts = [w.desk.name, stage, word if word != stage else None, f"Card {c['n']}" if c.get("n") else None, it.get("author")]
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
+    if it.get("parked") and it.get("state") not in state.ENDED:
+        top.append(places.do(w.desk.id, it["key"], "Unpark", "item.unpark", f"Unpark {named(it)}?",
+                             "It leaves the Parked group; its stage stays.", params={"key": it["key"]}))
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
         top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
     if f.get("due"):

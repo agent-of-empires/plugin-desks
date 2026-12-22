@@ -275,6 +275,16 @@ class Answer(unittest.TestCase):
         self.app.sent({"act": "undo", **TO}, {"method": "undo"}, "")
         self.assertIn("(•) One", "\n".join(self.look()))
 
+    def test_an_unpark_control_confirms_and_sends_item_unpark(self):
+        unpark = {"text": "[ Unpark ]", "open": {"act": "do", "desk": "build", "key": "w1", "method": "item.unpark",
+                                               "title": "Unpark w1 A title?", "say": ["It leaves the Parked group; its stage stays."],
+                                               "params": {"key": "w1"}}}
+        self.app.took(("build", "w1"), LIST, {**view(1), "sections": [{"rows": [*view(1)["sections"][0]["rows"], unpark]}]}, "")
+        self.click("[ Unpark ]")
+        self.assertIn("Unpark w1 A title?", "\n".join(self.draw()))
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "item.unpark", "desk": "build", "key": "w1"})
+
     def test_a_question_keeps_its_words_until_it_has_gone(self):
         self.type("a")
         self.type("Why?")

@@ -9,7 +9,7 @@ import { quietLine } from "../quietLines";
 import type { Item, Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { SetUp } from "./SetUp";
-import { Button } from "./ui";
+import { Button, UnparkButton } from "./ui";
 
 const ROW =
   "block w-full cursor-pointer border-t border-surface-700 px-3 py-2 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500";
@@ -31,10 +31,10 @@ const Ref = ({ d, it }: { d: Desk; it: Item }) => (
   <b className="max-w-[9rem] flex-none truncate font-mono text-xs font-medium text-text-secondary">{it.num && oneRepo(d.s.payload!) ? `#${it.num}` : refOf(it)}</b>
 );
 
-function BoxRow({ d, it, end, note }: { d: Desk; it: Item; end?: ReactNode; note?: string }) {
+function BoxRow({ d, it, end, note, unpark }: { d: Desk; it: Item; end?: ReactNode; note?: string; unpark?: boolean }) {
   return (
-    <li>
-      <button type="button" aria-label={`${refOf(it)} ${titleOf(it)}`} onClick={() => d.dispatch({ type: "select", key: it.key, view: true })} className={ROW}>
+    <li className="flex items-center gap-1">
+      <button type="button" aria-label={`${refOf(it)} ${titleOf(it)}`} onClick={() => d.dispatch({ type: "select", key: it.key, view: true })} className={clsx(ROW, "min-w-0 flex-1")}>
         <span className="flex items-center gap-2 text-note">
           <Ref d={d} it={it} />
           <span className="min-w-0 flex-1 truncate text-text-primary">{titleOf(it)}</span>
@@ -42,6 +42,7 @@ function BoxRow({ d, it, end, note }: { d: Desk; it: Item; end?: ReactNode; note
         </span>
         {note && <span className="mt-0.5 block truncate text-xs text-text-secondary">{note}</span>}
       </button>
+      {unpark && <UnparkButton d={d} k={it.key} className="mr-3 flex-none" />}
     </li>
   );
 }
@@ -129,7 +130,7 @@ export function HomeView({ d }: { d: Desk }) {
           {aside.length > 0 && (
             <Box title="Set aside" count={aside.length}>
               {aside.map(({ it, end }) => (
-                <BoxRow key={it.key} d={d} it={it} end={end} note={noteOf(it)} />
+                <BoxRow key={it.key} d={d} it={it} end={end} note={noteOf(it)} unpark={!!it.parked && end === "Parked" && !d.ro} />
               ))}
             </Box>
           )}

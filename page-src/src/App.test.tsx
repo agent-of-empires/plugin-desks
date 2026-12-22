@@ -255,13 +255,30 @@ describe("the desk", () => {
     expect(heads()[1]).toEqual(["Waiting2", "true"]);
   });
 
-  it("the home has a parked item under Set aside", async () => {
+  it("the home has a parked item under Set aside, with an Unpark control", async () => {
     const p = parkedPayload(null);
     p.items = p.items!.filter((it) => it.key === "w30");
-    await setup(p);
+    const t = await setup(p);
     const home = within(screen.getByRole("main", { name: "Desk home" }));
-    expect(within(home.getByRole("region", { name: "Set aside" })).getByText("Parked")).toBeTruthy();
+    const aside = within(home.getByRole("region", { name: "Set aside" }));
+    expect(aside.getByText("Parked")).toBeTruthy();
     expect(home.queryByText(/Nothing here yet/)).toBeNull();
+    await t.user.click(aside.getByRole("button", { name: /^Unpark / }));
+    expect(sent(t.calls, "item.unpark")).toEqual([{ key: "w30" }]);
+  });
+
+  it("a parked row has an Unpark control", async () => {
+    const t = await setup(parkedPayload());
+    const park = within(screen.getByRole("region", { name: "Parked" }));
+    await t.user.click(park.getByRole("button", { name: /Parked/ }));
+    await t.user.click(within(row("w30").parentElement!).getByRole("button", { name: /^Unpark / }));
+    expect(sent(t.calls, "item.unpark")).toEqual([{ key: "w30" }]);
+  });
+
+  it("a parked item's card has an Unpark control", async () => {
+    const t = await openCard("w31", parkedPayload("w31"));
+    await t.user.click(main().getByRole("button", { name: /^Unpark / }));
+    expect(sent(t.calls, "item.unpark")).toEqual([{ key: "w31" }]);
   });
 
   it("a row: ref, title, stage, author and note; Sent for an answer not read yet", async () => {

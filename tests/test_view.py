@@ -246,6 +246,22 @@ class Act(Shown):
         self.assertIsNone(self.w.store.items[self.key].get("answer"))
         self.assertEqual(self.act(key="w99", card=1, text="x"), "That card is gone.")
 
+    def test_unpark_clears_the_flag_and_keeps_the_stage(self):
+        self.put("item.put", key=self.key, parked=True, stage="review")
+        do = next(r["open"] for s in self.view(desk="build", key=self.key)["sections"] for r in s["rows"] if r["text"] == "[ Unpark ]")
+        self.assertEqual((do["act"], do["method"], do["desk"], do["params"]), ("do", "item.unpark", "build", {"key": self.key}))
+        self.assertTrue(do["title"].endswith("?"))
+        self.assertEqual(self.act("item.unpark", key=self.key), {"ok": True})
+        it = self.w.store.items[self.key]
+        self.assertEqual((it.get("parked"), it["stage"]), (None, "review"))
+        self.assertNotIn("[ Unpark ]", texts(self.view(desk="build", key=self.key)["sections"]))
+        self.assertIn("not parked", self.act("item.unpark", key=self.key))
+        self.w.store.items[self.key]["parked"] = True
+        self.w.msgs.clear()
+        self.w.handle("item.unpark", {"key": self.key, "origin": "token"})
+        self.assertTrue(self.w.store.items[self.key].get("parked"))
+        self.assertIn("signed-in", self.w.msgs[self.key][0])
+
     def test_questions_to_the_card_and_to_the_desk(self):
         self.assertEqual(self.act("ask", key=self.key, card=1, text="Why two?"), {"ok": True})
         it = self.w.store.items[self.key]

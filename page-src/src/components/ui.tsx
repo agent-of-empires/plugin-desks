@@ -11,7 +11,8 @@ import {
   type RefObject,
 } from "react";
 import { goesTo, webUrl } from "../links";
-import { dueText, overLine, tooMany, when } from "../model";
+import { arr, dueText, overLine, refOf, titleOf, tooMany, when } from "../model";
+import type { Desk } from "../useDesk";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -106,6 +107,24 @@ export function Button({
       )}
       {children}
     </button>
+  );
+}
+
+/** The Unpark control for a parked item: asks the worker to run item.put {key, parked: false}, stage unchanged. */
+export function UnparkButton({ d, k, className }: { d: Desk; k: string; className?: string }) {
+  const busy = !!d.s.busy[`park:${k}`];
+  const it = arr(d.s.payload?.items).find((x) => x.key === k) || d.full(k);
+  return (
+    <Button
+      small
+      pending={busy ? "sending" : undefined}
+      disabled={d.ro}
+      aria-label={`Unpark ${it ? `${refOf(it)} ${titleOf(it)}` : k}`}
+      onClick={() => void d.unpark(k)}
+      className={className}
+    >
+      Unpark
+    </Button>
   );
 }
 

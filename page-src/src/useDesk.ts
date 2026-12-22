@@ -33,6 +33,7 @@ export function useDesk(store: DeskStore) {
     openSession: store.openSession,
     setPaused: store.setPaused,
     setNotify: store.setNotify,
+    unpark: store.unpark,
     setOn: store.setOn,
     renameDesk: store.renameDesk,
     retryOrch: store.retryOrch,

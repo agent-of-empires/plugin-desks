@@ -10,7 +10,7 @@ import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
-import { DoneToday, DueChip, Note, ShortLink } from "./ui";
+import { DoneToday, DueChip, Note, ShortLink, UnparkButton } from "./ui";
 
 /** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
 function StateChip({ e }: { e: Entry }) {
@@ -44,7 +44,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
   // an ended row says how it ended, when the desk wrote no note
   const note = noteOf(it) || (e.group === "done" ? it.result || "" : "");
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <button
         type="button"
         ref={(el) => {
@@ -57,7 +57,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
         data-key={e.key}
         onClick={() => d.dispatch({ type: "select", key: e.key, view: true })}
         className={clsx(
-          "block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11 tap:py-2.5",
+          "block min-w-0 flex-1 cursor-pointer rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11 tap:py-2.5",
           sel ? "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-session-active)]" : "text-text-primary hover:bg-surface-900",
         )}
       >
@@ -102,6 +102,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
           )}
         </span>
       </button>
+      {it.parked && e.group !== "done" && !d.ro && <UnparkButton d={d} k={e.key} className="mr-1 flex-none" />}
     </li>
   );
 }

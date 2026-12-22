@@ -84,6 +84,8 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
+  /** Take an item out of the Parked group: item.put {key, parked: false}, with its stage unchanged. */
+  unpark(key: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -569,6 +571,21 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async unpark(key) {
+      const { desk } = state;
+      const k = `park:${key}`;
+      if (state.busy[k] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "item.unpark" }, desk });
+      try {
+        await act("item.unpark", { key }, desk);
+      } catch (e) {
+        dispatch({ type: "busy", key: k, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not unpark: " + errText(e), desk });
+        return;
+      }
+      follow(key, () => state.desk !== desk || !state.busy[k], 15_000);
     },
     async renameDesk(desk, name) {
       const by = `${me}.n${++asks}`;

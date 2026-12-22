@@ -61,7 +61,7 @@ import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
-import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong, UnparkButton } from "./ui";
 import { useArming, useNow } from "./timing";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
@@ -1016,6 +1016,7 @@ function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean })
           <Facts d={d} s={s} c={c} waits={waits} desk={onAll} />
         </div>
         <div className="flex flex-none items-center gap-1.5">
+          {s.parked && s.state !== "done" && s.state !== "dropped" && !d.ro && <UnparkButton d={d} k={s.key} className="flex-none" />}
           {(onAll || !folded) && <Place d={d} k={s.key} className="hidden @[34rem]:flex" />}
           {full && !d.ro && (
             <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
@@ -1148,6 +1149,11 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
           </h3>
           <Facts d={d} s={s} c={c} desk={manyDesks(d.s)} />
           <Notes d={d} s={s} c={c} />
+          {s.parked && s.state !== "done" && s.state !== "dropped" && !d.ro && (
+            <div className="mt-2">
+              <UnparkButton d={d} k={s.key} />
+            </div>
+          )}
         </header>
         {F && <Context d={d} c={F} />}
         {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
