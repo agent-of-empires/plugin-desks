@@ -277,11 +277,11 @@ class Settings(unittest.TestCase):
 
     def test_per_desk_overrides_resolve_over_global_settings(self):
         from desk_core.config import orch_effective, orch_overrides
-        glob = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big", "orchestrator_mode": "plan"}
-        self.assertEqual(orch_effective(glob, {}), {"agent": "omp", "model": "omp-big", "mode": "plan"})
-        self.assertEqual(orch_effective(glob, {"agent": "pi", "model": "aoe-free"}), {"agent": "pi", "model": "aoe-free", "mode": "plan"})
-        self.assertEqual(orch_effective(glob, {"agent": "pi"}), {"agent": "pi", "mode": "plan"})
-        self.assertEqual(orch_effective(glob, {"model": "small"}), {"agent": "omp", "model": "small", "mode": "plan"})
+        glob = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big", "orchestrator_acp": True}
+        self.assertEqual(orch_effective(glob, {}), {"agent": "omp", "model": "omp-big", "acp": True})
+        self.assertEqual(orch_effective(glob, {"agent": "pi", "model": "aoe-free"}), {"agent": "pi", "model": "aoe-free", "acp": True})
+        self.assertEqual(orch_effective(glob, {"agent": "pi"}), {"agent": "pi", "acp": True})
+        self.assertEqual(orch_effective(glob, {"model": "small"}), {"agent": "omp", "model": "small", "acp": True})
         self.assertEqual(orch_effective({}, {"agent": "pi"}), {"agent": "pi"})
         self.assertEqual(orch_overrides({"agent": " pi ", "model": " ", "other": "x"}), {"agent": "pi"})
 
