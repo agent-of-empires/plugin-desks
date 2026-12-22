@@ -337,7 +337,7 @@ Each desk has the same 13:
 
 | Command | What it does |
 |---|---|
-| `build.brief` | The orchestrator's brief, written to a file. |
+| `build.brief` | The orchestrator's brief, written to a file. With `part` (`core`, `desk`, `watch` or `extras`), that section in the reply, and nothing else changes. |
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
 | `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
@@ -410,7 +410,9 @@ starts new sessions in a sandbox by default) and types short lines into when it 
 answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
-listings, long files in parts) and to read the brief once.
+listings, long files in parts) and to read the brief once. The rarely needed sections (the GitHub watch, quota, findings and approval rules, and the rules on
+removing sessions, page text and missing features) are not in it: a line in the brief names each, and the
+orchestrator fetches it with `brief` and a `part` when it needs it.
 
 - **Plugin updates**: a running orchestrator gets a short note of what changed in its brief
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
