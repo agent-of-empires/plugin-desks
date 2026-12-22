@@ -680,10 +680,10 @@ class Worker:
 
     def propose_rules(self, text, why):
         """A change from a desk command, which any agent on the machine can run: it waits for the page's
-        Approve. True when it replaced one that waited, which stays told if it was."""
+        Approve. True when it replaced one that waited, which stays told, by the same id, if it was."""
         data = self.store.data
         replaced = bool(data.get("proposed"))
-        told = replaced and data["proposed"].get("told", False)
+        told = replaced and data["proposed"].get("told")
         data["proposed"] = {"id": secrets.token_hex(6), "at": iso(now()), "why": why, "text": text, "told": told}
         log(f"instructions: a change proposed{': ' + why if why else ''}")
         return replaced

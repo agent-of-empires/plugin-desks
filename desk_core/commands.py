@@ -757,11 +757,11 @@ def instructions_put(w, p):
     prop = w.store.data["proposed"]
     pid = prop["id"]  # aoe answers with the lock free: another thread may replace or decide the proposal meanwhile
     if not prop["told"]:
-        prop["told"] = True  # first: a change that replaces this one meanwhile copies it and sends no second notification
-        if not w.host.phone.proposed(w, prop):  # it did not go: whichever change waits now is untold, the next tries again
-            prop["told"] = False
-            if w.store.data.get("proposed"):
-                w.store.data["proposed"]["told"] = False
+        prop["told"] = pid  # first: a change that replaces this one meanwhile copies it and sends no second notification
+        if not w.host.phone.proposed(w, prop):  # it did not go: the change that waits now is untold if it carries this id, the next tries again
+            cur = w.store.data.get("proposed")
+            if cur and cur.get("told") == pid:
+                cur["told"] = None
     return {"ok": True, "proposed": pid,
             "note": ("not in use yet: it takes effect when the maintainer approves it, on the page's Instructions view or in the terminal view"
                      + (", in place of the change that waited there" if replaced else "")

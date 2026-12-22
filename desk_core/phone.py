@@ -18,7 +18,7 @@ GATHER = 60  # seconds the next ones wait for each other
 APART = 120  # seconds between two that count: with FEW at most 8 in WINDOW, under aoe's cap
 TITLE_MAX, BODY_MAX = 90, 140  # about two lines of body on a phone
 NAMED, NAME_MAX = 2, 50  # the new cards a counting one names
-ANSWERS = 2  # answers and late promises told within WINDOW: with the cards' 8 at most, 10, aoe's cap
+ANSWERS = 2  # answers, late promises and changes to the instructions told within WINDOW: with the cards' 8 at most, 10, aoe's cap
 REFUSED = "refused"
 UNKNOWN = (-32603, -32006)  # no answer in time, a failure inside aoe, or aoe is gone: it may have been sent
 
