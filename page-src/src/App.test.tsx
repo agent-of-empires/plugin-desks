@@ -1352,6 +1352,30 @@ describe("one page for every desk", () => {
     expect(screen.queryByText(/^Sent to the/)).toBeNull();
   });
 
+  it("the next card and its Undo take no second press at once, but u does, and brings the first card back", async () => {
+    const t = twoDesks({ link: "all" });
+    const list = within(await screen.findByRole("list", { name: "Needs you" })).getAllByRole("button");
+    await t.user.click(list.find((b) => b.dataset.key === "build:w2")!);
+    await t.user.click(await main().findByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
+    Object.assign(t.bodies.build.items!.find((x) => x.key === "w2")!, { state: "answered", group: "wait", holdMs: 60_000, updatedAt: "2026-12-10T15:00:00Z" });
+    t.bodies.build.ctx!.rev! += 1;
+    await act(() => t.store.poll());
+    expect(main().queryByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }), { detail: 1 });
+    expect(actionsOf(t.calls, "undo")).toEqual([]);
+    fireEvent.change(main().getByRole("textbox", { name: /Reply/ }), { target: { value: "Looks right" } });
+    fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+    expect(actionsOf(t.calls, "answer")).toHaveLength(1);
+    // read out, and still there once another card is open
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("You answered #52: Approve plan, U to undo");
+    fireEvent.keyDown(document.body, { key: "u" });
+    expect(actionsOf(t.calls, "undo")).toMatchObject([{ key: "w2", desk: "build" }]);
+    expect(main().queryByText(/^You answered/)).toBeNull(); // the form at once, before the worker's word
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("All: Close and Escape bring the progress back; an arrow opens the first card", async () => {
     const t = twoDesks({ link: "all" });
     await screen.findByRole("list", { name: "Needs you" });

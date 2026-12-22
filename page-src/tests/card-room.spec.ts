@@ -54,12 +54,11 @@ test("desktop: a double click answers one card once, and neither its Undo nor th
   const main = await loaded(frame);
   const box = (await main.getByRole("button", { name: "Merge" }).boundingBox())!;
   await page.mouse.dblclick(box.x + 20, box.y + 16, { delay: 30 });
-  await expect(main.locator("[data-hold-left]")).toBeVisible();
+  await expect(frame.locator("[data-given]")).toBeVisible();
+  await expect(main.getByRole("heading", { level: 3 })).not.toContainText("ratatui");
   await shot(page, "sent-desktop");
-  await page.mouse.click(box.x + 20, box.y + 16);
-  await expect(main.getByRole("heading", { level: 3 })).not.toContainText("ratatui", { timeout: 5000 });
-  await page.mouse.click(box.x + 20, box.y + 16);
   expect(await actions(page, "answer")).toHaveLength(1);
+  expect(await actions(page, "undo")).toEqual([]);
 });
 
 test("phone: three questions; Next goes to each, Submit stays in its place and sends once", async ({ page }) => {
@@ -83,11 +82,11 @@ test("phone: three questions; Next goes to each, Submit stays in its place and s
   await page.waitForTimeout(500);
   await shot(page, "phone-answered");
   await tap(page, submit);
-  await expect(main.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
+  await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   await shot(page, "phone-sent");
   expect(await actions(page, "answer")).toHaveLength(1);
   await page.waitForTimeout(500);
-  await tap(page, main.getByRole("button", { name: "Undo" }));
+  await tap(page, frame.getByRole("button", { name: "Undo" }));
   await expect(submit).toBeEnabled();
 });
 
@@ -178,7 +177,7 @@ for (const [name, size] of [["a sideways phone", { width: 844, height: 390, touc
     });
     await main.locator('[data-option="lint"]').scrollIntoViewIfNeeded();
     await main.getByRole("button", { name: "Submit" }).click();
-    await expect(main.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
+    await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });
 
 test("phone: a cut text takes the room that a folded Context leaves", async ({ page }) => {

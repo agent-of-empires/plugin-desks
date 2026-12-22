@@ -48,16 +48,14 @@ test("desktop: a held answer has the dictated words, Undo brings them back, and 
     await heard(page, "done", words);
   };
   const send = main.locator('[data-primary="true"]');
-  const sent = main.getByRole("region", { name: "Your answer" });
   await dictate("[data-ask]", "Tests first.");
   await send.click();
-  await expect(sent.locator("[data-hold-left]")).toBeVisible();
-  await expect(sent).toContainText("Tests first.");
-  await sent.getByRole("button", { name: "Undo" }).click();
+  await frame.locator("[data-given]").getByRole("button", { name: "Undo" }).click({ delay: 450 });
   await expect(reply).toHaveValue("Tests first.");
   await dictate("[data-ask]", "Then merge.");
   await send.click();
   await expect.poll(async () => (await actions(page, "answer")).map((a) => a.text)).toEqual(["Tests first.", "Tests first. Then merge."]);
+  await expect(frame.locator("[data-given]")).toBeVisible();
 
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.locator("[data-ask-about]").getByRole("button", { name: "Dictate" }).click();

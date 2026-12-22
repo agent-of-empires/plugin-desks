@@ -13,7 +13,7 @@ import {
   askedText,
   askKey,
   askOf,
-  ARM_MS,
+  heldUntil,
   ASKED_SHOWN,
   arr,
   HOLD_MS,
@@ -62,6 +62,7 @@ import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
 import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
+import { useArming, useNow } from "./timing";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
@@ -748,22 +749,13 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
 
 const saidWhere = (a?: { from?: string }) => (a?.from ? "You answered in the terminal" : "You answered");
 
-/** The time left until `end`, on this page's clock, kept current. */
-function useLeft(end: number | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = end && setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(t);
-  }, [end]);
-  return end ? Math.max(0, end - now) : 0;
-}
-
 /** What the maintainer sent, while the orchestrator has not read it: and Undo. Held, it says when it goes. */
 function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const a = c.answer;
   const busy = d.s.busy[s.key];
   const said = saidWhere(a);
-  const left = useLeft(d.s.holds[`${d.s.desk} ${s.key}`]?.end);
+  const end = heldUntil(d.s, { desk: d.s.desk, key: s.key });
+  const left = Math.max(0, end - useNow(end));
   return (
     <AnswerBar show={left > 0}>
       <section aria-label="Your answer" data-sent className="min-w-0 flex-1 rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
@@ -1130,13 +1122,16 @@ function partsOf(d: Desk, s: Item) {
   const c = F || s;
   const st = s.state || "open";
   const cut = !!F?.card?.cut;
+  // on its way back it is the form already, so that the answer does not flash up in between
+  const back = st === "answered" && d.s.busy[s.key]?.action === "undo";
+  const asks = !!F?.card && !cut && (st === "open" || back);
   return {
     F,
     c,
     cut,
     shown: c.card || s.card, // an item too long for the entry comes without its card
-    asks: !!F?.card && !cut && st === "open",
-    sent: st === "answered",
+    asks,
+    sent: st === "answered" && !asks,
     msg: msgOf(d.s, s.key),
   };
 }
@@ -1257,20 +1252,6 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
       </span>
     </div>
   );
-}
-
-/** An item the selection moved to on its own keeps its buttons inert for a beat (ARM_MS), so a
- *  second click meant for the item before never lands on it. */
-function useArming(d: Desk, key: string) {
-  const armed = d.s.armed;
-  const [over, setOver] = useState<object | null>(null);
-  useEffect(() => {
-    if (!armed || armed.key !== key) return;
-    const left = Math.max(0, ARM_MS - (Date.now() - armed.at));
-    const t = setTimeout(() => setOver(armed), left + 20);
-    return () => clearTimeout(t);
-  }, [armed, key]);
-  return !!armed && armed.key === key && over !== armed;
 }
 
 /** Where the body goes while the full card is on its way. */
