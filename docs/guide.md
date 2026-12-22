@@ -179,7 +179,8 @@ items from before keep their `owner/repo#123` keys): a title, optional links (re
 orchestrator chooses, and its **context**: what the work is and why, where it came from, and
 what is happening now (with each session's aoe status). Its **feed** holds your answers and
 the orchestrator's reports, newest last, the last 30 kept; the card shows them read-only under
-*Updates*. An item ends as done or dropped and goes 14 days later.
+*Updates*. An item ends as done or dropped and goes 14 days later. Until then it keeps what its PR line shows
+and drops the rest of its watch data.
 
 **Cards.** There is one kind of card, written whole by the orchestrator: the item's context, a
 body (Markdown and a short list of HTML tags, sanitized on the page), and either up to four
