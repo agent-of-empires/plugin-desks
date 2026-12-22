@@ -283,7 +283,7 @@ class Notifications(unittest.TestCase):
         self.assertTrue(out["ok"] and not out.get("proposed"), out)
         for what in ("approve", "discard"):
             self.clock += phone.WINDOW  # room again, so that nothing told is down to the decision
-            pid = self.propose("Ask first.\nAsk twice.")
+            pid = self.propose(f"Ask first.\nAsk to {what}.")  # not the text the approval made live
             self.assertEqual(len(self.told()), 1)
             self.clock += phone.WINDOW
             self.host.workers["build"].handle(f"instructions.{what}", {"id": pid, "origin": "dashboard"})
