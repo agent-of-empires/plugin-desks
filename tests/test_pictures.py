@@ -13,7 +13,7 @@ from unittest import mock
 
 from desk_core import media, pieces, state as S
 from desk_core.pieces import Pieces
-from tests.base import Case
+from tests.base import CONTEXT, Case
 from tests.helpers import FakeGh, page_of, png
 
 BIG = bytes(range(256)) * 500  # 128,000 bytes
@@ -294,6 +294,29 @@ class Warned(CardCase):
         self.assertEqual((items[0]["kind"], items[0]["why"]), ("video", media.NO_FFMPEG))
         self.assertEqual(items[1]["full"]["size"], len((self.d / "a.png").read_bytes()))
         self.assertIn("too large to show as it is", items[2]["why"])
+
+    def test_a_card_with_no_session_shows_the_orchestrators_own_picture_also_after_it_was_replaced(self):
+        self.w.orch.st["session"] = "O1"
+        own = self.run_("state")["orchestrator"]["folder"]
+        os.makedirs(own)
+        (self.d / "a.png").write_bytes(png())
+        with open(own + "/own.png", "wb") as f:
+            f.write(png(8, 8))
+        os.symlink(self.d / "a.png", own + "/link.png")
+        new = self.run_("card.put", title="t", body="b", media=[{"file": "own.png"}, {"file": "link.png"}], **CONTEXT)
+        self.assertEqual(len(new["warnings"]), 1)  # the checks are the same: no symlink
+        self.assertIn("link.png", new["warnings"][0])
+        with mock.patch.object(media, "put", return_value=False):  # no room for a copy: read from the folder it was in
+            self.put("own.png")
+        self.w.orch.st["session"] = "O2"
+        self.w.media.clear()
+        for key in (new["key"], "w1"):
+            self.assertEqual([(m["name"], "src" in m) for m in self.focus(key)["items"]], [("own.png", True)])
+        self.put("a.png")  # not one of the orchestrator's: the item's own session, as before
+        self.assertEqual(self.item()["card"]["mediaFrom"], "S1")
+        for sid, named in (("S1", {"session": "S1"}), ("O2", {})):  # a warning names the folder that was meant
+            (warning,) = self.put("none.png", **named)["warnings"]
+            self.assertIn(f"{sid}; left out", warning)
 
     def test_an_item_answered_while_its_files_were_read_keeps_its_card(self):
         (self.d / "a.png").write_bytes(png())

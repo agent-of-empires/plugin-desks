@@ -245,6 +245,20 @@ class Relay(Case):
         self.assertIn("session_not_found", ev["why"])
         self.assertIn("tell it yourself", ev["why"])
 
+    def test_an_answer_for_a_session_that_is_gone_is_sent_nowhere(self):
+        self.started()
+        self.run_("card.put", key="w1", body="b", session="S1", buttons=["Go"])
+        self.w.gone("S1", "purged")
+        self.read()
+        self.calls.clear()
+        self.answer(button="Go")
+        out = self.read()
+        (a,) = out["answers"]
+        self.assertEqual((a["button"], a["session"]), ("Go", "S1"))
+        self.assertIn("the session is gone", a["relay"])
+        self.assertEqual(([e for e in self.read()["events"] if e["type"] == "relay_failed"], self.w.store.data["relays"]), ([], []))
+        self.assertFalse([p for m, p in self.calls if m == "sessions.message.send"])
+
     def test_a_relay_refused_by_a_session_being_purged_is_told_only_while_its_item_is_open(self):
         self.w.relay_soon = lambda: None  # the relay runs after the reply, and what the orchestrator does next can be faster
         self.refuse["sessions.message.send"] = HostError({"message": "session is Deleting", "data": {"kind": "session_transient"}})

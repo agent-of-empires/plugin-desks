@@ -145,7 +145,8 @@ def state(w, p):
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
-        "orchestrator": {"session": o["session"], "status": o["status"]}, "order": o["order"],
+        "orchestrator": {"session": o["session"], "status": o["status"],
+                         **({"folder": str(own)} if (own := w.session_dir(o["session"])) else {})}, "order": o["order"],
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
@@ -425,6 +426,13 @@ def update_item(w, p):
 DRAFTS = {"replies": ("replies.json", '["Post all", "Hold"]'), "review": ("result.json", '["Request changes", "Hold"]')}
 
 
+def media_from(w, item, picks):
+    """The session whose folder a card that names none shows files from: the orchestrator, or the item's own when only
+    that has one of them. The card keeps the id, so the next orchestrator changes nothing."""
+    own, sid = w.store.data["orch"]["session"], (item or {}).get("session")
+    return next((s for s in (own, sid) if s and cards.media(w.session_dir(s), picks)[0]), own or sid)
+
+
 def put_card(w, p):
     """Write the item's card whole (a new item with no key), replacing an open one. All of it is checked
     before anything changes: a refused one leaves the item and its card as they were."""
@@ -462,7 +470,10 @@ def put_card(w, p):
         if head:
             c["head"] = head  # the commit the session reviewed
     if "media" in p:
-        folder = w.session_dir(c.get("session") or (item or {}).get("session"))
+        sid = c.get("session") or media_from(w, item, p["media"])
+        if sid and not c.get("session"):
+            c["mediaFrom"] = sid
+        folder = w.session_dir(sid)
         c["media"], warnings = cards.media(folder, p["media"])
         with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
             looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
