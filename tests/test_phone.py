@@ -1,4 +1,5 @@
-"""Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many."""
+"""Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many; and
+a change to the desk instructions that waits."""
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -153,6 +154,40 @@ class Notifications(unittest.TestCase):
         self.switch("build", on=False)
         w.ask({"key": key, "card": 1, "text": "Off?", "origin": "dashboard"})
         run("item.update", key=key, card=1, text="Still answered on the page.")
+        self.assertEqual(self.told(), [])
+
+    def propose(self, text, why="Fewer sessions", did="build"):
+        out = commands.run(self.host.workers[did], f"{did}.instructions.put", {"text": text, "why": why})
+        self.assertTrue(out.get("proposed"), out)
+        return out["proposed"]
+
+    def test_a_change_to_the_instructions_is_told_also_when_the_desk_is_off_and_a_newer_one_replaces_it(self):
+        self.switch("build", on=False)
+        w = self.host.workers["build"]
+        self.propose("Ask first.\nAsk twice.", "**Fewer** sessions")
+        link = "build.instructions"
+        self.assertEqual(self.told(), [{"title": f"Instructions change: {w.desk.name}", "body": "Fewer sessions",
+                                        "link": {"page": "desks", "value": link}, "push": {"tag": "proposed:build"}, "toast": False}])
+        self.propose("Ask first.\nAsk thrice.", "")
+        (again,) = self.told()
+        self.assertEqual((again["body"], again["push"]), ("Waits for your approval", {"tag": "proposed:build"}))
+
+    def test_past_its_share_of_the_cap_a_change_is_on_the_page_only(self):
+        w = self.host.workers["build"]
+        for i in range(phone.ANSWERS + 1):
+            self.propose(f"Ask first.\nAsk {i} times.")
+        self.assertEqual(len(self.told()), phone.ANSWERS)
+        self.assertIn("Ask 2 times.", w.store.data["proposed"]["text"])
+
+    def test_approving_or_discarding_a_change_and_the_first_instructions_tell_nothing(self):
+        self.host.workers["notes"].store.data["instructions"] = ""
+        out = commands.run(self.host.workers["notes"], "notes.instructions.put", {"text": "Ask first.", "why": "Set up"})
+        self.assertTrue(out["ok"] and not out.get("proposed"), out)
+        for what in ("approve", "discard"):
+            pid = self.propose("Ask first.\nAsk twice.")
+            self.told()
+            self.host.workers["build"].handle(f"instructions.{what}", {"id": pid, "origin": "dashboard"})
+            self.assertEqual(self.told(), [], what)
         self.assertEqual(self.told(), [])
 
     def test_a_desk_switched_off_meanwhile_is_left_out(self):
