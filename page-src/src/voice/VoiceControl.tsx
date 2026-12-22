@@ -2,7 +2,7 @@
 // the dashboard through the `speech` page bridge; the worker sends and reads turns.
 
 import { Mic } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui";
 import type { Desk } from "../useDesk";
 import type { VoiceStatus } from "../types";
@@ -13,6 +13,7 @@ export function VoiceControl({ d, bare }: { d: Desk; bare?: boolean }) {
   const [openFor, setOpenFor] = useState<string | null>(null);
   const p = d.s.payload;
   const desk = d.s.desk;
+  const startedRef = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -24,7 +25,9 @@ export function VoiceControl({ d, bare }: { d: Desk; bare?: boolean }) {
     };
   }, [d.voice]);
 
-  useEffect(() => () => void d.voice.end(desk), [d.voice, desk]);
+  // End voice only if this component instance started a voice turn; an off desk
+  // keeps its orchestrator session alone and must not get voice.end here.
+  useEffect(() => () => { if (startedRef.current) void d.voice.end(desk); }, [d.voice, desk]);
 
   const isAcp = p?.ctx?.viewNow === "acp";
   const canShow = !!status?.supported && isAcp && !p?.ctx?.setup;
@@ -47,11 +50,14 @@ export function VoiceControl({ d, bare }: { d: Desk; bare?: boolean }) {
             ? "The orchestrator session is not running."
             : null;
 
-  const close = () => setOpenFor(null);
+  const close = () => {
+    startedRef.current = false;
+    setOpenFor(null);
+  };
 
   return (
     <>
-      <Button small aria-label="Voice mode" title="Voice mode" onClick={() => setOpenFor(panelKey)} className={bare ? "w-8 px-0! tap:w-11" : undefined}>
+      <Button small aria-label="Voice mode" title="Voice mode" onClick={() => { startedRef.current = true; setOpenFor(panelKey); }} className={bare ? "w-8 px-0! tap:w-11" : undefined}>
         <Mic size={14} aria-hidden />
         {!bare && <span className="hidden @min-[7rem]:inline">Voice</span>}
       </Button>
