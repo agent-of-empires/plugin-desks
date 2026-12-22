@@ -48,10 +48,8 @@ under what waits, a box each with up to three items and buttons to ask, open the
 resume; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
-The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. **Add or
-manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
-header. With one desk there are no tabs: its page is the overview.
+The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
+up. **Add or manage desks** on All is where desks are added, edited, removed and brought back. With one desk there are no tabs: its page is the overview.
 
 A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
 was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
@@ -61,8 +59,7 @@ With no card open, a desktop shows what happened last on the desk, what ended la
 
 The status at the top of a desk's cards opens its menu: Pause, Instructions, Rename
 and Turn off, and with one desk Manage desks. **Rename** gives any desk another name to read, also the Build and Review desks; its
-cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Where the page draws the
-tabs itself, a right click on a tab, or on a phone a press and hold, has it too. Each desk keeps its open card, its scroll position and the text you did not send
+cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a box per desk that is on: what needs you and for how long, what is in
@@ -232,8 +229,7 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs an aoe that has `speech.input` (until a release after
 1.30.0 has it, a build of aoe's main), whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
-cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
-API 45 on; with an older aoe, links are text to copy.
+cards show recordings, and previews of their pictures.
 
 **An update that asks for another permission needs your approval**; until you give it, the version you have keeps
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
@@ -530,9 +526,9 @@ requires the file.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
-  wide. With an aoe whose pages can ask their worker (`workerRequests`), zooming in loads the original, up to 12 MB.
-  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs an
-  aoe whose pages can play video (`inlineMedia`) and an ffmpeg that writes H.264 (libx264); with either missing it is an
+  wide. Zooming in loads the original, up to 12 MB.
+  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs a
+  browser that plays H.264 and an ffmpeg that writes it (libx264); with either missing it is an
   animated image with no sound, its first 30 seconds at 8 frames a second. Without ffmpeg on the machine aoe runs
   on, a card shows pictures only. The
   copies a desk keeps are at most 200 MB. ffmpeg (and on a Mac, `sips`) runs on the host over files a session

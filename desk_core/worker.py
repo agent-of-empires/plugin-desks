@@ -58,7 +58,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -521,10 +521,6 @@ class Worker:
             self.push()
         elif method == "__media__":
             self.media_made(**params["made"])
-        elif method == "__again__":
-            self.push()
-        elif method == "media.refs":
-            self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "notify.set":
@@ -818,25 +814,14 @@ class Worker:
         if self.media.pop(key, None):
             self.show_media(key)
 
-    def media_refs(self, params):
-        """What a page asks of a card it shows while another page's card is the one in focus."""
-        key = str(params.get("key") or "")
+    def media_of(self, key):
         self.show_media(key)
         m = self.media.get(key) or {"n": None, "items": []}
-        self.host.pieces.say(str(params.get("page") or ""), self.desk.id, {"key": key, "n": m["n"], "items": m["items"]})
-
-    def picture(self, fid):
-        """The bytes of a form one of the shown cards names by this id, or of a long text (state.folded), else None.
-        The page never names a file."""
-        if words := self.words(fid):
-            return words
-        f = self.picture_file(fid)
-        with contextlib.suppress(OSError):
-            return f and folders.read(self.media_dir, f, media.PLAY_MAX)
-        return None
+        return {"key": key, "n": m["n"], "items": m["items"]}
 
     def picture_part(self, fid, at, n):
-        """(the file's size, its bytes from `at` on), else None: as picture(), and of an original too."""
+        """(the size, the bytes from `at` on) of a form one of the shown cards names by this id, or of a long text
+        (state.folded), else None. The page never names a file."""
         if words := self.words(fid):
             return len(words), words[at:at + n]
         f = self.picture_file(fid)
@@ -1082,7 +1067,7 @@ class Worker:
             status["sandboxDisk"] = disk
         focus = data.get("focus")
         m = self.media.get(focus)
-        return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
+        return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 

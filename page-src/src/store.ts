@@ -1,6 +1,6 @@
 // The desk as an external store: bridge pushes, polling, the focus action and answers all go
 // through dispatch, so side effects follow state changes without React effects.
-import { errText, type Bridge, type BridgeError } from "./bridge";
+import { errText, type Bridge } from "./bridge";
 import {
   answerParams,
   arr,
@@ -25,7 +25,7 @@ import {
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, Payload, Piece } from "./types";
+import type { Context, Frame, Item, Media, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -68,8 +68,6 @@ export interface DeskStore {
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
-  /** open a web address in a new tab, from the click itself; false when the dashboard refused */
-  openUrl(url: string): Promise<boolean>;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
@@ -224,15 +222,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
-  // aoe's header draws the tabs where it can; one that refuses them leaves them to the page
+  // aoe's header draws the tabs
   let tabsSent = "";
   const syncTabs = () => {
-    if (!state.ctx.headerTabs || !state.desks) return;
+    if (!state.desks) return;
     const tabs = headerTabs(state);
     const now = JSON.stringify(tabs);
     if (now === tabsSent) return;
     tabsSent = now;
-    bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
+    bridge.call("header.tabs", tabs).catch(() => {});
   };
 
   // After an update of the plugin the page loads its new version, once nothing is half written. Asked only after a
@@ -281,17 +279,12 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     syncTabs();
   };
 
-  // `quiet`: read for a picture's next piece, many a second: the desk itself only when it changed, and never
-  // an older one than a poll beside it brought
-  let seen = 0;
-  const poll = async (quiet = false) => {
+  const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
       const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
       const frame = (await unpacked(entry)) as Frame | undefined;
-      pictures.take(frame?.piece, (frame?.bodies?.[state.desk] as Payload | undefined)?.media);
-      if (quiet && (frame?.rev || 0) <= seen) return;
-      seen = frame?.rev || 0;
+      pictures.take((frame?.bodies?.[state.desk] as Payload | undefined)?.media);
       dispatch({ type: "entry", body: frame, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
       syncVersion();
     } catch (e) {
@@ -300,11 +293,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   };
 
   const pictures = createPictures({
-    act,
-    slice: (desk, id, at) =>
-      state.ctx.workerRequests ? bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }) : null,
+    slice: (desk, id, at) => bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }),
+    media: (desk, key) => bridge.call<Media>("request", { name: "desks.media", params: { desk, key } }),
     desk: () => state.desk,
-    read: () => poll(true),
+    read: poll,
     can: () => state.connected && !!state.desks && !isReadOnly(state),
   });
 
@@ -347,7 +339,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
   const openSession = (id: string, newTab?: boolean) => {
-    if (newTab && state.ctx.webLinks) {
+    if (newTab) {
       // Safari blocks a tab that aoe opens for the page.
       window.open(`/session/${encodeURIComponent(id)}`, "_blank", "noopener");
       return;
@@ -355,7 +347,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     // the failure shows beside the button that was clicked (OpenSession), for a while
     const key = `open:${id}`;
     dispatch({ type: "msg", key, text: null });
-    bridge.call("openSession", newTab ? { id, newTab } : { id }).catch((e) => {
+    bridge.call("openSession", { id }).catch((e) => {
       const why = errText(e).replace(/\.$/, "");
       dispatch({ type: "msg", key, text: `Couldn't open it: ${why}.` });
       setTimeout(() => {
@@ -407,10 +399,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         () => {
           if (stopped) return;
           dispatch({ type: "connected" });
-          // no address: a dashboard that has openUrl refuses the params, an older one the method
-          bridge.call("openUrl", {}).catch((e: BridgeError) => {
-            if (e?.code === "invalid_params") dispatch({ type: "links" });
-          });
           poll();
           timer = setInterval(() => poll(), pollMs);
         },
@@ -644,11 +632,5 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       else save();
     },
     openSession,
-    // { opened: false }: the browser blocked the tab, and the dashboard shows a toast to click instead
-    openUrl: (url) =>
-      bridge.call("openUrl", { url }).then(
-        () => true,
-        () => false,
-      ),
   };
 }

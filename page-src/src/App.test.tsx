@@ -7,7 +7,7 @@ import type { Bridge, Listener } from "./bridge";
 import { age, draftKey, repliesLine } from "./model";
 import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
-import type { DeskRow, Frame, Payload, PayloadCtx } from "./types";
+import type { DeskRow, Frame, Payload, PayloadCtx, Tab } from "./types";
 
 type Call = { method: string; params?: Record<string, unknown> };
 
@@ -855,13 +855,10 @@ describe("Split view", () => {
   it("a card's Open session asks for a browser tab; the phone bar opens it in place, and asks the desk from a sheet", async () => {
     const t = await openCard("w1");
     const head = main().getByRole("article").querySelector("header")!;
-    await t.user.click(within(head).getByRole("button", { name: "Open session" }));
-    expect(openedBy(t.calls)).toEqual([{ id: "sess-w1", newTab: true }]);
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    act(() => t.push("context", { webLinks: true }));
     await t.user.click(within(head).getByRole("button", { name: "Open session" }));
-    expect(open.mock.calls, "where aoe allows it, the page opens the tab itself").toEqual([["/session/sess-w1", "_blank", "noopener"]]);
-    expect(openedBy(t.calls)).toHaveLength(1);
+    expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
+    expect(openedBy(t.calls)).toEqual([]);
     open.mockRestore();
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
     await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
@@ -1263,36 +1260,25 @@ describe("one page for every desk", () => {
     expect(screen.queryByText(FULL.w4.title!)).toBeNull();
   });
 
-  const tab = (name: RegExp) => within(screen.getByRole("tablist", { name: "Desks" })).getByRole("tab", { name });
+  /** the tab the page gave aoe's header, and a click on it there */
+  const tab = (t: ReturnType<typeof twoDesks>, name: RegExp) => {
+    const { tabs, selected } = t.calls.findLast((c) => c.method === "header.tabs")!.params as { tabs: Tab[]; selected: string };
+    const { id } = tabs.find((x) => name.test(x.label || x.title))!;
+    return { selected: id === selected, click: () => act(async () => t.push("tab", { id })) };
+  };
 
   it("each tab says what its desk needs and opens it in one click, at once, and the reply typed on the other stays", async () => {
     const t = twoDesks({});
     const box = await main().findByRole("textbox", { name: /Reply/ });
     await t.user.type(box, "half a thought");
-    expect(tab(/Build desk, 5 need you/).getAttribute("aria-selected")).toBe("true");
-    t.user.click(tab(/Review desk, \d need/));
+    expect(tab(t, /Build desk, 5 need you/).selected).toBe(true);
+    await tab(t, /Review desk, \d need/).click();
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
     expect(screen.queryByText("Loading…")).toBeNull(); // sent along with the first
     expect(screen.queryByDisplayValue("half a thought")).toBeNull();
-    await t.user.click(tab(/Build desk/));
+    await tab(t, /Build desk/).click();
     expect(await screen.findByDisplayValue("half a thought")).toBeTruthy();
     expect(actionsOf(t.calls, "desk.open").map((a) => a.desk)).toEqual(["build", "review", "build"]);
-  });
-
-  it("arrow keys go from tab to tab, and leave the cards alone", async () => {
-    const t = twoDesks({});
-    await main().findByRole("textbox", { name: /Reply/ });
-    act(() => tab(/Build desk/).focus());
-    await t.user.keyboard("{ArrowRight}");
-    expect(document.activeElement).toBe(tab(/Review desk/));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Review desk");
-    await t.user.keyboard("{ArrowRight}"); // around
-    expect(document.activeElement).toBe(tab(/All desks/));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
-    await t.user.keyboard("{End}{Home}{ArrowRight}");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
-    expect(t.store.get().cur).toBe("w1");
-    expect([tab(/Build desk/).tabIndex, tab(/Review desk/).tabIndex]).toEqual([0, -1]);
   });
 
   it("another window on another desk changes nothing here; the worker is told again only when it lost this page", async () => {
@@ -1326,7 +1312,7 @@ describe("one page for every desk", () => {
     const list = within(await screen.findByRole("list", { name: "Needs you" })).getAllByRole("button");
     expect(list.length).toBe(7);
     await t.user.click(list.find((b) => b.dataset.key === "build:w2")!);
-    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(t, /All desks/).selected).toBe(true);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
     expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual(["build:w2"]);
@@ -1334,9 +1320,9 @@ describe("one page for every desk", () => {
     await t.user.type(await main().findByRole("textbox", { name: /Reply/ }), "half a thought{ArrowDown}{Escape}");
     expect(main().getByDisplayValue("half a thought")).toBeTruthy(); // keys in a box are the box's
     // the same draft on its desk, and again on All
-    await t.user.click(tab(/Build desk/));
+    await tab(t, /Build desk/).click();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Build desk");
-    await t.user.click(tab(/All desks/));
+    await tab(t, /All desks/).click();
     expect(waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key)).toEqual([list[0].dataset.key]); // from the top again
     await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!);
     expect(await main().findByDisplayValue("half a thought")).toBeTruthy();
@@ -1346,7 +1332,7 @@ describe("one page for every desk", () => {
     t.bodies.build.ctx!.rev! += 1;
     await act(() => t.store.poll());
     const now = waits().getAllByRole("button", { current: true });
-    expect([now.length, now[0].dataset.key !== "build:w2", tab(/All desks/).getAttribute("aria-selected")]).toEqual([1, true, "true"]);
+    expect([now.length, now[0].dataset.key !== "build:w2", tab(t, /All desks/).selected]).toEqual([1, true, true]);
     const said = screen.getAllByRole("status").map((x) => x.textContent!).find((x) => x.startsWith("Next card: "))!;
     expect(main().getByRole("article").getAttribute("aria-label")).toContain(said.slice("Next card: ".length));
     expect(screen.queryByText(/^Sent to the/)).toBeNull();
@@ -1373,7 +1359,7 @@ describe("one page for every desk", () => {
     expect(actionsOf(t.calls, "undo")).toMatchObject([{ key: "w2", desk: "build" }]);
     expect(main().queryByText(/^You answered/)).toBeNull(); // the form at once, before the worker's word
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
-    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(t, /All desks/).selected).toBe(true);
   });
 
   it("the last answer: the overview takes no second press at once, and its Undo brings the card back on All", async () => {
@@ -1397,10 +1383,10 @@ describe("one page for every desk", () => {
     await t.user.click(screen.getByRole("button", { name: "Undo" }));
     expect(actionsOf(t.calls, "undo")).toMatchObject([{ key: "w2", desk: "build" }]);
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
-    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(t, /All desks/).selected).toBe(true);
     // a card that goes by itself, on its desk's page, holds nothing back
     await push({ state: "open", group: "need", holdMs: undefined, updatedAt: "2026-12-10T15:30:00Z" });
-    await t.user.click(tab(/Build desk/));
+    await tab(t, /Build desk/).click();
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
     await push({ state: "done", group: "done", holdMs: undefined, updatedAt: "2026-12-10T16:00:00Z" });
     expect([t.store.get().armed?.key, still()]).toEqual(["home", false]);

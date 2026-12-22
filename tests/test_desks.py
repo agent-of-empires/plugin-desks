@@ -577,33 +577,6 @@ class OnePage(Desks):
         entry = self.look("phone", "notes")  # its desk is not there: the page asks again
         self.assertEqual((list(entry["bodies"]), entry["viewed"]), (["notes"], ["notes", "build"]))
 
-    def test_a_picture_takes_the_room_of_the_desks_no_page_shows_and_they_come_back(self):
-        self.host.start()
-        self.heavy("notes", "Note")
-        self.assertEqual(set(self.look("tab", "build")["bodies"]), {"build", "notes"})
-        rev = self.entry()["rev"]
-        big = random.Random(1).randbytes(60_000)
-        with mock.patch.object(self.host.pieces, "find", lambda did, fid: big):
-            self.host.route("media.want", {"desk": "build", "page": "p1", "id": "f1", "at": 0})
-            entry = self.entry()
-            self.assertEqual((list(entry["bodies"]), entry["rev"]), (["build"], rev))  # the page has that state already
-            self.assertGreater(len(entry["piece"]["b"]), 40_000)
-            self.assertLess(compact(entry), 64 * 1024)
-            self.host.workers["build"].push()  # the state goes on meanwhile, with the piece
-            self.assertEqual((self.entry()["piece"]["id"], self.entry()["rev"]), ("f1", rev + 1))
-            self.host.route("media.stop", {"desk": "build", "page": "p1"})
-        self.assertEqual((set(self.entry()["bodies"]), "piece" in self.entry()), ({"build", "notes"}, False))
-
-    def test_a_full_desk_makes_room_for_a_picture_while_a_page_fetches_one(self):
-        self.host.start()
-        self.heavy("build", "Build", 90)
-        self.look("tab", "build")
-        was = compact(self.entry())
-        with mock.patch.object(self.host.pieces, "reserve", lambda did: 12 * 1024):
-            self.host.workers["build"].push()
-        self.assertLess(compact(self.entry()), was)
-        self.assertEqual(len(page_of(self.entry(), "build")["items"]), 90)
-
     def test_a_page_on_a_desk_there_is_none_of_is_led_to_the_overview(self):
         self.host.start()
         self.assertEqual(self.look("a", "nope")["acks"], {"a.1": "all"})
@@ -838,13 +811,6 @@ class Sender(Desks):
 
     def test_it_goes_on_after_any_failure(self):
         self.fails = [ValueError("x"), HostError("no")]
-        step, broken = self.host.pieces.step, [KeyError("y")]
-
-        def once():
-            if broken:
-                raise broken.pop()
-            return step()
-        self.host.pieces.step = once
         threading.Thread(target=self.host.sender, daemon=True).start()
         for n in range(2):
             self.host.page_last = {"v": n}

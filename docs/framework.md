@@ -407,42 +407,21 @@ poster? (the preview), w?, h?, full? and orig?, or film?, play?, still? and secs
 `secs` is the length of a video that `play` leaves some of out and `film` does not.
 The large forms never go into a desk's payload: the page asks for a range of one by its id (`page-src/src/pictures.ts`).
 
-Where aoe's page bridge has `request` (`workerRequests` in its `context`), the page calls the provider call
-`desks.media {desk, id, at}` and gets `{at, size, b}`, up to 2 MB from `at` on with `b` in base64, or `{gone: true}`. It
-asks for one slice at a time, as the worker answers everything over one pipe. Only there does it ask for `orig`, once
-the opened picture is zoomed in, and for `film`, once the video is opened: that also needs `inlineMedia` in the `context`
-and a browser that plays H.264. Then `play` is never asked for; else the page shows it, with a note of what it leaves out.
+The page calls the provider call `desks.media {desk, id, at}` with the bridge's `request` and gets `{at, size, b}`, up to 2 MB
+from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a time, as the worker answers everything over
+one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
+plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
+`desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
-With an older aoe the host's sender puts one piece of the file into the page entry, beside the desks' `bodies`
-(`desk_core.pieces`):
-
-- `media.want {desk, page, id, at}`: the file's bytes from `at` on, for the page that calls itself `page` (a random
-  name per visit). The entry then holds `piece: {id, at, size, b}`, `b` in base64, up to what the state leaves of the
-  64 KiB, or `{id, gone: true}`. The next `media.want` also says that the last piece came.
-- `media.stop {desk, page}`: the card closed, or everything came.
-- `media.refs {desk, page, key}`: the media of a card that is not the one in focus, for a second page; the answer is
-  `piece: {page, desk, key, n, items}`.
-
-An id names only a file of a card the desk shows now; nothing the page sends is a path. A changed state is
-sent at once, with the piece that is up; a piece waits for its turn. Meanwhile the desks no page shows are left out of
-`bodies`, and the page keeps them as they were. Pages take turns, and a piece stays up until each
-page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as
-small as the room, and the state is built again without the previews, which the page keeps, until the pages have what
-they asked for. Only with under 2 KB left do the rows' texts and the open item's older lines get shorter too. Pictures
-never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
-memory. A page keeps up to 48 MB of pictures for its visit.
+An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
+list. A page keeps up to 48 MB of pictures for its visit.
 
 **Swipes and shortcuts.** aoe puts its page script (`plugin-page-bridge.js`) in place of the tag in the page's head. It
 forwards touches, aoe's own shortcuts and focus, so that a swipe to the right opens aoe's session drawer on a phone.
 What drags or swipes by itself has `data-aoe-gesture="off"`: the picture viewer and the handle between list and card.
 
 **Links.** A web link in a body, a context line, a feed line or the instructions, and an item's link, opens in a new tab by
-itself where aoe's `context` has `webLinks: true`, which it gives for the capability `browser_open`. An older aoe lets the
-page's frame open no window, and a link that navigates it makes the dashboard remove it. There a click (Enter, a middle click and
-a Cmd or Ctrl click too) asks the dashboard to open it: the bridge's `openUrl {url}`. Safari blocks that tab, and the
-dashboard shows a toast to click instead. An aoe from before plugin API 45 does not have it; the page finds out
-with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
-are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
+itself, which aoe allows for the capability `browser_open`. mailto and any other scheme are text everywhere. A body
 can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
 one, or on github.com the repository and number, else the path. Only a github.com link whose whole text is its own
 address goes without (`page-src/src/links.ts`). A link's text is one line with no direction marks, so that it cannot
@@ -458,8 +437,7 @@ image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 *Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
-From a card a work session opens in a new tab: the page opens `/session/<id>` itself where `context` has `webLinks: true`,
-and asks an older aoe with `newTab: true`, which Safari blocks. On a phone it opens in place. The host's
+From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
 does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
@@ -506,8 +484,8 @@ fields instead, and nothing in the manifest: its commands are `desk.<command>` w
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies, piece?}`
-(`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
+(`rev` counts what was sent).
 
 - `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
@@ -551,9 +529,9 @@ rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back i
 `ctx.msgs[key]`. A deep link is `<desk>` or `<desk>.<item>`, the item's key with `/`
 and `#` written as `~`; `manage` is Manage desks.
 
-**The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
+**The tabs.** The page sends its tabs to aoe's header with the request
 `header.tabs {tabs: [{id, title, icon?, count?, mark?, label?}], selected}`, again after each `context` and when
-they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
+they change, and follows the event `tab {id}`.
 
 ### The terminal
 

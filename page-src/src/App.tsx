@@ -14,11 +14,10 @@ import { InstructionsView } from "./components/Instructions";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
-import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
 import { openSheet, type Question } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
-import { ImagesCtx, LinksCtx } from "./links";
+import { ImagesCtx } from "./links";
 import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, THIS_CARD, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
@@ -244,15 +243,14 @@ export default function App({ store }: { store: DeskStore }) {
     </>
   );
   return (
-    <LinksCtx value={s.ctx.webLinks ? "browser" : s.links ? store.openUrl : null}>
-      <ImagesCtx value={!!s.ctx.webImages}>
+    <ImagesCtx value={!!s.ctx.webImages}>
       <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
         {/* the page moved on by itself: said, since focus does not follow */}
         <p role="status" className="sr-only">
           {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
         </p>
-        {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
+        <div className="h-2 flex-none" />
         <UndoBanner d={d} />
         {!all && news}
         <div id="desk" className={clsx("flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0", arming && "pointer-events-none")}>
@@ -286,6 +284,5 @@ export default function App({ store }: { store: DeskStore }) {
       </div>
       <TextSheet />
     </ImagesCtx>
-    </LinksCtx>
   );
 }

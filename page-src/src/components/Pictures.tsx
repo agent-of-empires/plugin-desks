@@ -1,6 +1,6 @@
 // The card's pictures and videos: a small preview of each at once, the sharp picture in its place when it has come
-// (pictures.ts), and all of them in one viewer on a tap or click. A video plays there with its sound; where aoe lets the
-// page play none, as a silent animated image.
+// (pictures.ts), and all of them in one viewer on a tap or click. A video plays there with its sound; a browser with no
+// H.264 shows a silent animated image.
 import clsx from "clsx";
 import { File as FileIcon, Image as ImageIcon, Play, Video } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -19,14 +19,13 @@ export function Pictures({ d, k, card }: { d: Desk; k: string; card?: Card | nul
   useSyncExternalStore(pics.subscribe, pics.version);
   const calm = useReducedMotion();
   const payload = d.s.payload;
-  const { workerRequests, inlineMedia } = d.s.ctx;
-  const films = !!workerRequests && !!inlineMedia && playsFilms();
+  const films = playsFilms();
   const items = arr(pics.media(k, card?.n, payload?.media)).filter((m) => m && m.kind).map((m) => shownAs(m, films));
   const [open, setOpen] = useState<number | null>(null);
   const [stopped, setStopped] = useState<boolean | null>(null);
   const playing = !(stopped ?? calm);
   const [zoomed, setZoomed] = useState(false); // the opened one, once
-  const originals = !!workerRequests && !d.ro;
+  const originals = !d.ro;
   const from = useRef<HTMLElement | null>(null);
 
   // on a phone the card stays behind the list, where nobody sees it

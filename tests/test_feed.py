@@ -192,7 +192,7 @@ class Questions(Case):
 
         def rest(x):
             size, b = self.w.picture_part(x["more"]["id"], 0, 1 << 20)
-            self.assertEqual((size, b), (x["more"]["size"], self.w.picture(x["more"]["id"])))
+            self.assertEqual((size, len(b)), (x["more"]["size"], x["more"]["size"]))
             return b.decode()
         p = build(self.w.store.data, "w1")
         self.assertEqual((len(p["items"]), p["focus"]["card"].get("cut"), len(p["focus"]["feed"])), (1, None, 30))
@@ -205,7 +205,7 @@ class Questions(Case):
         self.assertIn(f"1 {long[2:]}\n\n2 {long[2:]}", self.item()["feed"][-1]["text"])
         a = build(self.w.store.data, "w1")["focus"]["history"][-1]["answer"]
         self.assertEqual((rest(a), rest(a["others"][0])), (f"2 {long[2:]}", f"1 {long[2:]}"))
-        self.assertIsNone(self.w.picture("words0"))
+        self.assertIsNone(self.w.picture_part("words0", 0, 1 << 20))
 
     def test_an_answer_too_long_is_refused_whole_and_never_cut(self):
         self.run_("card.put", title="Add a thing", body="Which one?", questions=[ask("Pick", "Which?", "a", "b")], **CONTEXT)

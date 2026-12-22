@@ -260,20 +260,13 @@ export interface Media {
   items: MediaItem[];
 }
 
-/** What the worker added to the page entry for a page that asked: bytes of a file, or a card's media. */
+/** Bytes of a file, as the reply to the page's request. */
 export interface Piece {
-  id?: string;
   at?: number;
   size?: number;
   b?: string;
   /** no open card shows that file any more */
   gone?: boolean;
-  /** the page that asked for `items`, and their desk and card */
-  page?: string;
-  desk?: string;
-  key?: string;
-  n?: number | null;
-  items?: MediaItem[];
 }
 
 export interface GithubQuota {
@@ -482,9 +475,8 @@ export interface Frame {
   acks?: Record<string, string>;
   /** by desk (and "manage", Manage desks): those shown, and the others while they fit */
   bodies?: Record<string, Payload | DeskOffBody | ManageBody>;
-  /** counts what the worker sent; a piece on its own does not */
+  /** counts what the worker sent */
   rev?: number;
-  piece?: Piece;
 }
 
 export interface Payload {
@@ -539,14 +531,6 @@ export interface Context {
   link: string | null;
   /** another version of this page is installed, and `reload` loads it */
   pageUpdated?: boolean;
-  /** aoe draws the page's tabs in its own header (`header.tabs`) */
-  headerTabs?: boolean;
-  /** aoe has the bridge's `request`, with which the page calls its worker and gets the reply */
-  workerRequests?: boolean;
-  /** aoe lets the page play data: and blob: video */
-  inlineMedia?: boolean;
-  /** aoe lets a link of the page open its tab by itself */
-  webLinks?: boolean;
   /** aoe lets the page load `https:` images */
   webImages?: boolean;
 }

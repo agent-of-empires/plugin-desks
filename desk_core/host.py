@@ -25,7 +25,6 @@ from .fields import shown
 from .gh import Gh
 from .orchestrator import archive_argv
 from .phone import Phone
-from .pieces import Pieces, number
 from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
@@ -126,7 +125,6 @@ class Host:
         self.page_last = None  # the last payload given to the sender, and how many there were
         self.page_rev = 0
         self.slot_sent = {}
-        self.pieces = Pieces(self.picture, lambda did: slots.PAGE_ID, lambda did: self.jobs.put(("__again__", {"desk": did})), self.wake_sender)
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.phone = Phone(self)
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
@@ -529,10 +527,6 @@ class Host:
                 worker.orch.unwanted(*res, self.spawn)
 
     def route(self, method, params):
-        if method in ("media.want", "media.stop"):  # at once, not behind a job: they change no state
-            if isinstance(params, dict) and isinstance(params.get("desk"), str):
-                (self.pieces.want if method == "media.want" else self.pieces.stop)(params)
-            return
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
@@ -646,36 +640,24 @@ class Host:
 
     def send_next(self):
         with self.out_ready:
-            again = None
-            while not self.outbox and (again := self.pieces.step()) is None:
-                self.out_ready.wait(self.pieces.wait())
-            if self.outbox:  # state goes before a piece, and takes the one that is up along
-                (slot, sid), payload = next(iter(self.outbox.items()))
-                del self.outbox[(slot, sid)]
-            else:
-                slot, sid, payload = "page", again, self.pieces.sent.get(again)
-        if payload is not None:
-            self.set_state(slot, sid, payload)
-
-    def wake_sender(self):
-        if self.threaded:
-            with self.out_ready:
-                self.out_ready.notify()
-            return
-        while (sid := self.pieces.step()) is not None and sid in self.pieces.sent:
-            self.set_state("page", sid, self.pieces.sent[sid])
+            while not self.outbox:
+                self.out_ready.wait()
+            (slot, sid), payload = next(iter(self.outbox.items()))
+            del self.outbox[(slot, sid)]
+        self.set_state(slot, sid, payload)
 
     # a card's pictures ---------------------------------------------------------------------
-    def picture(self, did, fid):
-        w = self.workers.get(did)
-        return w.picture(fid) if w else None
-
     def media_part(self, params):
-        """What a page's request gets of a card's picture {desk, id, at}: its bytes from `at` on, SLICE at most."""
+        """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most, and for
+        a card {desk, key} its media, when another page's card is the one in focus."""
         q = params if isinstance(params, dict) else {}
-        did, fid, at = q.get("desk"), q.get("id"), number(q.get("at"))
+        did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
         w = self.workers.get(did) if isinstance(did, str) else None
-        got = w.picture_part(fid, at, SLICE) if w and isinstance(fid, str) and at is not None else None
+        if w and isinstance(key, str):
+            with self.lock, as_desk(did):
+                return w.media_of(key)
+        counts = isinstance(at, int) and not isinstance(at, bool) and at >= 0
+        got = w.picture_part(fid, at, SLICE) if w and isinstance(fid, str) and counts else None
         if not got or not got[1]:
             return {"gone": True}
         return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
@@ -707,7 +689,7 @@ class Host:
 
     def set_state(self, slot, sid, payload):
         try:
-            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": self.pieces.add(sid, payload) if slot == "page" else payload})
+            self.call("ui.state.set", {"slot": slot, "id": sid, "payload": payload})
             self.slot_sent[(slot, sid)] = payload
         except Exception as e:  # aoe keeps what it has
             log(f"ui.state.set {slot} {sid}: {type(e).__name__}: {e}")
@@ -744,7 +726,7 @@ class Host:
             self.each(lambda w: w.push(), "push")
         elif method == "__spawned__":
             self.spawned(**params)
-        elif method in ("__nudge__", "__release__", "__refresh__", "__relay__", "__media__", "__again__"):
+        elif method in ("__nudge__", "__release__", "__refresh__", "__relay__", "__media__"):
             w = self.workers.get(params.get("desk"))
             if w:
                 with as_desk(w.desk.id):
@@ -925,8 +907,6 @@ class Host:
         """The progress and the desks' bodies in one entry: the fullest progress that costs no desk any of its body."""
         *longer, least = (self.progress(*p) for p in PROGRESS)
         bodies = self.bodies(viewed, room - state.size(least))
-        if any(self.pieces.reserve(did) for did in viewed):
-            return least, bodies
         largest = max((state.size(had[1]) for had in self.built.values()), default=0)
         for progress in longer:
             left = room - state.size(progress)
@@ -993,11 +973,10 @@ class Host:
 
     def bodies(self, viewed, room):
         """The desks the open pages show, and the others while they fit, so that a page has them at once. All as
-        they are when that fits, with the room a piece of a picture asked for, else packed, without their `latest` when
+        they are when that fits, else packed, without their `latest` when
         that leaves one out. One that does not fit even so is left out: its page asks for it, and so the two take turns."""
-        spare = max((self.pieces.reserve(did) for did in viewed), default=0)
         plain = {did: self.body(did, room - 100) for did in dict.fromkeys([*viewed, *self.registry])}
-        if state.size(plain) <= room - spare:
+        if state.size(plain) <= room:
             return plain
         for lean in (False, True):
             out, left = {}, room

@@ -15,8 +15,7 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   `aoe acp history` to read a structured (ACP) session's recent notices instead.
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.
-# browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
-#   plugin API 45; an older one has the capability already and leaves links as text to copy).
+# browser_open: a click on a link in a card opens it in a new tab.
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # speech.input: dictation in the page's text boxes (plugin API 74; a nightly at 74 from before it refuses this
 #   plugin). aoe records; the page gets the text and the loudness.

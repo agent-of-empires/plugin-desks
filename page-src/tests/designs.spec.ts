@@ -1,6 +1,6 @@
 // A desk of the maintainer's own: the form, the designer's draft, and a change to a desk there is.
 import { expect, test, type Page } from "@playwright/test";
-import { DESK_META, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
+import { DESK_META, deskTabs, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
 
 const FITS = () => document.documentElement.scrollWidth <= innerWidth;
 const shot = async (page: Page, name: string, fullHeight?: number) => {
@@ -76,8 +76,8 @@ test("a draft its session rewrites while it is read: the one read stays, and onl
   await expect(card).not.toContainText("Merge everything.");
   await expect(go).toBeDisabled();
   // away and back it is still the one read
-  await frame.getByRole("tab", { name: /^Build desk/ }).click();
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
   await frame.getByRole("button", { name: "Add or manage desks" }).click();
   await expect(go).toBeDisabled();
   await shot(page, "design-changed-1440");
@@ -151,7 +151,7 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
 for (const width of [390, 1440])
   test(`${width} px: All says that a draft waits, and opens it`, async ({ page }) => {
     const { frame } = await open(page, { width, height: 844, desks: { designs: [READY], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } });
-    await frame.getByRole("tab", { name: "All desks, 8 need you" }).click();
+    await deskTabs(page).getByRole("tab", { name: "All desks, 8 need you" }).click();
     await frame.getByRole("button", { name: /Read the draft of the Release desk/ }).click();
     await expect(frame.locator('[data-design="1"]')).toContainText(DRAFT.about);
   });
