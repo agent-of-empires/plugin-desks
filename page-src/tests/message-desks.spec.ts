@@ -63,7 +63,7 @@ for (const size of SIZES)
     await send(frame, "2 desks").click();
     await expect(sheet(frame)).toHaveCount(0);
     await expect(button(frame)).toHaveText("Sent to 2 desks");
-    expect(await sent(page)).toEqual([{ text: TEXT, desks: ["build", "docs"], by: expect.any(String), desk: "all" }]);
+    expect(await sent(page)).toEqual([{ text: TEXT, desks: ["build", "docs"], by: expect.any(String), desk: size.touch ? "all" : "review" }]); // from the open card's desk, to those picked
     await expect(button(frame)).not.toContainText("Sent", { timeout: 10_000 });
     await expect(frame.getByText("Last message")).toHaveCount(0); // nothing of it stays on the page
 

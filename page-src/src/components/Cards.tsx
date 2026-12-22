@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { webUrl } from "../links";
 import {
@@ -1039,11 +1039,6 @@ function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean })
                 <span className="@max-[40rem]:capitalize">session</span>
               </span>
             </OpenSession>
-          )}
-          {onAll && (
-            <Button small aria-label="Close the card" aria-keyshortcuts="Escape" title="Close the card (Esc)" onClick={() => d.dispatch({ type: "back" })}>
-              <X size={14} aria-hidden />
-            </Button>
           )}
         </div>
       </header>

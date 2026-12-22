@@ -301,7 +301,7 @@ def ask(w, it, c, page):
 
 def picture(w, it, m):
     """A terminal shows no picture: what it is, and where its file is, to open or copy."""
-    folder = w.session_dir(it["card"].get("session") or it.get("session"))
+    folder = w.card_dir(it)
     at = w.media_dir / m["kept"] if m.get("kept") else folder / m["file"] if folder else None
     secs = f"{round(m['secs'])} seconds" if isinstance(m.get("secs"), (int, float)) else ""
     try:

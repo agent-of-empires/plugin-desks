@@ -38,13 +38,13 @@ The Build and Review desks have no Edit: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
-waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and
-the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
-and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
-what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
-brings the progress back, and the arrow keys go from card to card. The speech bubble on each desk asks its orchestrator
-something (below), as do the keys `1` to `9` in the order of the desks. On a phone, and in a narrow window, the boxes are
-under what waits, with up to three items each and buttons to ask, open the orchestrator's session, and pause (it asks first) or
+waiting first, after any desk that is stopped or not set up. Answer a card and the next one opens, whatever desk it is from.
+On a wide frame what waits is a column, and beside it the card that has waited longest opens by itself; the arrow keys go from
+card to card, and the desks are the tabs. With no card waiting the page has the work instead, one desk under the other: its
+status, each item in progress with its stage and note, a green dot while a session works on it, and what the desk finished today.
+There *Ask* on each desk asks its orchestrator something (below), as do the keys `1` to `9` in the order of the desks; a card
+that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, the desks are always
+under what waits, a box each with up to three items and buttons to ask, open the orchestrator's session, and pause (it asks first) or
 resume; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
@@ -124,7 +124,7 @@ page, set the switch above the card from *This card* to *Anything else*: it send
 it goes back to *This card* when you open another. A phone has no such switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Ask the orchestrator.** *Ask* on a desk of All or beside the status on a desk's page, and *Ask about this card* over a card (on a
+**Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status on a desk's page, and *Ask about this card* over a card (on a
 phone **Ask** in the bar under it) with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
 has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
@@ -178,7 +178,8 @@ questions (pick one or several, each with an Other answer), or up to four button
 neither. A reply box is always there. The desk attaches no meaning to any option: a button means
 what the body says it does. A task (something only you can do, such as a sign-in) is a card
 whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
-session's folder (the desk keeps a copy until the item goes, so they outlive the session), and
+session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
+outlive the session), and
 one option or button may be marked as recommended.
 
 **Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the

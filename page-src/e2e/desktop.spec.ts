@@ -102,15 +102,10 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await openItem(frame);
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
-  // and from All, which stays
+  // All has the same card open, by itself
   await frame.getByRole("tab", { name: /^All desks/ }).click();
-  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
-  await session.click();
-  await expect(pane).toHaveText("Build orchestrator");
-  await expect(session).toHaveCount(0);
-  await expect(frame.getByRole("tab", { name: /^All desks/ })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("button", { name: "Close session" }).click();
-  await expect(session).toBeVisible();
+  await expect(frame.getByRole("navigation", { name: "What waits" }).locator("[aria-current]")).toHaveAttribute("data-key", `build:${KEY}`);
+  await expect(frame.getByRole("main", { name: "Card" }).locator("article")).toBeVisible();
   await openItem(frame);
   if (toggled) await toggle.click();
 
