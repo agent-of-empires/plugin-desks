@@ -45,7 +45,8 @@ class Posting(Case):
             self.assertTrue({"reply", "replies"} <= {f.name for f in self.w.desk.role(role).watched}, role)
 
     def test_the_briefs_leave_who_acts_to_the_desk_instructions(self):
-        from desk_core.orchestrator import RULES
+        from desk_core.orchestrator import EXTRAS, RULES as CORE, WATCH
+        RULES = CORE + WATCH + EXTRAS
         who = "The desk instructions decide who posts, pushes, or merges."
         told = ("When you start or plan a session, its first message tells it what the desk "
                 "instructions say about who acts, quoting their line or section.")

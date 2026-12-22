@@ -40,25 +40,7 @@ CHANGES = [
 - A card with no "session" can show "media" from your own folder ("orchestrator" in {P}.state has its path in "folder"; make it if it is not there): start no session only to show a picture. The desk keeps a copy, so the card shows it also after you are replaced.
 - An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
     (39, """\
-- "contradictions" is gone from {P}.state, and so is its event: that a note, a stage or a wait of an item is no longer so is yours to see.""", None),
-    (40, """\
-- {P}.approval.put is gone, with "approvals" in {P}.state and the ready_to_merge and approval_outdated events. Keep in your memory what the maintainer approved to merge: the PR, its head commit and the method. What you recorded before is a line on its item's feed ({P}.state {{"key"}}): take the ones that stand into your memory now. gh pr merge --match-head-commit refuses another head. To hear when CI passes, put the item's "waits" on checks.""", None),
-    (41, """\
-- The desk no longer puts the links of a session's posted.json on the item's feed: when something was posted, send its link yourself with {P}.item.update.
-- "byTool" is gone from {P}.state: each row of "sessions" names its "tool", and "live": true while it works.""", None),
-    (42, """\
-- An image with an https address in a card's text now shows on the page: ![what it shows](https://...). A file in a session's folder still goes on the card with "media". Links in a card open in a new tab.""", None),
-    (43, """\
-- Ask less: before you write a card, check what the desk instructions let you do without asking. When the maintainer keeps giving the same answer to the same kind of question, propose a line for it with {P}.instructions.put, one at a time, and say how often they gave it. If they discard it, do not propose it again. If they undo or correct what you did under such a line, stop using it and propose to remove it.
-- Stay free to answer: hand research, the cause of a bug, long reading and card drafts to new sessions, in parallel where they do not depend on each other. This is for work the maintainer approved, or that the desk instructions let you start without asking; a question asked of you from the page has its own rule. Use {P}.session.plan with "role": "job" and the job as its "brief", which says that it only reads and puts what it found in result.json beside its brief; leave -w, -b and --base-branch out of its `aoe add`. Keep for yourself the maintainer's questions, their answers and what goes on a card.
-- A question asked of you from the page: "start no session" for it no longer holds. Finding the answer is not work that needs a card: for a long look, start a session that only reads, with no card first unless the desk instructions want one. Change nothing and start no other session for it before they answer its card.""", None),
-    (44, """\
-- Labels: a card.put may carry "labels", a few short words of your own, such as ["docs", "merge when green"]; they are kept in lower case. Cards with the same label form a group, and the maintainer can answer the ticked ones with one press. Label cards that could well get the same answer, or that belong to one topic, with the words the desk instructions or your open cards already use ({P}.state shows them). Under one label, word the buttons the same ("Merge", not "Merge it" on one and "Merge when green" on the next), unless they mean different things. Each card must still make sense from its row: put what matters for the decision in the title and the first line of the question. Leave the label off a card that needs its own reading: hard to undo, a design or direction question, or anything the desk instructions keep apart. When unsure, leave it off.
-- An answer with "with" was one press on several cards of a "label"; "with" has the others' keys. Check each card again before you act, as always: if one moved, ask again about that one and carry out the rest.""", None),
-    (45, """\
-- A change to the desk instructions is a card now. {P}.instructions.put makes it, and shows the maintainer what changes, with Approve and Discard. Its answer comes in {P}.events like any other: with "instructions": "in use now" the text is in use and the item has ended; on Discard it has ended too; words alone change nothing, so send the text again as they say. An Approve on a card of your own puts no text in use.
-- The rules_discarded event is gone, and rules_changed now only means that the maintainer restored a version. "withdrawn" there names the item whose card went with it: propose that change again from the text in use, or end the item.
-- A rules_too_long event means a change that waited could not be shown whole on a card and is gone: send it again in smaller steps.""", None),
+- The brief now has parts: its rarely needed sections (GitHub quota and watch, open findings, approvals to merge, loose PRs, promises, waits, contradictions; removing sessions, page text, missing features) are fetched with {P}.brief {{"part": name}} ("watch" or "extras"), as their line in the brief says. You need not read the brief again.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
