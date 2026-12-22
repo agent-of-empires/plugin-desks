@@ -77,6 +77,11 @@ class Changelog(Desk):
         self.assertIn('build.brief {"part": name}', told)
         self.assertIn("You need not read the brief again", told)
 
+    def test_an_orchestrator_on_the_old_brief_hears_of_paged_and_concise_state(self):
+        (told,) = [c["text"] for c in changes.since(38, "build")]
+        for word in ("limit", "cursor", "concise", "capped", "answer as before"):
+            self.assertIn(word, told)
+
 
 class Replaced(Desk):
     def test_archived_by_hand_a_new_session_starts_with_the_whole_brief(self):

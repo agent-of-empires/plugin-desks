@@ -12,10 +12,11 @@ from tests.live import BUILD, REVIEW, live
 Q = [{"header": "Push", "question": "Push it?", "options": [{"label": "Yes", "description": "Now"}, {"label": "No"}],
       "rec": "Yes", "multi": True}]
 CALLS = [
-    ("brief", {}), ("brief", {"part": "watch"}), ("state", {}), ("state", {"states": ["done"]}), ("state", {"key": "KEY"}), ("events", {"ack": 0}), ("events", {}),
+    ("brief", {}), ("brief", {"part": "watch"}), ("state", {}), ("state", {"states": ["done"]}), ("state", {"key": "KEY"}), ("state", {"limit": 20}), ("events", {"ack": 0}), ("events", {}),
     ("item.put", {"title": "A job", "repo": REPO, "issue": 7, "pr": 8, "branch": "b", "link": "https://example.com/x", "stage": "plan",
                   "parked": True, "note": "Waits.", **CONTEXT, "now": "n"}),
     ("item.put", {"key": "KEY", "pr": "#12", "parked": False, "origin": {"text": "An issue", "url": "https://example.com/7"}}),
+    ("state", {"key": "KEY", "concise": True}),
     ("session.plan", {"key": "KEY", "role": "review", "repo": REPO, "branch": "c", "base": "main", "title": "T", "brief": "Look.",
                       "tool": "claude", "sandbox": True}),
     ("session.plan", {"key": "KEY", "role": "review", "project": "/p", "brief": "Look."}),
@@ -100,6 +101,9 @@ class Refused(Case):
                 ("view.set", {"order": [1]}, "order: a list of item keys"),
                 ("card.drop", {"key": "w1", "why": "x"}, 'no field "why"; it takes key, card'),
                 ("brief", {"memory": "x"}, 'no field "memory"; it takes part'),
+                ("state", {"limit": [3]}, '"limit" is a number, not [3]'),
+                ("state", {"cursor": 5}, '"cursor" is a string, not 5'),
+                ("state", {"key": "w1", "concise": "yes"}, '"concise" is true or false, not "yes"'),
                 ("brief", {"part": 5}, '"part" is a string, not 5'),
                 ("card.put", {"key": "w1", "body": "b", "questions": [{**ask("H", "q", "a", "b"), "multi": "true"}]},
                  'questions[1]: "multi" is true or false, not "true"; it takes header, question'),
