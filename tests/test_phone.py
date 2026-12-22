@@ -185,10 +185,41 @@ class Notifications(unittest.TestCase):
 
     def test_past_its_share_of_the_cap_a_change_is_on_the_page_only(self):
         w = self.host.workers["build"]
-        for i in range(phone.ANSWERS + 1):
-            self.propose(f"Ask first.\nAsk {i} times.")
-        self.assertEqual(len(self.told()), phone.ANSWERS)
-        self.assertIn("Ask 2 times.", w.store.data["proposed"]["text"])
+        for _ in range(phone.ANSWERS):  # the shared places, taken by answers
+            self.assertTrue(w.host.phone.room())
+        self.propose("Ask first.\nAsk twice.")
+        self.assertEqual(self.told(), [])
+        self.assertIn("Ask twice.", w.store.data["proposed"]["text"])
+
+    def test_a_change_that_found_no_room_is_told_with_the_next_one_that_replaces_it(self):
+        w = self.host.workers["build"]
+        for _ in range(phone.ANSWERS):
+            self.assertTrue(w.host.phone.room())
+        self.propose("Ask first.\nAsk twice.")
+        self.assertEqual(self.told(), [])
+        self.propose("Ask first.\nAsk thrice.")  # still no room
+        self.assertEqual(self.told(), [])
+        self.clock += phone.WINDOW
+        self.propose("Ask first.\nAsk 4 times.")
+        self.assertEqual(self.titles(), [f"Instructions change: {w.desk.name}"])
+        self.propose("Ask first.\nAsk 5 times.")  # told now: no second one
+        self.assertEqual(self.told(), [])
+
+    def test_a_change_whose_notification_aoe_refused_is_told_with_the_next_one_but_one_that_may_have_gone_is_not(self):
+        refused = HostError({"code": -32000, "message": "no"})
+        unknown = HostError({"code": -32603, "message": "timed out", "data": {"kind": "timeout"}})
+        for reply, again in ((refused, 1), ({"push": "rate_limited"}, 1), (unknown, 0)):
+            self.clock += phone.WINDOW
+            self.reply = reply
+            self.propose("Ask first.\nAsk twice.")
+            self.assertEqual(len(self.told()), 1)
+            self.reply = {"push": "queued"}
+            self.propose("Ask first.\nAsk thrice.")
+            self.assertEqual(len(self.told()), again, reply)
+            self.propose("Ask first.\nAsk 4 times.")
+            self.assertEqual(self.told(), [], reply)
+            w = self.host.workers["build"]
+            w.handle("instructions.discard", {"id": w.store.data["proposed"]["id"], "origin": "dashboard"})
 
     def test_approving_or_discarding_a_change_and_the_first_instructions_tell_nothing(self):
         self.host.workers["notes"].store.data["instructions"] = ""
