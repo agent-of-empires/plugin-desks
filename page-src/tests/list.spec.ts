@@ -253,7 +253,9 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
     await view.getByRole("button", { name: "Show the text before" }).click();
     await expect(view.getByRole("article")).toContainText("Not in use.");
     // the change's time, on this machine's clock
-    expect(await download()).toEqual([expect.stringMatching(/^build-desk-instructions-before-2026-12-\d\d-\d{4}\.md$/), RULES_VERSIONS[2].text]);
+    const at = new Date(RULES_VERSIONS[3].at);
+    const [month, day, hour, minute] = [at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0"));
+    expect(await download()).toEqual([`build-desk-instructions-before-${at.getFullYear()}-${month}-${day}-${hour}${minute}.md`, RULES_VERSIONS[2].text]);
     expect(errors).toEqual([]);
   });
 
