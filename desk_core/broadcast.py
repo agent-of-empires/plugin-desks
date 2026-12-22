@@ -10,6 +10,7 @@ from .store import write_json
 
 KIND = "broadcast"  # the event's type
 SHOWN = 160  # characters of the last message on the page
+TAKEN = 20  # ids of messages that went out, kept for a page that asks again
 REPLY = ("The maintainer sent this from the page, to all desks or to the ones they picked. Follow it from now on, and keep in your memory what a later "
          "session of yours must know of it. It changes no desk instructions: propose no change to yours for it, and "
          "where they say otherwise, they win. ")
@@ -22,17 +23,21 @@ class Broadcast:
     def __init__(self, host):
         self.host = host
         self.path = host.root / "broadcast.json"
-        self.last = None  # {id, at, text, desks: [the ids it went to]}
+        self.last = None  # {id, at, text, desks: [the ids it went to], taken: [its id and the ones before it]}
 
     def load(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            ok = all(isinstance(d[k], str) for k in ("id", "at", "text")) and all(isinstance(x, str) for x in d["desks"])
+            ok = all(isinstance(d[k], str) for k in ("id", "at", "text")) and all(isinstance(x, str) for x in [*d["desks"], *d["taken"]])
             self.last = d if ok else None
         except FileNotFoundError:
             pass
         except (OSError, ValueError, RecursionError, KeyError, TypeError) as e:
             log(f"{self.path} can't be used: {e}; the page shows no last message")
+
+    def went(self, mid):
+        """Whether this message went out before."""
+        return bool(self.last) and mid in self.last["taken"]
 
     def send(self, mid, text, dids):
         """To each of these desks, or to none: why not, or None."""
@@ -48,22 +53,28 @@ class Broadcast:
                 desk = self.host.registry.get(did)
                 return f"Nothing sent: {f'the {desk.name} is not on' if desk else 'one of the desks is gone'}. Look at the desks again."
         workers = [self.host.workers[did] for did in dict.fromkeys(dids)]
+        saved = []
         try:
             for w in workers:
-                if mid in (roster.unread(w.store.data, KIND) or []):
-                    continue  # a try that was cut off reached this desk
-                w.event({"type": KIND, "id": mid, "text": text, "reply": REPLY + (ASKS_IN_SETUP if w.setting_up() else ASKS)},
-                        wake=None, urgent=True)
-                w.save()
-            last = {"id": mid, "at": workers[0].iso_now(), "text": text, "desks": [w.desk.id for w in workers]}
+                if mid not in (roster.unread(w.store.data, KIND) or []):  # else a try that was cut off reached this desk
+                    w.event({"type": KIND, "id": mid, "text": text, "reply": REPLY + (ASKS_IN_SETUP if w.setting_up() else ASKS)},
+                            wake=None, urgent=True)
+                    w.save()
+                saved.append(w)
+            last = {"id": mid, "at": workers[0].iso_now(), "text": text, "desks": [w.desk.id for w in workers],
+                    "taken": [*(self.last["taken"] if self.last else []), mid][-TAKEN:]}
             write_json(self.path, last)
         except OSError as e:
+            left = []  # the desks whose file still has it: until their next save, a restart would send it
             for w in workers:
                 w.orch.withdraw(KIND, mid)
                 try:
                     w.save()
-                except OSError as again:  # the next save takes it out
+                except OSError as again:
                     log(f"{w.desk.id}: {again}")
+                    left += [w.desk.name] if w in saved else []
+            if left:
+                return f"It could not be saved ({e}), nor taken back everywhere. These may still get it: {', '.join(left)}."
             return f"Nothing sent: it could not be saved ({e})."
         self.last = last
         log(f"a message to: {', '.join(last['desks'])}")

@@ -461,7 +461,7 @@ class Host:
         by = params.get("by")
         if not isinstance(by, str) or not 0 < len(by) <= 40:
             return log("desks.message: no token, nothing sent")
-        if self.named.get(by) == "" or by == (self.broadcast.last or {}).get("id"):  # the page did not get the answer, and asks again
+        if self.named.get(by) == "" or self.broadcast.went(by):  # the page did not get the answer, and asks again
             why = None
         elif params.get("origin") != "dashboard":
             why = not_signed_in(params, "A message to the desks goes")

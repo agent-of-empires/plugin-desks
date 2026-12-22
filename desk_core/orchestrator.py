@@ -859,6 +859,7 @@ class Orchestrator:
             return
         kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
+        setup = kind == "brief" and not self.cfg["desk_instructions"].strip()  # as typed: the call gives up the lock
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
@@ -887,7 +888,6 @@ class Orchestrator:
                 c["told"] = True
         if not running:
             self.st["pendingRefresh"] = False
-        setup = kind == "brief" and not self.cfg["desk_instructions"].strip()
         for e in self.st["events"]:
             if not (setup and e.get("type") == "broadcast"):  # the brief of the setup sends it to no events
                 e["told"] = True

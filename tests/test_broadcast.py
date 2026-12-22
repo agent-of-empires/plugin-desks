@@ -113,6 +113,23 @@ class Broadcast(Base):
         self.assertEqual(self.read("build")[0] + self.read("notes")[0], [])
         self.assertEqual(self.send(by="page.m2"), "")
 
+    def test_a_refusal_names_the_desks_it_could_not_be_taken_back_from(self):
+        build, notes = (self.host.workers[did] for did in ("build", "notes"))
+        full = OSError("read-only")
+        with mock.patch.object(build, "save", side_effect=[None, full]), mock.patch.object(notes, "save", side_effect=full):
+            why = self.send()
+        self.assertNotIn("Nothing sent", why)
+        self.assertIn("These may still get it: Build desk.", why)
+
+    def test_an_older_message_asked_for_again_after_a_restart_goes_out_once(self):
+        self.send("One")
+        self.read("build")
+        self.send("Two", by="page.m2")
+        self.restart()
+        self.assertEqual(self.send("One"), "")
+        self.assertEqual([e["text"] for e in self.read("build")[0] if not e.get("again")], ["Two"])
+        self.assertEqual(self.entry()["desks"]["message"]["text"], "Two")
+
     def test_sent_again_for_want_of_an_answer_it_goes_out_once(self):
         self.send()
         self.send()
@@ -145,6 +162,21 @@ class Broadcast(Base):
         w.orch.st["briefed"] = False
         self.send()  # the wake types the brief, which names no events
         self.assertTrue(w.orch.st["briefed"])
+        self.assertEqual(len(w.orch.unread()), 1)
+
+    def test_a_setup_that_ends_while_its_brief_is_typed_leaves_the_message_to_tell(self):
+        w = self.host.workers["build"]
+        w.store.data["instructions"] = w.cfg["desk_instructions"] = ""
+        w.orch.st["briefed"] = False
+        call = self.host.call
+
+        def meanwhile(m, p=None, **kw):
+            if m == "sessions.message.send" and p["session_id"] == "S-build" and w.setting_up():
+                w.save_rules("- Ask before a merge.", "orchestrator", "orchestrator", "Set up")
+            return call(m, p, **kw)
+        self.host.call = meanwhile
+        self.send()
+        self.assertFalse(w.setting_up())
         self.assertEqual(len(w.orch.unread()), 1)
 
     def test_a_new_desk_under_a_removed_ones_id_was_not_sent_it(self):

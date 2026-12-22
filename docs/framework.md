@@ -339,8 +339,8 @@ text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
 an urgent `broadcast` event `{id, text, reply}`, never dropped to make room; `reply` says that it changes no instructions and when to
 answer with a card. It is accepted only with the origin `dashboard`: there is no desk command for it, and `desks.act` refuses it. It goes to all of
 them or to none: one that is off or gone, or a store that can't be saved, refuses it, and a desk not named is not woken. `by` is the page's token:
-its answer is in `desks.named` ("" or why not), and a token taken once is not taken again. `broadcast.json` keeps the last message and the desks it
-went to; the row of each has `told`: `read` once an events reply gave it to the orchestrator, else `waits`, `paused` or `off`.
+its answer is in `desks.named` ("" or why not), and a token taken once is not taken again. `broadcast.json` keeps the last message, the desks it
+went to and the last 20 tokens taken; the row of each has `told`: `read` once an events reply gave it to the orchestrator, else `waits`, `paused` or `off`.
 
 **The record.** Each closed card is kept on its item: `{n, at, body, questions?, buttons?,
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,

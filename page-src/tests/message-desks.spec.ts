@@ -121,6 +121,7 @@ test("with no answer nothing changes, the next try is the same message to the sa
   await expect(desk(frame, "Docs desk")).toBeDisabled();
   await sheet(frame).getByRole("button", { name: "Close" }).click();
   await expect(button(frame)).toHaveText("No answer yet");
+  await expect(button(frame)).toBeFocused();
   await button(frame).click();
   await expect(desk(frame, "Docs desk")).not.toBeChecked();
   await send(frame, "2 desks").click();

@@ -142,7 +142,13 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
             <Button small main disabled={cant} pending={sending ? "sending" : false} onClick={() => void send()}>
               {`Send to ${count(to.length)}`}
             </Button>
-            <Button small onClick={close}>
+            <Button
+              small
+              onClick={() => {
+                close();
+                button.current?.focus({ preventScroll: true });
+              }}
+            >
               Close
             </Button>
           </span>
