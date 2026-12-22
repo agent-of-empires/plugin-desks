@@ -34,6 +34,16 @@
   }
 }
 
+/* A phone on its side: hardly any height. */
+@custom-variant short {
+  @media (width < 720px) and (height <= 500px) {
+    @slot;
+  }
+  @media (pointer: coarse) and (height <= 500px) {
+    @slot;
+  }
+}
+
 /* The notes beside a card (components/Cards.tsx): no boxes, and labels over what they label. */
 @custom-variant aside (&:is([data-aside] *));
 
@@ -177,6 +187,12 @@ html {
       height: var(--safe-bottom);
     }
   }
+}
+
+/* A card scrolls under its answer's bar (components/AnswerBar.tsx): what gets the focus, or is scrolled to, comes to
+   stand clear of it. Not by the box's own padding, which a caret in the bar would scroll the card by. */
+.scroll-box :is(a, button, input, textarea, summary, fieldset):not([data-answer-bar] *) {
+  scroll-margin-block: var(--bar-over, 0px) var(--bar-under, 0px);
 }
 
 body {

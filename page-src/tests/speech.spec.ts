@@ -162,6 +162,40 @@ test("desktop, by mouse: in a draft come back to, the words go to its end; Escap
   expect(errors).toEqual([]);
 });
 
+for (const phone of [false, true])
+  test(`${phone ? "phone, the text sheet" : "desktop, a question"}: the box hides its own cursor while words come; then it stands after them, or after Cancel where it was`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...(phone ? UPRIGHT : { width: 1440, height: 900 }), link: "w2", extra: { strip: phone, speech: { levels } } });
+    await loaded(frame);
+    if (phone) await tap(page, frame.locator("[data-ask]").getByRole("textbox", { name: /^Reply on/ }));
+    else await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
+    const at = frame.getByRole("dialog");
+    const box = at.getByRole("textbox");
+    // in its own color, as an iPhone paints it: Chromium gives it the text's, which is transparent meanwhile
+    await box.evaluate((e) => e.style.setProperty("color", "red", "important"));
+    const cursor = () => box.evaluate((e: HTMLTextAreaElement) => [getComputedStyle(e).caretColor === "rgba(0, 0, 0, 0)" ? "hidden" : "shown", e.value.slice(0, e.selectionStart), e.value.slice(e.selectionStart, e.selectionEnd)]);
+    const dictate = async () => {
+      const mic = at.getByRole("button", { name: "Dictate" });
+      await (phone ? tap(page, mic) : mic.click());
+      await expect(at.getByRole("button", { name: "Stop dictating" })).toBeVisible();
+    };
+    await box.fill("Yes, merge it.");
+    await box.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(5, 10));
+    await dictate();
+    await heard(page, "recording", "rebase and");
+    expect((await cursor())[0]).toBe("hidden");
+    await heard(page, "finishing", "rebase and");
+    expect((await cursor())[0]).toBe("hidden");
+    const cancel = at.getByRole("button", { name: "Cancel dictation" });
+    await (phone ? tap(page, cancel) : cancel.click());
+    await expect.poll(cursor).toEqual(["shown", "Yes, ", "merge"]);
+    await dictate();
+    await heard(page, "recording", "rebase and");
+    await heard(page, "done", "rebase");
+    await expect(box).toHaveValue("Yes, rebase it.");
+    await expect.poll(cursor).toEqual(["shown", "Yes, rebase", ""]);
+    expect(errors).toEqual([]);
+  });
+
 test("desktop: the final text takes no focus from a field outside the page", async ({ page }) => {
   const { frame } = await open(page, { width: 1440, height: 900, link: "w1", extra: { speech: { levels } } });
   const main = await loaded(frame);

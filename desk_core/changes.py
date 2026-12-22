@@ -112,6 +112,8 @@ JSON
     (36, """\
 - The desk has no session cap any more: {P}.session.plan and {P}.session.attach no longer refuse at a number, and "sessionCap" is gone from {P}.state. When the desk instructions say how many sessions may run at once, keep to it yourself: "sessionsCounted" in {P}.state counts each one until it is purged. When they give no number, there is none. Tell the maintainer once that the limit is gone; with no number in the instructions, offer to write one.
 - Whether sessions use the structured (ACP) view is one setting for every desk now.""", None),
+    (37, """\
+- A card's body is no longer cut at about 600 characters: the page cuts it only where the window has no room for it. Keep what must be read first at the top all the same.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

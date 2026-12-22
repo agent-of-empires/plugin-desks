@@ -98,7 +98,9 @@ for (const { on, fields, opts, to } of PLACES)
       await clear(frame, SIDEWAYS, `${name}, the phone on its side`);
       await turn(page, UPRIGHT);
       await clear(frame, UPRIGHT, `${name}, upright again`);
-      expect(await scrolls(page), `${name}: nothing scrolls behind the sheet`).toEqual(at);
+      // to the pixel, which turning can round
+      const now = await scrolls(page);
+      expect(now.map((y, i) => (Math.abs(y - at[i]) > 1 ? y : at[i])), `${name}: nothing scrolls behind the sheet`).toEqual(at);
       // a number is the one field that takes no words
       const text = (await field.getAttribute("type")) === "number" ? "7" : "owner/name";
       await box.fill("half a thought");

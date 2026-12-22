@@ -219,7 +219,7 @@ class WorkerContract(Started):
         self.said(host, lambda m: "not set up yet" in m and "build.brief" in m)
         (argv,) = [json.loads(x) for x in self.aoe_log.read_text().splitlines()]
         home = data / "build" / "Build desk"
-        self.assertEqual(argv, ["add", str(home), "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
+        self.assertEqual(argv, ["add", str(home), "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view", "--no-sandbox",
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])
         brief = Path(host.command("build.brief", {}, "h-brief")["file"]).read_text()
         self.assertIn("ask these plain questions one at a time", brief)

@@ -130,7 +130,7 @@ class Create(Desk):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
-                                "Build desk", "--terminal-view", "--tool", "claude", "--extra-args",
+                                "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
@@ -1147,6 +1147,142 @@ class Commands(Desk):
         for k in ("order", "sessionsCounted", "items", "sessions", "disk", "purge"):
             self.assertIn(k, st)
         self.assertNotIn("feed", st)
+
+
+class NeverRan(Desk):
+    """An orchestrator from before --no-sandbox that never ran a desk command: aoe doesn't say whether it is sandboxed."""
+
+    def setUp(self):
+        super().setUp()
+        self.pane = "claude\n> "
+        self.w.run_aoe = lambda args, timeout=60: (0, self.pane, "") if "capture" in args else (1, "", "")
+        self.started()
+        self.o["onHost"] = None  # made by the version before
+        self.create = (0, "Created\n  ID: O2\n", "")
+
+    def later(self, minutes=11):
+        """The desk's tick, that much later."""
+        self.clock.tick(minutes=minutes)
+        self.w.orch.ensure()
+        return self.o["session"]
+
+    def test_it_is_replaced_once_and_the_new_one_has_the_memory_and_the_events(self):
+        self.o["memory"] = "Alice likes short cards."
+        self.w.event({"type": "question", "key": "w1", "text": "Why?"}, wake=None)
+        self.assertEqual(self.later(9), "O1")
+        self.assertEqual(self.later(2), "O2")
+        self.assertIn("--no-sandbox", self.spawned[-1])
+        self.assertEqual((self.o["old"], self.o["onHost"], self.o["fails"], self.o["blocked"]), (["O1"], "O2", 0, None))
+        self.assertFalse(any("rm" in argv or "archive" in argv for argv in self.spawned))
+        self.assertIn("Alice likes short cards.", O.brief_text(self.w.cfg, DESK, self.o["memory"]))
+        out = commands.run(self.w, "build.events", {})
+        self.assertEqual([e["text"] for e in out["events"] if e["type"] == "question"], ["Why?"])
+        self.assertIn("never ran a desk command", out["notes"][0])
+
+    def test_the_new_one_is_never_replaced_for_it(self):
+        self.later()
+        self.status("Idle")
+        for _ in range(5):
+            self.assertEqual(self.later(60), "O2")
+        self.assertEqual(len(self.spawned), 2)
+
+    def test_the_desks_own_lines_do_not_put_it_off(self):
+        self.clock.tick(minutes=6)
+        self.w.event({"type": "question", "key": "w1"}, urgent=True)
+        self.status("Running")
+        self.assertEqual(self.later(6), "O1")  # not in a turn
+        self.status("Idle")
+        self.assertEqual(self.o["session"], "O2")
+
+    def test_it_is_kept_while_something_else_can_be_why(self):
+        def worked():
+            commands.run(self.w, "build.state", {})
+            self.w.orch.seen()
+
+        def unread(args, timeout=60):
+            return 1, "", "no pane"
+        for why, change in (("it ran a command", worked),
+                            ("paused", lambda: self.w.store.data.update(paused="2026-01-01T00:00:00Z")),
+                            ("no brief yet", lambda: self.o.update(briefed=False)),
+                            ("a prompt", lambda: self.status("Waiting")),
+                            ("quota", lambda: setattr(self, "pane", "Claude AI usage limit reached|1734000000\n> ")),
+                            ("signed out", lambda: setattr(self, "pane", "Not logged in · Please run /login\n> ")),
+                            ("Codex signed out", lambda: setattr(self, "pane", "  1. Sign in with ChatGPT\n")),
+                            ("pane not read", lambda: setattr(self.w, "run_aoe", unread)),
+                            ("nothing in the pane", lambda: setattr(self, "pane", "")),
+                            ("nothing to watch", lambda: setattr(self.w, "no_projects", "No projects"))):
+            with self.subTest(why=why):
+                self.setUp()
+                change()
+                self.assertEqual(self.later(), "O1")
+                self.assertEqual(len(self.spawned), 1)
+
+    def structured(self):
+        """O1 in the structured view; its history, to add frames to. None: aoe can't read it."""
+        self.o["settings"] = {"acp": True}
+        self.w.settings = {"orchestrator_acp": True}
+        self.history = []
+
+        def aoe(args, timeout=60):
+            if self.history is None:
+                return 1, "", "unread"
+            if "status" in args:
+                return 0, json.dumps({"highest_seq": len(self.history)}), ""
+            since = int(args[args.index("--since") + 1]) if "--since" in args else None
+            return 0, "" if since is None else "\n".join(
+                json.dumps({"seq": n, "event": e}) for n, e in enumerate(self.history, 1) if n > since), ""
+        self.w.run_aoe = aoe
+        self.w.orch_seen_status = None
+
+    def test_a_structured_one_is_kept_while_its_quota_stops_turn_after_turn(self):
+        self.structured()
+        turn = [{"UserPromptSent": {}}, {"RateLimit": {"info": {"status": "rejected", "kind": "five_hour"}}}, {"Stopped": {"reason": "rate_limited"}}]
+        self.history += turn
+        self.status("Running")
+        self.status("Idle")
+        self.assertEqual(self.later(), "O1")
+        self.clock.tick(minutes=11)
+        self.status("Running")  # on a line of the desk's
+        self.history += turn
+        self.status("Idle")
+        self.assertEqual(self.o["session"], "O1")
+        self.history = None
+        self.assertEqual(self.later(), "O1")
+        self.history = [{"UserPromptSent": {}}, {"Stopped": {"reason": "end_turn"}}]
+        self.w.store.data["acpSaid"].clear()
+        self.assertEqual(self.later(), "O2")
+
+    def test_the_ten_minutes_start_again_after_what_held_it_up(self):
+        for why, held, over in (("a sign-in", lambda: setattr(self, "pane", "Not logged in · Please run /login"), lambda: setattr(self, "pane", "> ")),
+                                ("a prompt", lambda: self.status("Waiting"), lambda: self.status("Idle")),
+                                ("the brief", lambda: (self.o.update(briefed=False), self.clock.tick(minutes=60), self.w.orch.nudge()),
+                                 lambda: self.status("Idle"))):
+            with self.subTest(why=why):
+                self.setUp()
+                held()
+                self.assertEqual(self.later(), "O1")
+                over()
+                self.assertEqual(self.later(9), "O1")
+                self.assertEqual(self.later(2), "O2")
+
+    def test_when_an_old_store_does_not_say_when_it_began_a_command_ever_keeps_it(self):
+        self.o.update(genStarted=None, seen="2026-01-01T00:00:00Z")
+        self.assertEqual(self.later(), "O1")
+        self.o["seen"] = None
+        self.assertEqual(self.later(1), "O2")
+
+    def test_what_changes_during_the_look_counts(self):
+        def replaced():
+            self.o["session"] = "O9"
+
+        def off():
+            self.w.host.workers.pop(self.w.desk.id)
+        for change, left in ((replaced, "O9"), (off, "O1"), (self.w.orch.seen, "O1")):
+            with self.subTest(change=change.__name__):
+                self.setUp()
+                self.w.run_aoe = lambda args, timeout=60: (change() if change.__name__ != "seen" else self.w.orch.seen(), (0, "> ", ""))[1]
+                self.assertEqual(self.later(), left)
+                self.assertEqual((len(self.spawned), self.o["old"]), (1, []))
 
 
 class StoreState(unittest.TestCase):
