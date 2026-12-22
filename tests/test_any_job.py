@@ -1,6 +1,6 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
-the session it names, the cap counting taken-on sessions, and the sessions by tool."""
+the session it names, no limit on sessions, taken-on ones counted, and the sessions by tool."""
 from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
 from tests.helpers import page_of

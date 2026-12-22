@@ -528,9 +528,12 @@ class Orchestrator:
         return add_argv(self.cfg, s, self.home, self.session_name(), self.desk.group)
 
     def runs(self, s):
-        """What a session with these settings is started with: a default left blank equals the same one chosen."""
+        """What a session with these settings is started with: a default left blank equals the same one chosen. One from
+        when the mode and the folder were settings may have others than a session gets now."""
         s = s or {}
-        return add_argv(self.cfg, s, self.home, "", "")
+        mode = "" if s.get("acp") or (s.get("agent") or self.cfg["agent"]) != "claude" else (s.get("mode") or "")
+        return [*add_argv(self.cfg, s, s.get("dir") or self.home, "", ""),
+                *([mode] if mode.lower() not in ("", MODE, "bypasspermissions") else [])]
 
     def session_name(self):
         # aoe refuses a title an earlier session still holds, even one in its trash

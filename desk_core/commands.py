@@ -714,7 +714,7 @@ def forget(w, p):
     out = {"ok": True, "session": sid}
     if trashed:
         out["purge"] = w.purge_cmd(sid)
-        out["warning"] = f"it is in aoe's trash, where it still holds the disk and counts toward the cap: run {w.purge_cmd(sid)}"
+        out["warning"] = f"it is in aoe's trash, where it still holds the disk and is counted: run {w.purge_cmd(sid)}"
     return out
 
 

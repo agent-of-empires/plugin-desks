@@ -216,6 +216,17 @@ class Create(Desk):
                     self.w.orch.ensure()
                     self.assertEqual(self.o["session"], want)
 
+    def test_one_started_with_a_mode_or_folder_that_was_a_setting_is_replaced(self):
+        for ran, want in (({"mode": "plan"}, "O2"), ({"dir": "/harness"}, "O2"), ({"mode": "auto", "dir": self.w.orch.home}, "O1"),
+                          ({"mode": "bypassPermissions"}, "O1")):
+            with self.subTest(ran=ran):
+                self.o.update({"session": "O1", "settings": ran})
+                self.create, self.w.orch.host_status, self.w.settings = (0, "ID: O2", ""), "Idle", {}
+                self.w.orch.ensure()
+                self.assertEqual(self.o["session"], want)
+                self.w.orch.ensure()  # the new one stays
+                self.assertEqual(self.o["session"], want)
+
     def test_acp_setting_replaces_an_idle_orchestrator(self):
         terminal = orch_settings({})
         self.o.update({"session": "O1", "settings": terminal})

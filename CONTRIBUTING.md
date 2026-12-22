@@ -92,7 +92,7 @@ guard; Merge at the shown head; the fork runs as a pick-several question; an iss
 and Resume; instructions saved by command; a review session trashed in aoe and purged with
 its card still answerable. `review-iphone` taps Approve again and again for one review.
 `review-orchestrator` runs last: a trust prompt in the orchestrator's pane, the session
-removed in aoe, an agent `aoe add` refuses (stopped after one retry until the setting is
+removed in aoe, a folder that is gone, which `aoe add` refuses (stopped after one retry until the setting is
 cleared), and a plugin restart that keeps the same orchestrator. `E2E_WEBKIT=1` adds both
 phone specs on WebKit where Playwright supports it.
 
