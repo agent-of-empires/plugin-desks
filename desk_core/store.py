@@ -135,10 +135,14 @@ class Store:
         if self.closed:
             return
         from .rules import HISTORY_MAX as RULES_MAX
+        from .state import ENDED
+        from .watch import slim
         del self.data["rulesHistory"][:-RULES_MAX]  # the last versions only: each holds the full text
         for it in self.data["items"].values():
             if isinstance(it.get("history"), list):
                 del it["history"][:-HISTORY_MAX]
+            if it.get("state") in ENDED:
+                slim(it)
         write_json(self.path, self.data)
 
     @property

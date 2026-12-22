@@ -341,6 +341,7 @@ class Worker:
             (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
         for k in ("asks", "due", "waits"):
             item.pop(k, None)
+        watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
 

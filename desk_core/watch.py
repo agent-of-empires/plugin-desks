@@ -588,6 +588,13 @@ def findings(st):
     return sorted(rows, key=lambda f: f["at"])
 
 
+def slim(it):
+    """An ended item keeps the read its PR line shows and drops what only a live PR's next read needs: the
+    quoted comments, the conditional-request tags and the settled findings (their text then shows empty)."""
+    for k in ("said", "etags", "settled"):
+        (it.get("watch") or {}).pop(k, None)
+
+
 def settle(it, ids):
     """The orchestrator says these were answered. Refused whole when one is not open."""
     mine = {f["id"]: (st, f) for st in (watch_of(it, *x) for x in follows(it)) for f in findings(st)}
