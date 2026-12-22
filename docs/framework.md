@@ -494,7 +494,8 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
-minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
+minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10. `instructions.put` hands a new proposal to
+`phone.py` as well, whatever the desk's switch says, and it takes one of the same `ANSWERS` places.
 
 ## What a desk declares
 
