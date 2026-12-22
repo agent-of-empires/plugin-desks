@@ -218,7 +218,7 @@ function OrchSession({ d, p }: { d: Desk; p: Payload }) {
             <label htmlFor="orch-model" className="text-note text-text-primary">
               Model
             </label>
-            <p className={DESC}>Blank uses the agent&apos;s default model.</p>
+            <p className={DESC}>Blank uses the global model, or the agent&apos;s default when this desk sets an agent.</p>
           </div>
           <div className="min-w-0 min-[720px]:w-64">
             <input
