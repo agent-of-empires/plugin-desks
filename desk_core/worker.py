@@ -428,8 +428,8 @@ class Worker:
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
-                         "agent, model, any aoe add flag; one on the host needs --no-sandbox, since leaving out -s "
-                         "leaves it to aoe's default), then attach it with the profile you used and whether "
+                         "agent, model, any aoe add flag; one on the host has --no-sandbox in place of -s, since without "
+                         "either aoe's default decides), then attach it with the profile you used and whether "
                          "it is sandboxed")}
 
     # plumbing -------------------------------------------------------------------------------
@@ -444,6 +444,7 @@ class Worker:
         if not o.st["home"]:  # every desk's was "orchestrator" once: one that has it keeps it until its next session (migrate_home)
             o.st["home"] = "orchestrator" if (data / "orchestrator").is_dir() else folder_name(self.desk)
         o.home = str(data / o.st["home"])
+        o.stopped = self.orch_stopped
         o.prompted = self.orch_prompted
         o.run_aoe = lambda args, timeout=60: self.run_aoe(args, timeout)
         o.wake = self.wake
@@ -1243,6 +1244,16 @@ class Worker:
     def orch_view(self):
         """The view the running orchestrator was started in, from the settings it was started with."""
         return self.view(self.store.data["orch"].get("settings") or {})
+
+    def orch_stopped(self):
+        """Whether a quota, an API error or a sign-in holds the orchestrator up, read afresh from its pane; also when it can't be
+        read. A structured one is signed out before this (check_stall)."""
+        sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
+        if self.orch_view() == "acp":
+            return (self.store.data.get("orchStall") or {}).get("session") == sid
+        code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,
+                                        "-n", str(stall.CAPTURE_LINES), "--strip-ansi"], timeout=20)
+        return code != 0 or bool(stall.scan(out)) or stall.signed_out(out)
 
     def orch_prompted(self):
         """Whether the orchestrator's pane shows a prompt or an error now, read afresh: aoe's status is up

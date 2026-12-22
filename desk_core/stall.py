@@ -28,6 +28,8 @@ QUOTA = re.compile(
     rf"|you exceeded your current quota|rate[ _-]limit(?:ed|_error| exceeded| reached)){STOP}", re.I)
 # aoe's AgentStartupError of an agent that is signed out: no turn can run until the maintainer signs in
 AUTH = re.compile(r"authentication required", re.I)
+# the same in a terminal session's pane
+LOGIN = re.compile(r"\bnot logged in\b|\brun /login\b|\bselect login method\b", re.I)
 # an error the harness stopped on
 ERROR = re.compile(
     rf"api error\s*[:(].*|{FROM}(?:overloaded(?:_error)?|internal server error|request timed out|connection error"
@@ -55,6 +57,11 @@ def scan(text):
         if ERROR.fullmatch(s):
             return {"kind": "quota" if LIMITED.search(s) else "error", "line": clip(x)}
     return None
+
+
+def signed_out(text):
+    """Whether the bottom of a pane asks for a sign-in."""
+    return any(LOGIN.search(x) for x in [x for x in str(text or "").splitlines() if x.strip()][-BOTTOM:])
 
 
 def bare(s):
