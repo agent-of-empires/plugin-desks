@@ -13,6 +13,7 @@ import type { Desk } from "../useDesk";
 import { useColumns, usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
+import { MessageAll } from "./MessageAll";
 import { DeskIcon, Pager } from "./Tabs";
 import { Button, DoneToday, DueChip, Msg, Note } from "./ui";
 
@@ -330,6 +331,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
             </div>
           </section>
         )}
+        <MessageAll d={d} className="mt-4" />
         <h3 className="mt-5 mb-1.5 px-1.5 text-xs font-medium text-text-secondary">Desks</h3>
         <ul aria-label="Desks" className="m-0 flex list-none flex-col gap-3 p-0">
           {rows.map((r, at) => (
@@ -401,7 +403,8 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
             </ul>
           </>
         )}
-        <AddDesks d={d} small className="mx-2 mt-4" />
+        <MessageAll d={d} className="mx-2 mt-4" />
+        <AddDesks d={d} small className="mx-2 mt-2" />
       </nav>
       {children || <Progress d={d} />}
     </>

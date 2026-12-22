@@ -1,0 +1,139 @@
+"""The message to all desks: who can send it, which desks get it, when each counts as read, and that it is
+sent to every desk or to none."""
+from unittest import mock
+
+from desk_core.orchestrator import MAX_EVENTS
+from tests.helpers import by_terminal
+from tests.test_desks import Desks as Base
+
+
+class ToAll(Base):
+    def setUp(self):
+        super().setUp()
+        self.host.start()
+        for did, w in self.host.workers.items():
+            w.store.data["instructions"] = "- Ask before a merge."
+            w.orch.st.update({"session": f"S-{did}", "briefed": True, "settings": w.orch.session_settings()})
+            w.orch.host_status = "Idle"
+            self.listed.append({"id": f"S-{did}", "status": "Idle"})
+        self.calls.clear()
+
+    def send(self, text="No toasts from now on.", by="page.m1", origin="dashboard"):
+        self.host.handle("message.all", {"desk": "all", "text": text, "by": by, "origin": origin})
+        return self.entry()["desks"]["named"].get(by)
+
+    def told(self):
+        return {r["id"]: r.get("told") for r in self.entry()["desks"]["rows"]}
+
+    def typed(self):
+        return [p["session_id"] for m, p in self.calls if m == "sessions.message.send"]
+
+    def read(self, did, **p):
+        out = self.host.provider_call(f"provider.{did}.events", p)
+        return [e for e in out["events"] if e["type"] == "to_all"], out["batch"]
+
+    def test_every_desk_that_is_on_gets_it_at_once_and_shows_when_it_was_read(self):
+        self.assertEqual(self.send(), "")
+        self.assertEqual(sorted(self.typed()), ["S-build", "S-notes"])
+        self.assertEqual(self.told(), {"build": "waits", "notes": "waits"})
+        self.assertEqual({k: self.entry()["desks"][k] for k in ("on", "message")},
+                         {"on": 2, "message": {"at": mock.ANY, "text": "No toasts from now on.", "n": 2}})
+        (e,), batch = self.read("build")
+        self.assertEqual(e["text"], "No toasts from now on.")
+        self.assertIn("where they say otherwise, they win", e["reply"])
+        self.assertIn("Only if it asks you something", e["reply"])
+        self.assertEqual(self.told(), {"build": "read", "notes": "waits"})
+        self.assertTrue(self.read("build")[0][0]["again"])  # until it is acknowledged
+        self.assertEqual(self.read("build", ack=batch)[0], [])
+        self.assertEqual(self.host.workers["build"].instructions(), "- Ask before a merge.")
+
+    def test_it_is_urgent_so_a_turn_under_way_is_told_too(self):
+        self.host.workers["build"].orch.host_status = "Running"
+        self.send()
+        self.assertTrue(self.host.workers["build"].orch.unread()[0]["now"])  # test_wakeups.py has the rest
+
+    def test_a_paused_desk_gets_it_on_resume_and_a_desk_that_is_off_does_not(self):
+        self.set("notes", False)
+        self.host.handle("desk.pause", {"desk": "build", "paused": True, "origin": "dashboard"})
+        self.calls.clear()
+        self.send()
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.told(), {"build": "paused", "notes": None})
+        self.assertEqual(self.entry()["desks"]["on"], 1)
+        self.host.handle("desk.pause", {"desk": "build", "paused": False, "origin": "dashboard"})
+        self.assertEqual(self.typed(), ["S-build"])
+        self.set("notes", True)
+        self.assertEqual(self.read("notes")[0], [])
+
+    def test_a_desk_turned_off_with_it_unread_gets_it_later(self):
+        self.send()
+        self.read("build")
+        self.set("build", False)
+        self.set("notes", False)
+        self.assertEqual(self.told(), {"build": "read", "notes": "off"})
+        self.restart()
+        self.assertEqual(self.told(), {"build": "read", "notes": "off"})
+        self.set("notes", True)
+        self.assertEqual(len(self.read("notes")[0]), 1)
+
+    def test_only_a_signed_in_click_on_the_page_sends_it(self):
+        for origin in ("token", "socket", "readonly", "cityhall", "terminal", None):
+            with self.subTest(origin=origin):
+                self.assertIn("Refused", self.send(by=f"p.{origin}", origin=origin))
+        self.assertFalse(by_terminal(self.host, {"method": "message.all", "desk": "build", "text": "x", "by": "t.1"})["ok"])
+        for name in ("message.all", "to_all"):
+            with self.assertRaises(LookupError):
+                self.host.provider_call(f"provider.desk.{name}", {"desk": "build", "text": "x"})
+        self.assertEqual(self.told(), {"build": None, "notes": None})
+        self.assertEqual(self.typed(), [])
+
+    def test_a_refusal_says_why_and_sends_nothing(self):
+        self.assertIn("write the message", self.send(" \n "))
+        self.assertIn("20,000 is the most", self.send("x" * 20_001, by="page.m2"))
+        self.choose()
+        self.assertIn("no desk is on", self.send(by="page.m3"))
+        self.assertNotIn("message", self.entry()["desks"])
+
+    def test_it_goes_to_every_desk_or_to_none(self):
+        notes = self.host.workers["notes"]
+        with mock.patch.object(notes, "save", side_effect=OSError("disk full")):
+            self.assertIn("disk full", self.send())
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.read("build")[0] + self.read("notes")[0], [])
+        self.assertEqual(self.send(by="page.m2"), "")
+
+    def test_sent_again_for_want_of_an_answer_it_goes_out_once(self):
+        self.send()
+        self.send()
+        self.restart()
+        self.assertEqual(self.send(), "")
+        self.assertEqual(len(self.read("build")[0]), 1)
+
+    def test_many_events_do_not_push_it_out(self):
+        self.send()
+        w = self.host.workers["build"]
+        for i in range(MAX_EVENTS + 5):
+            w.event({"type": "session_file", "n": i}, wake=False)
+        self.assertEqual(len(self.read("build")[0]), 1)
+
+    def test_a_desk_not_set_up_is_told_to_answer_in_its_session(self):
+        self.host.workers["build"].store.data["instructions"] = None
+        self.send("Which repositories do you watch?")
+        self.assertIn("answer here in your session", self.read("build")[0][0]["reply"])
+
+    def test_a_new_desk_under_a_removed_ones_id_was_not_sent_it(self):
+        self.send()
+        self.host.handle("desk.remove", {"desk": "build", "origin": "dashboard"})
+        self.host.handle("desk.add", {"starters": ["build"], "origin": "dashboard"})
+        self.assertEqual(self.told(), {"notes": "waits", "build": None})
+
+    def test_a_damaged_file_shows_no_last_message(self):
+        self.send()
+        for text in ("{", "[]", '{"id": 1, "at": "x", "text": "x", "desks": []}'):
+            with self.subTest(text=text):
+                self.host.to_all.path.write_text(text)
+                self.restart()
+                self.assertNotIn("message", self.entry()["desks"])
+
+
+del Base

@@ -127,12 +127,22 @@ def store(root, did):
     return d if isinstance(d, dict) else None
 
 
+def unread(d, kind):
+    """The ids of the events of this kind its orchestrator has not been given; None when the store does not say."""
+    try:
+        return [e.get("id") for e in d["orch"]["events"] if e.get("type") == kind]
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
 def counts(d):
-    """What a store holds: the sessions that take disk, the cards that are open, the sessions not purged."""
+    """What a store holds: the sessions that take disk, the cards that are open, the sessions not purged, and the
+    messages to all desks not read."""
     def part(k):
         return d[k] if isinstance(d.get(k), dict) else {}
     cards = sum(isinstance(it, dict) and it.get("state") == "open" for it in part("items").values())
-    return {"disk": len(part("sessions")) + len(part("trashed")), "cards": cards, "sessions": len(part("sessions"))}
+    return {"disk": len(part("sessions")) + len(part("trashed")), "cards": cards, "sessions": len(part("sessions")),
+            "to_all": unread(d, "to_all")}
 
 
 def retire(root, did):

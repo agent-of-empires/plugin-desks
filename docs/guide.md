@@ -130,6 +130,12 @@ once, under In progress, and the answer is that item's card, with *Got it* to en
 has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
 
+**Message all desks.** On **All**, *Message all desks* sends one message to the orchestrator of every desk that is on: "I'm away
+until Monday", or a new way of working. The box names the desks that are not on, which don't get it, and the paused ones, which get it when
+you resume them. A desk answers with a card only if you ask something. The message changes no desk's instructions, and where those say
+otherwise, they win. Under the button is the last message with the desks that read it: *read* says that the
+orchestrator was given the text, not that it follows it. Only the page sends one, from a signed-in browser; the terminal view does not.
+
 **Ask about a card.** *Ask about this card* (over the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the

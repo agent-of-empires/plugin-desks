@@ -386,7 +386,7 @@ def headline(evs):
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
 # the store by that version)
 ONCE = ("ready_to_merge", "approval_outdated", "due", "wait_old")
-KEPT = (*URGENT, "message", "question", *ONCE)
+KEPT = (*URGENT, "message", "question", "to_all", *ONCE)
 
 
 def about(e):
@@ -475,6 +475,10 @@ class Orchestrator:
         self.st["events"] = capped([*evs, ev])
         if wake is True:
             self.wake()
+
+    def withdraw(self, kind, eid):
+        """An event it was not told of, taken back."""
+        self.st["events"] = [e for e in self.st["events"] if (e.get("type"), e.get("id")) != (kind, eid)]
 
     def take(self):
         """The events and notes not given to it yet, cleared: the events command gives them (deliver)."""

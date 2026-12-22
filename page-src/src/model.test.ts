@@ -209,6 +209,8 @@ describe("one page, several desks", () => {
     const typed: Action = { type: "typed", desk: "review", text: "Why?" };
     expect([after(typed), after(typed, { ...typed, sent: true })]).toEqual([true, false]);
     expect([after({ ...typed, desk: "build w1" }), after({ ...typed, desk: "build gone" })]).toEqual([true, false]);
+    const toAll = (text: string): Action => ({ type: "toAll", is: { text } });
+    expect([after(toAll("Away")), after(toAll("Away"), toAll(" "))]).toEqual([true, false]);
     const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
   });

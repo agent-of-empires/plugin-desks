@@ -528,6 +528,8 @@ export interface DeskState {
   /** that question as typed, per desk; once `sent` it shows again only when the desk refused it.
    *  `was`: when the desk last refused one before it went out */
   typed: Record<string, { text: string; sent?: boolean; was?: number }>;
+  /** the message to all desks as typed, until it went out; `why` it did not */
+  toAll: { open: boolean; text: string; sending: boolean; why: string };
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
@@ -578,6 +580,7 @@ export const initialState: DeskState = {
   aside: "",
   asking: null,
   typed: {},
+  toAll: { open: false, text: "", sending: false, why: "" },
   page: "desk",
   cache: [],
   holds: {},
@@ -627,6 +630,7 @@ export type Action =
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
   | { type: "typed"; desk: string; text: string; sent?: boolean }
+  | { type: "toAll"; is: Partial<DeskState["toAll"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
   | { type: "onward"; now: number }
@@ -794,7 +798,7 @@ export function unsent(s: DeskState, now = Date.now()): boolean {
     const p = bodyOf(s, desk);
     return !typed.sent && !!typed.text.trim() && (!p?.items || !!p.omitted || p.items.some((c) => c.key === key));
   });
-  if (asking) return true;
+  if (asking || s.toAll.sending || s.toAll.text.trim()) return true;
   return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
     const p = bodyOf(s, desk) ?? x.payload;
     // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
@@ -972,6 +976,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "asking":
       return { ...s, asking: a.at };
+    case "toAll":
+      return { ...s, toAll: { ...s.toAll, ...a.is } };
     case "typed":
       if (!a.sent) return { ...s, typed: { ...s.typed, [a.desk]: { text: a.text, was: refusalAt(s, a.desk) } } };
       // another one was typed while this one was on its way
