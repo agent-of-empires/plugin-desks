@@ -180,3 +180,15 @@ for (const [name, size] of [["a sideways phone", { width: 844, height: 390, touc
     await main.getByRole("button", { name: "Submit" }).click();
     await expect(main.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });
+
+test("phone: a cut text takes the room that a folded Context leaves", async ({ page }) => {
+  const data = kindsData();
+  data.full.long.context = FULL.w1.context;
+  const { frame } = await open(page, { ...PHONE, link: "long", data });
+  const main = await loaded(frame);
+  await expect(main.locator("[data-show-all]")).toHaveText("Show all");
+  const height = () => main.locator("[data-body]").evaluate((e: HTMLElement) => e.offsetHeight);
+  const text = await height();
+  await main.locator("[data-context] summary").click();
+  await expect.poll(height).toBeGreaterThan(text + 100);
+});

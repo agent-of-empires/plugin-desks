@@ -88,7 +88,7 @@ export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, cl
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD, className, offered && !busy && "pr-11 tap:pr-13", busy && "min-h-26! resize-none! pb-11! text-transparent! tap:min-h-30! tap:pb-14!")}
+        className={clsx(FIELD, className, offered && !busy && "pr-11 tap:pr-13", busy && "min-h-26! resize-none! pb-11! text-transparent! caret-transparent! tap:min-h-30! tap:pb-14!")}
       />
       {run && <Spoken {...run} />}
       {offered && (
@@ -142,7 +142,8 @@ const ROUND =
 const QUIET = clsx(ROUND, "text-text-secondary hover:bg-surface-700/50 hover:text-text-primary disabled:cursor-default disabled:opacity-45");
 
 /** Lies over the box in the same type and shows its text, which a text box can't shade: words that may still change are
- *  lighter. The box keeps the text and the focus, with its own letters transparent. */
+ *  lighter. The box keeps the text and the focus, with its own letters transparent, and
+ *  its cursor, which does not follow the words drawn here. */
 function Spoken({ before, draft, after, settled, text }: { before: string; draft: string; after: string; settled: number; text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef<HTMLSpanElement>(null);

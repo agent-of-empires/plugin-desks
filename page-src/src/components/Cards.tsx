@@ -230,6 +230,8 @@ function CardText({ d, k, text }: { d: Desk; k: string; text: string }) {
     const o = new ResizeObserver(measure);
     o.observe(pane);
     o.observe(inner);
+    // what stands over the text, such as its Context, which can be folded
+    for (let x = el.parentElement!.previousElementSibling; x; x = x.previousElementSibling) o.observe(x);
     return () => o.disconnect();
   }, [folds, none, text]);
   if (none) return null;

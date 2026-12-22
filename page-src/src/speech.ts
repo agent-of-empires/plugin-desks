@@ -1,6 +1,7 @@
 // Dictation through aoe (plugin-api.md "Dictation"): aoe records, and the page gets the text and how loud it is.
 // One recording at a time, into the field whose microphone was pressed; components/SpokenField.tsx draws it there.
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { errText, type Bridge } from "./bridge";
 
 type State = "opening" | "recording" | "finishing" | "done" | "cancelled" | "failed";
@@ -17,7 +18,8 @@ interface Push {
 /** The field the words go into. */
 export interface Box {
   read: () => { text: string; start: number; end: number };
-  write: (text: string) => void;
+  /** the cursor, or what is selected, goes from `start` to `end` */
+  write: (text: string, start: number, end?: number) => void;
   focus: () => void;
 }
 
@@ -27,7 +29,11 @@ export const focusField = (el: HTMLElement) =>
 
 export const boxOf = (el: HTMLTextAreaElement, put: (text: string) => void): Box => ({
   read: () => ({ text: el.value, start: el.selectionStart, end: el.selectionEnd }),
-  write: put,
+  write: (text, start, end = start) => {
+    // drawn first: a new text puts the cursor at its end
+    flushSync(() => put(text));
+    el.setSelectionRange(start, end);
+  },
   focus: () => focusField(el),
 });
 
@@ -39,7 +45,7 @@ function around(box: Box) {
   return {
     before: before && !/\s$/.test(before) ? `${before} ` : before,
     after: /^[\p{L}\p{N}]/u.test(after) ? ` ${after}` : after,
-    original: text,
+    original: { text, start, end },
     text,
   };
 }
@@ -56,8 +62,8 @@ interface Run {
   /** one bar of the waveform each, newest last; read on every frame, so it is no state */
   levels: number[];
   silent?: boolean;
-  /** what the field had, for Cancel */
-  original: string;
+  /** what the field had, for Cancel, and where the cursor was */
+  original: { text: string; start: number; end: number };
   /** what it has now, so an edit meanwhile can be taken back */
   text: string;
   /** aoe's number for it, once it has answered */
@@ -87,11 +93,14 @@ function heard(p: Push) {
   const { state, message, retry, settled, silent } = p;
   // as a text box keeps it, or its text would look changed
   const said = p.text.replace(/\r\n?/g, "\n");
-  const words = state === "cancelled" ? r.original : said ? r.before + said + r.after : r.text;
+  const words = state === "cancelled" ? r.original.text : said ? r.before + said + r.after : r.text;
   const over = state === "done" || state === "cancelled";
   // first, so that the text written below is not taken for an edit
   set({ run: over ? null : { ...r, state, message, retry, text: words, draft: said, settled, silent } });
-  if (words !== r.text) r.box.write(words);
+  if (words === r.text && runs({ ...r, state })) return;
+  const { start, end } = r.original;
+  if (state === "cancelled" || !said) r.box.write(words, start, end);
+  else r.box.write(words, r.before.length + said.length);
 }
 
 export function connectSpeech(b: Bridge) {
@@ -147,7 +156,7 @@ export function retrySpeech() {
   const r = now.run;
   if (!r) return;
   // Cancel then undoes this try only, not what was edited since the first
-  set({ run: { ...r, ...(r.draft ? { original: r.text } : around(r.box)) } });
+  set({ run: { ...r, ...(r.draft ? { original: { text: r.text, start: r.before.length + r.draft.length, end: r.before.length + r.draft.length } } : around(r.box)) } });
   r.box.focus();
   call(r, "speech.retry");
 }
@@ -163,7 +172,7 @@ export function leaveSpeech(field: string) {
 export function cancelSpeech(field: string) {
   const r = now.run;
   leaveSpeech(field);
-  if (r?.field === field && runs(r) && r.box.read().text === r.text) r.box.write(r.original);
+  if (r?.field === field && runs(r) && r.box.read().text === r.text) r.box.write(r.original.text, r.original.start, r.original.end);
 }
 
 /** The field's text after an edit. While words come it is taken back; after a failure Try again follows it, and goes
