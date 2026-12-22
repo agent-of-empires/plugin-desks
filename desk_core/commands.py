@@ -154,7 +154,7 @@ def state(w, p):
     if p.get("concise") is not None:
         raise CommandError("concise: only with a key")
     if limit is not None:
-        limit = int(limit) if isinstance(limit, str) and limit.isdigit() else limit
+        limit = int(limit) if isinstance(limit, str) and re.fullmatch(r"[0-9]+", limit) else limit
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise CommandError("limit: a number above 0, such as 20")
     elif cursor is not None:

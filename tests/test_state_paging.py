@@ -53,7 +53,7 @@ class Paging(Case):
     def test_cursor_and_limit_refusals(self):
         self.jobs(3)
         for p, says in (({"limit": 2, "cursor": "nope"}, "cursor: no item 'nope'"), ({"cursor": "w1"}, "cursor needs limit"),
-                        ({"limit": 0}, "limit: a number above 0"), ({"limit": "x"}, "limit: a number above 0"),
+                        ({"limit": 0}, "limit: a number above 0"), ({"limit": "x"}, "limit: a number above 0"), ({"limit": "\u00b2"}, "limit: a number above 0"),
                         ({"limit": -3}, "limit: a number above 0"), ({"concise": True}, "concise: only with a key"),
                         ({"key": "w1", "limit": 2}, "not one item")):
             out = self.run_("state", **p)
