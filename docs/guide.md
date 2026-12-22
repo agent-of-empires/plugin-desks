@@ -98,7 +98,7 @@ the toast.
 
 **What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
-its batched messages, its Retry, its `<desk>.*` commands and
+batched messages, its Retry, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floors and the GitHub
 quota floor. Every desk's sessions count toward the disk check, a desk that is off included.
 
@@ -328,6 +328,9 @@ shape every desk's orchestrator session; blank keeps the default.
 | `orchestrator_acp` | Off: the terminal view. On: aoe's structured (ACP) view for every desk: aoe starts a structured claude session in its own default mode, so the desk sets `auto` when the session first goes Idle and reads the history to confirm it, and retires the session with a `mode_not_auto` failure when it is not in `auto`; the orchestrator is typed into while it works, and the desk reads its stalls from its history but not its approvals. |
 
 A custom agent defined in aoe gives the orchestrator extra arguments, another permission mode or its own config folder.
+Versions before had settings for a mode and a harness folder. An orchestrator started with one is replaced when it is next
+Idle, with the memory it saved on the desk. The harness folder is left as it is, but the new orchestrator does not start
+there: for its `CLAUDE.md`, skills and MCP servers, put them in the config folder of a custom agent.
 Terminal sessions of the `claude` agent run in `auto`, Claude Code's mode that judges each action. Each orchestrator starts
 in its desk's own folder under `plugin-data`, so Claude asks to trust it once. The folder has the name the desk had at its
 first start; a desk from before that has `orchestrator`, which is renamed to the desk's name the next time a session is

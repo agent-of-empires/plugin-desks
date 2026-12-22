@@ -112,8 +112,6 @@ class Store:
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
         data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions
-        for k in ("cap", "view"):  # settings a desk had of its own
-            data.pop(k, None)
         base = empty()
         base.update(data)
         # a null or wrongly typed section reads as empty, like a missing one

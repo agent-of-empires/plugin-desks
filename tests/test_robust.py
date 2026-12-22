@@ -201,11 +201,11 @@ class Settings(unittest.TestCase):
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
         self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
 
-    def test_the_view_is_the_setting_and_a_desk_s_own_from_before_is_dropped(self):
+    def test_the_view_is_the_setting_and_a_desk_s_own_from_before_is_only_kept(self):
         self.w.store.data["view"] = "acp"
         self.w.store.data["cap"] = {"n": 2, "line": "", "at": "t"}
         self.w.store.save()
-        self.assertFalse({"view", "cap"} & set(Store(self.w.store.path).data))
+        self.assertEqual(Store(self.w.store.path).data["view"], "acp")  # for a return to the version before
         self.w.read_settings()
         self.assertEqual(self.w.view(), "terminal")
         self.assertIn("--terminal-view", self.w.suggest_add("/p", "T")["aoe add"])
