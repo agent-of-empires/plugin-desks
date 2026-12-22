@@ -74,7 +74,7 @@ class Changelog(Desk):
 
     def test_an_orchestrator_on_the_old_brief_hears_of_the_parts(self):
         (told,) = [c["text"] for c in changes.since(37, "build") if c["version"] == 38]
-        self.assertIn('build.brief {"part": name}', told)
+        self.assertIn('{P}.brief {{"part": name}}', told)  # the text as stored, before {P} is filled in
         self.assertIn("You need not read the brief again", told)
 
     def test_an_orchestrator_on_the_old_brief_hears_of_paged_and_concise_state(self):
