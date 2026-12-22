@@ -46,6 +46,7 @@ UNSENT_WHY = "Your unsent text in the orchestrator is holding the desk's message
 # reads of the history for the mode, a second apart: aoe reports the change in its event stream, and a startup
 # frame can still follow it, so auto counts once two reads in a row say so
 MODE_READS = 4
+NEVER_RAN = timedelta(minutes=10)  # how long a briefed session from before --no-sandbox sits idle without a desk command (never_ran)
 ERROR_KEPT = timedelta(minutes=10)  # how long a structured session that failed a prompt is kept while it stays in Error
 # a kept Error is tried with a message after this, and again this often: aoe clears an Error only on a new turn
 ERROR_RETRY = timedelta(seconds=30)
@@ -304,6 +305,7 @@ def empty_state():
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
         "blocked": None,
         "lastCreate": None,
+        "onHost": None,  # the session made with --no-sandbox; another one, from before, can sit in a sandbox (never_ran)
         # the brief version this session was given (None: from before versions, 1); the changes
         # since then wait here for its next events
         "briefVersion": None, "changes": [],
@@ -410,14 +412,15 @@ def cli(cfg):
 
 
 def add_argv(cfg, s, home, title, group):
-    """`aoe add` for a session of the plugin's own, with the orchestrator session settings `s`."""
+    """`aoe add` for a session of the plugin's own, with the orchestrator session settings `s`. Always on the host:
+    a sandbox, which can be aoe's default, has neither the desk commands nor the paths on this machine the desk names."""
     agent = s.get("agent") or cfg["agent"]
     if s.get("acp"):  # the structured view takes the model as its own flag and has no Claude permission mode
-        return [*cli(cfg), "add", home, "-t", title, "-g", group, "--structured-view", "--tool", agent,
+        return [*cli(cfg), "add", home, "-t", title, "-g", group, "--structured-view", "--no-sandbox", "--tool", agent,
                 *(["--model", s["model"]] if s.get("model") else []), "-l"]
     extra = ([f"--permission-mode {cfg['mode']}"] if agent == "claude" else []) + \
         ([f"--model {s['model']}"] if s.get("model") else [])
-    return [*cli(cfg), "add", home, "-t", title, "-g", group, "--terminal-view", "--tool", agent,
+    return [*cli(cfg), "add", home, "-t", title, "-g", group, "--terminal-view", "--no-sandbox", "--tool", agent,
             *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
 
 
@@ -443,12 +446,14 @@ class Orchestrator:
         self.claude_projects = (Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude") / "projects"
         self.run_aoe = lambda args, timeout=60: (1, "", "")  # the worker's: the aoe CLI at once, (code, out, err)
         self.sleep = time.sleep
+        self.stopped = lambda: False  # the worker's: a quota, an error or a sign-in holds its session up, or the desk can't tell
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
+        self.idle_at = None  # since when it was idle, for never_ran; a turn since, such as on a line of the desk's, leaves it
         self.checking = False  # mode_auto is mid-check: modeSet stays False in the store until the history confirms it
         self.numbered = False
 
@@ -549,6 +554,10 @@ class Orchestrator:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
                 self.retire("An earlier orchestrator, started with other session settings.",
                             "The orchestrator's session settings changed")
+            elif self.never_ran():
+                self.retire("It never ran a desk command, most likely because it is in a sandbox.",
+                            "The session before you never ran a desk command, most likely because it was in a sandbox, "
+                            "where there are none; you are on the host")
             else:
                 return
         why = self.nothing_to_watch()
@@ -588,12 +597,12 @@ class Orchestrator:
                          "hint": SETTINGS_HINT})
             return
         sid, name, self.numbered = m.group(1), self.session_name(), False
-        self.st.update({"session": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
+        self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
                         "title": name, "settings": self.ran, "status": "starting",
                         "reason": "", "turns": 0, "briefed": False, "nudged": None, "pendingRefresh": False,
                         # a structured claude session starts in aoe's own mode: set auto once it is Idle
                         "modeSet": not (self.ran.get("acp") and (self.ran.get("agent") or self.cfg["agent"]) == "claude")})
-        self.host_status, self.assumed = None, False
+        self.host_status, self.assumed, self.idle_at = None, False, None
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
         self.nudge()
@@ -648,7 +657,7 @@ class Orchestrator:
 
     def forget(self):
         self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None})
-        self.host_status, self.assumed = None, False
+        self.host_status, self.assumed, self.idle_at = None, False, None
 
     def gone(self, how):
         """The session was removed or is no longer listed: a new one starts at the next tick."""
@@ -663,6 +672,24 @@ class Orchestrator:
         seen, started = self.st.get("seen"), self.st["genStarted"]
         return bool(seen and started and seen >= started)
 
+    def never_ran(self):
+        """Whether this session, made before the desk passed --no-sandbox, got its brief and sits idle without having run
+        one desk command, not even the one that reads the brief. aoe doesn't say which sessions are sandboxed, and in a
+        sandbox there are no desk commands. One the desk made since is never asked, so its replacement is the last."""
+        sid = self.st["session"]
+
+        def stuck():
+            return (self.st["session"] == sid != self.st.get("onHost") and self.st["briefed"] and self.host_status == "Idle"
+                    and not self.worked() and bool(self.st["genStarted"] or not self.st.get("seen"))
+                    and self.idle_at is not None and self.clock() - self.idle_at >= NEVER_RAN
+                    and not self.paused() and not self.nothing_to_watch())
+        if not stuck():
+            return False
+        if self.stopped():
+            self.idle_at = self.clock()  # once that is over, it has its time again
+            return False
+        return stuck()  # the look gave up the lock
+
     def on_status(self, status):
         """A status of the current session, from session.status.changed or sessions.list."""
         if not self.st["session"]:
@@ -671,6 +698,10 @@ class Orchestrator:
             self.assumed = False
             return
         self.host_status, self.assumed = status, False
+        if status == "Idle":
+            self.idle_at = self.idle_at or self.clock()
+        elif status != "Running":
+            self.idle_at = None
         if status == "Running":
             self.st.update({"status": "thinking", "reason": ""})
         elif status == "Waiting":
@@ -877,6 +908,7 @@ class Orchestrator:
         if self.host_status != "Error":  # from a kept Error aoe's own report says when the turn runs
             self.host_status, self.assumed = "Running", True
         if kind == "brief":
+            self.idle_at = None
             self.st.update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":
             for c in self.st["changes"]:

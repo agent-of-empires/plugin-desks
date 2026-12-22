@@ -384,7 +384,8 @@ drafted issue to paste. It never posts it itself.
 ## How the orchestrator works
 
 Each orchestrator is one long-lived session that the worker creates with `aoe add`
-(terminal view unless `orchestrator_acp` is on, its desk's group) and types short lines into when it is Idle, or at once for an
+(terminal view unless `orchestrator_acp` is on, its desk's group, and on the host, as the designer's sessions are, also when aoe
+starts new sessions in a sandbox by default) and types short lines into when it is Idle, or at once for an
 answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
@@ -394,7 +395,9 @@ listings, long files in parts) and to read the brief once.
   since the version it was given (`build.events` `changes`), not the whole brief again. A new
   session gets the whole brief.
 - **A new session** takes over by itself when the orchestrator's fails, or when you archive or remove it
-  in aoe: it gets the full brief and the memory the last one saved.
+  in aoe: it gets the full brief and the memory the last one saved. So does an orchestrator from before the desk kept them out
+  of the sandbox, once, when it got its brief and then sat idle for 10 minutes without ever running a desk command: aoe
+  doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
   changed in your projects' repositories, else every 2 hours. An answer and a
@@ -404,6 +407,7 @@ listings, long files in parts) and to read the brief once.
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
+  example has `-s`, or `--no-sandbox` for a session planned without a sandbox. The
   orchestrator starts the session its own way, as your instructions say (the aoe profile,
   sandbox or not, the harness and its flags, the model), then attaches it with that profile,
   sandbox and tool; the desk copies the brief into its artifact folder. The desk keeps each

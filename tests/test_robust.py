@@ -188,7 +188,7 @@ class Settings(unittest.TestCase):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
-                                    "--tool", "claude", "--extra-args", "--permission-mode auto --model opus", "-l"])
+                                    "--no-sandbox", "--tool", "claude", "--extra-args", "--permission-mode auto --model opus", "-l"])
 
     def test_add_argv_structured_when_acp_setting_on(self):
         self.values = {"orchestrator_acp": True, "orchestrator_model": "opus"}
@@ -196,7 +196,7 @@ class Settings(unittest.TestCase):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
-                                    "--tool", "claude", "--model", "opus", "-l"])
+                                    "--no-sandbox", "--tool", "claude", "--model", "opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
         self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b")["aoe add"])

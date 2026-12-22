@@ -20,6 +20,16 @@ class Starts(Case):
             self.assertNotIn("-y", line.split())
             self.assertEqual("--extra-args '--permission-mode auto'" in line, auto, line)
 
+    def test_a_suggested_start_on_the_host_says_so_and_one_that_says_nothing_is_as_before(self):
+        key = self.work_item()
+        for acp in (False, True):
+            self.w.settings = {"orchestrator_acp": acp}
+            for sent, flags in (({"sandbox": False}, {"--no-sandbox"}), ({"sandbox": True}, {"-s"}), ({}, {"-s"})):
+                with self.subTest(acp=acp, sent=sent):
+                    plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing", **sent)
+                    line = plan["plan"]["suggestion"]["aoe add"].split()
+                    self.assertEqual({"-s", "--no-sandbox"} & set(line), flags)
+
     def test_a_brief_is_its_owners_only_and_goes_when_its_item_ends(self):
         plan, _ = self.started()
         path = Path(plan["plan"]["brief"])
