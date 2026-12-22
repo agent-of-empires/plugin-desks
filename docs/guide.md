@@ -421,7 +421,8 @@ listings, long files in parts) and to read the brief once.
   doesn't tell the desk which sessions are sandboxed, and in a sandbox there are no desk commands.
 - **Messages are batched**: "Desk: 1 answer, 3 events" at most once every 5 minutes,
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
-  changed in your projects' repositories, else every 2 hours. An answer and a
+  changed in your projects' repositories, else every 2 hours. A refresh never goes alone: it waits for the next
+  message that is due, or 20 minutes after the last one. An answer and a
   session's question file wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why, changed issues and PRs. Two failed creates or
