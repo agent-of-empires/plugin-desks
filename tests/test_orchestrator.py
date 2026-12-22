@@ -130,7 +130,7 @@ class Create(Desk):
         self.w.orch.refresh()
         (argv,) = self.spawned
         self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
-                                "Build desk", "--terminal-view", "--tool", "claude", "--extra-args",
+                                "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()

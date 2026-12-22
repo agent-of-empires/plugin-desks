@@ -380,7 +380,8 @@ drafted issue to paste. It never posts it itself.
 ## How the orchestrator works
 
 Each orchestrator is one long-lived session that the worker creates with `aoe add`
-(terminal view unless `orchestrator_acp` is on, its desk's group) and types short lines into when it is Idle, or at once for an
+(terminal view unless `orchestrator_acp` is on, its desk's group, and on the host also when aoe starts new sessions
+in a sandbox by default) and types short lines into when it is Idle, or at once for an
 answer or another urgent event, unless it shows a prompt. Its brief is the
 desk's rules and commands, your instructions and its memory from the last session. The brief
 asks it to keep its output small (one item at a time, at most 40 pane lines, capped greps and
@@ -400,6 +401,7 @@ listings, long files in parts) and to read the brief once.
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
+  example has `-s`, or `--no-sandbox` for a session planned without a sandbox. The
   orchestrator starts the session its own way, as your instructions say (the aoe profile,
   sandbox or not, the harness and its flags, the model), then attaches it with that profile,
   sandbox and tool; the desk copies the brief into its artifact folder. The desk keeps each

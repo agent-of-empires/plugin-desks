@@ -420,13 +420,16 @@ class Worker:
         acp = self.view() == "acp"
         add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
                "-t", title, "-g", self.desk.group, "--structured-view" if acp else "--terminal-view",
-               *(["--tool", tool] if tool else []), *(["-s"] if sandbox else []),
+               *(["--tool", tool] if tool else []),
+               # one on the host says so: aoe's own default can be a sandbox
+               *(["-s"] if sandbox else ["--no-sandbox"] if opts.get("sandbox") is False else []),
                # never -y: in the terminal view every session runs in a mode that judges each action
                *(["--extra-args", "--permission-mode auto"] if tool in (None, "claude") and not acp else []),
                *(["-w", branch, "-b"] if branch else []), *(["--base-branch", base] if branch and base else []), "-l"]
         return {"aoe add": shlex.join(add),
                 "note": ("a suggestion only: start the session the way the desk instructions say (profile, sandbox, "
-                         "agent, model, any aoe add flag), then attach it with the profile you used and whether "
+                         "agent, model, any aoe add flag; one on the host needs --no-sandbox, since leaving out -s "
+                         "leaves it to aoe's default), then attach it with the profile you used and whether "
                          "it is sandboxed")}
 
     # plumbing -------------------------------------------------------------------------------

@@ -410,14 +410,15 @@ def cli(cfg):
 
 
 def add_argv(cfg, s, home, title, group):
-    """`aoe add` for a session of the plugin's own, with the orchestrator session settings `s`."""
+    """`aoe add` for a session of the plugin's own, with the orchestrator session settings `s`. Always on the host:
+    a sandbox, which can be aoe's default, has neither the desk commands nor the desk's folder."""
     agent = s.get("agent") or cfg["agent"]
     if s.get("acp"):  # the structured view takes the model as its own flag and has no Claude permission mode
-        return [*cli(cfg), "add", home, "-t", title, "-g", group, "--structured-view", "--tool", agent,
+        return [*cli(cfg), "add", home, "-t", title, "-g", group, "--structured-view", "--no-sandbox", "--tool", agent,
                 *(["--model", s["model"]] if s.get("model") else []), "-l"]
     extra = ([f"--permission-mode {cfg['mode']}"] if agent == "claude" else []) + \
         ([f"--model {s['model']}"] if s.get("model") else [])
-    return [*cli(cfg), "add", home, "-t", title, "-g", group, "--terminal-view", "--tool", agent,
+    return [*cli(cfg), "add", home, "-t", title, "-g", group, "--terminal-view", "--no-sandbox", "--tool", agent,
             *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
 
 

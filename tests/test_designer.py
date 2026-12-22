@@ -76,7 +76,7 @@ class Draft(Designs):
         self.assertEqual((page["designs"], page["acks"]["tab.1"]), ([{"n": 1, "title": "Release desk", "icon": "rocket", "state": "starting"}], "manage"))
         ((argv, _),) = self.ran
         self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
-            "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--tool", "claude",
+            "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--no-sandbox", "--tool", "claude",
             "--extra-args", "--permission-mode auto --model opus", "-l"])
         self.ended()
         self.assertEqual(self.designs(), [(1, "working")])
