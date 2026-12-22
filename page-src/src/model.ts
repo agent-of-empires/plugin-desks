@@ -535,9 +535,8 @@ export interface DeskState {
   page: "desk" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
-  /** an item the selection moved to on its own, and when; `ms`: how long its buttons take no press, if not ARM_MS;
-   *  `undo`: the held answer that opened it */
-  armed?: { key: string; at: number; ms?: number; undo?: string };
+  /** an item the selection moved to on its own, and when; `ms`: how long its buttons take no press, if not ARM_MS */
+  armed?: { key: string; at: number; ms?: number };
   /** when each held answer (`at`: the item's updatedAt) goes to the orchestrator, by "desk key", on this page's clock */
   holds: Record<string, { at?: string; end: number }>;
   /** the last answers sent from this page, newest last, in words, and when: while one is held, the banner has its Undo */
@@ -904,8 +903,7 @@ function onward(was: DeskState, s: DeskState, now: number): DeskState {
   // after the last row the one above it
   const next = at < 0 ? q[0] : (old.slice(at + 1).find(waits) ?? old.slice(0, at).reverse().find(waits) ?? q[0]);
   const x = moveOn(s, next, now);
-  const undo = end > now ? s.given.find((g) => g.desk === s.desk && g.key === key)?.what : undefined;
-  return x.armed ? { ...x, armed: { ...x.armed, ms: AGAIN_MS, undo } } : x;
+  return x.armed ? { ...x, armed: { ...x.armed, ms: AGAIN_MS } } : x;
 }
 
 const isAnswer = (b?: Busy) => b?.state === "open" && b.action !== "undo";

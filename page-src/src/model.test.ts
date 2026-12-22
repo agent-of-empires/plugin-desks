@@ -726,7 +726,7 @@ describe("what waits, over every desk", () => {
     const later = (...k: string[]) => hold(answered(bodies(), "build", ...k), 2000, ...k);
     const open = (fromAll: boolean, key: string) => press(reducer(reducer(initialState, frame(bodies())), { type: "card", desk: "build", key, fromAll }), key);
     let s = reducer(open(false, b), frame(later(b)));
-    expect([s.desk, s.cur, s.linger, s.armed]).toEqual(["build", c, undefined, { key: c, at: 5000, ms: 400, undo: expect.stringMatching(/: Approve$/) }]);
+    expect([s.desk, s.cur, s.linger, s.armed]).toEqual(["build", c, undefined, { key: c, at: 5000, ms: 400 }]);
     expect(reducer(open(true, b), frame(later(b)))).toMatchObject({ desk: "review", cur: openOnes(reviewPayload())[0] });
 
     // a second answer: each has its own time, the newest first, and on its own card neither is offered twice

@@ -89,6 +89,13 @@ class Bounds(Case):
         self.assertIn("w1", [x["key"] for x in p["items"]])
         self.assertGreater(p["omitted"], 0)
 
+    def test_a_full_desk_keeps_the_row_of_a_held_answer(self):
+        rows = {f"w{i}": {"key": f"w{i}", "title": "t" * 80, "state": "active", "updatedAt": f"{i:03}"} for i in range(200)}
+        rows["w199"].update(state="answered", answer={"n": 1, "holdUntil": iso(W.now() + timedelta(seconds=60))})
+        p = S.build({"items": rows, "orch": {}}, "w1", limit=9_000)
+        self.assertGreater(p["omitted"], 0)
+        self.assertTrue(next(x for x in p["items"] if x["key"] == "w199")["holdMs"])
+
 
 class Media(Case):
     def test_long_older_answers_never_cost_the_open_card_its_answer(self):

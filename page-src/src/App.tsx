@@ -252,7 +252,7 @@ export default function App({ store }: { store: DeskStore }) {
         <h1 className="sr-only">{title}</h1>
         {/* the page moved on by itself: said, since focus does not follow */}
         <p role="status" className="sr-only">
-          {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}${s.armed.undo ? `. ${s.armed.undo}, U to undo` : ""}` : ""}
+          {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
         </p>
         {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
         <UndoBanner d={d} />

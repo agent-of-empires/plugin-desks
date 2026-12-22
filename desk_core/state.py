@@ -271,11 +271,12 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
         payload["omitted"] += len(payload["items"]) - len(keep)
         payload["items"] = keep
+    stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
     while size(payload) > limit and len(payload["items"]) > 1:
         drop = next((i for i in range(len(payload["items"]) - 1, -1, -1)
-                     if payload["items"][i]["key"] != focus_key and payload["items"][i].get("state") != "open"), None)
+                     if payload["items"][i]["key"] not in stay and payload["items"][i].get("state") != "open"), None)
         if drop is None:
-            drop = next((i for i in range(len(payload["items"]) - 1, -1, -1) if payload["items"][i]["key"] != focus_key), None)
+            drop = next((i for i in range(len(payload["items"]) - 1, -1, -1) if payload["items"][i]["key"] not in stay), None)
         if drop is None:
             break
         payload["items"].pop(drop)

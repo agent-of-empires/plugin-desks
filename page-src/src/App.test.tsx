@@ -1366,6 +1366,9 @@ describe("one page for every desk", () => {
     fireEvent.change(main().getByRole("textbox", { name: /Reply/ }), { target: { value: "Looks right" } });
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     expect(actionsOf(t.calls, "answer")).toHaveLength(1);
+    // read out, and still there once another card is open
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("You answered #52: Approve plan, U to undo");
     fireEvent.keyDown(document.body, { key: "u" });
     expect(actionsOf(t.calls, "undo")).toMatchObject([{ key: "w2", desk: "build" }]);
     expect(main().queryByText(/^You answered/)).toBeNull(); // the form at once, before the worker's word
