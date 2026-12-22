@@ -1,7 +1,7 @@
 id = "agent-of-empires.desks"
 name = "Desks"
 version = "0.11.2"
-api_version = 75
+api_version = 74
 aoe_version = ">=1.30.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
 
@@ -18,7 +18,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 # browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
 #   plugin API 45; an older one has the capability already and leaves links as text to copy).
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
-# speech.input: dictation in the page's text boxes (plugin API 75). aoe records; the page gets the text and the loudness.
+# speech.input: dictation in the page's text boxes (plugin API 74; a nightly at 74 from before it refuses this
+#   plugin). aoe records; the page gets the text and the loudness.
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
 #   phone from plugin API 51 on; an older one shows it on the dashboard only. From API 54 on aoe shows no toast for it.
 capabilities = [

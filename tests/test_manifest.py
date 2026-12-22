@@ -33,8 +33,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(M["id"], PLUGIN_ID)
         self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 75)
-        self.assertEqual(M["aoe_version"], ">=1.30.0, <2.0.0")  # the api_version keeps out a 1.30 without API 75
+        self.assertEqual(M["api_version"], 74)
+        self.assertEqual(M["aoe_version"], ">=1.30.0, <2.0.0")  # the api_version keeps out 1.30.0 itself
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):
@@ -55,7 +55,7 @@ class Manifest(unittest.TestCase):
         self.assertIn("asks for `speech.input`", guide)
 
     def test_only_dictation_needs_api_above_43(self):
-        # speech.input needs 75, split_view 43, sidebar placement 41. Still unused above 35: 36
+        # speech.input needs 74, split_view 43, sidebar placement 41. Still unused above 35: 36
         # launch.blocked_markers, 37 acp tables / acp.agent.provide, 38 free_text_options,
         # 42 adapter_args. The pane rules of agent_integrations need 39.
         (agent,) = M["agent_integrations"]

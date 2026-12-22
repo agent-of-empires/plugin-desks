@@ -212,7 +212,7 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs an aoe with plugin API 75 (until a release after
+`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs an aoe that has `speech.input` (until a release after
 1.30.0 has it, a build of aoe's main), whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
 cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
