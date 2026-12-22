@@ -495,7 +495,8 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
 minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10. `instructions.put` hands a proposal to
-`phone.py` as well when it starts waiting (not when it replaces one that waited), whatever the desk's switch says, and it takes one of the same `ANSWERS` places.
+`phone.py` as well when it starts waiting (not when it replaces one that waited), whatever the desk's switch says, and
+it takes one of the same `ANSWERS` places.
 
 ## What a desk declares
 
