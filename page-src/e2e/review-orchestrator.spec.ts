@@ -1,7 +1,7 @@
 // The Review orchestrator's terminal session, end to end: a prompt in its terminal, the session
 // removed in aoe, a create aoe refuses (one retry, then stopped until the setting changes), and
 // a plugin restart (the same orchestrator, no second one, commands answered at once). Runs last:
-// it restarts the orchestrators, and the folder setting it changes is every desk's.
+// it restarts the orchestrators, and the agent setting it changes is every desk's.
 import { expect, test, type FrameLocator } from "@playwright/test";
 import { deskCall, hostSessions, openDesk, PLUGIN, reviewAgent, rigSh, setSettings, shot, store } from "./rig";
 
@@ -23,7 +23,7 @@ test.afterAll(async ({ browser }) => {
   reviewAgent({});
   const page = await browser.newPage();
   await openDesk(page, undefined, "review");
-  await setSettings(page, { orchestrator_dir: "" });
+  await setSettings(page, { orchestrator_agent: "" });
   await page.close();
 });
 
@@ -52,14 +52,14 @@ test("removed in aoe: the desk starts another, with no failure", async ({ page }
   await expect(idle(frame)).toBeVisible({ timeout: 60_000 });
 });
 
-test("a folder aoe add refuses: the reason, one retry, then stopped until the setting changes", async ({ page }) => {
+test("an agent aoe add refuses: the reason, one retry, then stopped until the setting changes", async ({ page }) => {
   test.setTimeout(300_000);
   const { frame } = await openDesk(page, undefined, "review");
   await expect(idle(frame)).toBeVisible({ timeout: 60_000 });
   const before = orchSessions().length;
   const replaced = orch().session!;
   // the running session is replaced at its next quiet moment, and aoe refuses the new one
-  await setSettings(page, { orchestrator_dir: "/nonexistent/desks-e2e" });
+  await setSettings(page, { orchestrator_agent: "no-such-agent" });
   const banner = await stopped(frame, 180_000);
   await expect(banner).toContainText("Orchestrator stopped: create_failed");
   await expect(frame.getByRole("button", { name: /^Desk status: Stopped/ })).toBeVisible();
@@ -69,7 +69,7 @@ test("a folder aoe add refuses: the reason, one retry, then stopped until the se
   await page.waitForTimeout(20_000);
   expect(orch().fails).toBe(2);
   // cleared: the block lifts and a session in the desk's folder starts
-  await setSettings(page, { orchestrator_dir: "" });
+  await setSettings(page, { orchestrator_agent: "" });
   await expect(banner).toHaveCount(0, { timeout: 30_000 });
   await expect(idle(frame)).toBeVisible({ timeout: 90_000 });
   // the new orchestrator hears of the replaced session in a purge event, and removes it

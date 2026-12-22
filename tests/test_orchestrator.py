@@ -203,12 +203,10 @@ class Create(Desk):
         self.assertEqual(self.spawned, [])
 
     def test_only_settings_that_start_another_session_replace_it(self):
-        home = self.w.orch.home
-        claude = {"orchestrator_agent": "claude", "orchestrator_mode": "auto", "orchestrator_model": " ", "orchestrator_dir": home}
-        same = [({}, claude), (None, claude), (claude, {}), (None, {}), ({}, {"orchestrator_mode": "bypassPermissions"}),
-                ({"orchestrator_agent": "codex"}, {"orchestrator_agent": "codex", "orchestrator_mode": "plan"})]
-        other = [({}, {"orchestrator_agent": "codex"}), (None, {"orchestrator_model": "opus"}), ({}, {"orchestrator_mode": "plan"}),
-                 ({}, {"orchestrator_dir": "/harness"}), ({"orchestrator_model": "opus"}, claude)]
+        claude = {"orchestrator_agent": "claude", "orchestrator_model": " "}
+        same = [({}, claude), (None, claude), (claude, {}), (None, {})]
+        other = [({}, {"orchestrator_agent": "codex"}), (None, {"orchestrator_model": "opus"}), ({}, {"orchestrator_acp": True}),
+                 ({"orchestrator_model": "opus"}, claude)]
         for want, pairs in (("O1", same), ("O2", other)):
             for old, new in pairs:
                 with self.subTest(old=old, new=new):
@@ -245,9 +243,10 @@ class Create(Desk):
         self.clock.tick(seconds=61)
         self.w.orch.ensure()
         self.assertEqual(self.o["status"], "blocked")
-        self.assertIn("this desk's Orchestrator view", self.o["blocked"]["hint"])
+        self.assertIn("the plugin's settings", self.o["blocked"]["hint"])
         self.create = (0, "ID: O7", "")
-        self.w.set_view({"view": "acp", "origin": "dashboard"})
+        self.w.call = lambda m, p=None, **kw: {"value": True} if m == "config.get" else {}
+        self.w.settings_changed({"changed_keys": ["orchestrator_acp"]})
         self.assertEqual((self.o["session"], self.o["blocked"], self.o["settings"]), ("O7", None, {"acp": True}))
 
     def test_a_view_changed_while_a_create_runs_is_replaced_at_idle(self):
@@ -367,12 +366,6 @@ class MigrateHome(Desk):
             with self.assertRaises(OSError):
                 self.w.orch.refresh()
         self.assertEqual((self.old.is_symlink(), self.old.resolve(), os.readlink(self.old)), (True, self.new.resolve(), self.new.name))
-
-    def test_nothing_moves_when_the_dir_setting_is_set(self):
-        self.w.settings = {"orchestrator_dir": "/harness"}
-        self.w.orch.refresh()
-        self.kept()
-        self.assertEqual(len(self.spawned), 1)
 
     def test_a_folder_named_after_the_desk_is_left_alone(self):
         self.o["home"], self.w.orch.home = O.folder_name(DESK), str(self.new)
@@ -1140,7 +1133,7 @@ class Commands(Desk):
         self.w.orch.event({"type": "session_status", "session": "S1", "status": "Idle"}, wake=False)
         st = commands.run(self.w, "build.state", {})
         self.assertEqual((st["projects"][0]["repo"], st["pending"]), (REPO, 1))
-        for k in ("order", "sessionsCounted", "sessionCap", "items", "sessions", "disk", "purge"):
+        for k in ("order", "sessionsCounted", "items", "sessions", "disk", "purge"):
             self.assertIn(k, st)
         self.assertNotIn("feed", st)
 

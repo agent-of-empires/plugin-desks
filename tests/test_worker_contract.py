@@ -223,7 +223,7 @@ class WorkerContract(Started):
                                 "--tool", "claude", "--extra-args", "--permission-mode auto", "-l"])
         brief = Path(host.command("build.brief", {}, "h-brief")["file"]).read_text()
         self.assertIn("ask these plain questions one at a time", brief)
-        self.assertIn('"Build desk: sessions at a time" in the plugin\'s settings', brief)
+        self.assertIn("How many work sessions at a time, if they want a limit?", brief)
         st = host.command("build.state", {}, "h-state")
         self.assertEqual([p["repo"] for p in st["projects"]], [REPO])
         self.assertEqual((st["items"], st["setup"]), ([], "needed: no desk instructions yet"))
@@ -254,14 +254,6 @@ class WorkerContract(Started):
         # the card list's layout, kept by the worker
         self.act(host, "layout.set", listWidth=400, listCollapsed=False)
         self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
-        self.act(host, "notify.set", on=True)  # told from the next card on
-        self.page(host, lambda p: p["ctx"]["notify"])
-        self.act(host, "view.set", view="terminal")  # the view this desk's orchestrator has already: nothing is replaced
-        self.page(host, lambda p: p["ctx"]["view"] == "terminal" and p["ctx"]["viewNow"] == "terminal")
-        self.act(host, "view.set", view="acp")  # the orchestrator runs in the terminal until its next idle moment
-        self.page(host, lambda p: p["ctx"]["view"] == "acp" and p["ctx"]["viewNow"] == "terminal" and p["ctx"]["viewTarget"] == "acp")
-        self.act(host, "view.set", view="terminal")
-        self.page(host, lambda p: p["ctx"]["view"] == "terminal" and p["ctx"]["viewNow"] == p["ctx"]["viewTarget"] == "terminal")
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["badges"][0]["text"] == "1 needs you"
                   and [b["label"] for b in m["params"]["payload"]["blocks"][0]["children"][1]["children"]] == ["Start", "Not now"])

@@ -134,13 +134,11 @@ on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
 orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
 session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the session cap (the
-setting `cap_<id>`; while it is 0, the number read once from the instructions of a desk from before the
-setting, kept in the store as `cap`, else 3), the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
+report on the latest answered card relayed to that session. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
 of the container VM's disk (`sandbox_disk.py`), the GitHub quota floor (1,500
-requests), and Pause; the attach checks the cap again. A
-session counts toward the cap until purged (trashed and taken-on ones too), whatever its
-profile; `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+requests), and Pause. No number of sessions is one; `sessionsCounted` in `<prefix>.state` counts each session
+until it is purged (trashed and taken-on ones too), whatever its
+profile, and `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
@@ -223,7 +221,7 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
 - at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
   under Late, unless a card of it is open, and the phone is told once (`Phone.late`): late ones that come together share one notification, it uses a place
   of the answers' under aoe's cap, and one that aoe refuses goes later, but not one whose outcome nobody knows. This asks nothing of the orchestrator, which may be out of usage. A
-  desk whose notifications are off tells none, and a paused one waits;
+  paused desk's wait;
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
 The desk starts nothing at a due time.
@@ -480,8 +478,7 @@ listCollapsed?}` saves the layout in the worker's store per desk (bounded; null 
 default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
 Stacked, the list can be hidden but not resized; on a phone neither control shows.
 
-**Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
-`ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
+**Notifications.** `card.put` hands a new card to
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
 minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
@@ -490,9 +487,8 @@ minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new starter also adds
-its session cap (`cap_<id>`) and its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
-fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example, and its session cap is in its
-store (3 until the page action `cap.set {n}`).
+its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example.
 
 | Field | What |
 |---|---|
@@ -539,7 +535,7 @@ the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a box 
 desk that is on (`slots.py`). Its buttons send `answer` and `undo` as the page does, with `home: true`, so that a refusal is told in that box.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`

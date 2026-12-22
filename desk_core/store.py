@@ -44,9 +44,6 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
-        "cap": None,      # {n, line, at}: the session cap read from the instructions, once, when it became a setting
-        "notify": False,  # whether the maintainer wants a notification for each new card
-        "view": None,     # "terminal" or "acp": this desk's orchestrator view; None: the global setting
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }
@@ -114,6 +111,8 @@ class Store:
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
         data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions
+        for k in ("cap", "notify", "view"):  # settings a desk had of its own
+            data.pop(k, None)
         base = empty()
         base.update(data)
         # a null or wrongly typed section reads as empty, like a missing one

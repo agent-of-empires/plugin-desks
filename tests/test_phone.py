@@ -34,10 +34,6 @@ class Notifications(unittest.TestCase):
         self.host.start()
         for w in self.host.workers.values():
             w.store.data["instructions"] = "Ask first."
-        self.switch("build")
-
-    def switch(self, did, on=True, origin="dashboard"):
-        self.host.handle("notify.set", {"desk": did, "on": on, "origin": origin})
 
     def put(self, title="Add a thing", did="build", **p):
         p = {"title": title, **CONTEXT, **p} if "key" not in p else p
@@ -57,23 +53,14 @@ class Notifications(unittest.TestCase):
     def titles(self):
         return [p["title"] for p in self.told()]
 
-    def test_a_desk_tells_nothing_until_its_switch_is_on(self):
-        self.put(did="notes")
-        self.assertEqual(self.told(), [])
-        self.switch("notes", origin="token")
-        self.put(did="notes")
-        self.assertEqual(self.told(), [])
-        self.switch("notes")
+    def test_every_desk_tells_and_a_switch_saved_before_is_dropped(self):
+        w = self.host.workers["notes"]
+        w.store.data["notify"] = False
+        w.store.save()
+        self.restart()
+        self.assertNotIn("notify", self.host.workers["notes"].store.data)
         self.put("Read this", did="notes")
         self.assertEqual(self.titles(), ["Read this"])
-        self.switch("notes", on=False)
-        self.put(did="notes")
-        self.assertEqual(self.told(), [])
-
-    def test_the_switch_survives_a_restart_and_the_page_shows_it(self):
-        self.restart()
-        shown = {did: self.look("p", did)["bodies"][did]["ctx"]["notify"] for did in ("build", "notes")}
-        self.assertEqual(shown, {"build": True, "notes": False})
 
     def test_a_card_is_told_with_its_question_and_opens_itself(self):
         key = self.put("Release 1.29", body="All checks pass.", questions=[
@@ -95,7 +82,6 @@ class Notifications(unittest.TestCase):
         self.assertEqual(self.told(), [])
 
     def test_past_a_few_one_counts_them_all(self):
-        self.switch("notes")
         for i in range(1, 9):
             self.put(f"Card {i}", did="notes" if i == 8 else "build")
         self.assertEqual(self.titles(), ["Card 1", "Card 2", "Card 3"])
@@ -150,29 +136,14 @@ class Notifications(unittest.TestCase):
         w.ask({"key": key, "card": 1, "text": "Again?", "origin": "dashboard"})
         run("item.update", key=key, card=1, text="Yes.")
         self.assertEqual(self.titles(), ["Answer: Add a thing"])
-        self.switch("build", on=False)
-        w.ask({"key": key, "card": 1, "text": "Off?", "origin": "dashboard"})
-        run("item.update", key=key, card=1, text="Still answered on the page.")
-        self.assertEqual(self.told(), [])
 
-    def test_a_desk_switched_off_meanwhile_is_left_out(self):
+    def test_a_desk_turned_off_meanwhile_is_left_out(self):
         for i in range(1, 6):
             self.put(f"Card {i}")
         self.told()
-        self.switch("build", on=False)
+        self.host.handle("desk.set", {"desk": "build", "enabled": False, "origin": "dashboard"})
         self.after(phone.WINDOW)
         self.assertEqual(self.told(), [])
-
-    def test_the_page_says_when_aoe_cannot_reach_a_phone(self):
-        def says():
-            return self.look("p", "build")["bodies"]["build"]["ctx"].get("noPhone")
-        self.assertIsNone(says())
-        self.reply = {"seq": 1}  # an aoe before plugin API 51
-        self.put()
-        self.assertTrue(says())
-        self.reply = {"seq": 2, "push": "rate_limited"}
-        self.put()
-        self.assertIsNone(says())
 
     def promise(self, title, did="build"):
         """An item whose promise is an hour late."""
@@ -202,10 +173,7 @@ class Notifications(unittest.TestCase):
         self.after(700)
         self.assertEqual([(x["title"], x["body"]) for x in self.told()], [("2 promises are late", "One; Two")])
 
-    def test_a_switch_that_is_off_never_tells_a_late_one_and_a_paused_desk_waits(self):
-        self.promise("Off", "notes")
-        self.after(30)
-        self.switch("notes")
+    def test_a_paused_desk_waits_with_a_late_one(self):
         self.host.workers["build"].store.data["paused"] = "2026-12-14T00:00:00Z"
         self.promise("Paused")
         self.after(30)
@@ -230,14 +198,14 @@ class Notifications(unittest.TestCase):
         self.after(30)
         self.assertEqual(self.told(), [])
 
-    def test_no_room_still_uses_up_those_of_a_desk_that_is_off(self):
+    def test_with_no_room_a_late_one_goes_later(self):
         self.host.phone.room = lambda: False
-        self.promise("On"), self.promise("Off", "notes")
+        self.promise("One")
         self.after(30)
-        self.switch("notes")
+        self.assertEqual(self.told(), [])
         del self.host.phone.room
         self.after(30)
-        self.assertEqual(self.titles(), ["Late: On"])
+        self.assertEqual(self.titles(), ["Late: One"])
 
     def test_promises_changed_while_a_refused_one_goes_are_left_alone(self):
         keys = [self.promise(x) for x in ("One", "Two", "Three")]

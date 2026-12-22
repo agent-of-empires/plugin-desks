@@ -170,17 +170,3 @@ test("one desk: a draft to read is beside its status", async ({ page }) => {
   await frame.getByRole("button", { name: "Manage desks, 1 being designed needs you" }).click();
   await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");
 });
-
-test("a desk of your own has its session cap in the menu under its status", async ({ page }) => {
-  const payload = { v: 1, items: [], focus: null, orch: { status: "idle" }, sessions: [], ctx: { rev: 1, cap: 3 }, desk: { id: "build", title: "Build desk" } };
-  const { frame } = await open(page, { data: { payload: payload as never, full: {} } });
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const cap = frame.getByRole("spinbutton");
-  await expect(cap).toHaveValue("3");
-  await cap.fill("0");
-  await expect(frame.getByRole("button", { name: "Save" })).toBeDisabled();
-  await cap.fill("5");
-  await frame.getByRole("button", { name: "Save" }).click();
-  await expect(cap).toHaveValue("5");
-  await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "cap.set").map((a) => a.params)).toEqual([{ n: 5, desk: "build" }]);
-});

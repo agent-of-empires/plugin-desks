@@ -182,47 +182,36 @@ class Settings(unittest.TestCase):
 
     def test_read_at_start_and_used_on_the_create(self):
         self.values = {"orchestrator_agent": "claude", "orchestrator_model": "opus", "orchestrator_mode": "plan",
-                       "orchestrator_dir": "/home/me/harness", "orchestrator_sandbox": True,  # removed: ignored
-                       "orchestrator_title": "Desk brain"}  # removed: each desk titles its own
+                       "orchestrator_dir": "/home/me/harness", "orchestrator_sandbox": True,
+                       "orchestrator_title": "Desk brain"}  # the last four are no settings any more: what is saved is not read
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
-                                    "--tool", "claude", "--extra-args", "--permission-mode plan --model opus", "-l"])
-
-    def test_a_mode_that_skips_permission_checks_starts_in_auto(self):
-        from desk_core.orchestrator import add_argv
-        for mode, want in (("plan", "plan"), ("bypassPermissions", "auto")):
-            argv = add_argv(self.w.cfg, {"mode": mode}, "/h", "T", "G")
-            self.assertEqual(argv[argv.index("--extra-args") + 1], f"--permission-mode {want}")
+        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
+                                    "--tool", "claude", "--extra-args", "--permission-mode auto --model opus", "-l"])
 
     def test_add_argv_structured_when_acp_setting_on(self):
-        self.values = {"orchestrator_acp": True, "orchestrator_model": "opus", "orchestrator_mode": "plan",
-                       "orchestrator_dir": "/home/me/harness"}
+        self.values = {"orchestrator_acp": True, "orchestrator_model": "opus"}
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", "/home/me/harness", "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
+        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
                                     "--tool", "claude", "--model", "opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
         self.assertNotIn("--permission-mode", self.w.suggest_add("/p", "T", branch="b")["aoe add"])
 
-    def test_desk_value_beats_global_and_global_beats_terminal(self):
+    def test_the_view_is_the_setting_and_a_desk_s_own_from_before_is_dropped(self):
+        self.w.store.data["view"] = "acp"
+        self.w.store.data["cap"] = {"n": 2, "line": "", "at": "t"}
+        self.w.store.save()
+        self.assertFalse({"view", "cap"} & set(Store(self.w.store.path).data))
         self.w.read_settings()
         self.assertEqual(self.w.view(), "terminal")
+        self.assertIn("--terminal-view", self.w.suggest_add("/p", "T")["aoe add"])
         self.values = {"orchestrator_acp": True}
         self.w.read_settings()
-        self.assertEqual(self.w.view(), "acp")  # the global setting beats the terminal
-        self.w.store.data["view"] = "terminal"
-        self.assertEqual(self.w.view(), "terminal")  # the desk beats the global setting
-        self.assertNotIn("acp", self.w.orch_session_settings())
-        self.assertIn("--terminal-view", self.w.suggest_add("/p", "T")["aoe add"])
-        self.w.store.data["view"] = "acp"
-        self.values = {}
-        self.w.read_settings()
         self.assertEqual(self.w.view(), "acp")
-        self.assertTrue(self.w.orch_session_settings()["acp"])
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T")["aoe add"])
         self.assertEqual(self.w.view({}), "terminal")  # a running orchestrator's own settings decide
 
@@ -230,23 +219,14 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.w.orch.refresh()
         self.w.handle("session.status.changed", {"session_id": "O1", "to": "Running"})
-        self.w.handle("view.set", {"origin": "dashboard", "view": "acp"})
+        self.values = {"orchestrator_acp": True}
+        self.w.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["orchestrator_acp"]})
         self.assertEqual(len(self.spawned), 1)  # it is working: the change waits
         self.w.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
         self.w.orch.ensure()
         self.assertEqual(len(self.spawned), 2)
         self.assertIn("--structured-view", self.spawned[1])
         self.assertEqual(self.w.orch_view(), "acp")
-
-    def test_a_view_change_needs_a_signed_in_click_and_a_known_view(self):
-        for origin, view in (("token", "acp"), ("dashboard", "pane")):
-            self.w.handle("view.set", {"origin": origin, "view": view})
-            self.assertIsNone(self.w.store.data["view"])
-            self.assertIn("view", self.w.msgs)
-        self.w.msgs.clear()
-        self.w.handle("view.set", {"origin": "dashboard", "view": "acp"})
-        self.w.handle("view.set", {"origin": "dashboard", "view": "default"})
-        self.assertIsNone(self.w.store.data["view"])
 
     def test_add_argv_default_stays_terminal(self):
         for acp in (None, False, "", "true"):  # only a real true turns it on
@@ -280,9 +260,9 @@ class Settings(unittest.TestCase):
         self.w.orch.refresh()
         self.w.handle("session.status.changed", {"session_id": "O1", "to": "Idle"})
         self.w.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["something_else"]})
-        self.w.handle("plugin.settings.changed", {"revision": 3, "changed_keys": ["orchestrator_mode"]})
-        self.values["orchestrator_sandbox"] = True  # a setting the desk no longer has
-        self.w.handle("plugin.settings.changed", {"revision": 4, "changed_keys": ["orchestrator_sandbox"]})
+        self.w.handle("plugin.settings.changed", {"revision": 3, "changed_keys": ["orchestrator_model"]})
+        self.values["orchestrator_dir"] = "/h"  # a setting the desk no longer has
+        self.w.handle("plugin.settings.changed", {"revision": 4, "changed_keys": ["orchestrator_dir"]})
         self.values["orchestrator_title"] = "New name"
         self.w.handle("plugin.settings.changed", {"revision": 5, "changed_keys": ["orchestrator_title"]})
         self.w.orch.ensure()
