@@ -65,7 +65,7 @@ import { useArming } from "./timing";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
-import { useSpeech } from "../speech";
+import { useSendTo, useSpeech } from "../speech";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 
 /** What the PR needs now and by whom; a tap shows all the desk knows of the item's PRs. */
@@ -646,9 +646,13 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           </p>
         )}
         <SpokenField
+          // another card in its place has a box of its own: what was said for this one never answers that one
+          key={field}
           field={field}
           put={put}
           hints={[titleOf(c), c.repo || ""].filter(Boolean)}
+          // "Send", or "Send reply only"; with questions it is one part of the answer
+          onSend={qs.length ? undefined : () => void d.answer(k)}
           value={reply}
           rows={only ? 2 : 1}
           placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
@@ -659,7 +663,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           // one line that grows with its text; while it records it has the size of the recording
           className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
         />
-        {(speech.problem || !!tooMany(reply)) && (
+        {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
             <SpokenProblem field={field} />
             <TooLong text={reply} />
@@ -1197,11 +1201,13 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
   const send = async () => {
     if (text.trim() && !tooMany(text) && !sending && !speech.busy) done(await d.ask(c.key, n, text.trim()));
   };
+  const sendSpoken = useSendTo(String(n), () => void send());
   return (
     <div data-ask-about className="grid gap-2">
       <SpokenField
         field={field}
         put={put}
+        onSend={sendSpoken}
         hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         autoFocus
         value={text}

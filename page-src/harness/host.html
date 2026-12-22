@@ -22,6 +22,13 @@
   #header [aria-selected="true"] { font-weight: 600; }
   #pane b { display: block; padding: 6px 12px; font-weight: 500; border-bottom: 1px solid var(--color-surface-700, #333); }
   #pane pre { margin: 0; padding: 10px 12px; font: inherit; white-space: pre-wrap; }
+  /* a stand-in for aoe's own dictation row, which it draws over the frame */
+  #row { position: fixed; display: flex; align-items: center; gap: 8px; box-sizing: border-box; color: var(--color-text-primary); font: 13px sans-serif; }
+  #row[hidden], #row [hidden] { display: none; }
+  #row[data-on="page"] { padding: 6px 12px; background: var(--color-surface-900); border-top: 1px solid var(--color-surface-700); }
+  #row span { flex: 1; min-width: 0; }
+  #row button { flex: none; min-width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; font: inherit; background: var(--color-surface-700); color: inherit; }
+  @media (pointer: coarse) { #row button { min-width: 44px; height: 44px; border-radius: 22px; } }
 </style>
 </head>
 <body>
@@ -32,6 +39,11 @@
 <!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts
      allow-downloads and nothing else, a fresh nonce in the fragment. -->
 <iframe id="page" title="Desk" sandbox="allow-scripts allow-downloads"></iframe>
+<div id="row" hidden>
+  <button data-does="cancel" aria-label="Cancel dictation">x</button><span tabindex="-1"></span>
+  <button data-does="stop" aria-label="Stop dictating">&#9632;</button><button data-does="send" aria-label="Stop and send">&uarr;</button>
+  <button data-does="retry">Try again</button><button data-does="close" aria-label="Close">x</button>
+</div>
 <!-- aoe's Split view: the session the page opened, below the page or beside it -->
 <section id="pane" aria-label="Session pane" hidden><b></b><pre></pre></section>
 <script>
@@ -524,19 +536,25 @@ function onRequest({ data: m }) {
     }
     case "speech.start":
       S.id += 1;
+      S.sends = m.params.send;
+      S.send = false;
+      place(null);
       if (H.speech.refused) return reply(m.id, null, { code: "busy", message: H.speech.refused });
       // as aoe does: the first push can come before the answer with the number
       window.__heard("opening", "");
       reply(m.id, { id: S.id });
       window.__heard("recording", "");
       return;
+    case "speech.place":
+      if (m.params.id === S.id) place(m.params.strip);
+      return reply(m.id, null);
     case "speech.stop":
     case "speech.cancel":
-    case "speech.retry":
       window.__actions.push({ [m.method]: m.params.id });
       reply(m.id, null);
-      if (m.method === "speech.cancel") window.__heard("cancelled", "");
-      else window.__heard("finishing", S.text);
+      if (m.method === "speech.stop") window.__heard("finishing", S.text);
+      else if (S.state !== "failed") window.__heard("cancelled", "");
+      else row.hidden = true;
       return;
     default:
       return reply(m.id, null, { code: "unknown_method", message: m.method });
@@ -544,11 +562,37 @@ function onRequest({ data: m }) {
 }
 // Dictation (H.speech): the test plays the Speech server, by saying what is heard and how it ends.
 const S = { id: 0, text: "" };
-window.__heard = (state, text, more = {}) => {
+const row = document.getElementById("row");
+const does = (name) => row.querySelector(`[data-does="${name}"]`);
+window.__heard = (state, text, { why = "", ...more } = {}) => {
   S.text = text;
-  push("speech", { id: S.id, state, text, settled: text.length, ...more });
-  if (state === "recording") for (const level of H.speech.levels || []) push("speechLevel", { id: S.id, level });
+  S.state = state;
+  const focused = row.contains(document.activeElement);
+  row.hidden = state === "done" || state === "cancelled";
+  row.querySelector("span").textContent = state === "failed" ? why : state;
+  does("cancel").hidden = state === "failed";
+  does("stop").hidden = state !== "recording";
+  does("send").hidden = state !== "recording" || !S.sends;
+  does("retry").hidden = does("close").hidden = state !== "failed";
+  if (focused) (row.hidden ? document.getElementById("page") : row.querySelector("span")).focus();
+  push("speech", { id: S.id, state, text, settled: text.length, ...(state === "done" && S.send ? { send: true } : {}), ...more });
 };
+/** On the strip the page keeps free, or at the bottom of the frame. */
+function place(strip) {
+  const f = document.getElementById("page").getBoundingClientRect();
+  row.dataset.on = strip ? "box" : "page";
+  const at = strip ? { left: f.x + strip.x, top: f.y + strip.y, width: strip.width, height: strip.height } : { left: f.x, top: f.bottom - 57, width: f.width, height: 57 };
+  for (const [k, v] of Object.entries(at)) row.style[k] = `${v}px`;
+}
+row.addEventListener("mousedown", (e) => e.preventDefault());
+row.addEventListener("click", (e) => {
+  const what = e.target.dataset.does;
+  if (!what) return;
+  S.send = what === "send";
+  if (what === "cancel") window.__heard("cancelled", "");
+  else if (what === "close") window.__heard("done", S.text);
+  else window.__heard("finishing", S.text);
+});
 
 addEventListener("message", (e) => {
   const m = e.data;

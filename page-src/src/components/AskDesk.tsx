@@ -28,6 +28,7 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
       <SpokenField
         field={key}
         put={type}
+        onSend={() => void send()}
         autoFocus
         value={text}
         rows={2}

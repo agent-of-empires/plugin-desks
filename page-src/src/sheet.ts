@@ -10,6 +10,8 @@ export type Open = {
   put: (text: string) => boolean;
   /** Done sends it: not while it is too long */
   sends?: boolean;
+  /** sends what Done has put in the page's field */
+  then?: () => void;
   /** another way to the same end, beside the words */
   link?: { label: string; go: () => void };
   /** starts recording at once, with these words to expect */
@@ -30,3 +32,7 @@ let speaker: ((el: HTMLTextAreaElement, hints: string[]) => void) | null = null;
 export const setSpeaker = (s: typeof speaker) => (speaker = s);
 /** Opens the sheet for a field and records into it, inside the same tap. */
 export const speakIn = (el: HTMLTextAreaElement, hints: string[] = []) => speaker?.(el, hints);
+/** The fields that can be sent by themselves (SpokenField's `onSend`), each with how as of its last render. */
+export const senders = new WeakMap<Element, { current?: () => void }>();
+/** Sends the field as it is by then; undefined: it can't be sent by itself. */
+export const senderOf = (el: Element) => (senders.has(el) ? () => senders.get(el)?.current?.() : undefined);
