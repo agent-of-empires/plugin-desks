@@ -18,11 +18,15 @@ class Notifications(unittest.TestCase):
     def setUp(self):
         test_desks.Desks.setUp(self)
         self.reply = {"seq": 1, "push": "queued"}
+        self.during = None  # runs once while aoe answers a notification, as another thread can: the lock is free then
         host_call = self.host.call
 
         def call(m, p=None, **kw):
             out = host_call(m, p, **kw)
             if m == "ui.notify":
+                hook, self.during = self.during, None
+                if hook:
+                    hook()
                 if isinstance(self.reply, Exception):
                     raise self.reply
                 return self.reply
@@ -160,6 +164,40 @@ class Notifications(unittest.TestCase):
         out = commands.run(self.host.workers[did], f"{did}.instructions.put", {"text": text, "why": why})
         self.assertTrue(out.get("proposed"), out)
         return out["proposed"]
+
+    def while_told(self, hook):
+        """Send a change with `hook` run while aoe answers: the proposal's id then, and the reply."""
+        w, seen = self.host.workers["build"], []
+
+        def during():
+            seen.append(w.store.data["proposed"]["id"])
+            hook(w)
+        self.during = during
+        out = commands.run(w, "build.instructions.put", {"text": "Ask first.\nAsk twice.", "why": "Fewer sessions"})
+        return out, seen[0]
+
+    def test_a_change_decided_while_its_notification_goes_still_gets_its_reply(self):
+        out, pid = self.while_told(lambda w: w.handle("instructions.discard", {"id": w.store.data["proposed"]["id"], "origin": "dashboard"}))
+        self.assertEqual((out["ok"], out["proposed"]), (True, pid))
+        self.assertIsNone(self.host.workers["build"].store.data["proposed"])
+        self.assertEqual(len(self.told()), 1)
+
+    def test_a_change_replaced_while_its_notification_goes_sends_no_second_one(self):
+        out, pid = self.while_told(lambda w: commands.run(w, "build.instructions.put", {"text": "Ask first.\nAsk thrice.", "why": ""}))
+        self.assertEqual(out["proposed"], pid)
+        self.assertEqual(len(self.told()), 1)
+        prop = self.host.workers["build"].store.data["proposed"]
+        self.assertTrue(prop["told"] and prop["id"] != pid and "Ask thrice." in prop["text"], prop)
+
+    def test_a_notification_that_failed_leaves_the_change_that_replaced_it_untold_for_the_next_to_try_again(self):
+        self.reply = HostError({"code": -32000, "message": "no"})
+        out, pid = self.while_told(lambda w: commands.run(w, "build.instructions.put", {"text": "Ask first.\nAsk thrice.", "why": ""}))
+        self.assertEqual(out["proposed"], pid)
+        self.assertEqual(len(self.told()), 1)
+        self.assertFalse(self.host.workers["build"].store.data["proposed"]["told"])
+        self.reply = {"push": "queued"}
+        self.propose("Ask first.\nAsk 4 times.")
+        self.assertEqual(len(self.told()), 1)
 
     def test_a_change_to_the_instructions_is_told_also_when_the_desk_is_off_and_once_while_it_waits(self):
         self.switch("build", on=False)
