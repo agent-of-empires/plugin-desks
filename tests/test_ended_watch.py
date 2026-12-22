@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from desk_core import state as S, watch
+from desk_core.gh import GhError
 from desk_core.prline import shown
 from desk_core.store import Store, write_json
 from tests.base import REPO, Case
@@ -90,3 +91,14 @@ class EndedWatch(Case):
         path = Path(self.tmp.name) / "x.json"
         write_json(path, {"a": 1})
         self.assertIn("\n", path.read_text())
+
+    def test_a_failed_page_read_with_no_etags_raises_the_gh_error_not_a_key_error(self):
+        st = {}  # as slim leaves an ended item's watch while a read is in flight
+
+        def get(page, path):
+            if page == "reviews:2":
+                raise GhError("boom")
+            return [{}] * watch.FULL_PAGE
+
+        with self.assertRaises(GhError):
+            watch.pages(get, st, "reviews", "repos/o/r/pulls/1/reviews?per_page=100")

@@ -315,7 +315,7 @@ def pages(get, st, name, path):
             n += 1
     except GhError:  # the pages read are not used, so the next poll must get them again
         for page in read:
-            st["etags"].pop(page, None)
+            (st.get("etags") or {}).pop(page, None)  # slim may have taken them from an ended item
         raise
     return rows
 
