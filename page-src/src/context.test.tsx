@@ -1,11 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, HTML_ORDER, PLUGIN, uiBody } from "../harness/fixtures";
 import App from "./App";
 import type { Bridge } from "./bridge";
 import { createDeskStore } from "./store";
 import type { Payload } from "./types";
+import { PHONE } from "./usePhone";
 
 function fakeBridge(payload: Payload) {
   const bridge: Bridge = {
@@ -41,12 +42,11 @@ async function openCard(key: string) {
 }
 
 describe("the item's context", () => {
-  it("sits beside the body and the ask, open, with about, origin, now and the session's status", async () => {
+  it("sits beside the body and the ask, with about, origin, now and the session's status", async () => {
     const { main } = await openCard("w17");
     const ctx = main.getByRole("region", { name: "Context" });
     const body = main.getByText((_, el) => el?.hasAttribute("data-body") ?? false);
     expect([!!ctx.closest("aside"), !!body.closest("aside")]).toEqual([true, false]);
-    expect(ctx.querySelector("details")!.open).toBe(true);
     expect(ctx.querySelector('[data-ctx="about"]')!.textContent).toContain("caches it for an hour");
     expect(ctx.querySelector('[data-ctx="origin"]')!.textContent).toContain("Your message");
     expect(ctx.querySelector('[data-ctx="now"] mark')!.textContent).toBe("flaky");
@@ -55,21 +55,24 @@ describe("the item's context", () => {
     expect(body.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("folds and stays folded on that item, and its fold in the body keeps its own state", async () => {
+  it("with no room beside the card it opens from the line under the title, and stays open on that item, as a fold in the body does", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
     const { main, user } = await openCard("w17");
-    const ctx = main.getByRole("region", { name: "Context" });
-    await user.click(within(ctx).getByText("Context"));
-    expect(ctx.querySelector("details")!.open).toBe(false);
+    const shown = () => !!main.queryByRole("region", { name: "Context" });
+    expect(shown()).toBe(false);
+    await user.click(main.getByRole("button", { name: "Context" }));
+    expect(shown()).toBe(true);
     const fold = main.getByText("CI runs, 3 jobs").closest("details")!;
     expect(fold.open).toBe(false);
     await user.click(main.getByText("CI runs, 3 jobs"));
     expect(fold.open).toBe(true);
     // to another card and back: both remembered
-    await user.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w18")!);
+    await user.click(main.getByRole("button", { name: "Next card" }));
     await main.findByText(FULL.w18.title!);
-    await user.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w17")!);
+    expect(shown()).toBe(false);
+    await user.click(main.getByRole("button", { name: "Previous card" }));
     await main.findByText(FULL.w17.title!);
-    expect(main.getByRole("region", { name: "Context" }).querySelector("details")!.open).toBe(false);
+    expect(shown()).toBe(true);
     expect(main.getByText("CI runs, 3 jobs").closest("details")!.open).toBe(true);
   });
 
@@ -84,6 +87,21 @@ describe("the item's context", () => {
     expect(article.querySelector("[data-body]")!.textContent).not.toContain("Merge now");
     expect(main.getAllByRole("button", { name: "Merge" })).toHaveLength(1);
     expect(article.querySelector("[data-context]")!.textContent).not.toContain("alert");
+  });
+
+  it("with nothing else to read it is open, and has no button", async () => {
+    const was = FULL.w8;
+    FULL.w8 = { ...structuredClone(was), feed: [], context: { about: "The branch is what tells two sessions apart." } };
+    try {
+      const store = createDeskStore(fakeBridge(deskPayload(null, 1, "idle", ["w8"])), 60_000);
+      render(<App store={store} />);
+      await userEvent.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w8")!);
+      const main = within(screen.getByRole("main", { name: "Card" }));
+      expect((await main.findByRole("region", { name: "Context" })).textContent).toContain("tells two sessions apart");
+      expect(main.queryByRole("button", { name: "Context" })).toBeNull();
+    } finally {
+      FULL.w8 = was;
+    }
   });
 
   it("an item from before has no context block", async () => {

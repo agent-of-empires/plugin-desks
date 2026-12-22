@@ -120,8 +120,8 @@ page, set the switch above the card from *This card* to *Anything else*: it send
 it goes back to *This card* when you open another. A phone has no such switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status on a desk's page, and *Ask about this card* over a card (on a
-phone **Ask** in the bar under it) with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
+**Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status on a desk's page, and *Ask about this card* in the bar under a card (on a
+phone **Ask**) with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
 once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
 has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
@@ -133,7 +133,7 @@ that is not set up yet answers in its session). The message changes no desk's in
 has the last message and which desks read it: *read* says that the orchestrator was given the text, not that it follows it. Only the page sends
 one, from a signed-in browser; the terminal view does not.
 
-**Ask about a card.** *Ask about this card* (over the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
+**Ask about a card.** *Ask about this card* (in the bar under the card; on a phone **Ask**, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
@@ -182,15 +182,19 @@ outlive the session), and
 one option or button may be marked as recommended. An image with an `https` address in its text shows too, also in a comment it
 quotes; the server it comes from then sees your IP address.
 
+**A card on the page** has its title first, then one line: the link of its PR, or else of its issue, with a copy button; the stage; and
+how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
+that line. The bar under the card has its place among the others, *Ask about this card* and *Open session*.
+
 **Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the
 card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes
 to the first one without an answer; only *Submit* sends. A card's text is cut, with *Show all*, only where it does not fit.
 
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
-two seconds first, as *Sending* in the list. Meanwhile a banner under the desks' tabs says what you answered, with
+two seconds first, as *Sending* in the list. Meanwhile the bar under the card says what you answered, with
 **Undo** and a line that runs out. Undo, or `u` (or Ctrl/Cmd+Z outside a text field), brings the card back with your choices and
 words. After several answers in a row it is the newest one's, and `+1` says that one more can be taken back after it. After the last
-card the overview comes, or with one desk its list, with the same banner. Then the answer
+card the overview comes, or with one desk its list, with the same row at the bottom of the page. Then the answer
 goes to the orchestrator as an urgent event, and into the session the card names, if any. Until the orchestrator reads
 it you can still **Undo**. The orchestrator re-checks what the answer depends on (a PR's head and state, CI) before
 acting; if it moved, it asks again. It reports what it did on the item's feed, linked to the

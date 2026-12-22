@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
-import { webUrl } from "../links";
+import { goesTo, webUrl } from "../links";
 import {
   age,
   answerOf,
@@ -19,13 +19,11 @@ import {
   choose,
   CUT_MSG,
   cutAtLine,
-  deskTitle,
   draftKey,
   dueText,
   ELSE,
   historyLine,
   inAll,
-  manyDesks,
   msgOf,
   ownQueue,
   placeIn,
@@ -59,9 +57,9 @@ import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
-import { DeskIcon } from "./Tabs";
 import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
 import { useArming } from "./timing";
+import { UndoRow } from "./UndoBanner";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
@@ -99,51 +97,44 @@ function PrLine({ d, at, w }: { d: Desk; at: string; w: PrWatch }) {
   );
 }
 
-/** The item's link, its PR's when that is another one, and its title. */
-function Title({ s, c }: { s: Item; c: Item }) {
-  const ref = refOf(s);
-  return (
-    <>
-      {webUrl(s.url)?.protocol === "https:" ? (
-        <ShortLink url={s.url} label={ref} names={`${s.repo}#${s.num}`} className="mr-1 align-baseline" />
-      ) : (
-        <span data-ref className="mr-1 font-mono text-xs font-medium text-text-secondary">
-          {ref}
-        </span>
-      )}{" "}
-      {c.prUrl && <ShortLink url={c.prUrl} repo={s.repo} className="mr-1 align-baseline" />}
-      <span>{titleOf(s)}</span>
-    </>
-  );
-}
+/** Between two facts. */
+const DOT = "not-first:before:mr-2 not-first:before:font-normal not-first:before:text-text-muted not-first:before:content-['·']";
 
-/** Its stage, state, card and author. `waits`: since when the card waits, which says its state; `desk`: whether to name it. */
-function Facts({ d, s, c, waits, desk }: { d: Desk; s: Item; c: Item; waits?: string; desk: boolean }) {
+const contextKey = (s: Item) => `${s.key}:context`;
+/** One quiet line under the title: the PR, else the issue; the stage and how the item ended; how long its card waits.
+ *  `context`: with the button that opens the item's context, where nothing else shows it. */
+function Facts({ d, s, c, context }: { d: Desk; s: Item; c: Item; context: boolean }) {
+  const open = (s.state || "open") === "open";
   const stage = stageLabel(d.s.payload, c.stage || s.stage);
-  const word = stateWord(s);
+  const word = open && stage ? "" : stateWord(s);
+  const waits = open && d.s.waiting.find((x) => x.desk === d.s.desk && x.key === s.key)?.at;
+  const url = c.prUrl || s.url;
+  const to = webUrl(url);
+  const key = contextKey(s);
+  const shown = !!d.s.open[key];
   return (
-    <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-note text-text-secondary">
-      {desk && (
-        <span data-desk-mark className="inline-flex items-center gap-1">
-          <DeskIcon name={d.s.payload?.desk?.icon} size={13} />
-          {deskTitle(d.s.payload)} ·
-        </span>
+    <div data-facts className="mt-0.5 flex min-h-8 max-w-[46rem] flex-wrap items-center gap-x-2 text-note text-text-secondary tap:min-h-11">
+      {to?.protocol === "https:" ? (
+        // its own link that leads elsewhere than its number says keeps the number
+        <ShortLink url={url} repo={s.repo} label={url === s.url && s.num && goesTo("", to) !== `${s.repo}#${s.num}` ? refOf(s) : undefined} className="tap:-mr-3" />
+      ) : (
+        !!s.num && <span data-ref className="font-mono text-xs">{refOf(s)}</span>
       )}
-      {stage && (
-        <span data-stage className="font-medium text-text-primary">
-          {stage}
-        </span>
+      {stage && <span data-stage className={clsx(DOT, "font-medium text-text-primary")}>{stage}</span>}
+      {word && word !== stage && <span data-state={s.state || "open"} className={DOT}>{word}</span>}
+      {waits && <span data-waits-for className={DOT}>waits {age(waits)}</span>}
+      {context && (
+        <button
+          type="button"
+          aria-expanded={shown}
+          onClick={() => d.dispatch({ type: "toggle", key, open: !shown })}
+          className="ml-auto inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:-mr-2 tap:min-h-11"
+        >
+          Context
+          <ChevronRight size={14} aria-hidden className={clsx("transition-transform", shown ? "-rotate-90" : "rotate-90")} />
+        </button>
       )}
-      {word !== stage && !waits && (
-        <span data-state={s.state || "open"}>
-          {stage && "· "}
-          {word}
-        </span>
-      )}
-      {c.card?.n ? <span data-card-n>· Card {c.card.n}</span> : null}
-      {s.author && <span data-author>· {s.author}</span>}
-      {waits && <span data-waits-for>· waits {age(waits)}</span>}
-    </p>
+    </div>
   );
 }
 
@@ -355,60 +346,62 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
   );
 }
 
-const hasContext = ({ context: x, due, waits }: Item) => !!(x?.about || x?.origin || x?.now || due || waits);
+/** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
+const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
+const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || c.due || c.waits || issueOf(c));
 
-/** The item's context at the top of its card: what the work is, where it came from, and what
- *  is happening now (the orchestrator's line, each session's aoe status). Open unless the
- *  maintainer folded it on this item. */
-function Context({ d, c }: { d: Desk; c: Item }) {
+/** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
+const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
+
+/** The item's context: what the work is, where it came from, and what is happening now (the orchestrator's line, each
+ *  session's aoe status). */
+function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) {
   if (!hasContext(c)) return null;
   const x = c.context || {};
   const { due, waits } = c;
-  const key = `${c.key}:context-folded`;
   const sessions = arr(x.sessions);
   return (
-    <section aria-label="Context" data-context className={clsx(BOX, "mt-3 bg-surface-850 aside:mt-1 aside:border-0 aside:bg-transparent aside:px-0")}>
-      <Fold open={!d.s.open[key]} onToggle={(o) => d.dispatch({ type: "toggle", key, open: !o })} label="Context">
-        <dl className="m-0 grid min-w-0 gap-2.5 text-note">
-          {x.about && (
-            <Labeled data-ctx="about" label="About">
-              <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
-            </Labeled>
-          )}
-          {x.origin && (
-            <Labeled data-ctx="origin" label="From">
-              <Markdown text={x.origin} />
-              {x.originUrl && <ShortLink url={x.originUrl} repo={c.repo} className="tap:min-h-11" />}
-            </Labeled>
-          )}
-          {due && (
-            <Labeled data-ctx="due" label="Due">
-              <p className="m-0">
-                {due.what} {dueText(due.at)}
-                {due.late && <b className="font-medium text-status-error-text"> · {dueText(due.at, true)}</b>}
+    <section aria-label="Context" data-context className={className}>
+      <dl className="m-0 grid min-w-0 gap-2.5 text-note">
+        {x.about && (
+          <Labeled data-ctx="about" label="About">
+            <Markdown text={x.about} folds={foldsOf(d, `${c.key}:about`)} />
+          </Labeled>
+        )}
+        {(x.origin || issueOf(c)) && (
+          <Labeled data-ctx="origin" label="From">
+            {x.origin && <Markdown text={x.origin} />}
+            {x.origin && <ShortLink url={x.originUrl} repo={c.repo} className="tap:min-h-11" />}
+            <ShortLink url={issueOf(c)} repo={c.repo} className="tap:min-h-11" />
+          </Labeled>
+        )}
+        {due && (
+          <Labeled data-ctx="due" label="Due">
+            <p className="m-0">
+              {due.what} {dueText(due.at)}
+              {due.late && <b className="font-medium text-status-error-text"> · {dueText(due.at, true)}</b>}
+            </p>
+          </Labeled>
+        )}
+        {waits && (
+          <Labeled data-ctx="waits" label="Waits">
+            <p className={clsx("m-0", waits.old && "text-status-warning")}>
+              for {waits.for}, {age(waits.since)} so far
+            </p>
+          </Labeled>
+        )}
+        {(x.now || sessions.length > 0) && (
+          <Labeled data-ctx="now" label="Now">
+            {x.now && <Markdown text={x.now} />}
+            {sessions.map((s) => (
+              <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
+                {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
+                {s.status ? `: ${s.status}` : ""}
               </p>
-            </Labeled>
-          )}
-          {waits && (
-            <Labeled data-ctx="waits" label="Waits">
-              <p className={clsx("m-0", waits.old && "text-status-warning")}>
-                for {waits.for}, {age(waits.since)} so far
-              </p>
-            </Labeled>
-          )}
-          {(x.now || sessions.length > 0) && (
-            <Labeled data-ctx="now" label="Now">
-              {x.now && <Markdown text={x.now} />}
-              {sessions.map((s) => (
-                <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
-                  {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
-                  {s.status ? `: ${s.status}` : ""}
-                </p>
-              ))}
-            </Labeled>
-          )}
-        </dl>
-      </Fold>
+            ))}
+          </Labeled>
+        )}
+      </dl>
     </section>
   );
 }
@@ -989,65 +982,60 @@ export function Place({ d, k, className }: { d: Desk; k: string; className?: str
   );
 }
 
-/** Over the card beside the list: what it is, its place, and what can be done with it. A question opens under it. */
-function TopBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
+/** Under the card beside the list, as under the phone's (App.tsx): its place, and what can be done with it. A question
+ *  opens over it. */
+function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
   const [asking, setAsking] = useState(false);
   const folded = useBeside(d) && !d.s.layout.collapsed; // the line over the card has its place
   const { asks, name, orch } = useAsk(d, d.s.desk, "card");
   const onAll = inAll(d.s);
   const n = askedAbout(c);
-  const waits = s.state === "open" ? d.s.waiting.find((x) => x.desk === d.s.desk && x.key === s.key)?.at : undefined;
   const refused = msgOf(d.s, `ask:${s.key}`);
   const what = c.card ? "card" : n ? "item's last card" : "item";
   return (
     <>
-      <header className="flex flex-none flex-wrap items-start gap-x-3 gap-y-2 border-b border-surface-700 px-5 py-2.5">
-        <div className="min-w-[min(100%,15rem)] flex-1">
-          <h3 title={titleOf(s)} className="m-0 line-clamp-2 text-title leading-snug font-semibold text-text-primary select-text">
-            <Title s={s} c={c} />
-          </h3>
-          <Facts d={d} s={s} c={c} waits={waits} desk={onAll} />
-        </div>
-        <div className="flex flex-none items-center gap-1.5">
-          {(onAll || !folded) && <Place d={d} k={s.key} className="hidden @[34rem]:flex" />}
-          {full && !d.ro && (
-            <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
-              <MessageSquare size={14} aria-hidden />
-              <span>
-                Ask<span className="hidden @[46rem]:inline"> about this {what}</span>
-              </span>
-            </Button>
-          )}
-          {/* a desk's own page has it beside the desk's status */}
-          {onAll && orch && d.ro && (
-            <OpenSession d={d} id={orch}>
-              {/* the split pane shows another session, such as another desk's orchestrator */}
-              {d.s.pane.session ? `Show the ${name}` : "Open orchestrator"}
-            </OpenSession>
-          )}
-          {s.session && !s.sessionGone && (
-            <OpenSession d={d} id={s.session} newTab label="Open session">
-              <span>
-                <span className="hidden @[40rem]:inline">Open </span>
-                <span className="@max-[40rem]:capitalize">session</span>
-              </span>
-            </OpenSession>
-          )}
-        </div>
-      </header>
       {full && asking && !d.ro && <AskPanel d={d} c={c} n={n} desk={asks} close={() => setAsking(false)} />}
-      {refused && <Msg className="flex-none border-b border-surface-700 px-5 py-2">{refused}</Msg>}
+      {refused && <Msg className="flex-none border-t border-surface-700 px-5 py-2">{refused}</Msg>}
+      <footer className="flex-none border-t border-surface-700 px-3 py-2">
+        <UndoRow d={d}>
+          <div className="flex h-8 items-center justify-end gap-1.5 tap:h-11">
+            {(onAll || !folded) && <Place d={d} k={s.key} className="mr-auto flex" />}
+            {full && !d.ro && (
+              <Button small aria-label={`Ask about this ${what}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>
+                <MessageSquare size={14} aria-hidden />
+                <span>
+                  Ask<span className="hidden @[46rem]:inline"> about this {what}</span>
+                </span>
+              </Button>
+            )}
+            {/* a desk's own page has it beside the desk's status */}
+            {onAll && orch && d.ro && (
+              <OpenSession d={d} id={orch}>
+                {/* the split pane shows another session, such as another desk's orchestrator */}
+                {d.s.pane.session ? `Show the ${name}` : "Open orchestrator"}
+              </OpenSession>
+            )}
+            {s.session && !s.sessionGone && (
+              <OpenSession d={d} id={s.session} newTab label="Open session">
+                <span>
+                  <span className="hidden @[40rem]:inline">Open </span>
+                  <span className="@max-[40rem]:capitalize">session</span>
+                </span>
+              </OpenSession>
+            )}
+          </div>
+        </UndoRow>
+      </footer>
     </>
   );
 }
 
-/** The card on a desktop: its bar, what it asks with the buttons in view under it, and beside that, where there is
+/** The card on a desktop: what it is, what it asks with the buttons in view over it, and beside that, where there is
  *  room, what there is to know about the item. Each side scrolls on its own. */
 function WideCard({ d, s }: { d: Desk; s: Item }) {
-  const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
+  const { F, c, shown, cut, asks, sent, msg, folds, context } = partsOf(d, s);
   const all = useRef<HTMLElement>(null);
   const room = useRoom(all, 46);
-  const tight = useBeside(d); // the question first: what it is about is being talked over
   const left = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   const news = !!F && updatesOf(F).length > 0;
   // with no card to answer, the updates are what there is to read
@@ -1056,13 +1044,17 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
   return (
     <article ref={all} aria-label={`${refOf(s)} ${titleOf(s)}`} className="@container flex min-h-0 flex-1 flex-col">
       <About d={d} />
-      <TopBar d={d} s={s} c={c} full={!!F} />
+      <header className="flex-none border-b border-surface-700 px-5 pt-2.5 pb-1.5">
+        <h3 title={titleOf(s)} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+        <Facts d={d} s={s} c={c} context={!beside && folds} />
+      </header>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={left} className="scroll-box min-h-0 flex-1 px-5 [scrollbar-gutter:stable]">
             <div className="flex flex-col pb-4 *:max-w-[46rem] *:data-answer-bar:max-w-none">
               <Notes d={d} s={s} c={c} />
-              {F && !beside && !tight && <Context d={d} c={F} />}
+              {/* a place that is always there: the cut text watches what stands over it */}
+              <div>{F && !beside && context && <Context d={d} c={F} className={OPENED} />}</div>
               {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
               {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
               {!F && <Skeleton />}
@@ -1070,7 +1062,6 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
               {asks && <Ask d={d} c={F!} msg={msg} />}
               {sent && <Sent d={d} s={s} c={c} />}
               {msg && !asks && <Msg className="mt-2">{msg}</Msg>}
-              {F && !beside && tight && <Context d={d} c={F} />}
               {F && (read || !beside) && <Updates d={d} c={F} whole={read && beside} />}
               {F && !beside && <History d={d} c={F} />}
             </div>
@@ -1084,6 +1075,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           </Beside>
         )}
       </div>
+      <FootBar d={d} s={s} c={c} full={!!F} />
     </article>
   );
 }
@@ -1113,6 +1105,8 @@ function partsOf(d: Desk, s: Item) {
   // on its way back it is the form already, so that the answer does not flash up in between
   const back = st === "answered" && d.s.busy[s.key]?.action === "undo";
   const asks = !!F?.card && !cut && (st === "open" || back);
+  // the context folds away while there is something else to read
+  const folds = !!F && hasContext(F) && (!!F.card || updatesOf(F).length > 0);
   return {
     F,
     c,
@@ -1121,23 +1115,23 @@ function partsOf(d: Desk, s: Item) {
     asks,
     sent: st === "answered" && !asks,
     msg: msgOf(d.s, s.key),
+    folds,
+    context: !folds || !!d.s.open[contextKey(s)],
   };
 }
 
 function PhoneCard({ d, s }: { d: Desk; s: Item }) {
-  const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
+  const { F, c, shown, cut, asks, sent, msg, folds, context } = partsOf(d, s);
   const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   return (
     <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 pt-4 pointer-fine:[scrollbar-gutter:stable] max-sm:px-4">
       <article aria-label={`${refOf(s)} ${titleOf(s)}`} className="flex flex-col pb-4">
         <header>
-          <h3 className="m-0 text-title leading-snug font-semibold text-balance text-text-primary select-text">
-            <Title s={s} c={c} />
-          </h3>
-          <Facts d={d} s={s} c={c} desk={manyDesks(d.s)} />
+          <h3 className="m-0 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+          <Facts d={d} s={s} c={c} context={folds} />
           <Notes d={d} s={s} c={c} />
         </header>
-        {F && <Context d={d} c={F} />}
+        <div>{F && context && <Context d={d} c={F} className={OPENED} />}</div>
         {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
         {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
         {!F && <Skeleton />}
@@ -1173,7 +1167,7 @@ function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk
     setOther(to);
   };
   return (
-    <div className="flex-none border-b border-surface-700 px-5 py-2.5 text-xs">
+    <div className="flex-none border-t border-surface-700 px-5 py-2.5 text-xs">
       <div className="grid max-w-[46rem] gap-2">
         {desk && (
           <Switch

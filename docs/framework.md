@@ -343,11 +343,11 @@ with `before: true` the text it replaced in place of the one in use (`instructio
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
 Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
 the desk gives that `group`), Parked (`parked: true` or the stage `parked`, and not open, answered or ended) and
-Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's link, title, stage and state, its context, the body, the
+Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
-rest folded), then its records. On a desktop the link and title are a bar over the card, with the buttons and the reply box in one under that, and from 46rem
-the context, the updates and the records are a column beside the ask; with no card to answer the updates take the ask's place.
+rest folded), then its records. On a desktop the title and that line are a bar over the card, with the buttons and the reply box in one under that, and from 46rem
+the context, the updates and the records are a column beside the ask, and below that the context opens from the line under the title; with no card to answer the updates take the ask's place.
 
 With no card open, a desktop has the desk's home beside the list: the payload's `latest` (the last lines of the items' updates, at most
 two of one item, left out when the entry is full), what ended lately and what is set aside.

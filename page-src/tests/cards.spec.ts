@@ -3,7 +3,7 @@
 // Undo; the item's updates; no desk-wide conversation; the
 // closed cards of a done item. Each checks what the page sent, word for word.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { FULL } from "../harness/fixtures";
+import { FULL, payloadFor } from "../harness/fixtures";
 import { actions, card, loaded, open, pageFrame } from "./harness";
 
 const SIZES = [
@@ -133,6 +133,21 @@ for (const size of SIZES)
     });
   }
 
+for (const [name, size] of [["a low window", { width: 640, height: 650, touch: false }], ["a phone", { width: 390, height: 844, touch: true }]] as const)
+  test(`${name}: an opened context scrolls with the card and pushes no answer out`, async ({ page }) => {
+    const full = structuredClone(FULL);
+    full.w1.title = "A title that needs three lines here, since it says where, when and why the border of the sidebar is drawn in the colour of another theme, and since when";
+    full.w1.context!.now = "One more line of what is happening. ".repeat(30);
+    const { frame } = await open(page, { ...size, link: "w1", data: { payload: payloadFor("desk"), full } });
+    const main = await loaded(frame);
+    await main.getByRole("button", { name: "Context" }).click();
+    await expect(main.locator("[data-actions]").getByRole("button", { name: "Submit" })).toBeInViewport({ ratio: 1 });
+    const at = (await main.getByRole("region", { name: "Context" }).boundingBox())!;
+    await page.mouse.move(at.x + 40, at.y + 40);
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => main.locator(".scroll-box").first().evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
+  });
+
 // the page's frame in aoe at 1280, 1440 and 1920, with its sidebar open; then beside a session, the list over the card
 for (const [width, beside] of [[996, false], [1156, true], [1636, true], [640, false], [360, false]] as const)
   test(`${width}px: the answer stays in view over a long card, and ${beside ? "what there is to know is beside it" : "all of it is in one column"}`, async ({ page }) => {
@@ -145,8 +160,12 @@ for (const [width, beside] of [[996, false], [1156, true], [1636, true], [640, f
     await expect(submit).toBeInViewport({ ratio: 1 });
     await expect(main.getByRole("textbox", { name: /Reply on/ })).toBeInViewport({ ratio: 1 });
     await expect(main.getByRole("complementary", { name: "About the item" })).toHaveCount(beside ? 1 : 0);
+    const context = main.getByRole("button", { name: "Context" });
+    await expect(context).toHaveCount(beside ? 0 : 1);
+    if (!beside) await context.click();
     const [body, ctx] = [(await main.locator("[data-body]").boundingBox())!, (await main.getByRole("region", { name: "Context" }).boundingBox())!];
     expect(ctx.x > body.x + body.width).toBe(beside);
+    await expect(submit).toBeInViewport({ ratio: 1 });
     expect(await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(width);
     expect(errors).toEqual([]);
   });

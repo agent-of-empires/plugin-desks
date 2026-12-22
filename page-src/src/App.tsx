@@ -22,7 +22,7 @@ import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
-import { UndoBanner } from "./components/UndoBanner";
+import { UndoRow, UndoStatus } from "./components/UndoBanner";
 import { useAnswered } from "./components/timing";
 import { useAsk } from "./useAsk";
 import { useDesk, type Desk } from "./useDesk";
@@ -62,39 +62,43 @@ function CardBar({ d }: { d: Desk }) {
   );
   const tight = "min-w-11 @max-[24rem]:px-2!";
   return (
-    <div data-card-bar className="@container hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
+    <div data-card-bar className="@container flex-none border-t border-surface-700 pb-(--safe-bottom)">
       {err && (
         <p role="alert" className="m-0 px-3 pt-1.5 text-xs text-status-error-text">
           {err}
         </p>
       )}
-      <div className="flex items-center gap-1 px-2 py-1.5 *:[button]:flex-none @min-[24rem]:gap-1.5">
-        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
-          <ArrowLeft size={15} aria-hidden />
-          <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
-        </Button>
-        {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
-        <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
-          <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
-        </span>
-        {questions.length > 0 && (
-          <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className={tight}>
-            Ask
-          </Button>
-        )}
-        {!desk.asks && desk.act && (
-          <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={desk.act}>
-            <SquareTerminal size={15} aria-hidden />
-          </Button>
-        )}
-        {session && (
-          // a phone has no room for tabs: it opens in place of the page
-          <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
-            Session
-          </Button>
-        )}
-        {at >= 0 && step(-1, "Previous card", ChevronLeft)}
-        {at >= 0 && step(1, "Next card", ChevronRight)}
+      <div className="px-2 py-1.5">
+        <UndoRow d={d}>
+          <div className="flex items-center gap-1 *:[button]:flex-none @min-[24rem]:gap-1.5">
+            <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
+              <ArrowLeft size={15} aria-hidden />
+              <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
+            </Button>
+            {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
+            <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
+              <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
+            </span>
+            {questions.length > 0 && (
+              <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className={tight}>
+                Ask
+              </Button>
+            )}
+            {!desk.asks && desk.act && (
+              <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={desk.act}>
+                <SquareTerminal size={15} aria-hidden />
+              </Button>
+            )}
+            {session && (
+              // a phone has no room for tabs: it opens in place of the page
+              <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
+                Session
+              </Button>
+            )}
+            {at >= 0 && step(-1, "Previous card", ChevronLeft)}
+            {at >= 0 && step(1, "Next card", ChevronRight)}
+          </div>
+        </UndoRow>
       </div>
     </div>
   );
@@ -102,6 +106,7 @@ function CardBar({ d }: { d: Desk }) {
 
 function Detail({ d, className }: { d: Desk; className?: string }) {
   const e = d.sel.entry;
+  const phone = usePhone();
   if (d.s.payload && d.sel.key === HOME)
     return <HomeView d={d} />;
   let body;
@@ -122,7 +127,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
       )}
     >
       {body}
-      <CardBar d={d} />
+      {phone && <CardBar d={d} />}
     </main>
   );
 }
@@ -145,7 +150,7 @@ export default function App({ store }: { store: DeskStore }) {
       // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows, or the last one given
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
       if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
-        const b = (document.querySelector<HTMLButtonElement>("main [data-undo]") ?? document.querySelector<HTMLButtonElement>("[data-given] [data-undo]"));
+        const b = document.querySelector<HTMLButtonElement>("[data-undo]"); // the open card's own comes first
         if (b && !b.disabled && !behind) {
           e.preventDefault();
           if (!e.repeat) b.click();
@@ -233,6 +238,8 @@ export default function App({ store }: { store: DeskStore }) {
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
   const arming = useAnswered(d, HOME);
+  // a card on the page has the row for Undo in the bar under it
+  const bar = page === "desk" && !s.off && (phone ? card && !noCard : !!d.sel.entry);
   // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
   const news = (
     <>
@@ -251,7 +258,7 @@ export default function App({ store }: { store: DeskStore }) {
           {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
         </p>
         <div className="h-2 flex-none" />
-        <UndoBanner d={d} />
+        <UndoStatus d={d} />
         {!all && news}
         <div id="desk" className={clsx("flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0", arming && "pointer-events-none")}>
           {!desk ? (
@@ -281,6 +288,11 @@ export default function App({ store }: { store: DeskStore }) {
             </>
           )}
         </div>
+        {!bar && (
+          <div className="flex-none px-2 pb-[max(0.5rem,var(--safe-bottom))] empty:hidden phone:pt-1.5">
+            <UndoRow d={d} />
+          </div>
+        )}
       </div>
       <TextSheet />
     </ImagesCtx>
