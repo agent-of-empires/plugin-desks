@@ -526,19 +526,19 @@ describe("the card", () => {
     expect(within(q1).getByText("Recommended")).toBeTruthy();
     const reply = within(ask).getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;
     expect(reply.placeholder).toBe("Reply in your own words (optional)");
-    expect(actionButtons().map((b) => [b.textContent, b.dataset.primary])).toEqual([["Submit", "true"]]);
+    expect(actionButtons().map((b) => [b.textContent, b.dataset.primary])).toEqual([["Submit", "true"], ["Next: Push (3 left)", undefined]]);
   });
 
   it("Submit waits for every question, then sends each answer as `answer`", async () => {
     const t = await openCard("w1");
     const submit = main().getByRole("button", { name: "Submit" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    expect(main().getByText("Answer each question or write a reply: Push, Who, Checks left.")).toBeTruthy();
+    expect(main().getByRole("button", { name: "Next: Push (3 left)" })).toBeTruthy();
     await t.user.click(option("q1", "Push now"));
     await t.user.click(option("q3", "e2e"));
     await t.user.click(option("q3", "lint"));
     expect(submit.disabled).toBe(true);
-    expect(main().getByText("Answer each question or write a reply: Who left.")).toBeTruthy();
+    expect(main().getByRole("button", { name: "Next: Who (1 left)" })).toBeTruthy();
     // an Other with words is an answer
     await t.user.type(main().getByRole("textbox", { name: "Who: your own answer" }), "Me");
     expect(option("q2", "Other").checked).toBe(true);

@@ -135,15 +135,15 @@ for (const size of SIZES)
 
 // the page's frame in aoe at 1280, 1440 and 1920, with its sidebar open; then beside a session, the list over the card
 for (const [width, beside] of [[996, false], [1156, true], [1636, true], [640, false], [360, false]] as const)
-  test(`${width}px: the buttons stay in view under a long card, and ${beside ? "what there is to know is beside it" : "all of it is in one column"}`, async ({ page }) => {
+  test(`${width}px: the answer stays in view over a long card, and ${beside ? "what there is to know is beside it" : "all of it is in one column"}`, async ({ page }) => {
     const { frame, errors } = await open(page, { width, height: 800, touch: false, link: "w1" });
     const main = await loaded(frame);
     const row = main.locator("[data-actions]");
     const submit = row.getByRole("button", { name: "Submit" });
     await expect(submit).toBeInViewport({ ratio: 1 });
-    await expect(main.getByRole("textbox", { name: /Reply on/ })).not.toBeInViewport({ ratio: 1 });
     await main.locator(".scroll-box").first().evaluate((el) => (el.scrollTop = el.scrollHeight));
     await expect(submit).toBeInViewport({ ratio: 1 });
+    await expect(main.getByRole("textbox", { name: /Reply on/ })).toBeInViewport({ ratio: 1 });
     await expect(main.getByRole("complementary", { name: "About the item" })).toHaveCount(beside ? 1 : 0);
     const [body, ctx] = [(await main.locator("[data-body]").boundingBox())!, (await main.getByRole("region", { name: "Context" }).boundingBox())!];
     expect(ctx.x > body.x + body.width).toBe(beside);

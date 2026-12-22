@@ -3,7 +3,7 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, X } from "lucide-react";
-import { useEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { webUrl } from "../links";
 import {
   age,
@@ -16,7 +16,6 @@ import {
   ARM_MS,
   ASKED_SHOWN,
   arr,
-  BODY_SHOWN,
   HOLD_MS,
   buttonsOf,
   choose,
@@ -50,6 +49,7 @@ import {
   watchAttention,
   when,
 } from "../model";
+import { AnswerBar } from "./AnswerBar";
 import { AskBox } from "./AskDesk";
 import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
 import { useAsk, useCloseSent } from "../useAsk";
@@ -175,12 +175,12 @@ function foldsOf(d: Desk, id: string): Folds {
 
 /** The orchestrator's markdown and HTML, cut at a line past `most` with the rest under
  *  Show all (of `what`), unless it has folds of its own: then it shows whole. */
-function Body({ d, k, text, most = BODY_SHOWN, what, className = "mt-3 text-sm" }: {
+function Body({ d, k, text, most, what, className = "mt-3 text-sm" }: {
   d: Desk;
   k: string;
   text: string;
-  most?: number;
-  what?: string;
+  most: number;
+  what: string;
   className?: string;
 }) {
   if (!text.trim()) return null;
@@ -188,11 +188,67 @@ function Body({ d, k, text, most = BODY_SHOWN, what, className = "mt-3 text-sm" 
   const key = `${k}:more`;
   const more = !!d.s.open[key];
   return (
-    <div data-body={what ? undefined : true} className={clsx("card-brief select-text", className)}>
+    <div className={clsx("card-brief select-text", className)}>
       <div className={clsx(rest && !more && "fade-last")}>
         <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
       </div>
       {rest && <ShowAll all={more} what={what} onClick={() => d.dispatch({ type: "toggle", key, open: !more })} className="mt-2" />}
+    </div>
+  );
+}
+
+/** The least of the scrolled card that a cut text keeps. */
+const TEXT_SHARE = 0.4;
+/** Show all with the gap over it; a text that is over the room by little more is not cut for it. */
+const SHOW_ALL = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 52 : 36;
+const NOT_WORTH = 2 * SHOW_ALL;
+
+/** The card's own text: whole where the card has the room for it, else cut at the room there is, with Show all. The room
+ *  is what the scrolled card has left beside the rest of it, down to the end of its answer. */
+function CardText({ d, k, text }: { d: Desk; k: string; text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [most, setMost] = useState<number | null>(null);
+  const key = `${k}:more`;
+  const all = !!d.s.open[key];
+  const folds = hasFolds(text); // it has folds of its own
+  const none = !text.trim();
+  useLayoutEffect(() => {
+    const el = box.current;
+    const pane = el?.closest<HTMLElement>(".scroll-box");
+    if (!el || !pane || folds || typeof ResizeObserver === "undefined") return;
+    const inner = el.firstElementChild as HTMLElement;
+    const measure = () => {
+      if (!pane.clientHeight) return;
+      const text = el.parentElement!; // with Show all, where it stands already
+      const end = pane.querySelector("[data-answer-end]") || text;
+      const rest = end.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + pane.scrollTop - text.offsetHeight;
+      const room = Math.max(pane.clientHeight - rest - 16 /* the card's lower edge */, pane.clientHeight * TEXT_SHARE);
+      setMost(inner.offsetHeight - room <= NOT_WORTH ? null : Math.floor(room - SHOW_ALL));
+    };
+    measure();
+    // not the answer: the text must not fold while one is typed
+    const o = new ResizeObserver(measure);
+    o.observe(pane);
+    o.observe(inner);
+    return () => o.disconnect();
+  }, [folds, none, text]);
+  if (none) return null;
+  const cut = most !== null && !folds;
+  const open = () => d.dispatch({ type: "toggle", key, open: true });
+  return (
+    <div data-body className="card-brief mt-3 text-sm select-text">
+      <div
+        ref={box}
+        style={cut && !all ? { maxHeight: most } : undefined}
+        className={clsx(cut && !all && "fade-last overflow-hidden")}
+        // a link in the hidden part, reached by Tab
+        onFocus={(e) => cut && !all && e.target.getBoundingClientRect().bottom > e.currentTarget.getBoundingClientRect().bottom && open()}
+      >
+        <div className="flow-root">
+          <Markdown text={text} folds={foldsOf(d, `${k}:body`)} />
+        </div>
+      </div>
+      {cut && <ShowAll all={all} onClick={() => d.dispatch({ type: "toggle", key, open: !all })} className="mt-2" />}
     </div>
   );
 }
@@ -547,46 +603,68 @@ function Reply({ c, r, e, off, set, grouped }: {
   );
 }
 
-/** The open card's ask: the form, the drafted replies, and a reply box always; under it its buttons, unless they are
- *  `apart`, under the scrolled card. */
-function Ask({ d, c, apart }: { d: Desk; c: Item; apart?: boolean }) {
+/** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
+function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const { s: st, ro } = d;
   const k = c.key;
   const dk = draftKey(c);
+  const field = `draft:${dk}`;
   const reply = st.drafts[dk] || "";
   const qs = arr(c.card?.questions);
   const off = !!st.busy[k] || ro || !st.connected;
   const only = !qs.length && !buttonsOf(c).length;
+  const phone = usePhone();
+  const speech = useSpeech(field);
   const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
+  const busy = speech.busy;
+  // in a low window the recording came into sight inside the bar: back to the buttons after it
+  useEffect(() => {
+    if (busy) return () => document.querySelector("[data-answer-bar]")?.scrollTo?.({ top: 0 });
+  }, [busy]);
+  // beside the buttons on a desktop, under them where that is too narrow
+  const line = phone ? "short:basis-full" : "order-3 basis-full";
   return (
-    <section aria-label="Your answer" data-ask className={clsx("mt-4 grid gap-3", !apart && "max-w-2xl")}>
-      {c.card?.outdated && (
-        <p data-outdated className="m-0 text-note text-status-warning">
-          Outdated: the PR got new commits after this card was written. You can still answer; the orchestrator checks the PR first.
-        </p>
-      )}
-      {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={"msg" in replyEdits(c, st.edits)} />}
-      {qs.length > 0 && (
-        <div data-form className="grid gap-5">
-          {qs.map((q) => (
-            <FormQ key={q.id} d={d} k={dk} q={q} off={off} />
-          ))}
-        </div>
-      )}
-      <SpokenField
-        field={`draft:${dk}`}
-        put={put}
-        hints={[titleOf(c), c.repo || ""].filter(Boolean)}
-        value={reply}
-        rows={only ? 3 : 2}
-        placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
-        aria-label={`Reply on ${refOf(c)}`}
-        data-reply={k}
-        disabled={ro}
-      />
-      <SpokenProblem field={`draft:${dk}`} />
-      <TooLong text={reply} />
-      {!apart && <Actions d={d} c={c} />}
+    // no box of its own: the bar is held at the edge of the whole card
+    <section aria-label="Your answer" data-ask className="contents">
+      <div className="mt-4 grid max-w-[46rem] gap-3 empty:hidden">
+        {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={"msg" in replyEdits(c, st.edits)} />}
+        {qs.length > 0 && (
+          <div data-form className="grid gap-5">
+            {qs.map((q) => (
+              <FormQ key={q.id} d={d} k={dk} q={q} off={off} />
+            ))}
+          </div>
+        )}
+      </div>
+      <AnswerBar>
+        {msg && <Msg className={line}>{msg}</Msg>}
+        {c.card?.outdated && (
+          <p data-outdated className={clsx("m-0 text-note text-status-warning short:truncate", line)}>
+            Outdated: the PR got new commits since. You can still answer; the orchestrator checks it first.
+          </p>
+        )}
+        <SpokenField
+          field={field}
+          put={put}
+          hints={[titleOf(c), c.repo || ""].filter(Boolean)}
+          value={reply}
+          rows={only ? 2 : 1}
+          placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
+          aria-label={`Reply on ${refOf(c)}`}
+          data-reply={k}
+          disabled={ro}
+          wrap={phone ? "min-w-0 short:flex-1" : "order-2 max-w-[46rem] min-w-64 flex-1"}
+          // one line that grows with its text; while it records it has the size of the recording
+          className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
+        />
+        {(speech.problem || !!tooMany(reply)) && (
+          <div className={clsx("grid gap-1", line)}>
+            <SpokenProblem field={field} />
+            <TooLong text={reply} />
+          </div>
+        )}
+        <Actions d={d} c={c} />
+      </AnswerBar>
     </section>
   );
 }
@@ -606,8 +684,16 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   const quiet = !off && arming ? "quiet" : false;
   const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits);
   const left = qs.length ? unanswered(c, st.forms) : [];
+  const next = qs.find((q) => q.header === left[0]);
   const edits = replyEdits(c, st.edits);
   const repliesOk = !("msg" in edits);
+  const row = useRef<HTMLDivElement>(null);
+  /** To the first question without an answer. The answer itself goes only from Submit, which stays where it is. */
+  const toNext = () => {
+    const q = [...row.current!.closest("[data-ask]")!.querySelectorAll<HTMLElement>("[data-question]")].find((x) => x.dataset.question === next!.id)!;
+    q.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    q.querySelector("input")!.focus({ preventScroll: true });
+  };
   const btn = (label: string, main: boolean, id: string, button?: string, enabled = true) => (
     <Button
       key={id}
@@ -618,14 +704,14 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
       disabled={busy?.action === id ? false : off || !enabled}
       pending={busy?.action === id ? "sending" : quiet}
       onClick={() => void d.answer(k, button)}
-      className="max-w-full stack:h-auto! stack:min-h-8 stack:py-1 stack:whitespace-normal! phone:h-auto! phone:min-h-11 phone:min-w-[40%] phone:flex-1 phone:py-1.5 phone:whitespace-normal!"
+      className="max-w-full stack:h-auto! stack:min-h-8 stack:py-1 stack:whitespace-normal! phone:h-auto! phone:min-h-11 phone:min-w-[28%] phone:flex-1 phone:px-2! phone:py-1.5 phone:whitespace-normal! short:min-w-0! short:flex-none! short:px-3!"
     >
       {label}
     </Button>
   );
   return (
     <>
-      <div data-actions className="flex flex-wrap items-center gap-2">
+      <div ref={row} data-actions className="order-1 flex min-h-9.5 flex-wrap items-center gap-2 phone:order-none short:max-w-[70%]">
         {qs.length > 0
           ? btn("Submit", true, "submit", undefined, ok)
           : bs.length
@@ -637,17 +723,23 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
             {edits.msg}
           </p>
         )}
-        {left.length > 0 && !reply.trim() && !off && (
-          <p data-form-left className="m-0 text-note text-text-secondary">
-            {qs.length > 1 ? `Answer each question or write a reply: ${left.join(", ")} left.` : "Pick an answer or write a reply."}
-          </p>
+        {qs.length > 0 && !off && (
+          // on a phone Submit keeps its half of the row, whatever is left to answer
+          <span data-form-left className="flex min-w-0 text-note text-text-secondary phone:order-first phone:flex-1 phone:basis-[40%] phone:justify-center">
+            {next && !reply.trim() ? (
+              <Button onClick={toNext} className="min-w-0 shrink! phone:h-auto! phone:min-h-11 phone:w-full phone:whitespace-normal!">
+                {qs.length > 1 ? `Next: ${next.header} (${left.length} left)` : `Pick: ${next.header}`}
+              </Button>
+            ) : (
+              <span className="self-center">{next ? (qs.length > 1 ? `${left.length} not answered` : "Not answered") : qs.length > 1 ? `All ${qs.length} answered` : "Answered"}</span>
+            )}
+          </span>
         )}
       </div>
-      {busy && (
-        <p role="status" data-click-status className="m-0 text-xs text-text-secondary">
-          Sending…
-        </p>
-      )}
+      {/* the pressed button shows it; a line here would move the bar */}
+      <p role="status" data-click-status className="sr-only">
+        {busy ? "Sending…" : ""}
+      </p>
     </>
   );
 }
@@ -671,79 +763,84 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const said = saidWhere(a);
   const left = useLeft(d.s.holds[`${d.s.desk} ${s.key}`]?.end);
   return (
-    <section aria-label="Your answer" data-sent className="mt-4 max-w-2xl rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
-      {!a ? (
-        <p className="m-0 font-medium text-text-primary">Sent.</p>
-      ) : (
-        <>
-          {a.button && (
-            <p className="m-0 font-medium text-text-primary">
-              {said}: <span data-sent-button>{a.button}</span>.
-            </p>
-          )}
-          {arr(a.answers).length > 0 && (
+    <AnswerBar show={left > 0}>
+      <section aria-label="Your answer" data-sent className="min-w-0 flex-1 rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
+        {/* what was said gives way, never Undo under it */}
+        <div className="max-h-[clamp(1.25rem,var(--bar-most,100vh)-6.5rem,8rem)] overflow-y-auto overscroll-contain">
+          {!a ? (
+            <p className="m-0 font-medium text-text-primary">Sent.</p>
+          ) : (
             <>
-              <p className="m-0 font-medium text-text-primary">{said}:</p>
-              <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
-                {arr(a.answers).map((x) => (
-                  <li key={x.id} data-sent-answer={x.id} className="text-text-primary [overflow-wrap:anywhere]">
-                    <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-2xs font-medium text-text-secondary">{x.header}</span>
-                    {[...arr(x.picks), ...(x.other && !x.more ? [`Other: ${x.other}`] : [])].join(", ")}
-                    {x.more && (
-                      <Words d={d} more={x.more} what={`your answer to ${x.header}`}>
-                        Other: {x.other}
-                      </Words>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {a.button && (
+                <p className="m-0 font-medium text-text-primary">
+                  {said}: <span data-sent-button>{a.button}</span>.
+                </p>
+              )}
+              {arr(a.answers).length > 0 && (
+                <>
+                  <p className="m-0 font-medium text-text-primary">{said}:</p>
+                  <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
+                    {arr(a.answers).map((x) => (
+                      <li key={x.id} data-sent-answer={x.id} className="text-text-primary [overflow-wrap:anywhere]">
+                        <span className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 text-2xs font-medium text-text-secondary">{x.header}</span>
+                        {[...arr(x.picks), ...(x.other && !x.more ? [`Other: ${x.other}`] : [])].join(", ")}
+                        {x.more && (
+                          <Words d={d} more={x.more} what={`your answer to ${x.header}`}>
+                            Other: {x.other}
+                          </Words>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {a.from && !a.button && !arr(a.answers).length && <p className="m-0 font-medium text-text-primary">{said}.</p>}
+              {a.review && (
+                <p data-sent-review className="m-0 mt-1 text-text-primary [overflow-wrap:anywhere]">
+                  Drafted review: {a.review}.
+                </p>
+              )}
+              {!a.review && arr(a.replies).length > 0 && (
+                <ul data-sent-replies className="m-0 mt-1 list-none space-y-0.5 p-0">
+                  {arr(a.replies).map((x) => (
+                    <li key={x.i} data-sent-reply={x.i} className="text-text-primary [overflow-wrap:anywhere]">
+                      Reply {x.i}: {x.skip ? "skipped" : "edited"}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {a.text && (
+                <Words d={d} more={a.more} what="your words" data-sent-text className="mt-1 text-text-primary select-text">
+                  Your words: {a.text}
+                </Words>
+              )}
             </>
           )}
-          {a.from && !a.button && !arr(a.answers).length && <p className="m-0 font-medium text-text-primary">{said}.</p>}
-          {a.review && (
-            <p data-sent-review className="m-0 mt-1 text-text-primary [overflow-wrap:anywhere]">
-              Drafted review: {a.review}.
-            </p>
-          )}
-          {!a.review && arr(a.replies).length > 0 && (
-            <ul data-sent-replies className="m-0 mt-1 list-none space-y-0.5 p-0">
-              {arr(a.replies).map((x) => (
-                <li key={x.i} data-sent-reply={x.i} className="text-text-primary [overflow-wrap:anywhere]">
-                  Reply {x.i}: {x.skip ? "skipped" : "edited"}
-                </li>
-              ))}
-            </ul>
-          )}
-          {a.text && (
-            <Words d={d} more={a.more} what="your words" data-sent-text className="mt-1 text-text-primary select-text">
-              Your words: {a.text}
-            </Words>
-          )}
-        </>
-      )}
-      <div className={clsx("mt-2 flex flex-wrap items-center gap-2", left > 0 && "flex-row-reverse justify-end phone:flex-col-reverse phone:items-stretch")}>
-        <span data-hold-left={left > 0 || undefined} className="min-w-0 flex-1 text-xs text-text-secondary">
-          {left > 0 ? `Sending in ${Math.ceil(left / 1000)} s` : "The orchestrator has not read it yet."}
-        </span>
-        <Button
-          small
-          data-undo
-          aria-keyshortcuts="U"
-          className={clsx(left > 0 && "phone:min-h-11 phone:w-full")}
-          disabled={busy ? busy.action !== "undo" : d.ro || !d.s.connected}
-          pending={busy?.action === "undo" ? "sending" : false}
-          onClick={() => void d.undo(s.key)}
-        >
-          <Undo2 size={13} aria-hidden />
-          Undo
-        </Button>
-      </div>
-      {left > 0 && (
-        <div aria-hidden className="mt-2 h-0.5 overflow-hidden rounded-full bg-surface-700">
-          <div data-hold-bar className="h-full bg-status-warning transition-[width] duration-100 ease-linear" style={{ width: `${Math.min(100, (left / HOLD_MS) * 100)}%` }} />
         </div>
-      )}
-    </section>
+        <div className={clsx("mt-2 flex flex-wrap items-center gap-2", left > 0 && "flex-row-reverse justify-end phone:flex-col-reverse phone:items-stretch")}>
+          <span data-hold-left={left > 0 || undefined} className="min-w-0 flex-1 text-xs text-text-secondary">
+            {left > 0 ? `Sending in ${Math.ceil(left / 1000)} s` : "The orchestrator has not read it yet."}
+          </span>
+          <Button
+            small
+            data-undo
+            aria-keyshortcuts="U"
+            className={clsx(left > 0 && "phone:min-h-11 phone:w-full")}
+            disabled={busy ? busy.action !== "undo" : d.ro || !d.s.connected}
+            pending={busy?.action === "undo" ? "sending" : false}
+            onClick={() => void d.undo(s.key)}
+          >
+            <Undo2 size={13} aria-hidden />
+            Undo
+          </Button>
+        </div>
+        {left > 0 && (
+          <div aria-hidden className="mt-2 h-0.5 overflow-hidden rounded-full bg-surface-700">
+            <div data-hold-bar className="h-full bg-status-warning transition-[width] duration-100 ease-linear" style={{ width: `${Math.min(100, (left / HOLD_MS) * 100)}%` }} />
+          </div>
+        )}
+      </section>
+    </AnswerBar>
   );
 }
 
@@ -980,15 +1077,15 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
       <TopBar d={d} s={s} c={c} full={!!F} />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={left} className="scroll-box min-h-0 flex-1 px-5 pt-2 pb-4">
-            <div className="max-w-[46rem]">
+          <div ref={left} className="scroll-box min-h-0 flex-1 px-5 [scrollbar-gutter:stable]">
+            <div className="flex flex-col pb-4 *:max-w-[46rem] *:data-answer-bar:max-w-none">
               <Notes d={d} s={s} c={c} />
               {F && !beside && !tight && <Context d={d} c={F} />}
-              {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
+              {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
               {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
               {!F && <Skeleton />}
               {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
-              {asks && <Ask d={d} c={F!} apart />}
+              {asks && <Ask d={d} c={F!} msg={msg} />}
               {sent && <Sent d={d} s={s} c={c} />}
               {msg && !asks && <Msg className="mt-2">{msg}</Msg>}
               {F && !beside && tight && <Context d={d} c={F} />}
@@ -996,12 +1093,6 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
               {F && !beside && <History d={d} c={F} />}
             </div>
           </div>
-          {asks && (
-            <div className="grid flex-none gap-2 border-t border-surface-700 px-5 py-3">
-              <Actions d={d} c={F!} />
-              {msg && <Msg>{msg}</Msg>}
-            </div>
-          )}
         </div>
         {beside && (
           <Beside box={`${d.s.desk}:about`} what={s.key}>
@@ -1052,8 +1143,8 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
   const { F, c, shown, cut, asks, sent, msg } = partsOf(d, s);
   const ref = useScroll<HTMLDivElement>(`${d.s.desk}:card`, s.key);
   return (
-    <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 py-4 max-sm:px-4">
-      <article aria-label={`${refOf(s)} ${titleOf(s)}`}>
+    <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 pt-4 pointer-fine:[scrollbar-gutter:stable] max-sm:px-4">
+      <article aria-label={`${refOf(s)} ${titleOf(s)}`} className="flex flex-col pb-4">
         <header>
           <h3 className="m-0 text-title leading-snug font-semibold text-balance text-text-primary select-text">
             <Title s={s} c={c} />
@@ -1062,13 +1153,13 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
           <Notes d={d} s={s} c={c} />
         </header>
         {F && <Context d={d} c={F} />}
-        {F && <Body d={d} k={s.key} text={F.card?.body || ""} />}
+        {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
         {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
         {!F && <Skeleton />}
         {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
-        {asks && <Ask d={d} c={F!} />}
+        {asks && <Ask d={d} c={F!} msg={msg} />}
         {sent && <Sent d={d} s={s} c={c} />}
-        {msg && <Msg className="mt-2">{msg}</Msg>}
+        {msg && !asks && <Msg className="mt-2">{msg}</Msg>}
         {msgOf(d.s, `ask:${s.key}`) && <Msg className="mt-2">{msgOf(d.s, `ask:${s.key}`)}</Msg>}
         {F && <Updates d={d} c={F} />}
         {F && <History d={d} c={F} />}
