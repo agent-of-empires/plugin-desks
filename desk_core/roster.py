@@ -137,12 +137,12 @@ def unread(d, kind):
 
 def counts(d):
     """What a store holds: the sessions that take disk, the cards that are open, the sessions not purged, and the
-    messages to all desks not read."""
+    maintainer's messages to the desks that were not read."""
     def part(k):
         return d[k] if isinstance(d.get(k), dict) else {}
     cards = sum(isinstance(it, dict) and it.get("state") == "open" for it in part("items").values())
     return {"disk": len(part("sessions")) + len(part("trashed")), "cards": cards, "sessions": len(part("sessions")),
-            "to_all": unread(d, "to_all")}
+            "broadcast": unread(d, "broadcast")}
 
 
 def retire(root, did):

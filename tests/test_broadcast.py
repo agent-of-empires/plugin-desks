@@ -1,5 +1,4 @@
-"""The message to all desks: who can send it, which desks get it, when each counts as read, and that it is
-sent to every desk or to none."""
+"""The message to the desks: who can send it, that the chosen ones get it or none does, and when each counts as read."""
 from unittest import mock
 
 from desk_core.orchestrator import MAX_EVENTS
@@ -7,7 +6,7 @@ from tests.helpers import by_terminal
 from tests.test_desks import Desks as Base
 
 
-class ToAll(Base):
+class Broadcast(Base):
     def setUp(self):
         super().setUp()
         self.host.start()
@@ -18,8 +17,8 @@ class ToAll(Base):
             self.listed.append({"id": f"S-{did}", "status": "Idle"})
         self.calls.clear()
 
-    def send(self, text="No toasts from now on.", by="page.m1", origin="dashboard"):
-        self.host.handle("message.all", {"desk": "all", "text": text, "by": by, "origin": origin})
+    def send(self, text="No toasts from now on.", by="page.m1", origin="dashboard", to=("build", "notes")):
+        self.host.handle("desks.message", {"desk": "all", "text": text, "by": by, "desks": to if to is None else list(to), "origin": origin})
         return self.entry()["desks"]["named"].get(by)
 
     def told(self):
@@ -30,14 +29,13 @@ class ToAll(Base):
 
     def read(self, did, **p):
         out = self.host.provider_call(f"provider.{did}.events", p)
-        return [e for e in out["events"] if e["type"] == "to_all"], out["batch"]
+        return [e for e in out["events"] if e["type"] == "broadcast"], out["batch"]
 
-    def test_every_desk_that_is_on_gets_it_at_once_and_shows_when_it_was_read(self):
+    def test_each_desk_gets_it_at_once_and_shows_when_it_was_read(self):
         self.assertEqual(self.send(), "")
         self.assertEqual(sorted(self.typed()), ["S-build", "S-notes"])
         self.assertEqual(self.told(), {"build": "waits", "notes": "waits"})
-        self.assertEqual({k: self.entry()["desks"][k] for k in ("on", "message")},
-                         {"on": 2, "message": {"at": mock.ANY, "text": "No toasts from now on.", "n": 2}})
+        self.assertEqual(self.entry()["desks"]["message"], {"at": mock.ANY, "text": "No toasts from now on.", "n": 2})
         (e,), batch = self.read("build")
         self.assertEqual(e["text"], "No toasts from now on.")
         self.assertIn("where they say otherwise, they win", e["reply"])
@@ -52,14 +50,29 @@ class ToAll(Base):
         self.send()
         self.assertTrue(self.host.workers["build"].orch.unread()[0]["now"])  # test_wakeups.py has the rest
 
+    def test_a_desk_that_was_not_chosen_gets_nothing(self):
+        self.assertEqual(self.send(to=["notes", "notes"]), "")
+        self.assertEqual(self.typed(), ["S-notes"])
+        self.assertEqual(self.told(), {"build": None, "notes": "waits"})
+        self.assertEqual([len(self.read(did)[0]) for did in ("build", "notes")], [0, 1])
+
+    def test_a_choice_that_does_not_hold_is_sent_to_none(self):
+        self.set("notes", False)
+        self.calls.clear()
+        for i, (to, why) in enumerate(((["build", "notes"], "the Notes desk is not on"), (["build", "gone"], "one of the desks is gone"),
+                                       ([], "choose a desk"), (None, "choose a desk"), (["build", 1], "choose a desk"))):
+            with self.subTest(to=to):
+                self.assertIn(why, self.send(by=f"page.{i}", to=to))
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.read("build")[0], [])
+
     def test_a_paused_desk_gets_it_on_resume_and_a_desk_that_is_off_does_not(self):
         self.set("notes", False)
         self.host.handle("desk.pause", {"desk": "build", "paused": True, "origin": "dashboard"})
         self.calls.clear()
-        self.send()
+        self.send(to=["build"])
         self.assertEqual(self.typed(), [])
         self.assertEqual(self.told(), {"build": "paused", "notes": None})
-        self.assertEqual(self.entry()["desks"]["on"], 1)
         self.host.handle("desk.pause", {"desk": "build", "paused": False, "origin": "dashboard"})
         self.assertEqual(self.typed(), ["S-build"])
         self.set("notes", True)
@@ -80,8 +93,8 @@ class ToAll(Base):
         for origin in ("token", "socket", "readonly", "cityhall", "terminal", None):
             with self.subTest(origin=origin):
                 self.assertIn("Refused", self.send(by=f"p.{origin}", origin=origin))
-        self.assertFalse(by_terminal(self.host, {"method": "message.all", "desk": "build", "text": "x", "by": "t.1"})["ok"])
-        for name in ("message.all", "to_all"):
+        self.assertFalse(by_terminal(self.host, {"method": "desks.message", "desk": "build", "text": "x", "by": "t.1"})["ok"])
+        for name in ("desks.message", "broadcast"):
             with self.assertRaises(LookupError):
                 self.host.provider_call(f"provider.desk.{name}", {"desk": "build", "text": "x"})
         self.assertEqual(self.told(), {"build": None, "notes": None})
@@ -90,11 +103,9 @@ class ToAll(Base):
     def test_a_refusal_says_why_and_sends_nothing(self):
         self.assertIn("write the message", self.send(" \n "))
         self.assertIn("20,000 is the most", self.send("x" * 20_001, by="page.m2"))
-        self.choose()
-        self.assertIn("no desk is on", self.send(by="page.m3"))
         self.assertNotIn("message", self.entry()["desks"])
 
-    def test_it_goes_to_every_desk_or_to_none(self):
+    def test_when_one_store_can_not_be_saved_none_gets_it(self):
         notes = self.host.workers["notes"]
         with mock.patch.object(notes, "save", side_effect=OSError("disk full")):
             self.assertIn("disk full", self.send())
@@ -112,7 +123,7 @@ class ToAll(Base):
     def test_after_a_try_that_was_cut_off_no_desk_gets_it_twice(self):
         self.send()
         self.host.named.clear()
-        self.host.to_all.last = None
+        self.host.broadcast.last = None
         self.assertEqual(self.send(), "")
         self.assertEqual([len(self.read(did)[0]) for did in ("build", "notes")], [1, 1])
 
@@ -146,7 +157,7 @@ class ToAll(Base):
         self.send()
         for text in ("{", "[]", '{"id": 1, "at": "x", "text": "x", "desks": []}'):
             with self.subTest(text=text):
-                self.host.to_all.path.write_text(text)
+                self.host.broadcast.path.write_text(text)
                 self.restart()
                 self.assertNotIn("message", self.entry()["desks"])
 

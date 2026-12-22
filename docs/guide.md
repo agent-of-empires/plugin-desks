@@ -130,11 +130,12 @@ once, under In progress, and the answer is that item's card, with *Got it* to en
 has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
 is not set up yet opens the session instead: its orchestrator asks you there first.
 
-**Message all desks.** On **All**, *Message all desks* sends one message to the orchestrator of every desk that is on: "I'm away
-until Monday", or a new way of working. The box names the desks that are not on, which don't get it, and the paused ones, which get it when
-you resume them. A desk answers with a card only if you ask something (one that is not set up yet answers in its session). The message changes no desk's instructions, and where those say
-otherwise, they win. Under the button is the last message with the desks that read it: *read* says that the
-orchestrator was given the text, not that it follows it. Only the page sends one, from a signed-in browser; the terminal view does not.
+**Message desks.** On **All**, beside *Add or manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
+orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time; untick the ones that should not
+get it. A paused desk gets it when you resume it, and one that is off can't be picked. A desk answers with a card only if you ask something (one
+that is not set up yet answers in its session). The message changes no desk's instructions, and where those say otherwise, they win. The box also
+has the last message and which desks read it: *read* says that the orchestrator was given the text, not that it follows it. Only the page sends
+one, from a signed-in browser; the terminal view does not.
 
 **Ask about a card.** *Ask about this card* (over the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
@@ -293,7 +294,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `to_all.json` (the last message to all desks) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
 `desks.view` and `desks.act`, which give the terminal its list and cards and take what you send there, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

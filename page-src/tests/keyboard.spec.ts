@@ -35,8 +35,8 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
     },
   },
   {
-    on: "a message to all desks", fields: ["Your message to all desks"], opts: { desk: null },
-    to: (frame) => frame.getByRole("button", { name: "Message all desks" }).click(),
+    on: "a message to the desks", fields: ["Your message to the desks"], opts: { desk: null },
+    to: (frame) => frame.getByRole("button", { name: "Message desks" }).click(),
   },
 ];
 

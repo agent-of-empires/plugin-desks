@@ -386,7 +386,7 @@ def headline(evs):
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
 # the store by that version)
 ONCE = ("ready_to_merge", "approval_outdated", "due", "wait_old")
-KEPT = (*URGENT, "message", "question", "to_all", *ONCE)
+KEPT = (*URGENT, "message", "question", "broadcast", *ONCE)
 
 
 def about(e):
@@ -889,7 +889,7 @@ class Orchestrator:
             self.st["pendingRefresh"] = False
         setup = kind == "brief" and not self.cfg["desk_instructions"].strip()
         for e in self.st["events"]:
-            if not (setup and e.get("type") == "to_all"):  # the brief of the setup sends it to no events
+            if not (setup and e.get("type") == "broadcast"):  # the brief of the setup sends it to no events
                 e["told"] = True
 
     def cmd(self, name):

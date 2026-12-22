@@ -555,7 +555,7 @@ class OnePage(Desks):
         self.assertEqual((self.entry()["viewed"], list(self.entry()["bodies"])), ([], ["build", "notes"]))
         self.assertEqual(self.shown()["desks"], {"rows": [
             {"id": "build", "title": "Build desk", "icon": "hammer", "need": 1},
-            {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "on": 2, "cards": 2, "need": 2})
+            {"id": "notes", "title": "Notes desk", "icon": "note", "need": 1}], "from": 0, "total": 2, "cards": 2, "need": 2})
         page = self.page("notes")
         self.assertEqual((page["desk"]["id"], page["acks"], page["items"][0]["title"]), ("notes", {"tab.1": "notes"}, "A note item"))
         self.calls.clear()

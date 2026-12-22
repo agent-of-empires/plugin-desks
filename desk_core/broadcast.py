@@ -1,16 +1,16 @@
-"""The maintainer's message to every desk that is on, written on All (docs/framework.md "A message to all desks").
+"""The maintainer's message to all desks or some of them, written on All (docs/framework.md "A message to the desks").
 
 Each desk's orchestrator gets it as an event of its own, which its store keeps until it is read. Here is only the
-last message and the desks it went to: <data dir>/to_all.json."""
+last message and the desks it went to: <data dir>/broadcast.json."""
 import json
 
 from . import card, roster, slots
 from .rpc import log
 from .store import write_json
 
-KIND = "to_all"  # the event's type
+KIND = "broadcast"  # the event's type
 SHOWN = 160  # characters of the last message on the page
-REPLY = ("The maintainer sent this to every desk at once. Follow it from now on, and keep in your memory what a later "
+REPLY = ("The maintainer sent this from the page, to all desks or to the ones they picked. Follow it from now on, and keep in your memory what a later "
          "session of yours must know of it. It changes no desk instructions: propose no change to yours for it, and "
          "where they say otherwise, they win. ")
 ASKS = ('Only if it asks you something, answer with card.put {title, body: the answer first, in plain words, '
@@ -18,10 +18,10 @@ ASKS = ('Only if it asks you something, answer with card.put {title, body: the a
 ASKS_IN_SETUP = "Only if it asks you something, answer here in your session: a desk that is not set up has no cards"
 
 
-class ToAll:
+class Broadcast:
     def __init__(self, host):
         self.host = host
-        self.path = host.root / "to_all.json"
+        self.path = host.root / "broadcast.json"
         self.last = None  # {id, at, text, desks: [the ids it went to]}
 
     def load(self):
@@ -34,16 +34,20 @@ class ToAll:
         except (OSError, ValueError, RecursionError, KeyError, TypeError) as e:
             log(f"{self.path} can't be used: {e}; the page shows no last message")
 
-    def send(self, mid, text):
-        """To every desk that is on, or to none: why not, or None."""
+    def send(self, mid, text, dids):
+        """To each of these desks, or to none: why not, or None."""
         text = text.strip() if isinstance(text, str) else ""
         if not text:
             return "Nothing sent: write the message first."
         if why := card.too_long(text, "your message"):
             return why
-        workers = list(self.host.workers.values())
-        if not workers:
-            return "Nothing sent: no desk is on."
+        if not isinstance(dids, list) or not dids or not all(isinstance(did, str) for did in dids):
+            return "Nothing sent: choose a desk."
+        for did in dids:
+            if did not in self.host.workers:
+                desk = self.host.registry.get(did)
+                return f"Nothing sent: {f'the {desk.name} is not on' if desk else 'one of the desks is gone'}. Look at the desks again."
+        workers = [self.host.workers[did] for did in dict.fromkeys(dids)]
         try:
             for w in workers:
                 if mid in (roster.unread(w.store.data, KIND) or []):
@@ -62,7 +66,7 @@ class ToAll:
                     log(f"{w.desk.id}: {again}")
             return f"Nothing sent: it could not be saved ({e})."
         self.last = last
-        log(f"a message to all desks: {', '.join(last['desks'])}")
+        log(f"a message to: {', '.join(last['desks'])}")
         return None
 
     def forget(self, did):

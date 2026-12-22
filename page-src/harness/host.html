@@ -152,7 +152,7 @@ function deskList() {
   const cards = all.reduce((n, r) => n + (r.need || 0), 0);
   const drafts = (H.desks.designs || []).filter((x) => ["ready", "asks", "failed"].includes(x.state)).map(({ title, icon, state }) => ({ title, icon, state }));
   const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state)).length;
-  return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, on: H.desks.on.length, cards, need,
+  return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
     ...(H.desks.message ? { message: { at: H.desks.message.at, text: H.desks.message.text, n: H.desks.message.to.length } } : {}),
     ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}) };
 }
@@ -463,10 +463,10 @@ function onRequest({ data: m }) {
         setTimeout(said, H.desks.renameLate || 0);
         if (p) p.ctx.rev += 1;
       }
-      if (m.params.method === "message.all" && !H.desks.mute) {
-        const { text, by } = m.params.params;
+      if (m.params.method === "desks.message" && !H.desks.mute) {
+        const { text, by, desks } = m.params.params;
         const why = H.desks.messageRefused || "";
-        if (!why) H.desks.message = { at: new Date().toISOString(), text, to: [...H.desks.on] };
+        if (!why) H.desks.message = { at: new Date().toISOString(), text, to: desks };
         const said = () => (H.desks.named = { ...H.desks.named, [by]: why });
         setTimeout(said, H.desks.messageLate || 0);
       }
