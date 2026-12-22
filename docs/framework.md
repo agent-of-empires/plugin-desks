@@ -406,7 +406,7 @@ address goes without (`page-src/src/links.ts`). A link's text is one line with n
 push or turn the address beside it. An item's own links follow the same rule: in its repository "widgets#74" and
 "PR #80", anywhere else the host or the full repository and number.
 
-**Images in a text.** Where `context` has `webImages: true`, each `https:` image of a card, an update or the
+**Images in a text.** The page entry declares `web_images`. Where `context` then has `webImages: true`, each `https:` image of a card, an update or the
 instructions loads by itself when it comes near the screen, at most 320 px or half the page high, and with no `Referer`.
 aoe gives that to a featured plugin only, so to a desk release that this aoe pins. Its server learns the viewer's IP
 address and when the text was on screen, also when a stranger's comment named it. An image that does not load, and an

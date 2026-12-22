@@ -180,7 +180,8 @@ what the body says it does. A task (something only you can do, such as a sign-in
 whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
 session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
 outlive the session), and
-one option or button may be marked as recommended.
+one option or button may be marked as recommended. An image with an `https` address in its text shows too, also in a comment it
+quotes; the server it comes from then sees your IP address.
 
 **Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the
 card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes

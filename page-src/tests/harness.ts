@@ -49,7 +49,7 @@ export type Opts = {
   extra?: Record<string, unknown>;
   /** the desk the page is opened on, as a link to it does; null: none, so the overview; default "build" */
   desk?: string | null;
-  /** aoe lets the page load https images */
+  /** aoe lets the page load https images; default: as the manifest asks */
   webImages?: boolean;
   /** every desk there is; default DESK_META */
   meta?: { id: string; title: string; icon: string; own?: boolean }[];
@@ -97,7 +97,10 @@ export const DRAFT: DeskDraft = {
   setup: ["1. Which repositories does the desk release? acme/widgets and acme/docs were named.\n2. How often, and on which day?\n3. Who tags, you or the session?", "- the repositories and their release branches\n- the rhythm\n- who tags"],
 };
 
+const WEB_IMAGES = /^web_images = true$/m.test(readFileSync(here("../../aoe-plugin.toml"), "utf8"));
+
 export async function open(page: Page, o: Opts = {}) {
+  const webImages = o.webImages ?? WEB_IMAGES;
   // what a click opens beside the desk
   await page.context().route(/^(?!http:\/\/desk\.test\/(host|desk)\.html)https?:/, (r) => r.fulfill({ contentType: "text/html", body: "" }));
   const errors: string[] = [];
@@ -109,7 +112,7 @@ export async function open(page: Page, o: Opts = {}) {
   await page.route("http://desk.test/desk.html", (r) =>
     r.fulfill({
       contentType: "text/html",
-      headers: { "content-security-policy": (o.webImages ? PAGE_CSP.replace("img-src", "img-src https:") : PAGE_CSP), "cache-control": "no-store" },
+      headers: { "content-security-policy": (webImages ? PAGE_CSP.replace("img-src", "img-src https:") : PAGE_CSP), "cache-control": "no-store" },
       body: (o.oldAoe ? String : served)(readFileSync(here("../../page/desk.html"), "utf8")),
     }),
   );
@@ -129,7 +132,7 @@ export async function open(page: Page, o: Opts = {}) {
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, webImages: !!o.webImages },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, webImages },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
     desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),

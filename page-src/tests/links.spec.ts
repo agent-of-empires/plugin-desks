@@ -2,14 +2,14 @@
 // where it is.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { loaded, open, pageFrame } from "./harness";
+import { loaded, open, pageFrame, type Opts } from "./harness";
 
 const BODY = "Read [the fix](https://example.com/fix), then [github.com/acme/widgets](https://evil.example/login). Or [write](mailto:a@example.com).";
 
-async function openCard(page: Page, width: number, body = BODY) {
+async function openCard(page: Page, width: number, body = BODY, o: Opts = {}) {
   const full = structuredClone(FULL);
   full.w3.card!.body = body;
-  const r = await open(page, { width, height: 844, link: "w3", data: { payload: payloadFor("desk"), full } });
+  const r = await open(page, { width, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, ...o });
   return { ...r, main: await loaded(r.frame) };
 }
 const tabsOpen = (page: Page) => page.context().pages().slice(1).map((p) => p.url());
@@ -77,7 +77,7 @@ test("nothing in a link's text pushes the address beside it out of sight", async
   };
   // a body with a fold of its own shows whole
   const fold = "<details><summary>More</summary>x</details>";
-  const { main } = await openCard(page, 1440, [...Object.values(bodies), fold].join("\n\n"));
+  const { main } = await openCard(page, 1440, [...Object.values(bodies), fold].join("\n\n"), { webImages: false });
   await expect(main.locator(".md-real")).toHaveCount(Object.keys(bodies).length);
   const gaps = await main.locator("a.md-link").evaluateAll((l) =>
     l.map((e) => {
@@ -129,7 +129,7 @@ test("a body's https images load without naming the desk, stay small, and keep a
   const body = `The screen after the fix:\n\n${img}\n\n<a href="https://evil.example/">acme ${img.repeat(3)}</a>\n\n![A lost picture](https://pictures.example/gone.svg)`;
   const full = structuredClone(FULL);
   full.w3.card!.body = body;
-  const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, webImages: true });
+  const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full } });
   const main = await loaded(frame);
   const imgs = main.locator(".draft-md img");
   await imgs.first().scrollIntoViewIfNeeded();

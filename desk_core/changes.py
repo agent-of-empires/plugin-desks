@@ -46,6 +46,8 @@ CHANGES = [
     (41, """\
 - The desk no longer puts the links of a session's posted.json on the item's feed: when something was posted, send its link yourself with {P}.item.update.
 - "byTool" is gone from {P}.state: each row of "sessions" names its "tool", and "live": true while it works.""", None),
+    (42, """\
+- An image with an https address in a card's text now shows on the page: ![what it shows](https://...). A file in a session's folder still goes on the card with "media". Links in a card open in a new tab.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
