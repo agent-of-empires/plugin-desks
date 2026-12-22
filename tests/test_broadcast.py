@@ -121,6 +121,15 @@ class Broadcast(Base):
         self.assertNotIn("Nothing sent", why)
         self.assertIn("These may still get it: Build desk.", why)
 
+    def test_a_refused_retry_names_a_desk_an_earlier_try_reached(self):
+        self.send()
+        self.host.named.clear()
+        self.host.broadcast.last = None  # as after a stop before it was written
+        build, notes = (self.host.workers[did] for did in ("build", "notes"))
+        notes.orch.withdraw("broadcast", "page.m1")
+        with mock.patch.object(build, "save", side_effect=OSError("full")), mock.patch.object(notes, "save", side_effect=OSError("full")):
+            self.assertIn("These may still get it: Build desk.", self.send(to=["notes", "build"]))
+
     def test_an_older_message_asked_for_again_after_a_restart_goes_out_once(self):
         self.send("One")
         self.read("build")
@@ -178,6 +187,20 @@ class Broadcast(Base):
         self.send()
         self.assertFalse(w.setting_up())
         self.assertEqual(len(w.orch.unread()), 1)
+        self.assertFalse(w.orch.st["briefed"])  # the full brief is still to come
+        w.orch.host_status = "Idle"
+        self.assertIn("orchestrator. Run", w.orch.message())
+
+    def test_one_that_comes_while_an_older_notice_is_typed_gets_its_own(self):
+        w, call = self.host.workers["build"], self.host.call
+
+        def meanwhile(m, p=None, **kw):
+            if m == "sessions.message.send" and self.host.broadcast.last is None:
+                self.host.broadcast.send("page.m1", "No toasts.", ["build"])
+            return call(m, p, **kw)
+        self.host.call = meanwhile
+        w.event({"type": "question", "key": "w1"}, urgent=True)
+        self.assertEqual([e["type"] for e in w.orch.unread()], ["broadcast"])
 
     def test_a_new_desk_under_a_removed_ones_id_was_not_sent_it(self):
         self.send()

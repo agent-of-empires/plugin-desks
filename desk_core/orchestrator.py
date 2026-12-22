@@ -859,7 +859,8 @@ class Orchestrator:
             return
         kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
-        setup = kind == "brief" and not self.cfg["desk_instructions"].strip()  # as typed: the call gives up the lock
+        # as typed: the call gives up the lock, and more can come meanwhile
+        setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
@@ -882,13 +883,14 @@ class Orchestrator:
         if self.host_status != "Error":  # from a kept Error aoe's own report says when the turn runs
             self.host_status, self.assumed = "Running", True
         if kind == "brief":
-            self.st.update({"briefed": True, "briefVersion": changes.VERSION, "changes": []})
+            # set up meanwhile: the full brief is still to come (Worker.save_rules)
+            self.st.update({"briefed": not (setup and self.cfg["desk_instructions"].strip()), "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":
             for c in self.st["changes"]:
                 c["told"] = True
         if not running:
             self.st["pendingRefresh"] = False
-        for e in self.st["events"]:
+        for e in of:
             if not (setup and e.get("type") == "broadcast"):  # the brief of the setup sends it to no events
                 e["told"] = True
 

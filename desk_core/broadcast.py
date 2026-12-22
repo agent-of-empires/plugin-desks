@@ -53,14 +53,14 @@ class Broadcast:
                 desk = self.host.registry.get(did)
                 return f"Nothing sent: {f'the {desk.name} is not on' if desk else 'one of the desks is gone'}. Look at the desks again."
         workers = [self.host.workers[did] for did in dict.fromkeys(dids)]
-        saved = []
+        saved = [w for w in workers if mid in (roster.unread(w.store.data, KIND) or [])]  # a try that was cut off reached them
         try:
             for w in workers:
-                if mid not in (roster.unread(w.store.data, KIND) or []):  # else a try that was cut off reached this desk
+                if w not in saved:
                     w.event({"type": KIND, "id": mid, "text": text, "reply": REPLY + (ASKS_IN_SETUP if w.setting_up() else ASKS)},
                             wake=None, urgent=True)
                     w.save()
-                saved.append(w)
+                    saved.append(w)
             last = {"id": mid, "at": workers[0].iso_now(), "text": text, "desks": [w.desk.id for w in workers],
                     "taken": [*(self.last["taken"] if self.last else []), mid][-TAKEN:]}
             write_json(self.path, last)
