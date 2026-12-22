@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deskPayload, FULL, groupedPayload, MEDIA, parkedPayload, payloadFor, PLUGIN, REVIEW_FULL, reviewPayload, RM, uiBody } from "../harness/fixtures";
@@ -1374,6 +1374,36 @@ describe("one page for every desk", () => {
     expect(main().queryByText(/^You answered/)).toBeNull(); // the form at once, before the worker's word
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
     expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("the last answer: the overview takes no second press at once, and its Undo brings the card back on All", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    const w2 = structuredClone(deskPayload().items!.find((x) => x.key === "w2")!);
+    const push = async (change: object) => {
+      Object.assign(w2, change);
+      t.bodies.build.items = [w2, ...t.bodies.build.items!.filter((x) => x.key !== "w2")];
+      t.bodies.build.ctx!.rev! += 1;
+      await act(() => t.store.poll());
+    };
+    const still = () => document.getElementById("desk")!.classList.contains("pointer-events-none");
+    await screen.findByRole("heading", { name: "Nothing needs you" });
+    await push({});
+    await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!); // opened by hand its buttons work at once
+    await t.user.click(await main().findByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
+    await push({ state: "answered", group: "wait", holdMs: 60_000, updatedAt: "2026-12-10T15:00:00Z" });
+    expect(screen.getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
+    expect(still()).toBe(true);
+    await waitFor(() => expect(still()).toBe(false));
+    await t.user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(actionsOf(t.calls, "undo")).toMatchObject([{ key: "w2", desk: "build" }]);
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    expect(tab(/All desks/).getAttribute("aria-selected")).toBe("true");
+    // a card that goes by itself, on its desk's page, holds nothing back
+    await push({ state: "open", group: "need", holdMs: undefined, updatedAt: "2026-12-10T15:30:00Z" });
+    await t.user.click(tab(/Build desk/));
+    expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy();
+    await push({ state: "done", group: "done", holdMs: undefined, updatedAt: "2026-12-10T16:00:00Z" });
+    expect([t.store.get().armed?.key, still()]).toEqual(["home", false]);
   });
 
   it("All opens the longest waiting card by itself; Escape and [ leave it", async () => {

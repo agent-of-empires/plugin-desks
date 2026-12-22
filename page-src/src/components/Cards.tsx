@@ -13,10 +13,8 @@ import {
   askedText,
   askKey,
   askOf,
-  heldUntil,
   ASKED_SHOWN,
   arr,
-  HOLD_MS,
   buttonsOf,
   choose,
   CUT_MSG,
@@ -29,7 +27,9 @@ import {
   inAll,
   manyDesks,
   msgOf,
+  ownQueue,
   placeIn,
+  queueOf,
   refOf,
   repliesLine,
   replyEdits,
@@ -43,7 +43,6 @@ import {
   THIS_CARD,
   titleOf,
   tooMany,
-  turnsOf,
   unanswered,
   updatesOf,
   watchAttention,
@@ -62,7 +61,7 @@ import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
 import { DeskIcon } from "./Tabs";
 import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
-import { useArming, useNow } from "./timing";
+import { useArming } from "./timing";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
@@ -749,15 +748,13 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
 
 const saidWhere = (a?: { from?: string }) => (a?.from ? "You answered in the terminal" : "You answered");
 
-/** What the maintainer sent, while the orchestrator has not read it: and Undo. Held, it says when it goes. */
+/** What the maintainer sent, while the orchestrator has not read it: and Undo. */
 function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const a = c.answer;
   const busy = d.s.busy[s.key];
   const said = saidWhere(a);
-  const end = heldUntil(d.s, { desk: d.s.desk, key: s.key });
-  const left = Math.max(0, end - useNow(end));
   return (
-    <AnswerBar show={left > 0}>
+    <AnswerBar>
       <section aria-label="Your answer" data-sent className="min-w-0 flex-1 rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
         {/* what was said gives way, never Undo under it */}
         <div className="max-h-[clamp(1.25rem,var(--bar-most,100vh)-6.5rem,8rem)] overflow-y-auto overscroll-contain">
@@ -811,15 +808,12 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
             </>
           )}
         </div>
-        <div className={clsx("mt-2 flex flex-wrap items-center gap-2", left > 0 && "flex-row-reverse justify-end phone:flex-col-reverse phone:items-stretch")}>
-          <span data-hold-left={left > 0 || undefined} className="min-w-0 flex-1 text-xs text-text-secondary">
-            {left > 0 ? `Sending in ${Math.ceil(left / 1000)} s` : "The orchestrator has not read it yet."}
-          </span>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1 text-xs text-text-secondary">The orchestrator has not read it yet.</span>
           <Button
             small
             data-undo
             aria-keyshortcuts="U"
-            className={clsx(left > 0 && "phone:min-h-11 phone:w-full")}
             disabled={busy ? busy.action !== "undo" : d.ro || !d.s.connected}
             pending={busy?.action === "undo" ? "sending" : false}
             onClick={() => void d.undo(s.key)}
@@ -828,11 +822,6 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
             Undo
           </Button>
         </div>
-        {left > 0 && (
-          <div aria-hidden className="mt-2 h-0.5 overflow-hidden rounded-full bg-surface-700">
-            <div data-hold-bar className="h-full bg-status-warning transition-[width] duration-100 ease-linear" style={{ width: `${Math.min(100, (left / HOLD_MS) * 100)}%` }} />
-          </div>
-        )}
       </section>
     </AnswerBar>
   );
@@ -972,7 +961,7 @@ function About({ d }: { d: Desk }) {
 /** The card's place among those that wait, as the list beside it has them, and the ones before and after. */
 export function Place({ d, k, className }: { d: Desk; k: string; className?: string }) {
   const all = inAll(d.s);
-  const q = turnsOf(d.s, !all);
+  const q = all ? queueOf(d.s) : ownQueue(d.s);
   const at = placeIn(q, d.s.desk, k);
   if (at < 0 || q.length < 2) return null;
   const step = (by: 1 | -1, label: string, Icon: typeof ChevronLeft) => (
