@@ -140,6 +140,12 @@ question about that card, or about the item's last card when none is open, witho
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
+**Dictate.** The microphone in a reply, a question to the orchestrator, or what you write about a desk of your own types what you
+say. aoe records and sends the sound to the Speech server you set up in it (Settings > Speech; without one the microphone opens
+that form); the page gets only the text. *Stop* puts in the final text, *Cancel* or Esc brings the old text back, and nothing is
+sent until you press the button for it. After a failure the words so far stay, with *Try again*. On a phone every field but a number has it, in the sheet that opens over the keyboard;
+on a desktop the one-line fields and a drafted reply's text do not. The microphone needs aoe over https or on localhost.
+
 **Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. Where the page is narrow beside it, the
 list is one line over the open card: the previous and the next card, and **All cards** for the list. On another desk
@@ -209,8 +215,8 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 
 A release installs from the git tree of its tag: the built page (`page/desk.html`) is
 committed, so no Node is needed, and the one build step writes a launcher that pins the
-`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs aoe 1.30.0 or later,
-whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
+`python3` on your PATH (3.11 or later; the worker is stdlib only). Needs an aoe with plugin API 75 (until a release after
+1.30.0 has it, a build of aoe's main), whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
 cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
 API 45 on; with an older aoe, links are text to copy.
@@ -220,6 +226,7 @@ running, also with aoe's automatic updates on. Approve it with Update in aoe's p
 `aoe plugin update agent-of-empires.desks`. The version in which links open asks for `browser_open`. Notifications about
 new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
 and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
+The version with dictation asks for `speech.input`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
@@ -287,6 +294,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
+| `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |

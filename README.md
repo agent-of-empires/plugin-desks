@@ -37,7 +37,8 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 ```
 
 Then serve the dashboard with a sign-in (`aoe serve --auth passphrase`), open the *Desks* page, and click
-**Set up with the orchestrator**. It needs aoe 1.30.0 or later, Python 3.11 or later, and `gh` signed in.
+**Set up with the orchestrator**. It needs an aoe with plugin API 75 (until a
+release after 1.30.0 has it, a build of aoe's main), Python 3.11 or later, and `gh` signed in.
 
 ## You set the rules
 

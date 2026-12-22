@@ -142,6 +142,10 @@ export default function App({ store }: { store: DeskStore }) {
       if (
         e.key === "Enter" &&
         !t?.closest?.("[data-ask-about]") &&
+        // the card behind a text sheet, or behind words still being spoken, takes no answer
+        !document.querySelector("[data-sheet], [data-recording]") &&
+        // with a question open the keys may be meant for it, unless they come from the card's own answer
+        (!document.querySelector("[data-ask-about]") || !!t?.closest?.("[data-ask], [data-actions]")) &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&

@@ -9,7 +9,9 @@ import type { ManageBody, Design, DeskDraft } from "../types";
 import type { Desk } from "../useDesk";
 import { OpenSession } from "./OpenSession";
 import { DeskIcon } from "./Tabs";
+import { SpokenField, SpokenProblem } from "./SpokenField";
 import { Button, Chip, FIELD, Fold, Msg, Note, TooLong } from "./ui";
+import { useSpeech } from "../speech";
 
 const LINE = clsx(FIELD, "h-9 min-h-0! tap:h-11");
 export function NewDesk({ d }: { d: Desk }) {
@@ -27,18 +29,20 @@ export function NewDesk({ d }: { d: Desk }) {
         />
         <TooLong text={typed(d, "new:name")} max={NAME_MAX} />
       </label>
-      <label className="grid gap-1">
-        What it does for you
-        <textarea
+      <div className="grid gap-1">
+        <span aria-hidden>What it does for you</span>
+        <SpokenField
+          field="new:purpose"
+          put={(text) => type(d, "new:purpose", text)}
           value={typed(d, "new:purpose")}
           rows={4}
           disabled={d.ro}
+          aria-label="What it does for you"
           placeholder="Prepares a release of acme/widgets every other week: collects what was merged, drafts the notes, checks the builds, and asks me before it tags."
-          onChange={(e) => type(d, "new:purpose", e.target.value)}
-          className={FIELD}
         />
+        <SpokenProblem field="new:purpose" />
         <TooLong text={typed(d, "new:purpose")} />
-      </label>
+      </div>
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="mb-1 p-0">Icon (the designer picks one if you don't)</legend>
         <div className="flex flex-wrap gap-1">
@@ -74,24 +78,27 @@ export function NewDesk({ d }: { d: Desk }) {
 export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: string; close: () => void }) {
   const key = `edit:${id}`;
   const note = typed(d, key).trim();
+  const { busy: speaking } = useSpeech(key);
   return (
     <div data-edit className="grid gap-2 px-3 pb-3">
-      <textarea
+      <SpokenField
+        field={key}
+        put={(text) => type(d, key, text)}
+        hints={[title]}
         value={typed(d, key)}
         rows={3}
         disabled={d.ro}
         aria-label={`What should change on the ${title}`}
         placeholder="What should change? Its name, what it does, its stages, how its sessions work…"
-        onChange={(e) => type(d, key, e.target.value)}
-        className={FIELD}
       />
+      <SpokenProblem field={key} />
       <TooLong text={note} />
       <Note className="text-xs">The designer drafts the change and you approve it. Cards, instructions and history stay as they are.</Note>
       <div className="flex gap-2">
         <Button
           small
           main
-          disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || !note || !!tooMany(note)}
+          disabled={d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking || !note || !!tooMany(note)}
           onClick={async () => {
             if (!(await d.changeDesks("design.start", { note }, id))) return;
             type(d, key, "");
@@ -172,7 +179,8 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
   const changed = !!now && full?.rev !== now.rev;
   const key = `change:${x.n}`;
   const note = typed(d, key).trim();
-  const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE];
+  const { busy: speaking } = useSpeech(key);
+  const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking;
   const act = (method: string, params = {}) => d.changeDesks(method, { n: x.n, ...params });
   const busy = (method: string) => (d.s.busy[MANAGE]?.action === method ? "sending" : false);
   return (
@@ -211,15 +219,17 @@ function DesignCard({ d, x, all }: { d: Desk; x: Design; all: ManageBody }) {
                 </Note>
               )
             )}
-            <textarea
+            <SpokenField
+              field={key}
+              put={(text) => type(d, key, text)}
+              hints={[x.title]}
               value={typed(d, key)}
               rows={2}
               disabled={d.ro}
               aria-label={`Ask for a change to the ${x.title}`}
               placeholder="Something to change first? Say it here"
-              onChange={(e) => type(d, key, e.target.value)}
-              className={FIELD}
             />
+            <SpokenProblem field={key} />
             <TooLong text={note} />
           </>
         ) : (

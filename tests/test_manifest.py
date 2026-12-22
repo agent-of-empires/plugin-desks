@@ -33,8 +33,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(M["id"], PLUGIN_ID)
         self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(M["api_version"], 43)
-        self.assertEqual(M["aoe_version"], ">=1.29.0, <2.0.0")  # the first release with API 43
+        self.assertEqual(M["api_version"], 75)
+        self.assertEqual(M["aoe_version"], ">=1.30.0, <2.0.0")  # the api_version keeps out a 1.30 without API 75
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):
@@ -42,7 +42,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(len(caps), len(set(caps)))
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
-                                     "fs.read", "fs.write", "browser_open", "notifications", "session.integration"})
+                                     "fs.read", "fs.write", "browser_open", "notifications", "session.integration",
+                                     "speech.input"})
 
     def test_the_guide_says_that_a_new_permission_needs_an_approval(self):
         guide = (ROOT / "docs/guide.md").read_text()
@@ -51,9 +52,10 @@ class Manifest(unittest.TestCase):
         self.assertIn("asks for `browser_open`", guide)
         self.assertIn("ask for `notifications`", guide)
         self.assertIn("asks for `session.integration`", guide)
+        self.assertIn("asks for `speech.input`", guide)
 
-    def test_nothing_needs_api_above_43(self):
-        # split_view needs 43, sidebar placement 41. Still unused above 35: 36
+    def test_only_dictation_needs_api_above_43(self):
+        # speech.input needs 75, split_view 43, sidebar placement 41. Still unused above 35: 36
         # launch.blocked_markers, 37 acp tables / acp.agent.provide, 38 free_text_options,
         # 42 adapter_args. The pane rules of agent_integrations need 39.
         (agent,) = M["agent_integrations"]

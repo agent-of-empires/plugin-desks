@@ -440,7 +440,8 @@ export function Popover({
     // a field of the panel can have its sheet open over it (TextSheet.tsx)
     const inSheet = (e: Event) => !!(e.target as Element).closest?.("[data-sheet]");
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !inSheet(e)) {
+      // Escape first ends a recording in one of its fields
+      if (e.key === "Escape" && !inSheet(e) && !(e.target as Element).closest?.("[data-recording]")) {
         e.stopPropagation();
         onClose();
         back?.focus();
