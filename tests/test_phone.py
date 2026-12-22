@@ -243,6 +243,24 @@ class Notifications(unittest.TestCase):
         self.propose("Ask first.\nAsk 5 times.")  # told now: no second one
         self.assertEqual(self.told(), [])
 
+    def test_a_notification_that_failed_leaves_a_change_put_after_the_first_was_discarded_told(self):
+        refused, sent, p2 = HostError({"code": -32000, "message": "no"}), {"push": "queued"}, []
+
+        def replace(w):
+            w.handle("instructions.discard", {"id": w.store.data["proposed"]["id"], "origin": "dashboard"})
+            self.reply = sent  # the second change's own notification goes
+            p2.append(commands.run(w, "build.instructions.put", {"text": "Ask first.\nAsk thrice.", "why": ""})["proposed"])
+            self.reply = refused  # the first one's fails after that
+        self.reply = refused
+        out, pid = self.while_told(replace)
+        self.assertEqual(out["proposed"], pid)
+        prop = self.host.workers["build"].store.data["proposed"]
+        self.assertEqual((prop["id"], prop["told"]), (p2[0], p2[0]))
+        self.told()
+        self.reply = sent
+        self.propose("Ask first.\nAsk 4 times.")
+        self.assertEqual(self.told(), [])
+
     def test_a_change_whose_notification_aoe_refused_is_told_with_the_next_one_but_one_that_may_have_gone_is_not(self):
         refused = HostError({"code": -32000, "message": "no"})
         unknown = HostError({"code": -32603, "message": "timed out", "data": {"kind": "timeout"}})
