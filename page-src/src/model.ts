@@ -1103,8 +1103,7 @@ function step(s: DeskState, a: Action): DeskState {
 
 // ---- words about the desk ----------------------------------------------------------------
 
-/** A card body's characters shown before Show all; those of an earlier card in the History. */
-export const BODY_SHOWN = 600;
+/** How many characters of an earlier card show in the History before Show all. */
 export const ASKED_SHOWN = 240;
 
 /** [shown, rest]: text cut at the last line break before n; rest is "" when it all fits. */

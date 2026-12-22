@@ -174,6 +174,10 @@ whose buttons are *Done* and *Can't do it*. A card may show up to four images or
 session's folder (the desk keeps a copy until the item goes, so they outlive the session), and
 one option or button may be marked as recommended.
 
+**Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the
+card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes
+to the first one without an answer; only *Submit* sends. A card's text is cut, with *Show all*, only where it does not fit.
+
 **Answers.** Submitting keeps your choices and your words for two seconds first: the card stays, with
 **Undo** and a bar that empties, and `u` (or Ctrl/Cmd+Z outside a text field) takes the answer back. Move on
 yourself and the next card opens at once; the answer still waits its two seconds, as *Sending* in the list. Then it
