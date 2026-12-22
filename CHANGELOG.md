@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.2...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* drop the session limit, and cut the desks' settings from ten to four ([#117](https://github.com/agent-of-empires/plugin-desks/issues/117)) ([cdcf49c](https://github.com/agent-of-empires/plugin-desks/commit/cdcf49cc83bdee7511aeacc9d329bfac9d964751))
+* hold an answer two seconds, with Undo where its buttons were ([#115](https://github.com/agent-of-empires/plugin-desks/issues/115)) ([db5a8ce](https://github.com/agent-of-empires/plugin-desks/commit/db5a8ce18bb216b41b72a9e62549266ce6ab01f5))
+* **page:** dictate in the desks' text boxes ([#116](https://github.com/agent-of-empires/plugin-desks/issues/116)) ([422ffeb](https://github.com/agent-of-empires/plugin-desks/commit/422ffebdef8a8c89eaee327eca495980dc20ffba))
+
+
+### Bug Fixes
+
+* resolve a short PR reference to the item's own repository ([#119](https://github.com/agent-of-empires/plugin-desks/issues/119)) ([20ad25c](https://github.com/agent-of-empires/plugin-desks/commit/20ad25c07ed0a9d7b13f7d9ff16d03c049ef66d2))
+
 ## [0.11.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.1...v0.11.2) (2026-12-21)
 
 
