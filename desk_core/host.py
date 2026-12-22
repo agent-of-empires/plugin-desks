@@ -33,7 +33,6 @@ from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
-SAID_FOR = 120  # seconds a refused click on the homepage is told there
 # in place of a desk's id, which no desk may have:
 ALL = "all"  # the overview: what waits on every desk, and the desks
 MANAGE = "manage"  # where desks are chosen, added and removed
@@ -47,7 +46,6 @@ WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
 PROGRESS = ((10 * 1024, 120, 140), (6 * 1024, 90, 70), (3 * 1024, 60, 0))
 PROGRESS_ROWS = 8  # of a desk, at most
 DONE_SHOWN = 3  # titles of what a desk finished today
-STUCK = ("stopped", "waits", "setup", "held")  # what a desk itself needs the maintainer for
 PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
 
@@ -93,7 +91,6 @@ class Host:
         self.registry = dict(registry)  # desk id -> the Desk its definition gives, for the desks there are
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
-        self.home_said = {}  # {desk: (why its last click on the homepage did nothing, when)}
         self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
@@ -767,13 +764,8 @@ class Host:
             did = next(iter(self.workers))
         w = self.workers.get(did)
         if w:
-            before = self.told(did)
             with as_desk(did):
                 w.handle(method, params)
-            if params.get("home"):  # a refusal shows where the click was
-                new = next((text for m, text in self.told(did) if text and not any(m is x for x, _ in before)), None)
-                self.home_said = {did: (new, time.time())} if new else {}
-                self.push_home()
             return
         desk = self.registry.get(did)
         log(off_reason(desk, self.held.get(did)) if desk else f"{method}: no desk {did!r}")
@@ -860,7 +852,7 @@ class Host:
                 shown.append(r)
         drafts = self.designing("waiting") or []
         cards = sum(r.get("need", 0) for r in rows)
-        need = cards + sum(r.get("state") in STUCK for r in rows) + len(drafts)
+        need = cards + sum(r.get("state") in slots.STUCK for r in rows) + len(drafts)
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"message": message} if message else {}),
@@ -1004,13 +996,8 @@ class Host:
 
     # the home pane -------------------------------------------------------------------------
     def push_home(self):
-        """The dashboard overview's section: a box per desk that is on."""
-        said = {did: text for did, (text, at) in self.home_said.items() if at > time.time() - SAID_FOR}
-        sections = [{"desk": w.desk, "need": w.needs_you(),
-                     "orch": w.orch.public(), "paused": w.paused(), "no_projects": w.no_projects, "setup": w.setting_up(),
-                     "answered": w.answered(), "said": said.get(w.desk.id), "way": way, "done": done}
-                    for w in self.workers.values() for way, done in [w.progress()]]
-        for slot, sid, payload in slots.build_slots(sections, bool(self.registry), self.designing("waiting") or []):
+        """The dashboard overview's section: the desks that need the maintainer."""
+        for slot, sid, payload in slots.build_slots([self.desk_row(did) for did in self.registry], self.designing("waiting") or []):
             if self.slot_sent.get((slot, sid)) == payload or self.outbox.get((slot, sid)) == payload:
                 continue
             self.send_state(slot, sid, payload)

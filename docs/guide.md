@@ -62,10 +62,9 @@ and Turn off, and with one desk Manage desks. **Rename** gives any desk another 
 cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
-The dashboard overview's *Desks* section has a box per desk that is on: what needs you and for how long, what is in
-progress, and what the desk finished today. A card that is only a short text and buttons is answered right there; until the
-orchestrator has read the answer, **Undo** takes it back. Every other card opens on its desk: one with questions, drafted
-replies, pictures, links or a long text, or whose PR needs something first. A last button pauses or resumes every orchestrator at once.
+The dashboard overview's *Desks* section has a row per desk that needs you, with how many cards wait or why else, and a tap
+opens the desk: one that stopped, shows a prompt, is not set up or can't start is there too. A paused desk stays while
+cards wait on it. When no desk needs you, one row says so.
 
 **On and off.** **Turn off** is in the desk's menu, under its status, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
