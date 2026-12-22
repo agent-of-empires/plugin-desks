@@ -120,6 +120,7 @@ test("with no answer nothing changes, the next try is the same message to the sa
   await expect(box(frame)).not.toBeEditable(); // other words would go out beside these
   await expect(desk(frame, "Docs desk")).toBeDisabled();
   await sheet(frame).getByRole("button", { name: "Close" }).click();
+  await expect(button(frame)).toHaveText("No answer yet");
   await button(frame).click();
   await expect(desk(frame, "Docs desk")).not.toBeChecked();
   await send(frame, "2 desks").click();
@@ -129,6 +130,31 @@ test("with no answer nothing changes, the next try is the same message to the sa
   await change(page, { named: { [a.by as string]: "" } });
   await expect(sheet(frame)).toHaveCount(0, { timeout: 10_000 });
   await expect(button(frame)).toHaveText("Sent to 2 desks");
+});
+
+test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ page }) => {
+  const { frame } = await open(page, { ...DESKTOP, ...DESKS, desks: { messageRefused: "Refused: sign in first.", messageLate: 1500 } });
+  await frame.getByRole("list", { name: "Needs you" }).getByRole("button", { name: /Add --dry-run/ }).click();
+  await expect(frame.locator('main [data-primary="true"]')).toBeVisible();
+  await button(frame).click();
+  await box(frame).fill(TEXT);
+  await desk(frame, "Docs desk").uncheck(); // the focus is on a tick, which the send turns off
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Control+Enter");
+  await expect(sheet(frame).getByRole("alert")).toHaveText("Refused: sign in first.");
+  await sheet(frame).getByText("A desk answers with a card only").click();
+  await page.keyboard.press("Control+Enter"); // from its words, after the refusal
+  await expect.poll(async () => (await sent(page)).length).toBe(2);
+  await page.keyboard.press("Control+Enter");
+  await expect(sheet(frame).getByRole("alert")).toBeVisible();
+  expect((await sentActions(page)).filter((a) => a.method === "answer")).toEqual([]);
+  expect((await sent(page)).length).toBe(2);
+  // given up: the next message starts with every desk
+  await box(frame).fill("");
+  await page.keyboard.press("Escape");
+  await expect(button(frame)).toHaveText("Message desks");
+  await button(frame).click();
+  await expect(send(frame, "3 desks")).toBeVisible();
 });
 
 test("what is typed stays while the sheet is closed, a desk turned off meanwhile is not sent to, and a read-only page has no sheet", async ({ page }) => {

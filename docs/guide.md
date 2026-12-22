@@ -131,7 +131,7 @@ has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator
 is not set up yet opens the session instead: its orchestrator asks you there first.
 
 **Message desks.** On **All**, beside *Add or manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
-orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time; untick the ones that should not
+orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time (after a send that failed, the ones you had picked); untick the ones that should not
 get it. A paused desk gets it when you resume it, and one that is off can't be picked. A desk answers with a card only if you ask something (one
 that is not set up yet answers in its session). The message changes no desk's instructions, and where those say otherwise, they win. The box also
 has the last message and which desks read it: *read* says that the orchestrator was given the text, not that it follows it. Only the page sends

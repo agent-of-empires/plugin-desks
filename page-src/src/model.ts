@@ -764,8 +764,10 @@ function messaged(s: DeskState): DeskState {
   const why = out ? s.desks?.named?.[out.by] : undefined;
   if (!out || why === undefined) return s;
   const now = { ...s.broadcast, sending: false, held: false, out: null, why };
-  // written anew since: that stays
-  return { ...s, broadcast: why ? now : { ...now, desks: [], sent: out.desks.length, done: done + 1, text: text.trim() === out.text ? "" : text } };
+  if (why) return { ...s, broadcast: now };
+  const went = { ...now, desks: [], sent: out.desks.length };
+  // written anew since: that stays, and its box open
+  return { ...s, broadcast: text.trim() === out.text ? { ...went, done: done + 1, text: "" } : went };
 }
 
 /** What a question is about: the words of the switch above a card and of the phone's sheet. */

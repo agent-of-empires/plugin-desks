@@ -143,6 +143,8 @@ export default function App({ store }: { store: DeskStore }) {
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // no key is for the card behind it, wherever the focus is
+      if (document.querySelector("[data-message-desks]")) return;
       const t = e.target as HTMLElement | null;
       // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;

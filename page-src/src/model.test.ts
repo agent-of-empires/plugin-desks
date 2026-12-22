@@ -210,6 +210,12 @@ describe("one page, several desks", () => {
     expect([after(typed), after(typed, { ...typed, sent: true })]).toEqual([true, false]);
     expect([after({ ...typed, desk: "build w1" }), after({ ...typed, desk: "build gone" })]).toEqual([true, false]);
     const broadcast = (text: string): Action => ({ type: "broadcast", is: { text } });
+    const out = { by: "p.m1", text: "Away", desks: ["build"] };
+    const told = (text: string, why = "") =>
+      reducer({ ...s, broadcast: { ...s.broadcast, text, out, sending: true } }, { type: "entry", body: { v: 1, desks: { ...s.desks, named: { "p.m1": why } } }, err: "", now: 0 }).broadcast;
+    expect(told("Away")).toMatchObject({ text: "", sent: 1, done: 1, out: null, sending: false });
+    expect(told("Away, back Monday")).toMatchObject({ text: "Away, back Monday", sent: 1, done: 0, out: null }); // its box stays open
+    expect(told("Away", "No")).toMatchObject({ text: "Away", sent: 0, done: 0, why: "No" });
     expect([after(broadcast("Away")), after(broadcast("Away"), broadcast(" "))]).toEqual([true, false]);
     const busy = (at: number): Action => ({ type: "busy", key: "w1", busy: { at } });
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);

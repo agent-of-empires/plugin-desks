@@ -33,6 +33,9 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   const open = openAt === done;
   const [skip, setSkip] = useState<string[]>([]);
   const close = useCallback(() => setOpenAt(null), []);
+  const box = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false); // until it is closed by hand: what closes it as sent leaves it
+  useEffect(() => void (wasOpen.current = openAt !== null), [openAt]);
   const { dispatch } = d;
   useEffect(() => {
     if (!sent) return;
@@ -53,13 +56,16 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   };
   const send = async () => {
     if (cant || sending) return;
+    // the ticks and the button it may be on take no focus meanwhile
+    box.current?.focus({ preventScroll: true });
     await d.messageDesks(to);
-    if (document.activeElement === document.body) button.current?.focus();
+    if (wasOpen.current && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
   };
   const last = desks.message;
   const ago = age(last?.at);
+  const listed = rows.filter((r) => r.told).length;
   const failed = !!why && !open;
-  const says = failed ? "Not sent" : sent ? `Sent to ${count(sent)}` : "";
+  const says = failed ? (held ? "No answer yet" : "Not sent") : sent ? `Sent to ${count(sent)}` : "";
   return (
     <>
       <Button
@@ -81,8 +87,11 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
       </span>
       <Popover anchor={button} open={open} onClose={close} label="Message desks" align="start" top={top} className="w-[24rem]">
         <div
-          data-ask-about
-          className="scroll-box grid min-h-0 gap-2.5 p-3"
+          ref={box}
+          data-message-desks
+          // a click on its words keeps the focus, and so Ctrl+Enter, in here
+          tabIndex={-1}
+          className="scroll-box grid min-h-0 gap-2.5 p-3 outline-none"
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
@@ -95,7 +104,11 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
             value={text}
             rows={3}
             readOnly={locked}
-            onChange={(e) => dispatch({ type: "broadcast", is: { text: e.target.value } })}
+            onChange={(e) => {
+              const text = e.target.value;
+              // emptied: what did not go out is given up
+              dispatch({ type: "broadcast", is: text.trim() ? { text } : { text, why: "", desks: [], out: null } });
+            }}
             aria-label="Your message to the desks"
             placeholder="A message for these desks"
             className={clsx(FIELD, "font-[inherit]")}
@@ -143,6 +156,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
                 const of = rows.filter((r) => r.told === told);
                 return of.length > 0 && <p key={told} className={LINE}>{`${word}: ${names(of)}`}</p>;
               })}
+              {listed < last.n && <p className={LINE}>{`${count(last.n - listed)} more, not in this part of the list`}</p>}
             </div>
           )}
         </div>
