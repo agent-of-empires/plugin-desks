@@ -754,6 +754,7 @@ def instructions_put(w, p):
         raise CommandError(f"a change whose diff is over {rules.DIFF_MAX // 1024} KB can't be shown whole for the maintainer to "
                            "approve: send it in smaller steps, the next after they approve one")
     replaced = w.propose_rules(entry["text"], entry["why"])
+    w.host.phone.proposed(w, w.store.data["proposed"])
     return {"ok": True, "proposed": w.store.data["proposed"]["id"],
             "note": ("not in use yet: it takes effect when the maintainer approves it, on the page's Instructions view or in the terminal view"
                      + (", in place of the change that waited there" if replaced else "")

@@ -1,8 +1,8 @@
 """Notifications about new cards, on the desks whose switch is on: aoe's ui.notify, with "push" for the phone (an aoe
 before plugin API 51 ignores it and shows the message on the dashboard only) and no toast in aoe (one before API 54
 shows it too). One for each card, and when many come, one that says how many wait; the orchestrator's answer to a
-question asked on the page; and a promise that is late (due.py), once. The desks share a phone and aoe's cap of 10 in 10
-minutes, so they share this too."""
+question asked on the page; a change to the desk instructions that waits for approval, on any desk; and a promise that
+is late (due.py), once. The desks share a phone and aoe's cap of 10 in 10 minutes, so they share this too."""
 import html
 import re
 import time
@@ -77,6 +77,17 @@ class Phone:
         to = slots.link_to(w.desk, it["key"])
         title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Answer: "))
         self.send("Answer: " + title, slots.at_word(plain(text), BODY_MAX), to, f"answer:{to}")
+
+    def proposed(self, w, prop):
+        """A change to the desk instructions waits for approval: told at once, whether or not the desk's switch is on, as
+        it waits for the maintainer. A newer one replaces the notification of the one before. Past ANSWERS in WINDOW it is
+        on the page only."""
+        if not self.room():
+            log(f"no notification for a change to the instructions: {ANSWERS} went in the last 10 minutes")
+            return
+        title = slots.at_word("Instructions change: " + w.desk.name, TITLE_MAX)
+        body = slots.at_word(plain(prop["why"]) or "Waits for your approval", BODY_MAX)
+        self.send(title, body, slots.link_to(w.desk, "instructions"), f"proposed:{w.desk.id}")
 
     def room(self):
         """Take one of the ANSWERS places, when there is one."""
