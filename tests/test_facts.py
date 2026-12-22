@@ -51,6 +51,15 @@ class Facts(Case):
         self.item()["otherPrs"] = [{"repo": "third-owner/widgets", "pr": 41}]
         self.assertEqual(self.wrong(), [])
 
+    def test_a_pr_two_items_read_apart(self):
+        self.item().update({"note": "Waits for #41", "noteAt": T0, "otherPrs": [{"repo": REPO, "pr": 41}]})
+        for state, late, theirs, hit in (("closed", True, "open", "was closed"), ("closed", False, "open", ""), ("closed", False, None, "was closed"),
+                                         ("merged", False, "open", "merged")):  # merged is not read again, and a failed read of the other renews its time
+            self.item("w2")["watch"] = {"pr": f"{REPO}#41", "state": state, "endedAt": MERGED, "t": 3 if late else 1}
+            self.item()["watches"] = {f"{REPO}#41": {"pr": f"{REPO}#41", "t": 2, **({"state": theirs} if theirs else {})}}
+            got = [x for x in self.wrong() if "names #41" in x]
+            self.assertEqual(got, [f'"note" names #41, which {hit} after it was written'] * bool(hit), (state, late, theirs))
+
     def test_a_wait_that_is_over(self):
         self.run_("item.put", key="w1", pr=12, waits={"for": "the checks of #12", "on": "checks", "since": T0})
         for state, ci, hit in (("open", "pending", False), ("open", "", False), ("open", "success", True)):

@@ -14,16 +14,19 @@ REF = re.compile(r"(?:https://github\.com/)?((?:[\w.-]+/)?[\w.-]+)?(?:#|/pull/)(
 
 
 def known_prs(w):
-    """{(repo, number): (state, when)} of the PRs the desks follow, None for one not known to be over."""
-    out = {}
+    """{(repo, number): (state, when)} of the PRs the desks follow, None for one not known to be over. A merge is final;
+    else the newest read counts, for an item that ended keeps a "closed" from before the PR was opened again."""
+    out, read = {}, {}
     for d in {w, *w.host.workers.values()}:
         for it in d.store.items.values():
             for repo, n in follows(it):
-                st = watch_of(it, repo, n)
-                at = st.get("endedAt") or iso_at(st.get("t"))  # one read before the end was kept: its last read found it
-                if st.get("state") in ("merged", "closed") and at:
-                    out[repo.lower(), n] = (st["state"], at)
-                out.setdefault((repo.lower(), n), None)
+                key, st = (repo.lower(), n), watch_of(it, repo, n)
+                out.setdefault(key, None)
+                state, rank = st.get("state"), (st.get("state") == "merged", st.get("t") or 0)
+                if state and rank >= read.get(key, rank):
+                    at = st.get("endedAt") or iso_at(st.get("t"))  # one read before the end was kept: its last read found it
+                    read[key] = rank
+                    out[key] = (state, at) if state in ("merged", "closed") and at else None
     return out
 
 
