@@ -407,6 +407,17 @@ describe("the desk", () => {
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { done: false } }]);
   });
 
+  it("the notification switch is off at first, sends notify.set and follows the desk", async () => {
+    const data = deskPayload();
+    const t = await setup(data);
+    const box = (await menu(t.user)).getByRole("checkbox", { name: "Notify my phone about new cards" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.queryByText(/turn on push notifications/)).toBeNull();
+    await t.user.click(box);
+    expect(sent(t.calls, "notify.set")).toEqual([{ on: true }]);
+    expect([box.checked, box.disabled]).toEqual([true, true]);
+  });
+
   it("read-only: no focus action, nothing to send", async () => {
     const t = await setup(deskPayload("w2"), { readOnly: true, link: "w2" });
     await main().findByText(/three steps/);

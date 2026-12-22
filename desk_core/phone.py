@@ -1,5 +1,6 @@
-"""Notifications about new cards on every desk: aoe's ui.notify, with "push" for the phone and no toast in aoe (one
-before plugin API 56 shows it too). aoe's own settings silence the plugin (Notifications, *Notifications from plugins*). One for each card, and when many come, one that says how many wait; the orchestrator's answer to a
+"""Notifications about new cards, on the desks whose switch is on: aoe's ui.notify, with "push" for the phone (an aoe
+before plugin API 51 ignores it and shows the message on the dashboard only) and no toast in aoe (one before API 54
+shows it too). One for each card, and when many come, one that says how many wait; the orchestrator's answer to a
 question asked on the page; and a promise that is late (due.py), once. The desks share a phone and aoe's cap of 10 in 10
 minutes, so they share this too."""
 import html
@@ -58,6 +59,7 @@ class Phone:
         self.sent = deque()  # when a card last got a notification of its own
         self.counted = -APART  # when the last one that counts went
         self.answered = deque()  # when an answer was last told
+        self.unable = False  # the last reply came from an aoe that can't reach a phone
 
     def card(self, w, it):
         self.cards.pop((w.desk.id, it["key"]), None)
@@ -67,6 +69,8 @@ class Phone:
     def answer(self, w, it, text):
         """The orchestrator answered a question asked on the page: told at once, as they wait for it. Past ANSWERS in
         WINDOW it is on the page only."""
+        if not w.store.data["notify"]:
+            return
         if not self.room():
             log(f"no notification for an answer: {ANSWERS} went in the last 10 minutes")
             return
@@ -86,14 +90,17 @@ class Phone:
 
     def late(self):
         """The promises that became late, once each: together when there are several, and later when there is no room. A
-        paused desk's wait."""
-        new = [(w, it, it["due"]) for w in self.host.workers.values() if not w.paused() for it in w.store.items.values()
-               if it.get("state") not in ENDED and (it.get("due") or {}).get("late") and not it["due"].get("phoned")]
-        if not new or not self.room():
+        desk whose switch is off tells none of them, not when it is switched on either; a paused one waits."""
+        rows = [(w, it, it["due"]) for w in self.host.workers.values() if not w.paused() for it in w.store.items.values()
+                if it.get("state") not in ENDED and (it.get("due") or {}).get("late") and not it["due"].get("phoned")]
+        new = [r for r in rows if r[0].store.data["notify"]]
+        room = new and self.room()
+        for w, _, due in rows:
+            if room or not w.store.data["notify"]:
+                due["phoned"] = True
+                w.save()  # before it goes: a restart must not tell it again
+        if not room:
             return
-        for w, _, due in new:
-            due["phoned"] = True
-            w.save()  # before it goes: a restart must not tell it again
         if len(new) == 1:
             (w, it, due), = new
             to = slots.link_to(w.desk, it["key"])
@@ -109,12 +116,12 @@ class Phone:
                 w.save()
 
     def untold(self):
-        """The new cards that still wait: [(worker, item)]."""
+        """The new cards that still wait, on the desks whose switch is on: [(worker, item)]."""
         out = []
         for (did, key), (n, _) in list(self.cards.items()):
             w = self.host.workers.get(did)
             it = w and w.store.items.get(key)
-            if it and it.get("state") == "open" and (it.get("card") or {}).get("n") == n:
+            if it and w.store.data["notify"] and it.get("state") == "open" and (it.get("card") or {}).get("n") == n:
                 out.append((w, it))
             else:
                 del self.cards[(did, key)]
@@ -147,7 +154,7 @@ class Phone:
 
     def many(self, new):
         """It replaces the one before it, so it counts every card that waits, not only the new ones."""
-        n = sum(len(w.needs_you()) for w in self.host.workers.values())
+        n = sum(len(w.needs_you()) for w in self.host.workers.values() if w.store.data["notify"])
         names = [slots.at_word(it.get("title") or it["key"], NAME_MAX) for it in new[:NAMED]]
         if len(new) > NAMED:
             names.append(f"and {len(new) - NAMED} more")
@@ -162,6 +169,9 @@ class Phone:
             log(f"ui.notify: {type(e).__name__}: {e}")
             return REFUSED if isinstance(e, HostError) and e.code not in UNKNOWN else None
         push = said.get("push") if isinstance(said, dict) else None
+        if self.unable != (push is None):  # the page says so under the switch
+            self.unable = push is None
+            self.host.each(lambda w: w.push(), "push")
         if push == "rate_limited":
             log("aoe sent no notification to the phone: the plugin is at aoe's cap")
         return push

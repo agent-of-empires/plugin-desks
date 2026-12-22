@@ -44,6 +44,7 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
+        "notify": False,  # whether the maintainer wants a notification for each new card
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }
@@ -111,7 +112,7 @@ class Store:
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
         data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions
-        for k in ("cap", "notify", "view"):  # settings a desk had of its own
+        for k in ("cap", "view"):  # settings a desk had of its own
             data.pop(k, None)
         base = empty()
         base.update(data)

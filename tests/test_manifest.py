@@ -34,7 +34,7 @@ class Manifest(unittest.TestCase):
         self.assertRegex(M["id"], r"^agent-of-empires\.[a-z][a-z0-9-]*$")  # reserved: aoe's featured index pins it
         self.assertRegex(M["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(M["api_version"], 43)
-        self.assertEqual(M["aoe_version"], ">=1.30.0, <2.0.0")  # the first release that can silence one plugin
+        self.assertEqual(M["aoe_version"], ">=1.29.0, <2.0.0")  # the first release with API 43
 
     @unittest.skipUnless(DOC.exists(), "reference docs not present")
     def test_capabilities_documented_and_as_designed(self):

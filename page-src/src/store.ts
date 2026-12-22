@@ -77,6 +77,8 @@ export interface DeskStore {
   decideProposal(id: string, approve: boolean): Promise<void>;
   /** Pause a desk, by default the open one (no orchestrator turns, no new sessions), or resume it. */
   setPaused(paused: boolean, desk?: string): Promise<void>;
+  /** Whether each new card on this desk sends a notification. */
+  setNotify(on: boolean): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -522,6 +524,21 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         msg = "Could not send that: " + errText(e);
       }
       dispatch({ type: "pause", desk, msg });
+    },
+    async setNotify(on) {
+      const { desk } = state;
+      const key = "notify";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(on) } });
+      try {
+        await act("notify.set", { on });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
+        return;
+      }
+      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
     async renameDesk(desk, name) {
       const by = `${me}.n${++asks}`;

@@ -431,6 +431,10 @@ function onRequest({ data: m }) {
         else apply();
       }
       if (/^(desk\.(add|remove|restore)|design\..*)$/.test(m.params.method)) changeDesks(m.params.method, m.params.params);
+      if (m.params.method === "notify.set" && p) {
+        p.ctx.notify = m.params.params.on;
+        p.ctx.rev += 1;
+      }
       if (m.params.method === "desk.list") H.desks.from = m.params.params.from;
       if (m.params.method === "desk.set") {
         const { desk, enabled } = m.params.params;

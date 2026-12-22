@@ -139,12 +139,9 @@ export async function openDesk(page: Page, link?: string, desk: "build" | "revie
   return { frame, errors };
 }
 
-/** The desks' tabs, which aoe draws in its own header. */
-export const deskTabs = (frame: FrameLocator) => frame.owner().page().getByRole("tablist", { name: "Desks" }).getByRole("tab");
-
 /** A desk's cards, by its tab: with nothing left to answer the page is on All. Beside a session the list is a line. */
 export async function toCards(frame: FrameLocator, desk: "build" | "review" = "build") {
-  const tab = deskTabs(frame).and(frame.owner().page().getByRole("tab", { name: desk === "build" ? /^Build desk/ : /^Review desk/ }));
+  const tab = frame.getByRole("tab", { name: desk === "build" ? /^Build desk/ : /^Review desk/ });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
   const line = frame.locator("[data-list-line]");

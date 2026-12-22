@@ -58,7 +58,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -489,6 +489,8 @@ class Worker:
             self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
+        elif method == "notify.set":
+            self.set_notify(params)
         elif method == "folds.set":
             self.set_folds(params)
         elif method == "layout.set":
@@ -957,6 +959,16 @@ class Worker:
             else:
                 self.refresh(force=True)
 
+    def set_notify(self, params):
+        """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
+        on = params.get("on")
+        if not by_hand(params):
+            self.msg("notify", not_signed_in(params, "Change the notifications"))
+        elif isinstance(on, bool):
+            self.store.data["notify"] = on
+            self.save()
+        self.push()
+
     def set_folds(self, params):
         f = dict(self.store.data["listFolds"])
         for g, v in (params.get("folded") or {}).items():
@@ -994,8 +1006,10 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
+        if data["notify"] and self.host.phone.unable:
+            ctx["noPhone"] = True
         loose = self.loose_prs()
         if loose:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}

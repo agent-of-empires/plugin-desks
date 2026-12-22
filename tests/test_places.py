@@ -36,23 +36,27 @@ class Places(Designs):
         out = by_terminal(self.host, {"method": do["method"], "desk": do["desk"], **do.get("params", {}), **words})
         return out.get("note", "ok") if out["ok"] else f"refused: {out['error']}"
 
-    def test_a_desk_is_paused_turned_off_and_on_again(self):
+    def test_a_desk_is_paused_told_about_turned_off_and_on_again(self):
         self.assertEqual(self.press("build", "desk", "Pause"), "ok")
         self.assertTrue(self.w.paused())
         self.assertIn("Paused since", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Resume"), "ok")
         self.assertFalse(self.w.paused())
+        self.assertEqual(self.press("build", "desk", "Notify"), "ok")
+        self.assertTrue(self.w.store.data["notify"])
+        self.assertEqual(self.press("build", "desk", "Stop the notifications"), "ok")
+        self.assertFalse(self.w.store.data["notify"])
         self.assertEqual(self.press("build", "desk", "Turn off"), "ok")
         self.assertNotIn("build", self.host.workers)
         self.assertIn("The desk is off.", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
 
-    def test_a_desk_s_page_has_actions_and_no_setting_of_aoe_s(self):
+    def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
         methods = {r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r} - {None}
         self.assertLessEqual({"desk.pause", "desk.rename", "desk.set"}, methods)
-        self.assertFalse({"cap.set", "notify.set", "view.set"} & methods)
-        for method, p in (("cap.set", {"n": 5}), ("notify.set", {"on": True}), ("view.set", {"view": "acp"})):  # an older page or terminal still open
+        self.assertFalse({"cap.set", "view.set"} & methods)
+        for method, p in (("cap.set", {"n": 5}), ("view.set", {"view": "acp"})):  # an older page or terminal still open
             before = json.dumps(self.w.store.data, sort_keys=True, default=str)
             self.host.handle(method, {"desk": "build", "origin": "dashboard", **p})
             self.assertEqual(json.dumps(self.w.store.data, sort_keys=True, default=str), before)
@@ -237,9 +241,10 @@ class Places(Designs):
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])
         for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.add", {"starters": ["review"]}),
-                          ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
+                          ("notify.set", {"on": True}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
         self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)
+        self.assertFalse(self.w.store.data["notify"])
 
     def test_the_groups_stay_as_the_desk_keeps_them(self):
         for i in range(2):

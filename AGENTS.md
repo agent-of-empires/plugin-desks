@@ -30,6 +30,6 @@ ready for review.
 - Each setting shows in one place: the plugin's settings in aoe (`aoe-plugin.toml`). Not also on
   the page, in a desk's menu or in the terminal view. One that njbrake asked for per desk goes in
   the desk's menu and the terminal view's.
-- Don't add what aoe already has a setting for, such as which plugins may notify.
+- Don't add what aoe already has a setting for, such as how many agents may run at once.
 - How a desk works goes in its instructions, not in a setting or a new `DESK_*` variable.
 - A PR that removes or merges a setting says what happens to the values people saved.

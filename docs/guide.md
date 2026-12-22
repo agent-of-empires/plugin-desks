@@ -85,17 +85,18 @@ commands, while their orchestrators would run on. Their data stays.
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
 and starts a new orchestrator session with the desk's memory.
 
-**Notifications.** Each new card sends a notification through aoe's push service with the item's title and the card's
+**Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
+for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
 first question (else the first one in its body, else how its body begins), at most 140 characters, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
 are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
-about a card is told at once, up to two in 10 minutes. They go to every device with
-[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/) on; without one, nothing tells you but
-the desk's page and its count. To get none, turn *Desks* off in aoe's settings, under *Notifications*, *Notifications from
-plugins*. An aoe before plugin API 56 (1.30 is one) also shows each as a toast in the dashboard, which that switch does not
-stop, and sends nothing while you use it.
+about a card is told at once, up to two in 10 minutes. They all go to every device with
+[aoe's push notifications](https://agent-of-empires.com/docs/push-notifications/) on, also while you use aoe, which shows
+no toast of its own; without such a device, nothing tells you but the desk's page and its count. This needs aoe plugin
+API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
+the toast.
 
-**What each desk has of its own**: its orchestrator session (titled by the desk, such as *Build
+**What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 its batched messages, its Retry, its `<desk>.*` commands and
 its page state. **What the desks share**: the disk floors and the GitHub
@@ -131,7 +132,7 @@ is not set up yet opens the session instead: its orchestrator asks you there fir
 
 **Ask about a card.** *Ask about this card* (over the card on a desktop; on a phone **Ask** in the bar under it, which starts at *This card*) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
-answers under your question in the card's Updates, and the card stays open. The
+answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
 **Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,
@@ -251,7 +252,7 @@ orchestrator has read it, the card has *Undo*.
 
 **Ask.** `a` asks about the open card, or on the list the orchestrator of the selected row's desk; each desk's *Ask* also stands at the end of the list.
 
-**A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, Pause, its instructions
+**A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, Pause, the notifications, its instructions
 (read, approve or discard a change, restore an earlier version), Rename, Turn off and Remove. *Manage desks*, at the end of the list, adds a desk, has one
 designed and brings a removed one back. Each of these says what it does, and `y` does it.
 
@@ -408,7 +409,7 @@ listings, long files in parts) and to read the brief once.
   refused with the limit it passed, never cut. The card is marked outdated once the PR has
   commits after the one reviewed.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
-  promise that is 10 minutes late moves the item to Late and goes to your phone once, also while the
+  promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.
 - **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
   a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.

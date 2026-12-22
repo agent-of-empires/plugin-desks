@@ -221,7 +221,7 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
 - at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed
   under Late, unless a card of it is open, and the phone is told once (`Phone.late`): late ones that come together share one notification, it uses a place
   of the answers' under aoe's cap, and one that aoe refuses goes later, but not one whose outcome nobody knows. This asks nothing of the orchestrator, which may be out of usage. A
-  paused desk's wait;
+  desk whose notifications are off tells none, and a paused one waits;
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
 The desk starts nothing at a due time.
@@ -478,7 +478,8 @@ listCollapsed?}` saves the layout in the worker's store per desk (bounded; null 
 default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
 Stacked, the list can be hidden but not resized; on a phone neither control shows.
 
-**Notifications.** `card.put` hands a new card to
+**Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
+`ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
 minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
@@ -535,7 +536,7 @@ the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a box 
 desk that is on (`slots.py`). Its buttons send `answer` and `undo` as the page does, with `home: true`, so that a refusal is told in that box.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`

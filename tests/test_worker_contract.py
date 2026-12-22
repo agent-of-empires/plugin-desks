@@ -254,6 +254,8 @@ class WorkerContract(Started):
         # the card list's layout, kept by the worker
         self.act(host, "layout.set", listWidth=400, listCollapsed=False)
         self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
+        self.act(host, "notify.set", on=True)  # told from the next card on
+        self.page(host, lambda p: p["ctx"]["notify"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"
                   and m["params"]["payload"]["blocks"][0]["badges"][0]["text"] == "1 needs you"
                   and [b["label"] for b in m["params"]["payload"]["blocks"][0]["children"][1]["children"]] == ["Start", "Not now"])

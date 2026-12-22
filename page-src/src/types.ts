@@ -361,6 +361,10 @@ export interface PayloadCtx {
   layout?: { listWidth?: number; listCollapsed?: boolean };
   /** what the maintainer types to the orchestrator is not about the focused card */
   aside?: boolean;
+  /** whether each new card on this desk sends a notification */
+  notify?: boolean;
+  /** the last one went through an aoe that sends nothing to a phone */
+  noPhone?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */
   loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;

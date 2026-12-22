@@ -136,6 +136,11 @@ def desk(host, did, asks):
     else:
         rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                        params={"paused": True}))
+    on = w.store.data["notify"]
+    about = ("This aoe shows them on the dashboard only. Update aoe to get them on your phone." if host.phone.unable else
+             "On the phone, turn on push notifications in aoe's settings first.")
+    rows.append(do(did, DESK, "Stop the notifications about new cards" if on else "Notify my phone about new cards", "notify.set",
+                   "No more notifications?" if on else "Notify your phone about each new card?", "" if on else about, params={"on": not on}))
     rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
              do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
                 "the desk's data stay, and you can turn it on again here.", params={"enabled": False})]
