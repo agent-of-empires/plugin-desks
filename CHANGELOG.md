@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.12.0...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* message the desks, all or some ([#120](https://github.com/agent-of-empires/plugin-desks/issues/120)) ([a0d2131](https://github.com/agent-of-empires/plugin-desks/commit/a0d213101c432a52cfd60cf166c5c04c617adf57))
+* **page:** download a desk's instructions as Markdown ([#122](https://github.com/agent-of-empires/plugin-desks/issues/122)) ([8da2602](https://github.com/agent-of-empires/plugin-desks/commit/8da2602b38bc1a93abb27cc4b521fe0af56c25c9))
+* **page:** keep a card's answer in view, at the top on a desktop ([#126](https://github.com/agent-of-empires/plugin-desks/issues/126)) ([2f4bfca](https://github.com/agent-of-empires/plugin-desks/commit/2f4bfcae97744266811e79dd094e9c52da092071))
+
+
+### Bug Fixes
+
+* keep orchestrators out of the sandbox ([#131](https://github.com/agent-of-empires/plugin-desks/issues/131)) ([dbecc47](https://github.com/agent-of-empires/plugin-desks/commit/dbecc477cc21d475cc934a90aec653ebb36e0274))
+* **page:** hide a field's own cursor while words are dictated ([#130](https://github.com/agent-of-empires/plugin-desks/issues/130)) ([3cc01d0](https://github.com/agent-of-empires/plugin-desks/commit/3cc01d09c3252e9ba83a1ca77ccfef96846a3c69))
+
 ## [0.12.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.11.2...v0.12.0) (2026-12-22)
 
 
