@@ -65,6 +65,8 @@ import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, To
 import { Updates } from "./Updates";
 import { Words } from "./Words";
 import { openSheet } from "../sheet";
+import { useSpeech } from "../speech";
+import { SpokenField, SpokenProblem } from "./SpokenField";
 
 /** What the PR needs now and by whom; a tap shows all the desk knows of the item's PRs. */
 function PrLine({ d, at, w }: { d: Desk; at: string; w: PrWatch }) {
@@ -555,6 +557,7 @@ function Ask({ d, c, apart }: { d: Desk; c: Item; apart?: boolean }) {
   const qs = arr(c.card?.questions);
   const off = !!st.busy[k] || ro || !st.connected;
   const only = !qs.length && !buttonsOf(c).length;
+  const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
   return (
     <section aria-label="Your answer" data-ask className={clsx("mt-4 grid gap-3", !apart && "max-w-2xl")}>
       {c.card?.outdated && (
@@ -570,16 +573,18 @@ function Ask({ d, c, apart }: { d: Desk; c: Item; apart?: boolean }) {
           ))}
         </div>
       )}
-      <textarea
+      <SpokenField
+        field={`draft:${dk}`}
+        put={put}
+        hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         value={reply}
         rows={only ? 3 : 2}
-        onChange={(e) => d.dispatch({ type: "draft", key: dk, text: e.target.value })}
         placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
         aria-label={`Reply on ${refOf(c)}`}
         data-reply={k}
         disabled={ro}
-        className={FIELD}
       />
+      <SpokenProblem field={`draft:${dk}`} />
       <TooLong text={reply} />
       {!apart && <Actions d={d} c={c} />}
     </section>
@@ -595,7 +600,8 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   const qs = arr(c.card?.questions);
   const bs = buttonsOf(c);
   const busy = st.busy[k];
-  const off = !!busy || ro || !st.connected;
+  const speech = useSpeech(`draft:${draftKey(c)}`);
+  const off = !!busy || ro || !st.connected || speech.busy;
   const arming = useArming(d, k);
   const quiet = !off && arming ? "quiet" : false;
   const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits);
@@ -1112,17 +1118,22 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
   const text = askedText(d.s, c.key);
   const { orch } = askOf(d.s, d.s.desk);
   const sending = !!d.s.busy[`ask:${c.key}`];
+  const field = `ask:${c.key}`;
+  const speech = useSpeech(field);
+  const put = (text: string) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text });
   const done = useCloseSent(close);
   const send = async () => {
-    if (text.trim() && !tooMany(text) && !sending) done(await d.ask(c.key, n, text.trim()));
+    if (text.trim() && !tooMany(text) && !sending && !speech.busy) done(await d.ask(c.key, n, text.trim()));
   };
   return (
     <div data-ask-about className="grid gap-2">
-      <textarea
+      <SpokenField
+        field={field}
+        put={put}
+        hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         autoFocus
         value={text}
         rows={2}
-        onChange={(e) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text: e.target.value })}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -1134,11 +1145,12 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
         placeholder={`A question for the orchestrator. Its answer comes under Updates${c.card ? "; the card stays open" : ""}.`}
-        className={clsx(FIELD, "min-h-12 font-[inherit]")}
+        className="min-h-12 font-[inherit]"
       />
+      <SpokenProblem field={field} />
       <TooLong text={text} />
       <span className="flex flex-wrap items-center gap-2">
-        <Button small main disabled={!text.trim() || !!tooMany(text) || sending} onClick={() => void send()}>
+        <Button small main disabled={!text.trim() || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
           Send question
         </Button>
         <Button small onClick={close}>

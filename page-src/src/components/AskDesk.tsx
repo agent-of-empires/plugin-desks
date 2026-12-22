@@ -5,8 +5,10 @@ import type { ReactNode } from "react";
 import { askOf, tooMany } from "../model";
 import type { Desk } from "../useDesk";
 import { useCloseSent } from "../useAsk";
+import { useSpeech } from "../speech";
+import { SpokenField, SpokenProblem } from "./SpokenField";
 import { OpenSession } from "./OpenSession";
-import { Button, FIELD, TooLong } from "./ui";
+import { Button, TooLong } from "./ui";
 
 const COMES = "The answer comes back as a card on this desk.";
 
@@ -16,17 +18,19 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
   const key = `askdesk:${desk}`;
   const sending = !!d.s.busy[key];
   const done = useCloseSent(close);
+  const speech = useSpeech(key);
   const type = (t: string) => d.dispatch({ type: "typed", desk, text: t });
   const send = async () => {
-    if (text.trim() && !tooMany(text) && !sending) done(await d.askDesk(desk, text.trim()));
+    if (text.trim() && !tooMany(text) && !sending && !speech.busy) done(await d.askDesk(desk, text.trim()));
   };
   return (
     <div data-ask-about data-ask-desk={desk} className={clsx("grid gap-2", className)}>
-      <textarea
+      <SpokenField
+        field={key}
+        put={type}
         autoFocus
         value={text}
         rows={2}
-        onChange={(e) => type(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -38,11 +42,12 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         }}
         aria-label={`Your question to the ${name}`}
         placeholder={`A question for the ${name}`}
-        className={clsx(FIELD, "min-h-12 font-[inherit]")}
+        className="min-h-12 font-[inherit]"
       />
+      <SpokenProblem field={key} />
       <TooLong text={text} />
       <span className="flex flex-wrap items-center gap-2">
-        <Button small main disabled={!text.trim() || !!tooMany(text) || sending} onClick={() => void send()}>
+        <Button small main disabled={!text.trim() || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
           Send question
         </Button>
         <Button small onClick={close}>

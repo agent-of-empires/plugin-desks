@@ -513,10 +513,33 @@ function onRequest({ data: m }) {
       window.__actions.push({ openUrl: url, active: navigator.userActivation.isActive });
       return reply(m.id, { opened: true });
     }
+    case "speech.start":
+      S.id += 1;
+      if (H.speech.refused) return reply(m.id, null, { code: "busy", message: H.speech.refused });
+      // as aoe does: the first push can come before the answer with the number
+      window.__heard("opening", "");
+      reply(m.id, { id: S.id });
+      window.__heard("recording", "");
+      return;
+    case "speech.stop":
+    case "speech.cancel":
+    case "speech.retry":
+      window.__actions.push({ [m.method]: m.params.id });
+      reply(m.id, null);
+      if (m.method === "speech.cancel") window.__heard("cancelled", "");
+      else window.__heard("finishing", S.text);
+      return;
     default:
       return reply(m.id, null, { code: "unknown_method", message: m.method });
   }
 }
+// Dictation (H.speech): the test plays the Speech server, by saying what is heard and how it ends.
+const S = { id: 0, text: "" };
+window.__heard = (state, text, more = {}) => {
+  S.text = text;
+  push("speech", { id: S.id, state, text, settled: text.length, ...more });
+  if (state === "recording") for (const level of H.speech.levels || []) push("speechLevel", { id: S.id, level });
+};
 
 addEventListener("message", (e) => {
   const m = e.data;
@@ -527,7 +550,7 @@ addEventListener("message", (e) => {
   port = e.ports[0];
   port.onmessage = onRequest;
   reply(m.id, null);
-  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}), ...(H.ctx.inlineMedia ? { inlineMedia: true } : {}), ...(H.ctx.webImages ? { webImages: true } : {}) });
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}), ...(H.ctx.inlineMedia ? { inlineMedia: true } : {}), ...(H.ctx.webImages ? { webImages: true } : {}), ...(H.speech ? { speech: !H.ctx.readOnly } : {}) });
   push("theme", H.theme);
   select(shown);
 });

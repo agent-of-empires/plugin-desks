@@ -37,6 +37,12 @@
 /* The notes beside a card (components/Cards.tsx): no boxes, and labels over what they label. */
 @custom-variant aside (&:is([data-aside] *));
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @theme {
   --text-2xs: 11px;
   --text-note: 13px;

@@ -64,8 +64,8 @@ async function clear(frame: FrameLocator, size: typeof UPRIGHT, what: string) {
 test("the walk below has every text field of the page", () => {
   const src = fileURLToPath(new URL("../src/", import.meta.url));
   const inSource = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => /(?<!\.test|TextSheet)\.tsx$/.test(f))
-    .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea)\b[\s\S]*?\/>|contentEditable/g) || [])
+    .filter((f) => /(?<!\.test|TextSheet|SpokenField)\.tsx$/.test(f))
+    .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea|SpokenField)\b[\s\S]*?\/>|contentEditable/g) || [])
     .filter((tag) => !/type=("checkbox"|"radio"|\{type\})/.test(tag));
   // + the question box under a card, on a desktop only (a phone asks from the card bar, in the sheet: ask.spec.ts),
   // the box that asks a desk (the phone's is the sheet: ask.spec.ts too),
