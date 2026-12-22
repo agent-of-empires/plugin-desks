@@ -127,8 +127,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
     if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
         st.pop("etags", None)
     st["me"] = me
-    if st.get("state") == "closed":
-        st.setdefault("endedAt", iso_at(st.get("t")))
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
     new, unread = [], False
@@ -158,7 +156,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
             if mine and not st.get("mine"):
                 st["sift"] = True  # the first read of it as theirs
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or "",
-                       **({"endedAt": pr.get("merged_at") or pr.get("closed_at") or iso_at(st["t"])} if state != "open" else {}),
                        "mine": mine})
         if st.get("state") not in ("merged", "closed"):
             if mark_card(w, it, pr_id, st.get("head")) and new and new[0]["what"] == "pushed":

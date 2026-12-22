@@ -437,8 +437,6 @@ listings, long files in parts) and to read the brief once.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.
-- **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
-  a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.

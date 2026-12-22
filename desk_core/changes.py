@@ -25,15 +25,13 @@ CHANGES = [
 - Approvals to merge are records now, not memory text: {P}.approval.put {{"key", "pr"?, "head": all 40 characters, "method": "squash" (or merge, rebase, queue), "admin"?: true, "card": the number of the card they answered, or "said": where and what they said}}. Record the ones that stand in your memory, then take them out of it.
 - A ready_to_merge event wakes you once such a PR can merge: look at it once more, then merge it yourself with the event's "run" line. The desk merges nothing.
 - After a push an approval_outdated event asks for a decision: {P}.approval.put {{"key", "pr"?, "head": the new one, "keep": what changed}}, when the desk instructions let an approval stand over such a change on the maintainer's own PR, else ask on a card. {{"key", "pr"?, "drop": true}} withdraws one.""", None),
-    (29, """\
-- "contradictions" in {P}.state (and an event with the new ones at a refresh): where an item's note, "now" or stage does not fit what the desk knows, such as a PR it waits for that has merged. Put the item right, or end it.""", None),
     (30, """\
 - Promises go on the item now: when you tell the maintainer that something happens by a time, send {P}.item.put "due": {{"what": "Starts", "at": "2026-01-31T22:00:00Z"}} in the same turn. A due event wakes you then: do it, or say what became of it, and send "due": {{}} or the new time. After 10 minutes without that the item is Late on the page and the maintainer's phone gets one notification, also when you are out of usage. The desk starts nothing for you. Put the promises that stand in your memory on their items now.
 - An item that waits names for what: {P}.item.put "waits": {{"for": "dana's review", "on": "people" or "checks"}}, "on" people when left out; "waits": {{}} when it is over. A wait_old event comes after 24 hours on people and 2 hours on checks: ask again, or tell the maintainer.""", None),
     (33, """\
 - The compile line is gone, with {P}.line.put and its events: keep the list of heavy builds in your memory again. A session's ask for a build comes with its session_status event, when it stops.""", None),
     (34, """\
-- Fewer wake-ups: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, contradictions and changed issues or PRs come with the next message, or after 20 minutes. All else comes as fast as before.
+- Fewer wake-ups: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, and changed issues or PRs come with the next message, or after 20 minutes. All else comes as fast as before.
 - To merge as soon as CI passes, record the approval ({P}.approval.put), or put the item's "waits" on checks ("on": "checks"): passing CI wakes you then.""", None),
     (35, """\
 - The maintainer may run sessions in aoe's structured (ACP) view: the maintainer's setting or the desk's view decides which one, and sessions then start with aoe add --structured-view instead of --terminal-view: the plan's `aoe add` line decides the view flag, even where the desk instructions name the other. A structured session has no pane: use its "history" line (aoe acp history <id> --last 20) in place of "capture"; in a session_stalled event the "capture" line is that history. When it stops, the desk reads an error notice there and sends a session_stalled event. It does not see approvals: a structured session that stays Waiting is for the maintainer to answer in the session, so tell them on its card. A work session started with --structured-view runs in aoe's default permission mode, not auto. Run these lines as the desk gives them, with their -p.""", None),
@@ -45,6 +43,8 @@ CHANGES = [
     (38, """\
 - A card with no "session" can show "media" from your own folder ("orchestrator" in {P}.state has its path in "folder"; make it if it is not there): start no session only to show a picture. The desk keeps a copy, so the card shows it also after you are replaced.
 - An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
+    (39, """\
+- "contradictions" is gone from {P}.state, and so is its event: that a note, a stage or a wait of an item is no longer so is yours to see.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

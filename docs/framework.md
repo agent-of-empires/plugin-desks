@@ -81,7 +81,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
 a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
-on why, `changed`, `contradictions`, and a closed session with nothing left to purge. An answer and an urgent
+on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
 event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
@@ -221,13 +221,6 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
 The desk starts nothing at a due time.
-
-**Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
-`note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
-open; a wait for checks that names its PR while none runs there, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
-one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
-in a text beyond the PRs it names. A name without an owner (`widgets#41`) means the item's own repository when that is its name, else the one owner whose
-PR fits; when several fit, it counts for nothing.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p

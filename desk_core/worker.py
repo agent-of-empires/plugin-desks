@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
                      orch_settings, repo_from_remote)
@@ -252,7 +252,7 @@ class Worker:
         rec = cards.record(c, closed, at, answer, taken=at if answer else None)
         item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
         item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
-                     "stageAt": at, "updatedAt": stamp()})  # from here on its stage has to be right (facts.py)
+                     "updatedAt": stamp()})
         if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
             item.pop("stage")  # an item needs you only while a card is open
         self.media.pop(item["key"], None)
@@ -1179,7 +1179,7 @@ class Worker:
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
-        s.update({"lastStatus": status, "statusAt": iso(now())})
+        s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             it = self.store.items.get(s.get("key") or "")
@@ -1413,7 +1413,6 @@ class Worker:
         self.prune()
         if not self.setting_up():
             look.read_loose(self)
-            facts.check(self)
             go = look.due(self)
             if go or not quiet:
                 self.orch.refresh(wait=quiet and go == "wait")
@@ -1426,9 +1425,6 @@ class Worker:
     def loose_prs(self):
         """The maintainer's open PRs that no live item names (look.py)."""
         return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
-
-    def contradictions(self):
-        return facts.contradictions(self)
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""
