@@ -167,7 +167,8 @@ def state(w, p):
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of item states, such as ["done"]')
     shown, hidden = [], {}
-    for it in sorted(w.store.items.values(), key=lambda it: (it.get("updatedAt") or "", it["key"])):
+    # a page walk needs a total order (ties by key); a plain read keeps the order it always had
+    for it in sorted(w.store.items.values(), key=lambda it: (it.get("updatedAt") or "", it["key"] if limit is not None else "")):
         st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
