@@ -36,6 +36,21 @@ class Facts(Case):
             self.assertEqual([x for x in got if hit and hit in x and "merged after it was written" in x], got, text)
             self.assertEqual(len(got), bool(hit), text)
 
+    def test_a_short_name_is_the_items_own_repository_or_the_only_owner(self):
+        own, other, third = ((f"{x}-owner/widgets", 42) for x in ("local", "other", "third"))
+        merged, closed = ("merged", MERGED), ("closed", MERGED)
+        for repo, prs, hit in (("local-owner/widgets", {other: closed}, ""), ("local-owner/widgets", {other: closed, own: merged}, "merged"),
+                               ("local-owner/app", {other: closed}, "was closed"), ("local-owner/app", {other: closed, third: closed}, "")):
+            it = {**self.item(), "repo": repo, "note": "Waiting for widgets#42", "noteAt": T0}
+            got = facts.wrong(self.w, it, prs, ts(LATER).timestamp())
+            self.assertEqual(got, [f'"note" names widgets#42, which {hit} after it was written'] * bool(hit), (repo, prs))
+
+    def test_a_short_name_of_two_owners_counts_for_nothing_while_one_is_open(self):
+        self.item().update({"repo": "local-owner/app", "note": "Waiting for widgets#41", "noteAt": T0})
+        self.assertEqual(self.wrong(), ['"note" names widgets#41, which merged after it was written'])
+        self.item()["otherPrs"] = [{"repo": "third-owner/widgets", "pr": 41}]
+        self.assertEqual(self.wrong(), [])
+
     def test_a_wait_that_is_over(self):
         self.run_("item.put", key="w1", pr=12, waits={"for": "the checks of #12", "on": "checks", "since": T0})
         for state, ci, hit in (("open", "pending", False), ("open", "", False), ("open", "success", True)):
