@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.0...v0.17.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **page:** open a picture in a card's text full screen ([#167](https://github.com/agent-of-empires/plugin-desks/issues/167)) ([1fa2cff](https://github.com/agent-of-empires/plugin-desks/commit/1fa2cfff1a5089943a108c44f37eabf443e31f48))
+
 ## [0.17.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.16.0...v0.17.0) (2026-12-23)
 
 
