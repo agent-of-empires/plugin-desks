@@ -538,7 +538,7 @@ export interface DeskState {
   armed?: { key: string; at: number; ms?: number };
   /** when each held answer (`at`: the item's updatedAt) goes to the orchestrator, by "desk key", on this page's clock */
   holds: Record<string, { at?: string; end: number }>;
-  /** the last answers sent from this page, newest last, in words, and when: while one is held, the banner has its Undo */
+  /** the last answers sent from this page, newest last, in words, and when: while one is held, UndoRow has its Undo */
   given: { desk: string; key: string; what: string; at: number }[];
 }
 
@@ -882,7 +882,7 @@ const queueHere = (s: DeskState) => (!s.fromAll && ownQueue(s).length ? ownQueue
 export const heldUntil = (s: DeskState, x: { desk: string; key: string }) => s.holds[`${x.desk} ${x.key}`]?.end ?? 0;
 
 /** Once the worker took an answer, the next card opens: on a desk's own page the next row, else the
- *  longest waiting; after the last one the overview, or the one desk's list. The banner has the Undo while the answer is held. */
+ *  longest waiting; after the last one the overview, or the one desk's list. UndoRow has the Undo while the answer is held. */
 function onward(was: DeskState, s: DeskState, now: number): DeskState {
   const key = selOf(was).key; // others may have been taken in the same push
   const b = was.busy[key];
@@ -898,7 +898,7 @@ function onward(was: DeskState, s: DeskState, now: number): DeskState {
 }
 
 const isAnswer = (b?: Busy) => b?.state === "open" && b.action !== "undo";
-/** An answer is on its way: in words, for the banner once the worker holds it. */
+/** An answer is on its way: in words, for UndoRow once the worker holds it. */
 function give(s: DeskState, key: string, b: Busy): DeskState["given"] {
   const it = summaryOf(s.payload, key);
   const what = `You answered ${it?.num ? `#${it.num}` : key}${b.action && b.action !== "submit" ? `: ${b.action}` : ""}`;

@@ -263,19 +263,17 @@ const KIND: Record<string, string> = { pull: "PR", issues: "Issue", discussions:
 
 /** An item's link, opened in a new tab, with a copy button beside it: the full address is the tooltip and what gets
  *  copied. With no label it is named by where it goes, "PR acme/widgets#17", or "PR #17" in the item's own `repo`.
- *  A `label` says what it is for, and where it goes shows beside it, unless that is what the label `names`. */
+ *  A `label` says what it is for, and where it goes shows beside it. */
 export function ShortLink({
   url,
   repo,
   className,
   label,
-  names,
 }: {
   url?: string;
   repo?: string;
   className?: string;
   label?: string;
-  names?: string;
 }) {
   const to = webUrl(url);
   if (to?.protocol !== "https:") return null;
@@ -291,7 +289,7 @@ export function ShortLink({
       >
         {text}
       </WebLink>
-      {label && goes !== names && <span className="md-real mx-1 text-xs font-normal">({goes})</span>}
+      {label && <span className="md-real mx-1 text-xs font-normal">({goes})</span>}
       <CopyLink url={to.href} />
     </span>
   );
