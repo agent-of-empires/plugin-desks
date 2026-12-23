@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.15.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.14.0...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **page:** a card starts with its title, and Undo has a row of its own ([#159](https://github.com/agent-of-empires/plugin-desks/issues/159)) ([73d0fdf](https://github.com/agent-of-empires/plugin-desks/commit/73d0fdf06c81aab017e61ff9f3586f51ff58925a))
+* **page:** give the last card the same Undo banner ([#154](https://github.com/agent-of-empires/plugin-desks/issues/154)) ([b28395e](https://github.com/agent-of-empires/plugin-desks/commit/b28395e8f9d3796355f60ae06b088604c4cb81e9))
+* **page:** send what you dictate with one press, in aoe's own row ([#156](https://github.com/agent-of-empires/plugin-desks/issues/156)) ([00403a8](https://github.com/agent-of-empires/plugin-desks/commit/00403a84f6531041bf1320e119dbce272fc3791c))
+* **page:** show the next card on All, and the work only when nothing waits ([#147](https://github.com/agent-of-empires/plugin-desks/issues/147)) ([d724412](https://github.com/agent-of-empires/plugin-desks/commit/d72441216402b7d39fe46f71e99c4e3f49f2e155))
+
+
+### Bug Fixes
+
+* answer a card whose session is gone, and show pictures without one ([#146](https://github.com/agent-of-empires/plugin-desks/issues/146)) ([3f87352](https://github.com/agent-of-empires/plugin-desks/commit/3f87352cbfc2ddab4f6ee5c610bb2e045481381f))
+* **page:** keep the keyboard's place when a card folds the list ([#160](https://github.com/agent-of-empires/plugin-desks/issues/160)) ([7795ea3](https://github.com/agent-of-empires/plugin-desks/commit/7795ea396e7e2ffd97800a51200a98f1b8f1b2ee))
+
 ## [0.14.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
