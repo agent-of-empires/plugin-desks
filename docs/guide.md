@@ -229,7 +229,7 @@ The terminal view is the exception: what you do there goes through the provider 
 who makes such a call, so the view signs each one with a key from `terminal.key` in the plugin's data folder, which only your user can read and
 which is new each time the plugin starts. The worker refuses a call without a signature, and one it has seen before. So the dashboard's access link is not
 enough to make the call, and neither is a sandboxed session. Any program that runs as your user outside a sandbox, an agent among them, can read the key
-and answer a card, approve a change to the desk instructions or add and remove desks that way. And whoever signs in to aoe's dashboard can type into your sessions' terminals, the *Desks* one
+and answer a card, approve a change to the desk instructions or add and remove desks that way. And whoever signs in to aoe's dashboard can type into your sessions' terminals, a *Desks* session
 among them: under aoe's default token auth that takes only the link, so set a passphrase. An answer or an approval is marked
 as given in the terminal, in the card's record and in the instructions' History.
 
@@ -251,6 +251,7 @@ running, also with aoe's automatic updates on. Approve it with Update in aoe's p
 `aoe plugin update agent-of-empires.desks`. The version in which links open asks for `browser_open`. Notifications about
 new cards ask for `notifications`. The version that shows the desks in the terminal asks for `session.integration`
 and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
+The version with the row *Desks* in aoe's terminal interface asks for that program's command.
 The version with dictation asks for `speech.input`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
@@ -266,13 +267,10 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 
 ## In the terminal
 
-The desks also open as a session in aoe's terminal interface:
+aoe's terminal interface has a row *Desks* above the sessions, with the number of things that need you: cards, desks that are stopped or not
+set up, and desks being designed that wait for you. `Enter` or a click opens the desks there, `Tab` opens them full screen. They do what the page does, without a browser. The row is no session: it is not in the
+dashboard, and a session *Desks* from before can be hidden or deleted.
 
-```sh
-aoe add --scratch --tool desks -t Desks -l
-```
-
-The row *Desks* reads Waiting while something needs you. It does what the page does, without a browser.
 `↑↓` select, `Enter` opens or chooses what is selected (a card, a folded group, a link, a session, a part of your answer), `Esc` goes back,
 `n` and `p` go to the next and the previous card that waits, `o` lists the longest waiting first, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
 the card stands beside the list, and `<` and `>` move the line between them. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
@@ -298,17 +296,18 @@ designed and brings a removed one back. Each of these says what it does, and `y`
 only text: outside a field nothing happens with it, and it can't confirm. What you wrote stays while the program runs, also when the card
 changes; then read the new card, choose again, and find your earlier words under your reply.
 
-- In aoe's preview, press `Enter` to use it there and `Ctrl+Q` to leave; `Tab` opens it full screen. Sessions open only from full screen.
+- `Ctrl+Q` leaves it in aoe's preview. Sessions open only from full screen.
 - Drag over text to select it: letting go copies it, with wrapped lines joined again, and the next click or key ends the selection. Two clicks on plain
   text copy the word, three the paragraph. Dragging past the top or bottom scrolls. A drag starts two cells from where you pressed; less is a click. Your terminal
   has to allow programs to write to the clipboard. In aoe's pinned Live Send, and in full screen with tmux's `set-clipboard off`, nothing arrives, and it says so: hold
   `Shift` while you drag instead, which selects the screen as it stands.
 - On a phone a tap is a click, and *Type in terminal* opens the keyboard.
-- It has the colours of aoe's theme, read when it starts: after a change of theme, restart its session.
-- It has no key to quit. If it stops, its row shows Error; `Enter` starts it again.
+- It has the colours of aoe's theme, read when it starts: after a change of theme, restart it from the row's menu.
+- It has no key to quit. If it stops, its row says so; `Enter` starts it again.
 - After an update of the plugin it starts its new version by itself, once nothing you wrote is unsent.
 - Without a browser where you sit, as over SSH, it shows the address instead of opening it.
-- aoe also lists *Desks* among the agents for a new session; it is not an agent. Started in a project, it runs nothing from it.
+- For the desks in the dashboard's terminal, start them as a session: `aoe add --scratch --tool desks -t Desks -l`. Its row reads Waiting
+  while something needs you. That is why aoe lists *Desks* among the agents for a new session; it is not an agent. Started in a project, it runs nothing from it.
 
 ## Grants, and why
 
@@ -317,9 +316,9 @@ changes; then read the new card, choose again, and find your earlier words under
 | `runtime.worker` | Run the worker. |
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
-| `session.integration` | The rule by which the *Desks* row in the terminal reads Waiting. |
+| `session.integration` | The rule by which a *Desks* session reads Waiting. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
-| `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
+| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
