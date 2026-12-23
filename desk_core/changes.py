@@ -60,7 +60,7 @@ CHANGES = [
 - The rules_discarded event is gone, and rules_changed now only means that the maintainer restored a version. "withdrawn" there names the item whose card went with it: propose that change again from the text in use, or end the item.
 - A rules_too_long event means a change that waited could not be shown whole on a card and is gone: send it again in smaller steps.""", None),
     (46, """\
-- To read less: for your first read of the desk, use {P}.state {{"limit": 20}} and page on with the "cursor" of its "more" ({P}.state {{"limit": 20, "cursor": the cursor}}). When you do not need an item's whole feed and history, use {P}.state {{"key": k, "concise": true}}: the last 3 of its feed, history and findings, and "capped" with the totals of those it cut.
+- To read less: for your first read of the desk, use {P}.state {{"limit": 20}} and page on with the "cursor" of its "more" ({P}.state {{"limit": 20, "cursor": the cursor}}). When you do not need an item's whole feed and history, use {P}.state {{"key": k, "concise": true}}: the last 3 of its feed, history and findings, and "capped" with the totals of those it cut. When the reply has "capped" with "findings", read the item again without "concise" before you act on its findings, for example before a merge.
 - An ended item no longer keeps the quoted text of its review threads (read it on GitHub); nothing else in {P}.state changed.""", None),
 ]
 
