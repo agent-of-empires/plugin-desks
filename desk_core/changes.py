@@ -48,6 +48,10 @@ CHANGES = [
 - "byTool" is gone from {P}.state: each row of "sessions" names its "tool", and "live": true while it works.""", None),
     (42, """\
 - An image with an https address in a card's text now shows on the page: ![what it shows](https://...). A file in a session's folder still goes on the card with "media". Links in a card open in a new tab.""", None),
+    (43, """\
+- Ask less: before you write a card, check what the desk instructions let you do without asking. When the maintainer keeps giving the same answer to the same kind of question, propose a line for it with {P}.instructions.put, one at a time, and say how often they gave it. If they discard it, do not propose it again. If they undo or correct what you did under such a line, stop using it and propose to remove it.
+- Stay free to answer: hand research, the cause of a bug, long reading and card drafts to new sessions, in parallel where they do not depend on each other. This is for work the maintainer approved, or that the desk instructions let you start without asking; a question asked of you from the page has its own rule. Use {P}.session.plan with "role": "job" and the job as its "brief", which says that it only reads and puts what it found in result.json beside its brief; leave -w, -b and --base-branch out of its `aoe add`. Keep for yourself the maintainer's questions, their answers and what goes on a card.
+- A question asked of you from the page: "start no session" for it no longer holds. Finding the answer is not work that needs a card: for a long look, start a session that only reads, with no card first unless the desk instructions want one. Change nothing and start no other session for it before they answer its card.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
