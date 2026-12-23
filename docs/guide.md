@@ -91,6 +91,13 @@ no toast of its own; without such a device, nothing tells you but the desk's pag
 API 54. From API 51 on, an older aoe also shows a toast, and sends nothing while you use it; before that it only shows
 the toast.
 
+*When notifications come* has one choice for all desks, under **Manage desks**: right away (at first), every 30 minutes, every hour or
+every 2 hours. A desk with its notifications on can have its own instead, under its switch, or follow all desks again. With an interval
+nothing is told in between: new cards, answers and late promises wait for the next mark on the clock of the computer aoe runs on (10:00,
+10:30), and come as one notification for all desks due then. It says how many cards wait and names the first two, and a tap opens **All**; a
+single thing opens itself. What you answered meanwhile is left out, and with nothing new there is none. A mark missed while aoe was not
+running is made up for when it is back, and a new interval, or a desk turned on again, counts from then. Cards are on the page at once all the same.
+
 **What each desk has of its own**: its notifications, its orchestrator session (titled by the desk, such as *Build
 orchestrator*, in the desk's sidebar group), its brief, instructions and their history, its
 batched messages, its Retry, its `<desk>.*` commands and
@@ -306,7 +313,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `process.spawn` | Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
 
 **Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
 `desks.view` and `desks.act`, which give the terminal its list and cards and take what you send there, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the

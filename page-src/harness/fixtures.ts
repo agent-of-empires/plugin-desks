@@ -437,7 +437,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
     items: keys.map((k) => summary(FULL[k])),
     focus: f ? structuredClone(f) : null,
     omitted: 0,
-    ctx: { rev, paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, notify: false, msgs: {}, msgAt: {} },
+    ctx: { rev, paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, notify: false, every: null, everyAll: 0, msgs: {}, msgAt: {} },
     orch: ORCH_STATES[orch],
     sessions: [
       { id: "sess-w1", title: "w1 Ship the theme fix", key: "w1", role: "work", state: "idle", since: "2026-12-10T12:00:00Z" },

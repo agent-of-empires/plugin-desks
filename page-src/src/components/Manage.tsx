@@ -9,6 +9,7 @@ import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { useUnsent } from "../useUnsent";
 import { Designs, NewDesk } from "./Designs";
+import { Every } from "./Every";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -246,6 +247,14 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
                 ))}
               </ul>
               <Pager d={d} list={desks} />
+            </Section>
+          )}
+          {!!desks?.total && all.every !== undefined && (
+            <Section title="Notifications">
+              <div className="flex items-center justify-between gap-4">
+                <span>When they come, on every desk without a time of its own. Cards are on the page at once.</span>
+                <Every d={d} desk={MANAGE} value={all.every} />
+              </div>
             </Section>
           )}
           <Section title={first ? "Desks to start with" : "Add a desk"}>

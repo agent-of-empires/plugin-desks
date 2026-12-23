@@ -74,7 +74,7 @@ function bodyOf(m) {
 const ALL = "all", MANAGE = "manage";
 H.desks.removed = H.desks.removed || [];
 const manageBody = () => ({
-  v: 1, manage: true,
+  v: 1, manage: true, every: H.desks.every ?? 0,
   starters: (H.desks.starters || []).filter((x) => !H.desks.meta.some((m) => m.id === x.id)),
   counts: H.desks.counts || {},
   removed: H.desks.removed,
@@ -442,6 +442,12 @@ function onRequest({ data: m }) {
       if (m.params.method === "notify.set" && p) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;
+      }
+      if (m.params.method === "notify.every") {
+        const { desk, every } = m.params.params;
+        if (desk === MANAGE) H.desks.every = every;
+        else p.ctx.every = every;
+        if (p?.ctx) p.ctx.rev += 1;
       }
       if (m.params.method === "desk.list") H.desks.from = m.params.params.from;
       if (m.params.method === "desk.set") {

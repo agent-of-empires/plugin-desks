@@ -1,4 +1,6 @@
 """Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many."""
+import os
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -258,6 +260,177 @@ class Notifications(unittest.TestCase):
         self.reply = HostError({"code": -32000, "message": "no"})
         key = self.put()
         self.assertEqual(self.host.workers["build"].store.items[key]["state"], "open")
+
+
+class Batches(unittest.TestCase):
+    """An interval: everything waits for the next mark on the clock."""
+    chosen, restart, entry, look = (getattr(Notifications, n) for n in ("chosen", "restart", "entry", "look"))
+    switch, put, told, titles, promise = (getattr(Notifications, n) for n in ("switch", "put", "told", "titles", "promise"))
+
+    def setUp(self):
+        self.zone("UTC")
+        self.addCleanup(self.zone, os.environ.get("TZ"))
+        Notifications.setUp(self)
+        self.switch("notes")
+        self.wall = 0.0
+        clock = mock.patch.object(phone.time, "time", lambda: self.wall)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.at("10:10")
+
+    def zone(self, name):
+        os.environ.pop("TZ", None)
+        if name:
+            os.environ["TZ"] = name
+        time.tzset()
+
+    def at(self, hhmm):
+        self.tick(hhmm)
+        return self.titles()
+
+    def tick(self, hhmm):
+        """The tick at this time of the day, on the computer's clock."""
+        h, m = map(int, hhmm.split(":"))
+        now = datetime(2026, 12, 23, h, m, 5).timestamp()
+        self.clock += max(now - self.wall, 0) if self.wall else 0
+        self.wall = now
+        self.host.phone.tell()
+
+    def every(self, minutes, did="manage", origin="dashboard"):
+        self.host.handle("notify.every", {"desk": did, "every": minutes, "origin": origin})
+
+    def test_all_that_comes_waits_for_the_mark_and_goes_as_one(self):
+        self.every(30)
+        for i in range(1, 5):
+            self.put(f"Card {i}", did="notes" if i == 4 else "build", buttons=["Yes"])
+        w = self.host.workers["build"]
+        w.ask({"key": "w2", "card": 1, "text": "Why?", "origin": "dashboard"})
+        commands.run(w, "build.item.update", {"key": "w2", "card": 1, "text": "Because."})
+        self.promise("Benchmark")
+        self.host.handle("answer", {"desk": "build", "key": "w1", "card": 1, "button": "Yes", "origin": "dashboard"})
+        self.assertEqual(self.at("10:29"), [])
+        self.tick("10:30")
+        self.assertEqual(self.told(), [{"title": "3 cards need you", "body": "New: Card 2; Card 3; and 1 more. Also 1 late promise",
+                                        "link": {"page": "desks", "value": "all"}, "push": {"tag": "cards"}, "toast": False}])
+        self.assertEqual([self.at("10:31"), self.at("11:00")], [[], []])  # nothing new since
+
+    def test_one_thing_alone_opens_itself(self):
+        self.every(30)
+        key = self.put("Release 1.29")
+        self.tick("10:30")
+        (one,) = self.told()
+        self.assertEqual((one["title"], one["body"], one["link"]["value"]), ("Release 1.29", "Start?", f"build.{key}"))
+        w = self.host.workers["build"]
+        w.ask({"key": key, "card": 1, "text": "Why?", "origin": "dashboard"})
+        commands.run(w, "build.item.update", {"key": key, "card": 1, "text": "**Because**."})
+        self.assertEqual(self.titles(), [])
+        self.assertEqual(self.at("11:00"), ["Answer: Release 1.29"])
+
+    def test_a_restart_loses_nothing_and_tells_nothing_twice(self):
+        self.every(60)
+        self.put("One"), self.put("Two")
+        self.restart()
+        self.assertEqual(self.host.phone.all, 60)
+        self.assertEqual(self.at("10:40"), [])
+        self.restart()  # the mark passes while the plugin is down
+        self.assertEqual(self.at("11:20"), ["2 cards need you"])
+        self.restart()
+        self.assertEqual(self.at("12:00"), [])
+
+    def test_a_desk_has_its_own_interval_or_the_shared_one(self):
+        self.every(30)
+        self.every(120, "notes")
+        self.put("Now"), self.put("Soon"), self.put("Later", did="notes")
+        self.assertEqual(self.at("10:30"), ["2 cards need you"])  # the one that waits for its own batch is not counted
+        self.put("Next")
+        self.assertEqual(self.at("11:00"), ["Next"])
+        self.put("Last")
+        self.assertEqual(self.at("12:00"), ["5 cards need you"])  # both desks in one
+        self.every(None, "notes")
+        self.put("Shared", did="notes")
+        self.assertEqual(self.at("12:30"), ["Shared"])
+        self.every(0, "notes", origin="token")
+        self.assertIsNone(self.host.workers["notes"].store.data["every"])
+
+    def test_a_new_interval_while_cards_wait(self):
+        self.every(120)
+        self.put("One")
+        self.assertEqual(self.at("10:40"), [])
+        self.every(30)
+        self.assertEqual(self.titles(), [])  # 10:30 was before the change
+        self.assertEqual(self.at("11:00"), ["One"])
+        self.put("Two")
+        self.at("11:03")
+        self.every(0)
+        self.assertEqual(self.titles(), ["Two"])
+        for i in range(5):
+            self.put(f"Card {i}")
+        self.told()
+        self.every(30)  # those gathered for a minute wait too
+        self.assertEqual(self.at("11:10"), [])
+        self.assertEqual(self.at("11:30"), ["7 cards need you"])
+
+    def test_the_switch_wins_and_a_paused_desk_keeps_its_late_ones(self):
+        self.every(30)
+        self.put("Off", did="notes")
+        self.switch("notes", on=False)
+        self.promise("Late one")
+        self.at("10:20")
+        self.switch("notes")
+        self.host.workers["build"].store.data["paused"] = "2026-12-23T10:21:00Z"
+        self.put("On a paused desk")
+        self.assertEqual(self.at("10:30"), ["On a paused desk"])
+        self.at("10:39")
+        self.host.workers["build"].store.data["paused"] = None
+        self.assertEqual(self.at("10:40"), [])
+        self.assertEqual(self.at("11:00"), ["Late: Late one"])
+
+    def test_one_that_aoe_refuses_goes_again_and_the_cap_holds(self):
+        self.every(30)
+        self.put("One"), self.put("Two")
+        self.reply = {"push": "rate_limited"}
+        self.assertEqual(self.at("10:30"), ["2 cards need you"])
+        self.reply = {"push": "queued"}
+        self.assertEqual([self.at("10:31"), self.at("10:33"), self.at("10:36")], [[], ["2 cards need you"], []])
+
+    def test_an_answer_goes_until_its_card_was_answered(self):
+        w, keys = self.host.workers["build"], [self.put(f"Card {i}", buttons=["Yes"]) for i in range(1, 4)]
+        self.tick("10:15")
+        self.told()
+        self.every(30)
+        for key in keys:
+            w.ask({"key": key, "card": 1, "text": "Why?", "origin": "dashboard"})
+            commands.run(w, "build.item.update", {"key": key, "card": 1, "text": "Because."})
+        commands.run(w, "build.item.end", {"key": keys[0], "as": "done", "why": "Merged"})
+        commands.run(w, "build.card.drop", {"key": keys[1]})
+        self.host.handle("answer", {"desk": "build", "key": keys[2], "card": 1, "button": "Yes", "origin": "dashboard"})
+        self.tick("10:30")
+        self.assertEqual([(x["title"], x["body"]) for x in self.told()], [("2 answers", "Card 1; Card 2")])
+
+    def test_a_desk_turned_on_again_waits_for_the_next_mark(self):
+        self.every(30)
+        self.put("One")
+        self.at("10:20")
+        test_desks.Desks.set(self, "build", False)
+        self.assertEqual(self.at("10:30"), [])
+        test_desks.Desks.set(self, "build", True)
+        self.assertEqual([self.at("10:40"), self.at("11:00")], [[], ["One"]])
+
+    def test_a_store_that_cannot_be_saved_loses_nothing(self):
+        self.every(30)
+        self.put("One")
+        w = self.host.workers["build"]
+        with mock.patch.object(w, "save", side_effect=OSError("disk full")):
+            self.every(0, "build")
+            self.assertEqual((w.store.data["every"], self.at("10:30")), (None, []))
+        self.assertEqual(self.at("10:31"), ["One"])
+
+    def test_the_marks_are_on_the_clock_of_the_time_zone(self):
+        for zone, every, now, last in (("Asia/Kolkata", 60, "10:20", "10:00"), ("Asia/Kathmandu", 30, "10:44", "10:30"),
+                                       ("America/St_Johns", 120, "11:59", "10:00"), ("Asia/Kathmandu", 120, "00:05", "00:00")):
+            self.zone(zone)
+            at = datetime.fromisoformat(f"2026-12-23T{now}:00").timestamp()
+            self.assertEqual(datetime.fromtimestamp(phone.mark(every, at)).strftime("%H:%M"), last, (zone, every))
 
 
 class Text(unittest.TestCase):
