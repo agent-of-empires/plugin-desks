@@ -5,6 +5,7 @@ import {
   ALL,
   askedAbout,
   askedText,
+  besideDesk,
   replyGroups,
   saidOf,
   updatesOf,
@@ -947,6 +948,11 @@ describe("the page's tabs", () => {
       ],
     });
     expect(headerTabs(on(MANAGE, list(two))).selected).toBe(ALL);
+  });
+
+  it("a swipe goes from All through the desks in the header's order, and stops at both ends", () => {
+    const beside = (desk: string) => ([-1, 1] as const).map((by) => besideDesk(on(desk, list(two)), by));
+    expect([ALL, "build", "docs", "gone"].map(beside)).toEqual([[undefined, "build"], [ALL, "docs"], ["build", undefined], [undefined, undefined]]);
   });
 
   it("one desk is a heading, and none leaves aoe's title", () => {

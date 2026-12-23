@@ -1302,3 +1302,10 @@ export function headerTabs(s: DeskState): { tabs: Tab[]; selected: string | null
   const cut = (t: Tab) => ({ ...t, title: t.title.slice(0, 80), ...(t.label ? { label: t.label.slice(0, 200) } : {}) });
   return { tabs: tabs.filter((t) => !kept || !desks.includes(t) || kept.has(t)).map(cut), selected: selected || null };
 }
+
+/** The desk, or All, whose icon is next to the open one's in the header. */
+export function besideDesk(s: DeskState, by: 1 | -1): string | undefined {
+  const { tabs, selected } = headerTabs(s);
+  const at = tabs.findIndex((t) => t.id === selected);
+  return at < 0 ? undefined : tabs[at + by]?.id;
+}

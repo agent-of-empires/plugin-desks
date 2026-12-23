@@ -395,8 +395,11 @@ An id names only a file of a card the desk shows now; nothing the page sends is 
 list. A page keeps up to 48 MB of pictures for its visit.
 
 **Swipes and shortcuts.** aoe puts its page script (`plugin-page-bridge.js`) in place of the tag in the page's head. It
-forwards touches, aoe's own shortcuts and focus, so that a swipe to the right opens aoe's session drawer on a phone.
-What drags or swipes by itself has `data-aoe-gesture="off"`: the picture viewer and the handle between list and card.
+forwards touches, aoe's own shortcuts and focus, so that on a phone a swipe to the right on All opens aoe's session
+drawer. Any other swipe there is the page's (`page-src/src/swipe.ts`): to the left goes to the next desk in the order of
+the header's icons, to the right to the one before, and aoe is not told. A table or code that can still scroll that
+way does so instead, and an open menu, text sheet or picture stays. Manage desks and a single desk leave swipes to aoe.
+The picture viewer and the handle between list and card have `data-aoe-gesture="off"`, so aoe leaves their touches alone.
 
 **Links.** A web link in a body, a context line, a feed line or the instructions, and an item's link, opens in a new tab by
 itself, which aoe allows for the capability `browser_open`. mailto and any other scheme are text everywhere. A body
