@@ -221,6 +221,16 @@ describe("one page, several desks", () => {
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
   });
 
+  it("the words of an answer to a label hold an update until it is read, and an Undo never overwrites newer ones", () => {
+    const frame = (x: DeskState, press: unknown) => reducer(x, { type: "entry", body: { v: 1, press }, err: "", now: 0 } as Action);
+    const gave = reducer(initialState, { type: "gave", by: "g1", label: "docs", text: "Go", all: true });
+    const out = frame(gave, { by: "g1", label: "docs", left: 2, said: { by: "g1", n: 2 } });
+    expect([unsent(out), unsent(frame(out, { left: 0, said: { by: "g1", n: 2 } }))]).toEqual([true, false]);
+    const undone = { left: 0, said: { by: "g1", back: 2 } };
+    expect(frame(out, undone).said).toEqual({ docs: "Go" });
+    expect(frame(reducer(out, { type: "said", label: "docs", text: "Wait" }), undone).said).toEqual({ docs: "Wait" });
+  });
+
   it("a question the desk refuses stays, also once its word for it is gone, and a newer one is never overwritten", () => {
     const s = entry(onBuild, shows("build"));
     const ask = (text: string, sent?: boolean): Action => ({ type: "typed", desk: "build w1", text, sent });

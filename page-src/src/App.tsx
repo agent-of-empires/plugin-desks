@@ -11,6 +11,7 @@ import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
 import { HomeView } from "./components/Home";
+import { GroupView } from "./components/Labels";
 import { InstructionsView } from "./components/Instructions";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
@@ -143,7 +144,8 @@ export default function App({ store }: { store: DeskStore }) {
       // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows, or the last one given
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
       if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
-        const b = document.querySelector<HTMLButtonElement>("[data-undo]"); // the open card's own comes first
+        // the open card's own comes first
+        const b = document.querySelector<HTMLButtonElement>("main [data-undo]") ?? document.querySelector<HTMLButtonElement>("[data-undo]");
         if (b && !b.disabled && !behind) {
           e.preventDefault();
           if (!e.repeat) b.click();
@@ -174,7 +176,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
-      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL) {
+      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
         if (isPhone() || e.repeat || t?.matches?.("textarea,input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
         const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
         if (!id) return;
@@ -227,11 +229,12 @@ export default function App({ store }: { store: DeskStore }) {
     if (noCard) d.dispatch({ type: "view", view: "list" });
   }, [noCard, d]);
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
+  const group = s.group?.shown && page === "desk" && <GroupView key={s.group.label} d={d} className={PHONE_SHEET} />;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
   const arming = useAnswered(d, HOME);
   // a card on the page has the row for Undo in the bar under it
-  const bar = page === "desk" && !s.off && (phone ? card && !noCard : !!d.sel.entry);
+  const bar = page === "desk" && !s.off && !group && (phone ? card && !noCard : !!d.sel.entry);
   // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
   const news = (
     <>
@@ -257,13 +260,15 @@ export default function App({ store }: { store: DeskStore }) {
             <Note className="p-3">Loading…</Note>
           ) : all || (desk === ALL && s.wide) ? (
             <AllDesks d={d}>
-              {all && (
+              {group || all && (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <div className="-mx-2 flex-none">{news}</div>
                   <Detail d={d} />
                 </div>
               )}
             </AllDesks>
+          ) : group && (phone || desk === ALL) ? (
+            group
           ) : desk === ALL ? (
             <Overview d={d} />
           ) : desk === MANAGE ? (
@@ -276,7 +281,7 @@ export default function App({ store }: { store: DeskStore }) {
             <>
               {!(about && phone) && <ListColumn d={d} cardOpen={card} />}
               {/* a box not on the screen can't be scrolled to where it was left */}
-              {about && p ? <DeskPage key={desk} d={d} /> : (card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
+              {about && p ? <DeskPage key={desk} d={d} /> : group || (card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
             </>
           )}
         </div>

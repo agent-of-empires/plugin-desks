@@ -3,12 +3,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
+import { FULL, payloadFor } from "../harness/fixtures";
+import type { Item } from "../src/types";
 import { DESK_META, deskPage, DRAFT, drafts, loaded, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
+
+const labelled = (key: string): Item => ({ ...FULL[key], card: { ...FULL[key].card!, labels: ["docs"] } as Item["card"] });
 
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
@@ -39,6 +43,11 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   {
     on: "a message to the desks", fields: ["Your message to the desks"], opts: { desk: null },
     to: (frame) => frame.getByRole("button", { name: "Message desks" }).click(),
+  },
+  {
+    on: "a label's cards", fields: ["Reply to the ticked cards"],
+    opts: { desk: null, data: { payload: payloadFor("desk"), full: { ...FULL, w1: labelled("w1"), w2: labelled("w2") } } },
+    to: (frame) => frame.locator("[data-label=docs]").click(),
   },
 ];
 

@@ -16,11 +16,11 @@ class Items(Case):
         self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo")), ("w1", "researching", "active", None))
         out = self.run_("item.put", key="w1", stage="waiting on CI", link="https://example.com/run/9", note="run 9")
         self.assertTrue(out["ok"], out)
-        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on CI", "https://example.com/run/9"))
+        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on ci", "https://example.com/run/9"))
         self.w.focus({"key": "w1"})
         page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
         (row,) = page["items"]
-        self.assertEqual(row["stage"], "waiting on CI")  # shown as set; no stage list checks it
+        self.assertEqual(row["stage"], "waiting on ci")  # shown as kept, in lower case; no stage list checks it
         self.assertIn("title", self.run_("item.put")["error"])
         self.assertIn("40", self.run_("item.put", key="w1", stage="x" * 41)["error"])
         self.assertIn("repo", self.run_("item.put", title="t", repo="nope")["error"])
