@@ -73,7 +73,7 @@ class Changelog(Desk):
             self.assertLess(len(text.splitlines()), 8)
 
     def test_an_orchestrator_on_the_old_brief_hears_of_paged_and_concise_state(self):
-        (told,) = [c["text"] for c in changes.since(45, "build")]
+        told = next(c["text"] for c in changes.since(45, "build") if c["version"] == 46)
         for word in ("limit", "cursor", "concise", "capped", "no longer keeps the quoted text"):
             self.assertIn(word, told)
 
