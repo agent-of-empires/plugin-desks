@@ -39,6 +39,7 @@ TICK = float(os.environ.get("DESK_TICK", "30"))
 ALL = "all"  # the overview: what waits on every desk, and the desks
 ON_LABEL = ("answer", "undo")  # on ALL: one press for the cards of a label (labels.py)
 MANAGE = "manage"  # where desks are chosen, added and removed
+ABOUT_BYTES = 6 * 1024  # of the page's payload for what each desk is for, on Manage desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
@@ -956,7 +957,7 @@ class Host:
         return least, bodies
 
     def manage_body(self, limit):
-        """Manage desks: the ones to add, what removing each listed one would leave (its open cards
+        """Manage desks: the ones to add, what each listed one is for, what removing each listed one would leave (its open cards
         and its sessions), and the ones removed before, the last ones as far as they fit."""
         away = roster.removed(self.root, self.templates)
         fit, room = [], REMOVED_BYTES
@@ -966,7 +967,13 @@ class Host:
                 break
             fit.append(r)
         counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
-        body = {"v": 1, "manage": True, "every": self.phone.all,
+        about, room = {}, ABOUT_BYTES
+        for did in counts:
+            text = self.registry[did].about
+            room -= state.size({did: text}) + 2
+            if text and room >= 0:
+                about[did] = text
+        body = {"v": 1, "manage": True, "about": about, "every": self.phone.all,
                 "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},

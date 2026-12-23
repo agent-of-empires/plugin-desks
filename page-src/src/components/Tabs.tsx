@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { createElement } from "react";
 import { iconOf } from "../icons";
-import { DESK_WORDS } from "../model";
+import { DESK_WORDS, needText } from "../model";
 import type { DeskList, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { Button } from "./ui";
@@ -10,18 +10,13 @@ import { Button } from "./ui";
 export const DeskIcon = ({ name, size = 14, className }: { name?: string; size?: number; className?: string }) =>
   createElement(iconOf(name), { size, "aria-hidden": true, className: clsx("flex-none", className) });
 
-/** What a desk's row says at its end: its state, and how many of its cards need the maintainer. */
+/** A desk's one status: how many of its cards need the maintainer, else its state in a word. */
 export function RowState({ r }: { r: DeskRow }) {
   const w = r.state && DESK_WORDS[r.state];
   return (
-    <>
-      {w && <span className={clsx("text-xs whitespace-nowrap", w.waits ? "text-status-warning" : "text-text-secondary")}>{w.word}</span>}
-      {!!r.need && (
-        <span className="text-xs whitespace-nowrap text-status-warning">
-          <b className="font-mono font-semibold tabular-nums">{r.need}</b> need{r.need === 1 ? "s" : ""} you
-        </span>
-      )}
-    </>
+    <span data-status className={clsx("text-xs whitespace-nowrap", r.need || w?.waits ? "text-status-warning" : "text-text-secondary")}>
+      {r.need ? needText(r.need) : w?.word || "Idle"}
+    </span>
   );
 }
 

@@ -3,7 +3,7 @@ page states: a row per desk that needs the maintainer, which opens the page on i
 import re
 
 from .config import PLUGIN_ID
-from .places import STATES
+from .places import STATES, need_text
 from .state import ordered
 
 HOME_ID = "desk"
@@ -47,10 +47,6 @@ def at_word(s, n):
     sp = cut.rfind(" ")
     cut = cut[:sp] if sp > n // 2 else cut
     return cut.rstrip(" ,;:-–") + "…"
-
-
-def need_text(n):
-    return f"{n} need{'s' * (n == 1)} you" if n else "Nothing needs you"
 
 
 def row(r):
