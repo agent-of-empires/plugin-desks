@@ -55,6 +55,7 @@ for (const size of [
     await expect(approve).toBeEnabled();
 
     // and left alone: Undo goes, and nothing moves
+    await page.waitForTimeout(450); // so soon after the last press there it would be the second one of a double click
     await approve.click();
     await expect(given).toBeVisible();
     const undoAt = (await given.getByRole("button", { name: "Undo" }).boundingBox())!;
