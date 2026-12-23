@@ -557,6 +557,7 @@ class Worker:
         if o.get("blocked"):
             log("orchestrator was blocked; the plugin restarted, so creates may start again")
             o.update({"blocked": None, "fails": 0, "status": "starting", "reason": "", "lastCreate": None})
+        self.orch.forget_output()
         self.cfg["profile"] = aoe_profile()
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
