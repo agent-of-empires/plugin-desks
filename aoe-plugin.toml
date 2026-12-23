@@ -258,8 +258,8 @@ placement = "sidebar"
 split_view = true
 web_images = true
 
-# The other way in besides the sidebar row: a section on the dashboard overview with a box per
-# desk, where a short card can be answered (api_version >= 13). The home pane is not a page, so it has no placement.
+# The other way in besides the sidebar row: a section on the dashboard overview with a row per
+# desk that needs the maintainer (api_version >= 13). The home pane is not a page, so it has no placement.
 
 [[ui]]
 slot = "home-pane"

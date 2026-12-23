@@ -1074,8 +1074,7 @@ class Worker:
         self.msgs[key or "_"] = (text, time.time())
 
     def needs_you(self):
-        """The items that need the maintainer, in the orchestrator's order (the home pane counts
-        and lists them across desks)."""
+        """The items that need the maintainer, in the orchestrator's order."""
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 

@@ -339,8 +339,9 @@ test("desktop: aoe's row lies on the strip in the box as it grows, and at the bo
   await main.locator("[data-ask]").getByRole("button", { name: "Dictate" }).click();
   const row = page.locator("#row");
   const same = async () => {
-    const [a, b] = [(await row.boundingBox())!, (await main.locator("[data-row]").boundingBox())!];
-    return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width)) < 1;
+    const [a, b] = [await row.boundingBox(), await main.locator("[data-row]").boundingBox()];
+    // either may not be drawn yet
+    return !!a && !!b && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width)) < 1;
   };
   await expect.poll(same).toBe(true);
   const first = (await row.boundingBox())!.y;

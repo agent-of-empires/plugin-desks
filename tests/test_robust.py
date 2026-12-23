@@ -97,7 +97,7 @@ class CardVersions(unittest.TestCase):
 
 
 class NothingToWatch(unittest.TestCase):
-    """No registered project: one line on the page and the home pane, and no orchestrator
+    """No registered project: one line on the page, and no orchestrator
     session that could only watch nothing."""
 
     def setUp(self):
