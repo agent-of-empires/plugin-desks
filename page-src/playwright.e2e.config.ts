@@ -17,10 +17,11 @@ export default defineConfig({
   outputDir: "../e2e-artifacts/results",
   reporter: [["list"], ["html", { outputFolder: "../e2e-artifacts/report", open: "never" }]],
   use: { video: "on", trace: "retain-on-failure" },
-  // the Build desk's projects first, with the Review desk off; then the Review desk's, which turn
+  // the desk's first start, then the Build desk's projects, with the Review desk off; then the Review desk's, which turn
   // it on, and its orchestrator's lifecycle last (it restarts the orchestrators)
   projects: [
-    { name: "desktop", testMatch: /e2e\/desktop\.spec\.ts$/, use: DESKTOP },
+    { name: "project", testMatch: /e2e\/project\.spec\.ts$/, use: DESKTOP },
+    { name: "desktop", testMatch: /e2e\/desktop\.spec\.ts$/, use: DESKTOP, dependencies: ["project"] },
     { name: "iphone", testMatch: /e2e\/phone\.spec\.ts$/, use: IPHONE, dependencies: ["desktop"] },
     ...(webkit ? [{ name: "iphone-webkit", testMatch: /e2e\/phone\.spec\.ts$/, use: devices["iPhone 13"], dependencies: ["iphone"] }] : []),
     { name: "review", testMatch: /e2e\/review\.spec\.ts$/, use: DESKTOP, dependencies: [webkit ? "iphone-webkit" : "iphone"] },
