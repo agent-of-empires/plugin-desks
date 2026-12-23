@@ -360,6 +360,9 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** minutes between two batches of them, 0 right away; null: as all desks (`everyAll`) */
+  every?: number | null;
+  everyAll?: number;
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */
@@ -618,6 +621,8 @@ export interface DraftBody {
 export interface ManageBody {
   v?: number;
   manage: true;
+  /** minutes between two batches of notifications, for the desks without their own; 0 right away */
+  every?: number;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */

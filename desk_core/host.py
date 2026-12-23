@@ -749,6 +749,8 @@ class Host:
             if w:
                 with as_desk(w.desk.id):
                     w.handle(method, params)
+        elif method == "notify.every":
+            self.phone.choose(params, None if by_hand(params) else not_signed_in(params, "Change the notifications"))
         elif method == "desk.set":
             self.set_enabled(params)
         elif method == "desk.rename":
@@ -804,6 +806,7 @@ class Host:
             (self.root / "compile-line.json").unlink()
         self.designing("load")
         self.broadcast.load()
+        self.phone.load()
         self.read_roster()
         self.apply()
 
@@ -946,7 +949,7 @@ class Host:
                 break
             fit.append(r)
         counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
-        body = {"v": 1, "manage": True,
+        body = {"v": 1, "manage": True, "every": self.phone.all,
                 "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},

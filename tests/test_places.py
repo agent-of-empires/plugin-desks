@@ -52,6 +52,17 @@ class Places(Designs):
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
 
+    def test_when_notifications_come_for_all_desks_and_for_one(self):
+        self.assertNotIn("[ Every hour ]", self.texts("build", "desk"))  # its switch is off
+        self.press("build", "desk", "Notifications: off")
+        self.assertEqual(self.press("manage", "manage", "Every hour"), "ok")
+        self.assertIn(("When notifications come", "As all desks: every hour"),
+                      [(s.get("title"), s.get("note")) for s in self.view("build", "desk")["sections"]])
+        self.assertEqual(self.press("build", "desk", "Every 2 hours"), "ok")
+        self.assertEqual((self.host.phone.all, self.w.store.data["every"]), (60, 120))
+        self.assertEqual(self.press("build", "desk", "As all desks"), "ok")
+        self.assertIsNone(self.w.store.data["every"])
+
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"
         self.assertEqual(self.texts("build", "desk", "This desk"), [

@@ -9,7 +9,7 @@ from .desk import setup_parts
 from .plain import raw
 from .plain import rows as text_rows
 from .roster import removed
-from .times import ts
+from .times import EVERY, ts
 
 INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key; "instructions.<id>" is one version
 DESK = "desk"  # the desk itself
@@ -104,6 +104,18 @@ def warnings(w):
     return out
 
 
+def intervals(did, key, own, shared):
+    """The interval of the notifications, folded under the one in use; own: a desk's, None as all desks."""
+    names = {n: x[0].upper() + x[1:] for n, x in EVERY.items()}
+    if key == DESK:
+        names = {None: f"As all desks: {EVERY[shared]}", **names}
+    about = "New cards, answers and late promises come together, on the clock. Cards are on the page at once."
+    return {"title": "When notifications come", "note": names.get(own, names.get(None, "")), "fold": True, "rows": [
+        {"text": about, "style": "dim"},
+        *(do(did, key, text, "notify.every", f"Notifications of {'this desk' if key == DESK else 'all desks without a time of their own'}: {text[0].lower()}{text[1:]}?",
+             params={"every": n}) for n, text in names.items() if n != own)]}
+
+
 def renaming(d):
     return [field(d.id, DESK, "name", f"Another name (now {d.name})", NAME_MAX, "Only the name you read: its cards, its orchestrator and its folder stay."),
             do(d.id, DESK, "Rename", "desk.rename", f"Rename the {d.name}?", fields={"name": "name"})]
@@ -146,6 +158,8 @@ def desk(host, did, asks):
                 "Notify your phone about each new card?", "" if on else about, params={"on": not on}),
              to(did, "Instructions", INSTRUCTIONS)]
     out.append({"title": "This desk", "rows": rows})
+    if on:
+        out.append(intervals(did, DESK, w.store.data["every"], host.phone.all))
     if d.own:
         out.append({"title": "Change this desk", "rows": [
             field(did, DESK, "note", "What should change", WORDS_MAX, "Its name, what it does, its stages, how its sessions work."),
@@ -236,6 +250,8 @@ def manage(host):
         out[-1]["rows"].append(do("*", MANAGE, "Pause all desks" if some_run else "Resume all desks", "desk.pause", "Pause all desks?" if some_run else "Resume all desks?",
                                   "No orchestrator turns and no new sessions; your answers wait." if some_run else "They catch up with what happened meanwhile.",
                                   params={"paused": some_run}))
+    if host.registry:
+        out.append(intervals(MANAGE, MANAGE, host.phone.all, host.phone.all))
     away = removed(host.root, host.templates)
     gone = {r["id"] for r in away}
     rows = []

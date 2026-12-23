@@ -27,7 +27,7 @@ import {
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, LabelCard, Media, Payload, Piece } from "./types";
+import type { Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -90,6 +90,8 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
+  /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
+  setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -622,6 +624,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async setEvery(every, desk) {
+      dispatch({ type: "msg", key: MANAGE, text: null });
+      const now = () => state.bodies[desk] as (ManageBody & { ctx?: Payload["ctx"] }) | undefined;
+      try {
+        await act("notify.every", { every }, desk);
+        // a refusal shows as soon as it is there, and the choice in use a little later
+        await follow(`every:${desk}:${every}`, () => (desk === MANAGE ? now()?.every : now()?.ctx?.every) === every, 3000);
+      } catch (e) {
+        dispatch({ type: "msg", key: MANAGE, text: "Could not send that: " + errText(e) });
+      }
     },
     async renameDesk(desk, name) {
       const by = `${me}.n${++asks}`;

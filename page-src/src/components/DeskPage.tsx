@@ -10,6 +10,7 @@ import type { Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { EditDesk } from "./Designs";
+import { Every } from "./Every";
 import { useRename } from "./Rename";
 import { StatusDot } from "./Status";
 import { Button, Msg } from "./ui";
@@ -161,8 +162,8 @@ export function DeskPage({ d }: { d: Desk }) {
   const rename = useRename(d, desk, title);
   const [change, setChange] = useState(!!typed(d, `edit:${desk}`));
   const low = warningsOf(d).filter((w) => w.badge);
-  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orch && d.s.msgs[`open:${orch}`]].filter(Boolean);
   const noted = d.s.msgs[MANAGE] || p.ctx?.msgs?.[MANAGE];
+  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orch && d.s.msgs[`open:${orch}`], deskRow(d.s)?.own ? "" : noted].filter(Boolean);
   const facts = [
     ...(o?.genStarted ? [["Session", `${o.gen}, started ${age(o.genStarted)} ago`], ["Messages from the desk", `${o.turns || 0}`]] : []),
     ...(o?.at ? [["Last command", when(o.at)]] : []),
@@ -211,6 +212,9 @@ export function DeskPage({ d }: { d: Desk }) {
             <div className="divide-y divide-surface-700/70">
               {rename.box || <Row label="Name" value={title} disabled={inert} onClick={rename.start} />}
               {p.ctx?.notify !== undefined && <Notifications d={d} p={p} />}
+              {p.ctx?.notify && p.ctx.every !== undefined && (
+                <Row label="When they come" more="Together, on the clock, or right away" end={<Every key={desk} d={d} desk={desk} value={p.ctx.every} all={p.ctx.everyAll} />} />
+              )}
               <Row label="Instructions" onClick={() => d.dispatch({ type: "page", page: "instructions" })} />
               {deskRow(d.s)?.own && (
                 <div>

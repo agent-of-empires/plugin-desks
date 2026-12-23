@@ -451,6 +451,13 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
 minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
+`notify.every {every}` with a desk's id sets its interval in minutes (`times.EVERY`; null: as all desks), kept as `every` in its store;
+with `desk: "manage"` it sets the one of all desks, in `notify.json` in the plugin's data folder. `ctx.every`, `ctx.everyAll` and `every` of
+the Manage desks body carry them. What waits is in the store's `batch`, `[{kind: card | late | answer, key, n, at, every, text?}]`, and leaves
+it before the notification goes, so a restart tells nothing twice; one that aoe refuses goes back. A desk is due when a row is
+older than the last mark (`phone.mark`, local time). A changed interval, and a pause for a late promise, set `at` anew. A batch takes the place of
+a notification that counts under the cap, so it goes up to 2 minutes later when one just went.
+
 ## What a desk declares
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
@@ -496,14 +503,14 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
 `desks`, `waiting` and `progress`, so it has no body and the page asks for none. A card opened from it on a wide frame shows beside what waits: the page then tells the
-worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, designs?, design?, wait?, msg?}`,
+worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per
 desk that needs the maintainer (`slots.py`), a link to the desk.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`

@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { SCENES } from "../harness/fixtures";
-import { card, open, pageFrame, sentActions, SHOTS } from "./harness";
+import { card, deskTabs, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 /** The frame aoe gives a page: the browser window minus the dashboard's top bar (56px), and a phone. */
 const SIZES = [
@@ -84,3 +84,34 @@ test("the desk's page turns notifications about new cards on and off", async ({ 
     { on: false, desk: "build" },
   ]);
 });
+
+for (const size of [{ name: "wide", width: 1280, height: 800 }, { name: "phone", width: 390, height: 844 }])
+  test(`${size.name}: when notifications come, for all desks and for one`, async ({ page }) => {
+    const { frame, errors } = await open(page, size);
+    const shot = async (name: string) => {
+      if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${size.name}.png` });
+    };
+    await frame.getByRole("button", { name: /^Desk status/ }).click();
+    const own = frame.getByRole("combobox", { name: "When this desk's notifications come" });
+    await expect(own).toHaveCount(0); // its switch is off
+    await frame.getByRole("switch", { name: /^Notifications/ }).click();
+    await own.selectOption("Right away");
+    await own.selectOption("Every 2 hours"); // past the first, as an arrow key goes: only the last one is sent
+    const sentNow = async () => (await sentActions(page)).filter((a) => a.method === "notify.every").length;
+    await expect.poll(sentNow).toBe(1);
+    await expect(own).toHaveValue("120");
+    await shot("batch-desk");
+    await own.selectOption("null");
+    await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click(); // before it is sent: the page stays where it went
+    await expect.poll(sentNow).toBe(2);
+    await frame.getByRole("button", { name: "Manage desks" }).click();
+    const all = frame.getByRole("combobox", { name: "When notifications come" });
+    await all.selectOption("Every 30 minutes");
+    await expect.poll(sentNow).toBe(3);
+    await expect(all).toHaveValue("30");
+    await shot("batch-all");
+    expect(await pageFrame(page).evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const sent = (await sentActions(page)).filter((a) => a.method === "notify.every").map((a) => [a.params!.desk, a.params!.every]);
+    expect(sent).toEqual([["build", 120], ["build", null], ["manage", 30]]);
+    expect(errors).toEqual([]);
+  });
