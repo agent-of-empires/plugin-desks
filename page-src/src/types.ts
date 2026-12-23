@@ -232,6 +232,8 @@ export interface MediaItem {
   link?: string;
   /** data: URL of the image's small preview */
   src?: string;
+  /** https address of a picture in a text: the page's own, never from the worker */
+  web?: string;
   /** data: URL of a small frame of a video */
   poster?: string;
   /** the original's size in pixels */

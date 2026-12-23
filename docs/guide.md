@@ -176,7 +176,8 @@ whose buttons are *Done* and *Can't do it*. A card may show up to four images or
 session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
 outlive the session), and
 one option or button may be marked as recommended. An image with an `https` address in its text shows too, also in a comment it
-quotes; the server it comes from then sees your IP address.
+quotes; the server it comes from then sees your IP address. It opens over the whole page as an attached one does, unless it
+is in a link, which it then follows, or an icon or badge: under 48 pixels high or wide.
 
 **A card on the page** has its title first, then one line: the link of its PR, or else of its issue, with a copy button; the stage; and
 how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
