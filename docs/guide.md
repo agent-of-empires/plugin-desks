@@ -134,7 +134,8 @@ it goes back to *This card* when you open another. A phone has no such switch. I
 messages wait and the status says so.
 
 **Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status over its cards opens a box for a question about no card. It becomes an item of the desk at
-once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. For a
+once, first among its jobs on All and with a speech bubble: *You asked · answering · 3m*, then *You asked · answered in a card · 6m*. The orchestrator gives it
+a short title. The answer is that item's card, with *Got it* to end it; a reply on the card asks on. *Open session* beside *Ask* opens the orchestrator's session. For a
 long look it may start a session that only reads, without a card first, unless the desk instructions want one. While the
 desk is paused or stopped the question waits. A desk that is not set up yet takes none: its orchestrator asks you first, in its session.
 

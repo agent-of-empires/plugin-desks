@@ -1,7 +1,7 @@
 // The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
+import { ChevronRight, House, MessageCircle, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
 import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
@@ -41,9 +41,10 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
   const way = live !== undefined;
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
-  const stage = stageLabel(d.s.payload, it.stage);
+  const said = it.asks || it.waits ? undefined : it.message;
+  const stage = said ? "" : stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
-  const note = noteOf(it) || (e.group === "done" ? it.result || "" : "");
+  const note = (said ? `${said.status} · ${age(said.at)}` : noteOf(it)) || (e.group === "done" ? it.result || "" : "");
   return (
     <li>
       <button
@@ -79,7 +80,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
               sel ? "text-text-primary" : "text-text-secondary",
             )}
           >
-            {bare && it.num ? `#${it.num}` : refOf(it)}
+            {it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : bare && it.num ? `#${it.num}` : refOf(it)}
           </b>
           <span title={phone ? undefined : titleOf(it)} className="min-w-0 flex-1 truncate text-note">{titleOf(it)}</span>
           <StateChip e={e} />

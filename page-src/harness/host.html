@@ -160,6 +160,7 @@ function deskList() {
     const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
       id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
+      ...(on(m.id) && deskOf(m.id).payload?.orch?.session ? { orch: deskOf(m.id).payload.orch.session } : {}),
       ...(way.length ? { way: way.length, first: way[0].title } : {}), ...count(m.id, "live", (p) => (p.sessions || []).filter((x) => x.live)), ...count(m.id, "left", (p) => (p.items || []).filter((x) => x.group === "park")), ...(H.desks.way || {})[m.id],
       ...((H.desks.message?.to || []).includes(m.id) ? { told: state === "off" ? "off" : state === "paused" ? "paused" : (H.desks.read || []).includes(m.id) ? "read" : "waits" } : {}),
     };

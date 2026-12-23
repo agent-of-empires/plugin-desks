@@ -32,7 +32,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, ordered, own_words, words_id
+from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -53,8 +53,8 @@ DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo",
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
              "anything to decide is a new card")
 # one asked of the desk: it is an item of its own, at this stage until the orchestrator moves it
-ASKED, ASK_TITLE = "asked", 80
-ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
+ASK_TITLE = 80
+ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
 PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "instructions.restore", "folds.set", "layout.set"}
 
@@ -1147,13 +1147,20 @@ class Worker:
         return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "park"]
 
     def progress(self, left=None):
-        """The desk's jobs on the overview, a line each: those in progress, `live` while a session of it works, then
-        those left for now, `left` of them at most; and what it finished today, the last one first."""
+        """The desk's jobs on the overview, a line each: the maintainer's messages (`you`), the last one first, with a card
+        open too; those in progress, `live` while a session of it works; then those left for now, `left` of them at
+        most. And what it finished today, the last one first."""
         live = {s.get("key") for s in self.store.data["sessions"].values() if s.get("lastStatus") == WORKS}
         labels = {s[0]: s[1] for s in self.desk.stages}
-        rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **job_status(it, labels),
+        way = self.under_way()
+        yours = [(it, said) for it in [*self.needs_you(), *way] if (said := message(it))]
+        yours.sort(key=lambda x: x[1]["at"], reverse=True)
+        keys = {it["key"] for it, _ in yours}
+        rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
-                for it in self.under_way()]
+                for it, said in [*((it, {**(job_status(it, labels) if it.get("asks") or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                                   for it, said in yours),
+                                 *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
         rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
                  for it in self.left()[:left]]
         today = now().astimezone().date()

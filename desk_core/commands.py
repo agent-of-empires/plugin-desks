@@ -440,8 +440,10 @@ def feed_line(text):
 
 
 def add_feed(feed, entry):
+    """A message's own first line stays, whatever comes after it: it makes the item the maintainer's (state.message)."""
     feed.append(entry)
-    del feed[:-FEED_MAX]
+    first = int(feed[0].get("of") == "desk")
+    del feed[first:first - FEED_MAX]
 
 
 def update_item(w, p):

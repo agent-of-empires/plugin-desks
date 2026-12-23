@@ -2,7 +2,7 @@
 // draws the row of its own message boxes (Cancel, the waveform, the time, Stop, and the arrow that sends).
 import clsx from "clsx";
 import { Mic } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, type ComponentProps, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type Ref } from "react";
 import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
 import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
 import { useUnsent } from "../useUnsent";
@@ -26,9 +26,11 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   attach?: Attach;
   /** the paper clip in the box instead, which has one line */
   inline?: boolean;
+  /** what stands along the box's lower edge, inside its frame: a hint at the left, and at the right, after the microphone, buttons */
+  foot?: { hint: ReactNode; end: ReactNode };
 };
 
-export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, className, onKeyDown, placeholder, ...rest }: Props) {
+export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, foot, className, onKeyDown, placeholder, ...rest }: Props) {
   const speech = useSpeech(field);
   const { busy, run, row, state, taken } = speech;
   const { value } = rest;
@@ -79,6 +81,24 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
     startSpeech(field, boxOf(el, put), hints, senderOf(el));
   };
   const sheet = field === "sheet";
+  const mic = offered && !row && (
+    // a press leaves the focus, and so a phone's keyboard, where it was
+    <button
+      type="button"
+      data-mic
+      aria-label="Dictate"
+      title="Dictate"
+      disabled={taken || rest.disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={press}
+      className={clsx(
+        "inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:size-11",
+        foot ? "flex-none" : "absolute right-1.5 bottom-1.5 tap:right-1 tap:bottom-1",
+      )}
+    >
+      <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
+    </button>
+  );
   const box = (
     <div
       ref={root}
@@ -103,29 +123,31 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD, className, offered && !row && "pr-11 tap:pr-13", attach && inline && !row && "pl-10 tap:pl-12", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(FIELD, className, offered && !row && !foot && "pr-11 tap:pr-13", foot && "border-transparent! bg-transparent! outline-none!", attach && inline && !row && "pl-10 tap:pl-12", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
       {attach && inline && !row && <Clip attach={attach} disabled={rest.disabled} className="absolute bottom-1.5 left-1 tap:bottom-1 tap:left-0.5" />}
       {run && <Spoken {...run} />}
       {row && <Row />}
-      {offered && !row && (
-        // a press leaves the focus, and so a phone's keyboard, where it was
-        <button
-          type="button"
-          data-mic
-          aria-label="Dictate"
-          title="Dictate"
-          disabled={taken || rest.disabled}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={press}
-          className="absolute right-1.5 bottom-1.5 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:right-1 tap:bottom-1 tap:size-11"
-        >
-          <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
-        </button>
-      )}
+      {!foot && mic}
     </div>
   );
   if (!attach) return box;
+  if (foot)
+    return (
+      <DropBox attach={attach} className={clsx("border border-brand-500 bg-surface-850 ring-3 ring-brand-500/20", wrap)}>
+        {box}
+        <Tiles attach={attach} className="px-2 pt-1" />
+        <AttachLine attach={attach} className="px-3 pt-1" />
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pb-1.5">
+          <Clip attach={attach} disabled={rest.disabled} />
+          <span className="min-w-0 flex-[1_1_9rem] text-xs text-text-secondary">{foot.hint}</span>
+          <span className="ml-auto flex items-center gap-2">
+            {mic}
+            {foot.end}
+          </span>
+        </div>
+      </DropBox>
+    );
   if (inline)
     return (
       <DropBox attach={attach} className={wrap}>

@@ -214,6 +214,8 @@ export interface Item {
   card?: Card;
   /** when the feed last grew (the summary), so a cached full item is known stale */
   lastFeed?: string;
+  /** the item is a message of the maintainer's to the desk: where its answer is, and when they last wrote (the summary) */
+  message?: { status: string; at: string };
   context?: ItemContext;
   /** its PR, when `url` is another link, such as the issue it began as (full item only) */
   prUrl?: string;
@@ -387,6 +389,8 @@ export interface DeskRow {
   id: string;
   title: string;
   icon?: string;
+  /** its orchestrator's session */
+  orch?: string;
   /** cards that need the maintainer */
   need?: number;
   /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
@@ -473,6 +477,10 @@ export interface ProgressRow {
   status?: string;
   /** since when; none for an item from before the worker kept that */
   at?: string;
+  /** a message of the maintainer's to the desk: the first ones, `at` when they last wrote */
+  you?: boolean;
+  /** its answer is on an open card, so it is not counted as in progress */
+  open?: boolean;
   /** parked: the last ones, not counted as in progress */
   left?: boolean;
   /** when its last card asked the maintainer */

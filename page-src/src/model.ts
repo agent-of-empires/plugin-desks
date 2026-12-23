@@ -778,9 +778,12 @@ const bodyOf = (s: DeskState, desk: string) => (s.bodies[desk] as Payload | unde
 
 /** A desk's orchestrator session to open: none while the split pane shows it, or the worker had no room for the desk. */
 export const orchToOpen = (s: DeskState, desk = "") => {
-  const id = bodyOf(s, desk)?.orch?.session;
+  const id = bodyOf(s, desk)?.orch?.session || arr(s.desks?.rows).find((r) => r.id === desk)?.orch;
   return id && id !== s.pane.session ? id : undefined;
 };
+
+/** The keys that send, as this machine names them. */
+export const SEND_KEYS = /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
 
 /** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
 export const WORDS_MAX = 20_000;

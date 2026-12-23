@@ -47,6 +47,7 @@ import {
   updatesOf,
   watchAttention,
   when,
+  SEND_KEYS,
 } from "../model";
 import { AnswerBar } from "./AnswerBar";
 import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
@@ -736,7 +737,6 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
 }
 
 /** What App.tsx takes for the filled button. */
-const SUBMIT_KEYS = /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
 
 /** Submit, the named buttons (and, once a reply is typed, a button that sends it alone), or Send.
  *  Ctrl+Enter presses the filled button (App.tsx). */
@@ -808,7 +808,7 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
             )}
           </span>
         )}
-        {qs.length > 0 && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SUBMIT_KEYS}</kbd>}
+        {qs.length > 0 && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SEND_KEYS}</kbd>}
       </div>
       {/* the pressed button shows it; a line here would move the bar */}
       <p role="status" data-click-status className="sr-only">

@@ -2,10 +2,10 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is the
 // card open; else the page is one column at the left.
 import clsx from "clsx";
-import { ChevronDown, ChevronUp, MessageSquare, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, MessageCircle, MessageSquare, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
+import { age, arr, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, orchToOpen, selOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
@@ -179,7 +179,7 @@ function OrchSays({ d, r, box, said = true }: { d: Desk; r: DeskRow; box: boolea
   return (
     <>
       {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
-      {said && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
+      {said && <AskSaid d={d} desk={r.id} listed className="px-3 pb-2" />}
     </>
   );
 }
@@ -205,6 +205,26 @@ function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: st
       Ask
     </Button>
   );
+}
+
+/** The button beside Ask that opens the orchestrator's session. `short`: an icon, where a line has no room for its words. */
+function SessionButton({ d, r, short }: { d: Desk; r: DeskRow; short?: boolean }) {
+  const id = orchToOpen(d.s, r.id);
+  if (!id) return null;
+  const label = `Open the ${askOf(d.s, r.id).name}'s session`;
+  return (
+    <Button small data-orch-session={r.id} aria-label={label} title={label} onClick={() => d.openSession(id)} className={clsx("border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!", short && "w-9 px-0! tap:w-11")}>
+      <ExternalLink size={14} aria-hidden />
+      {!short && "Open session"}
+    </Button>
+  );
+}
+
+/** Why a desk's session did not open, for a while. */
+function NotOpened({ d, r }: { d: Desk; r: DeskRow }) {
+  const id = orchToOpen(d.s, r.id);
+  const why = id && d.s.msgs[`open:${id}`];
+  return why ? <p role="alert" className="m-0 px-3 pb-2 text-xs text-status-error-text">{why}</p> : null;
 }
 
 /** A desk's icon, its name, and what it does. */
@@ -237,8 +257,10 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
         >
           <DeskName r={r} />
         </button>
-        <AskButton d={d} r={r} keyed={!beside && at < 9 ? String(at + 1) : undefined} className="ml-1" />
+        <SessionButton d={d} r={r} short={beside} />
+        <AskButton d={d} r={r} keyed={!beside && at < 9 ? String(at + 1) : undefined} />
       </div>
+      <NotOpened d={d} r={r} />
       <OrchSays d={d} r={r} box={asks && open === "list"} said={!beside} />
       <Jobs d={d} r={r} p={p} line="rounded-lg py-1.5 pr-2 pl-7" />
       {p?.done && <DoneToday done={p.done} open={openJob(d, r)} className="py-1 pr-2 pl-7" />}
@@ -321,9 +343,10 @@ export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) => 
 function Jobs({ d, r, p, max, line }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string }) {
   const rows = arr(p?.rows).slice(0, max);
   const left = rows.filter((x) => x.left).length;
-  const more = (r.way || 0) - (rows.length - left);
+  const way = rows.filter((x) => !x.left && !x.open).length;
+  const more = (r.way || 0) - way;
   const moreLeft = (r.left || 0) - left;
-  const rest = [more > 0 && (rows.length > left ? `+${more} more` : `${more} in progress`), moreLeft > 0 && `${left ? "+" : ""}${moreLeft} left for now`].filter(Boolean);
+  const rest = [more > 0 && (way ? `+${more} more` : `${more} in progress`), moreLeft > 0 && `${left ? "+" : ""}${moreLeft} left for now`].filter(Boolean);
   const here = inAll(d.s) && d.s.desk === r.id ? selOf(d.s).key : "";
   if (!rows.length && !rest.length) return null;
   return (
@@ -344,7 +367,11 @@ function Jobs({ d, r, p, max, line }: { d: Desk; r: DeskRow; p?: DeskProgress; m
               )}
             >
               <span className="flex items-center gap-2 text-note">
-                <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
+                {x.you ? (
+                  <MessageCircle size={14} aria-hidden data-you className={clsx("-mx-[3px] flex-none", x.open ? "text-status-warning" : x.live ? "text-accent-500" : "text-text-secondary")} />
+                ) : (
+                  <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
+                )}
                 {x.live && <span className="sr-only">Its session works: </span>}
                 {!!x.num && <span className="flex-none font-mono text-xs text-text-secondary tabular-nums">{`#${x.num}`}</span>}
                 <span title={x.title} className="min-w-0 flex-1 truncate font-medium text-text-primary">{x.title}</span>
@@ -400,6 +427,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
       <div className="flex items-center">
         {open}
+        <SessionButton d={d} r={r} short />
         <AskButton d={d} r={r} className={folds ? undefined : "mr-1"} />
         {folds && (
           <Button
@@ -416,6 +444,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
           </Button>
         )}
       </div>
+      <NotOpened d={d} r={r} />
       {whole && <Jobs d={d} r={r} p={p} max={PHONE_ROWS} line="border-t border-surface-700 px-3 py-2" />}
       {whole && done && <DoneToday done={done} open={openJob(d, r)} className="border-t border-surface-700 px-3 py-2" />}
       {whole && <OrchSays d={d} r={r} box={asks && !phone && asking === "list"} />}
