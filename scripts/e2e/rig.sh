@@ -9,14 +9,14 @@
 #
 # E2E_RIG (default /tmp/bdesk-e2e) holds the isolated home and the state the fakes read and
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
-# AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.29.0, the first with
-# the plugin API 43 the plugin needs) is downloaded once into e2e-artifacts/cache and checked against
-# its published sha256.
+# AOE_BIN uses a local aoe binary; otherwise the AOE_TAG release (default: the first nightly with the speech.input
+# the plugin needs) is downloaded once into e2e-artifacts/cache and checked against its published sha256.
+# aoe keeps its last seven nightlies: name the next release here as soon as there is one.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}
 PORT=${E2E_PORT:-18480}
-AOE_VERSION=${AOE_VERSION:-1.29.0}
+AOE_TAG=${AOE_TAG:-nightly-20261223}
 STATE=$RIG/state
 PASSPHRASE=${E2E_PASSPHRASE:-desks-e2e-local}
 # aoe puts unix sockets at $XDG_CONFIG_HOME/agent-of-empires/acp-workers/<16 hex>.control.sock;
