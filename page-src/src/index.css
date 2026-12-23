@@ -248,6 +248,13 @@ label:has(> input[type="checkbox"]),
   object-position: left;
   vertical-align: top;
 }
+.draft-md img[role="button"] {
+  cursor: zoom-in;
+}
+.draft-md img[role="button"]:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 2px;
+}
 .draft-md ul {
   list-style: disc;
   padding-left: 1.25rem;
