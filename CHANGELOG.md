@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.19.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.0...v0.19.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* approve new desk instructions only on a page that shows the change ([#184](https://github.com/agent-of-empires/plugin-desks/issues/184)) ([cf7a871](https://github.com/agent-of-empires/plugin-desks/commit/cf7a8710494d185cc55c68ace81e91ed318b8c49))
+* keep and show none of what aoe printed of a failed create ([#185](https://github.com/agent-of-empires/plugin-desks/issues/185)) ([a62d988](https://github.com/agent-of-empires/plugin-desks/commit/a62d98846fb2d9fb51d5dc5ec970c352e07153b4))
+
+
+### Performance
+
+* **desks:** page the state reply, slim ended items and compact desk.json ([#140](https://github.com/agent-of-empires/plugin-desks/issues/140)) ([e84f33f](https://github.com/agent-of-empires/plugin-desks/commit/e84f33fb31136a277e25b4e1771060bbb2cf7b65))
+
 ## [0.19.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.18.0...v0.19.0) (2026-12-23)
 
 
