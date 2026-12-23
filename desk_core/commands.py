@@ -23,6 +23,7 @@ BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
 STAGE_MAX = 40
+WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
@@ -65,7 +66,11 @@ def events(w, p):
         ack = int(ack)
     w.orch.acknowledge(ack)
     out = w.orch.take()
-    answers = [w.take_answer(it) for it in w.answered() if not it["answer"].get("holdUntil")]
+    read = [(it["answer"].get("by"), it) for it in w.answered() if not it["answer"].get("holdUntil")]
+    answers = [w.take_answer(it) for _, it in read]
+    for (by, it), a in zip(read, answers):  # one press on cards that share a label
+        if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
+            a["with"] = [*rest[:WITH_MAX], *([f"and {len(rest) - WITH_MAX} more"] if len(rest) > WITH_MAX else [])]
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}
@@ -109,7 +114,8 @@ def item_line(w, it, full=False):
          **due.public(it), "session": it.get("session"), "note": it.get("note"),
          **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
-                  **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
+                  **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {}),
+                  **({"labels": c["labels"]} if c.get("labels") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
          "result": clip(it.get("result"), 300 if full else 160)}
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
@@ -209,11 +215,11 @@ def prs_of(v, repo):
 
 
 def stage_of(p):
-    """The item's stage label, any short line the orchestrator picks; None when not sent."""
+    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent."""
     v = p.get("stage")
     if v is None:
         return None
-    v = plain(" ".join(str(v).split()))
+    v = cards.lowered(plain(" ".join(str(v).split())))
     if not v or len(v) > STAGE_MAX:
         raise CommandError(f"stage: a short label, 1 to {STAGE_MAX} characters, such as \"building\"")
     return v

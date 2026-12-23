@@ -192,6 +192,41 @@ function waiting() {
 }
 // the desk an action is for (params.desk): its payload and full items
 let D = H;
+// the cards of each label, on every desk (desk_core/labels.py), cut down
+function labelled() {
+  const out = {};
+  for (const c of waiting()) {
+    const { card } = deskOf(c.desk).full[c.key] || {};
+    for (const x of card?.labels || []) (out[x] ||= []).push({ ...c, n: card.n, buttons: (card.buttons || []).map((b) => b.label), rec: card.buttons?.find((b) => b.rec)?.label });
+  }
+  return out;
+}
+let press = H.press || null;
+const answersLeft = () => press.sent.filter(([desk, key, a]) => deskOf(desk).full[key].answer === a);
+function pressed(method, q) {
+  if (method === "undo") {
+    const left = answersLeft();
+    for (const [desk, key] of left) setItem(key, { state: "open", group: "need", answer: undefined, holdMs: undefined }, deskOf(desk));
+    const read = press.sent.length - left.length;
+    press = { sent: [], said: { by: q.at, note: read ? `Taken back: ${left.length} of ${press.sent.length} cards. The orchestrator had read ${read}.` : "" } };
+  } else {
+    const changed = q.cards.filter(([desk, key, n]) => deskOf(desk).full[key].card.n !== n);
+    const sent = q.cards.filter((c) => !changed.includes(c)).map(([desk, key, card]) => {
+      D = deskOf(desk);
+      answer({ ...q, key, card });
+      return [desk, key, D.full[key].answer];
+    });
+    press = { by: q.by, label: q.label, what: q.button || "Your reply", sent, until: Date.now() + (H.hold || 0),
+      said: { by: q.by, n: sent.length, note: changed.length ? `Sent to ${sent.length} of ${q.cards.length} cards. Not to ${deskOf(changed[0][0]).full[changed[0][1]].title}: Nothing sent: the card changed since you opened it; read it again.` : "" } };
+  }
+}
+function labelsOf() {
+  const labels = Object.entries(labelled()).map(([name, l]) => ({ name, n: l.length })).filter((x) => x.n > 1).sort((a, b) => b.n - a.n);
+  if (!press) return { labels };
+  const { sent: _, until, ...p } = press;
+  const [left, ms] = [answersLeft().length, until - Date.now()];
+  return { labels, press: { ...(left ? p : { said: p.said }), left, ...(left && ms > 0 ? { ms } : {}) } };
+}
 const deskOf = (id) =>
   id === "build" ? H : id === "review" ? H.review
     : (empty[id] ||= { payload: { v: 1, items: [], focus: null, status: {}, orch: { status: "idle", session: `orch-${id}` }, sessions: [], ctx: { rev: 1 }, desk: {} }, full: {} });
@@ -390,7 +425,7 @@ function onRequest({ data: m }) {
       if (Object.keys(bodies).length)
         entries.push({
           plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
-          payload: frameOf({ v: 1, desks: list, waiting: waiting(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
+          payload: frameOf({ v: 1, desks: list, waiting: waiting(), ...labelsOf(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
         });
       return reply(m.id, { entries });
     }
@@ -424,8 +459,9 @@ function onRequest({ data: m }) {
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
       }
-      if (m.params.method === "answer" && p) answer(m.params.params);
-      if (m.params.method === "undo" && p) undo(m.params.params);
+      if (m.params.params?.desk === ALL && ["answer", "undo"].includes(m.params.method)) pressed(m.params.method, m.params.params);
+      else if (m.params.method === "answer" && p) answer(m.params.params);
+      else if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
         p.ctx.rev += 1;
@@ -490,6 +526,7 @@ function onRequest({ data: m }) {
       const { name, params: q } = m.params;
       window.__requests.push({ name, ...q });
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
+      if (q.label) return reply(m.id, { rows: labelled()[q.label] || [] });
       if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
       const f = (H.files || {})[q.id];
       const n = H.sliceBytes || 2097150;

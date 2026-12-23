@@ -226,7 +226,7 @@ rerun, research). It needs a title; repo, issue, PR, branch and link are optiona
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
 Markdown and the page's HTML, at most 1200, 400 and 400 characters. Its stage is a free label of
-at most 40 characters; the desk's `stages` are only suggestions and the page's order.
+at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
@@ -253,7 +253,8 @@ others' comments the PR's watch read (300 characters each, `watch.said`); quotes
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
 and edits one after Edit. The
 verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
-it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
+it (`withdrawn`). `labels` are up to 5 free labels of at most 40 characters, kept in lower case, with single spaces and once each
+(`desk_core.labels`); code attaches no meaning to them. A card is refused while an answer waits to be read. Cards are numbered per
 item.
 
 **Answers.** The page's `answer {key, card, button?, answers?, replies?, text?}`: with questions, every
@@ -291,6 +292,10 @@ item. What is cut or left out is in the reply's `warnings`.
 **The maintainer's own words.** A question, a message to the desks, a reply, an Other, an edited draft and what the designer is told take up to
 20,000 characters each (`WORDS_MAX` in `card.py`). A longer one is refused and stays in its box: nothing cuts it. The item and the event have
 the text whole. The page gets the first 600 characters, and `more: {id, type, size}` to ask for all of it as for a picture ("Pictures").
+
+`answer {desk: "all", label, by, cards: [[desk, key, card]], button?, text?}` is one press on cards that share a label: an ordinary answer on each,
+with the checks above, marked `label` and `by`. `undo {desk: "all", at: by}` takes back those not read yet. In `events` each such answer has its `label`, and `with`,
+the keys of the others of that press in the same reply, 20 at most.
 
 **Feeds.** The maintainer types to the orchestrator in its session; the page takes questions only.
 The page action `ask {key, card?, text}` (origin guard as `answer`) puts the question on
@@ -389,6 +394,7 @@ The page calls the provider call `desks.media {desk, id, at}` with the bridge's 
 from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a time, as the worker answers everything over
 one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
 plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
+`desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
@@ -475,6 +481,7 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
+- `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo.
 - `progress: {<desk>: {rows?: [{key, title, stage?, note?, live?}], done?: {n, titles}}}` has the lines of the overview's boxes for
   the desks in `desks.rows`: what is in progress, `live` while a session of the item works, and what was finished today (the
   machine's day). Every desk's first item goes first, then each one's next; `way` less the rows is what was cut. It is at most

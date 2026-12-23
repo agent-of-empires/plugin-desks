@@ -29,7 +29,7 @@ COMMANDS = {
     "item.put": {**KEY, **ITEM, **of(flag="parked", list_="settled")},
     "item.update": of("key text", number="card"),
     "item.end": of("key as why"),
-    "card.put": {**KEY, **of("body session rec head", list_="questions buttons media", flag="replies review"), **ITEM},
+    "card.put": {**KEY, **of("body session rec head", list_="questions buttons media labels", flag="replies review"), **ITEM},
     "card.drop": of("key", number="card"),
     "session.plan": of("key role repo project branch base title brief tool slug", flag="sandbox"),
     "session.attach": {**of("key session role profile tool brief", flag="sandbox"), **ITEM},

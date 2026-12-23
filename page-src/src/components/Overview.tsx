@@ -13,6 +13,7 @@ import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
+import { Labels } from "./Labels";
 import { MessageDesks } from "./MessageDesks";
 import { DeskIcon, Pager } from "./Tabs";
 import { Button, DoneToday, DueChip, Note } from "./ui";
@@ -254,6 +255,7 @@ export function Overview({ d, className }: { d: Desk; className?: string }) {
   return (
     <main ref={ref} aria-label="All desks" className={clsx("scroll-box scroll-end min-h-0 min-w-0 flex-1", className)}>
       <div className="mx-auto max-w-[820px] px-3 pt-4 pb-8 max-sm:px-2 max-sm:pt-2">
+        <Labels d={d} className="mb-3" />
         {need > 0 ? (
           <section data-needs className={NEEDS}>
             <h2 className="m-0 border-b border-status-warning/25 bg-status-warning/10 py-2.5 pr-3 pl-4 text-title font-semibold text-text-primary">
@@ -311,6 +313,7 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
             : "scroll-box min-h-0 w-[clamp(17rem,29%,26rem)] flex-none px-1 pt-2 pb-2"
         }
       >
+        <Labels d={d} className={calm ? "w-full" : "mb-3"} />
         {calm ? (
           <div>
             <h2 className="m-0 text-xl font-semibold text-text-primary">{needText(0)}</h2>

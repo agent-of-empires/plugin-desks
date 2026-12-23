@@ -23,6 +23,7 @@ from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
+from .labels import SHOWN as LABELS_SHOWN, Labels
 from .orchestrator import archive_argv
 from .phone import Phone
 from .rpc import NAME, Transport, log
@@ -35,6 +36,7 @@ from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Wor
 TICK = float(os.environ.get("DESK_TICK", "30"))
 # in place of a desk's id, which no desk may have:
 ALL = "all"  # the overview: what waits on every desk, and the desks
+ON_LABEL = ("answer", "undo")  # on ALL: one press for the cards of a label (labels.py)
 MANAGE = "manage"  # where desks are chosen, added and removed
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
@@ -106,6 +108,7 @@ class Host:
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
         self.broadcast = Broadcast(self)
+        self.labels = Labels(self)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
@@ -588,7 +591,7 @@ class Host:
         method, did = p.get("method"), p.get("desk")
         if not (isinstance(method, str) and isinstance(did, str) and method in view.ACTS):
             return {"ok": False, "error": "Nothing sent: the desks do not know this. Restart the Desks session."}
-        if method in view.AT_WORK and did not in self.workers and not (method == "desk.pause" and did == "*"):
+        if method in view.AT_WORK and did not in self.workers and not (method == "desk.pause" and did == "*" or method in ON_LABEL and did == ALL):
             desk = self.registry.get(did)
             return {"ok": False, "error": off_reason(desk, self.held.get(did)) if desk else "Nothing sent: that desk is gone."}
         if method in ("desk.set", "desk.rename") and did not in self.registry:
@@ -606,6 +609,8 @@ class Host:
 
     def told(self, did):
         """What a page is told now of a click on the desk: each message, and its words."""
+        if did == ALL:
+            return [(self.labels.said, self.labels.said.get("note"))]
         w = self.workers.get(did)
         return [*((m, m[0]) for m in (w.msgs.values() if w else ())),
                 *((x, x.get("msg")) for x in (self.said, self.refused.get(did, {}), self.unnamed.get(did, {})))]
@@ -659,9 +664,12 @@ class Host:
     # a card's pictures ---------------------------------------------------------------------
     def media_part(self, params):
         """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most, and for
-        a card {desk, key} its media, when another page's card is the one in focus."""
+        a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
+        if isinstance(q.get("label"), str):
+            with self.lock:
+                return {"rows": self.labels.groups().get(q["label"], [])}
         w = self.workers.get(did) if isinstance(did, str) else None
         if w and isinstance(key, str):
             with self.lock, as_desk(did):
@@ -770,6 +778,9 @@ class Host:
 
     def page_action(self, method, params):
         did = params.get("desk")
+        if did == ALL and method in ON_LABEL:
+            self.labels.answer(params) if method == "answer" else self.labels.undo(params)
+            return self.push_page()
         if method == "desk.pause" and did == "*":
             self.each(lambda w: w.handle(method, {**params, "desk": w.desk.id}), method)
             return
@@ -872,6 +883,8 @@ class Host:
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
+                **({"labels": found} if (found := self.labels.counts()[:LABELS_SHOWN]) else {}),
+                **({"press": press} if (press := self.labels.public()) else {}),
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
     def progress(self, room, title, note):

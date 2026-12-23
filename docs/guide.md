@@ -47,6 +47,12 @@ that comes meanwhile opens once your question is sent or cancelled. On a phone, 
 under what waits, a box each with up to three items and *Ask*; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
+**Labels.** The orchestrator can put short labels on a card, in its own words and always in lower case. A label that two cards or
+more have is listed above what waits, over all the desks. Open one to see its cards, all ticked: untick what you want to answer by itself,
+then press a button. Each button says how many ticked cards have it and answers those; your own words go along, or alone to every ticked
+card. A card that comes or changes while the label is open is not ticked. *Undo* takes the whole press back until an orchestrator has read
+it, and says which cards were read already.
+
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
 up. **Manage desks** on All is where desks are added, removed and brought back. With one desk there are no tabs: its page is the overview.
 
@@ -264,6 +270,8 @@ The row *Desks* reads Waiting while something needs you. It does what the page d
 `n` and `p` go to the next and the previous card that waits, `o` lists the longest waiting first, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
 the card stands beside the list, and `<` and `>` move the line between them. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
 the side under the pointer.
+
+**Labels** are at the top of the list. In one, `Enter` ticks a card, or opens it on the line under it.
 
 **Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
 leaves a draft out. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
