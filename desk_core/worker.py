@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import card as cards
-from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
                      orch_settings, repo_from_remote)
@@ -43,7 +43,6 @@ RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
-POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
@@ -58,7 +57,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -188,9 +187,7 @@ class Worker:
         self.host = host
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
-        self.store = store or Store(host.root / desk.id / "desk.json", desk.convert)
-        if store is not None and desk.convert and not store.converted:
-            store.convert(desk.convert)
+        self.store = store or Store(host.root / desk.id / "desk.json")
         self.media = {}  # item -> its open card's media for the page, {for, n, items, files}: the last RECENT shown
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
@@ -254,7 +251,7 @@ class Worker:
         rec = cards.record(c, closed, at, answer, taken=at if answer else None)
         item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
         item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
-                     "stageAt": at, "updatedAt": stamp()})  # from here on its stage has to be right (facts.py)
+                     "updatedAt": stamp()})
         if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
             item.pop("stage")  # an item needs you only while a card is open
         self.media.pop(item["key"], None)
@@ -523,10 +520,6 @@ class Worker:
             self.push()
         elif method == "__media__":
             self.media_made(**params["made"])
-        elif method == "__again__":
-            self.push()
-        elif method == "media.refs":
-            self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "notify.set":
@@ -820,25 +813,14 @@ class Worker:
         if self.media.pop(key, None):
             self.show_media(key)
 
-    def media_refs(self, params):
-        """What a page asks of a card it shows while another page's card is the one in focus."""
-        key = str(params.get("key") or "")
+    def media_of(self, key):
         self.show_media(key)
         m = self.media.get(key) or {"n": None, "items": []}
-        self.host.pieces.say(str(params.get("page") or ""), self.desk.id, {"key": key, "n": m["n"], "items": m["items"]})
-
-    def picture(self, fid):
-        """The bytes of a form one of the shown cards names by this id, or of a long text (state.folded), else None.
-        The page never names a file."""
-        if words := self.words(fid):
-            return words
-        f = self.picture_file(fid)
-        with contextlib.suppress(OSError):
-            return f and folders.read(self.media_dir, f, media.PLAY_MAX)
-        return None
+        return {"key": key, "n": m["n"], "items": m["items"]}
 
     def picture_part(self, fid, at, n):
-        """(the file's size, its bytes from `at` on), else None: as picture(), and of an original too."""
+        """(the size, the bytes from `at` on) of a form one of the shown cards names by this id, or of a long text
+        (state.folded), else None. The page never names a file."""
         if words := self.words(fid):
             return len(words), words[at:at + n]
         f = self.picture_file(fid)
@@ -1084,7 +1066,7 @@ class Worker:
             status["sandboxDisk"] = disk
         focus = data.get("focus")
         m = self.media.get(focus)
-        return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
+        return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 
@@ -1153,10 +1135,7 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
-                if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, folder)
-                self.event(ev, urgent=f.urgent)
+                self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1164,39 +1143,12 @@ class Worker:
         files = {f["name"]: File(**f) for f in s.get("watch") or []}
         return {**files, **{f.name: f for f in (role.watched if role else [])}}.values()
 
-    def posted(self, sid, s, folder):
-        """Links from an optional posted.json: each new one goes on its item's feed, as a report
-        on the latest answered card relayed to that session."""
-        try:
-            got = folders.read_json(folder, "posted.json")
-        except (OSError, ValueError):
-            return []
-        rows = got.get("posted") if isinstance(got, dict) else got
-        new, seen = [], s.setdefault("posted", [])
-        for r in rows if isinstance(rows, list) else []:
-            url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
-            if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
-                continue
-            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
-            seen.append(url)
-        del seen[:-POSTED_KEEP]
-        it = self.store.items.get(s.get("key") or "")
-        if new and it:
-            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
-            rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
-            at = iso(now())
-            if rec:
-                rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": line}][-commands.REPORTS_MAX:]
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
-            it["lastFeed"] = at
-        return new
-
     def session_status(self, sid, status, row=None):
         s = self.store.data["sessions"].get(sid)
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
-        s.update({"lastStatus": status, "statusAt": iso(now())})
+        s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             it = self.store.items.get(s.get("key") or "")
@@ -1430,7 +1382,6 @@ class Worker:
         self.prune()
         if not self.setting_up():
             look.read_loose(self)
-            facts.check(self)
             go = look.due(self)
             if go or not quiet:
                 self.orch.refresh(wait=quiet and go == "wait")
@@ -1443,9 +1394,6 @@ class Worker:
     def loose_prs(self):
         """The maintainer's open PRs that no live item names (look.py)."""
         return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
-
-    def contradictions(self):
-        return facts.contradictions(self)
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""
@@ -1477,21 +1425,6 @@ class Worker:
         for x in out:
             for f in self.parked.get(x["id"], []):
                 x[f] = True
-        return out
-
-    def by_tool(self):
-        """The tracked sessions by harness (aoe's tool), for the orchestrator to spread work across
-        them as the instructions say: per tool how many are running now and how many it tracks,
-        and per session its profile, start time and last aoe status. Nothing here limits a tool."""
-        out = {}
-        for sid, s in self.store.data["sessions"].items():
-            t = out.setdefault(s.get("tool") or "unrecorded", {"running": 0, "total": 0, "sessions": []})
-            status = s.get("lastStatus") or ""
-            t["total"] += 1
-            t["running"] += status == "Running"
-            t["sessions"].append({k: v for k, v in {
-                "id": sid, "key": s.get("key"), "profile": self.profile_of(sid) or "default",
-                "since": s.get("created"), "status": status or None}.items() if v})
         return out
 
     def counted_sessions(self):

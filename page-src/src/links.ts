@@ -2,11 +2,6 @@
 // beside it.
 import { createContext } from "react";
 
-/** Opens a web address in a new tab, through the dashboard (openUrl, aoe's plugin API 45); false when it refused. */
-export type OpenUrl = (url: string) => Promise<boolean>;
-/** "browser": the dashboard lets a link open by itself. null: this dashboard can't open one, and a link is only text
- *  with its address as the tooltip. */
-export const LinksCtx = createContext<OpenUrl | "browser" | null>(null);
 /** Whether the dashboard lets the page load https images; elsewhere an image is its text. */
 export const ImagesCtx = createContext(false);
 

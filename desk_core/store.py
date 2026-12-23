@@ -3,8 +3,8 @@
 The host gives a worker no data directory (it sets only AOE_PLUGIN_ID and AOE_PLUGIN_WORKER_ID,
 with the plugin directory as cwd, which an update replaces), so the store lives at
 ~/.agent-of-empires/plugin-data/<plugin id>/<desk id>/desk.json, a folder per desk. DESK_DATA_DIR
-overrides the plugin folder (tests). A store of an older version is converted once, at load, by
-the desk's conversion (convert.py); nothing else reads an old shape.
+overrides the plugin folder (tests). A store of an older version, from before the first release,
+is moved aside like one that does not parse.
 """
 import json
 import os
@@ -84,20 +84,10 @@ def set_aside(path, why):
 
 
 class Store:
-    def __init__(self, path, convert=None):
+    def __init__(self, path):
         self.path = Path(path)
         self.data = self.load()
-        self.converted = False
         self.closed = False  # its desk was removed: a late save must not make the folder again
-        if convert:
-            self.convert(convert)
-
-    def convert(self, fn):
-        """An older store in today's shape (the desk's conversion), once; the file is written at the next save."""
-        self.converted = True
-        if (self.data.get("version") or 1) < VERSION:
-            fn(self.data)
-            self.data["version"] = VERSION
 
     def load(self):
         """The store, or a fresh one when there is none. A file that does not parse (cut short,
@@ -111,6 +101,8 @@ class Store:
             data = self.set_aside(f"it does not parse ({e})")
         if not isinstance(data, dict):
             data = self.set_aside(f"it holds a {type(data).__name__}, not an object")
+        if data.get("version") == 1:
+            data = self.set_aside("it is of version 1, from before the first release")
         data.pop("rulesSeen", None)  # from when the page gave notice of a change to the instructions
         base = empty()
         base.update(data)

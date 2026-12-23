@@ -2,7 +2,6 @@
 with their briefs, its part of the orchestrator's brief and its onboarding interview. The core
 runs everything else; no desk has effects or card kinds of its own."""
 from dataclasses import dataclass
-from typing import Callable, Optional
 
 
 def setup_parts(setup):
@@ -34,9 +33,8 @@ class Role:
 
 
 # files any session may write, whatever its role: a reply it drafted (reply.json), a review round's
-# replies (replies.json, one card for them all), each waking the orchestrator at once; and
-# posted.json, optional, whose links the desk puts on the feed when a session writes it
-POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("posted")]
+# replies (replies.json, one card for them all), each waking the orchestrator at once
+POSTING = [File("reply", urgent=True), File("replies", urgent=True)]
 
 
 # a session the orchestrator puts on any job (taken on, or started for one-off work): a question
@@ -72,7 +70,6 @@ class Desk:
     setup: str  # the interview's questions, then "---" and what the instructions hold
     about: str = ""  # one line on what it does
     item_prefix: str = "w"  # an item key the core makes: "w12"
-    convert: Optional[Callable] = None  # convert(store data): a store from before in today's shape, at load
     renamed: str = ""  # what the maintainer calls it (definition.rename)
 
     @property

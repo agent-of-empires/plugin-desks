@@ -21,7 +21,7 @@ def live(case, desk, rows=ROWS, settings=None, name=None):
     path = Path(case.tmp.name) / f"{desk.id}.json"
     if not path.exists():
         shutil.copy(FIX / (name or f"{desk.id}-store-23a20b7.json"), path)
-    w = Worker(desk, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(path, desk.convert))
+    w = Worker(desk, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(path))
     w.aoe_dir = Path(case.tmp.name) / "aoe"
     w.calls = []
 

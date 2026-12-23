@@ -1,19 +1,18 @@
-// Links in a card: one click, Enter, a middle click or Ctrl and a click asks the dashboard to open the address, from
-// the click itself; the frame stays where it is. An aoe without openUrl leaves them as text.
+// Links in a card: one click, Enter, a middle click or Ctrl and a click opens the address in a new tab; the frame stays
+// where it is.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { loaded, open, pageFrame } from "./harness";
+import { loaded, open, pageFrame, type Opts } from "./harness";
 
 const BODY = "Read [the fix](https://example.com/fix), then [github.com/acme/widgets](https://evil.example/login). Or [write](mailto:a@example.com).";
 
-async function openCard(page: Page, width: number, extra = {}, body = BODY) {
+async function openCard(page: Page, width: number, body = BODY, o: Opts = {}) {
   const full = structuredClone(FULL);
   full.w3.card!.body = body;
-  const r = await open(page, { width, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, extra });
+  const r = await open(page, { width, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, ...o });
   return { ...r, main: await loaded(r.frame) };
 }
-const sent = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __actions: { openUrl?: string; active?: boolean }[] }).__actions.filter((a) => a.openUrl));
+const tabsOpen = (page: Page) => page.context().pages().slice(1).map((p) => p.url());
 
 for (const [name, width] of [["desktop", 1440], ["phone", 390]] as const)
   test(`${name}: every way to follow a link opens it in a new tab, and the desk stays`, async ({ page }) => {
@@ -26,26 +25,15 @@ for (const [name, width] of [["desktop", 1440], ["phone", 390]] as const)
     await fix.click({ modifiers: ["ControlOrMeta"] });
     await fix.focus();
     await page.keyboard.press("Enter");
-    await expect.poll(() => sent(page)).toEqual(Array(4).fill({ openUrl: "https://example.com/fix", active: true }));
+    await expect.poll(() => tabsOpen(page)).toEqual(Array(4).fill("https://example.com/fix"));
     await main.locator("a[data-pr-link]").first().click();
-    await expect.poll(async () => (await sent(page)).at(-1)?.openUrl).toMatch(/^https:\/\/github\.com\//);
+    await expect.poll(() => tabsOpen(page).at(-1)).toMatch(/^https:\/\/github\.com\//);
     await expect(main.getByText("github.com/acme/widgets (evil.example)")).toBeVisible();
     await expect(main.getByText("the fix (example.com)")).toBeVisible();
     await expect(main.getByRole("link", { name: "write" })).toHaveCount(0);
     expect(pageFrame(page).url()).toBe(at);
-    expect(page.context().pages()).toHaveLength(1);
     expect(errors).toEqual([]);
   });
-
-test("an aoe without openUrl: links are text with their address, and an item's link has its copy button", async ({ page }) => {
-  const { main } = await openCard(page, 1440, { noOpenUrl: true });
-  await expect(main.getByTitle("https://example.com/fix")).toHaveText("the fix");
-  await expect(main.getByRole("link", { name: "the fix" })).toHaveCount(0);
-  await expect(main.getByText("(evil.example)")).toBeVisible();
-  await expect(main.getByRole("button", { name: /^Copy https:\/\/github/ }).first()).toBeVisible();
-  await main.locator("a[data-pr-link]").first().click();
-  expect(await sent(page)).toEqual([]);
-});
 
 /** An element's letters in the order they are drawn in, line by line. */
 const drawn = (l: Locator) =>
@@ -66,7 +54,7 @@ const drawn = (l: Locator) =>
 test("no direction mark turns a link's text or the address beside it", async ({ page }) => {
   const [RLO, PDF, RLI] = ["\u202e", "\u202c", "\u2067"];
   const body = [`[${RLO}moc.buhtig${PDF}${RLO}](https://moc.buhtig.li/)`, `${RLO}${RLI}[moc.buhtig](https://moc.buhtig.li/)`].join("\n\n");
-  const { main } = await openCard(page, 1440, {}, body);
+  const { main } = await openCard(page, 1440, body);
   const real = main.locator(".md-real");
   await expect(real).toHaveCount(2);
   for (const i of [0, 1]) {
@@ -89,7 +77,7 @@ test("nothing in a link's text pushes the address beside it out of sight", async
   };
   // a body with a fold of its own shows whole
   const fold = "<details><summary>More</summary>x</details>";
-  const { main } = await openCard(page, 1440, {}, [...Object.values(bodies), fold].join("\n\n"));
+  const { main } = await openCard(page, 1440, [...Object.values(bodies), fold].join("\n\n"), { webImages: false });
   await expect(main.locator(".md-real")).toHaveCount(Object.keys(bodies).length);
   const gaps = await main.locator("a.md-link").evaluateAll((l) =>
     l.map((e) => {
@@ -141,7 +129,7 @@ test("a body's https images load without naming the desk, stay small, and keep a
   const body = `The screen after the fix:\n\n${img}\n\n<a href="https://evil.example/">acme ${img.repeat(3)}</a>\n\n![A lost picture](https://pictures.example/gone.svg)`;
   const full = structuredClone(FULL);
   full.w3.card!.body = body;
-  const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full }, webImages: true });
+  const { frame } = await open(page, { width: 390, height: 844, link: "w3", data: { payload: payloadFor("desk"), full } });
   const main = await loaded(frame);
   const imgs = main.locator(".draft-md img");
   await imgs.first().scrollIntoViewIfNeeded();

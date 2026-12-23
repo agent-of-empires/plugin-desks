@@ -1,6 +1,5 @@
 """An item's PRs as the page and the terminal show them: `todo`, what needs doing now and by whom, short enough for two
-lines on a phone; and `more`, a line for each PR with all the desk knows, behind a tap (watch.py, approvals.py)."""
-from . import approvals
+lines on a phone; and `more`, a line for each PR with all the desk knows, behind a tap (watch.py)."""
 from .watch import CI_WORD, findings, follows, line, next_of, watch_of
 
 TODO_MAX = 88  # characters after the PR's number: with it two lines on a 390 px phone
@@ -16,21 +15,20 @@ def shown(it):
         return None
     prs = follows(it)
     own = it.get("repo")
-    ok = it.get("approvals") or {}
-    rows = [(f"{'' if repo == own else repo}#{n}", watch_of(it, repo, n), ok.get(f"{repo}#{n}")) for repo, n in prs]
+    rows = [(f"{'' if repo == own else repo}#{n}", watch_of(it, repo, n)) for repo, n in prs]
     do = []
-    for i, (ref, st, approval) in enumerate(rows):
-        do += [(who, what if i == 0 else f"{what} on {ref}") for who, what in todo(st, approval, (it.get("author") if i == 0 else None) or "its author")]
+    for i, (ref, st) in enumerate(rows):
+        do += [(who, what if i == 0 else f"{what} on {ref}") for who, what in todo(st, (it.get("author") if i == 0 else None) or "its author")]
         if st.get("error"):
             do.append((DESK, f"check {ref} (unreadable)"))
     out["todo"] = f"PR {rows[0][0]}{joined(do)}" if do else f"PR {rows[0][0]}: {bare(rows[0][1])}"
-    more = [f"PR {ref}: {whole(st, approval)}" for ref, st, approval in rows]
+    more = [f"PR {ref}: {whole(st)}" for ref, st in rows]
     if more != [out["todo"]]:
         out["more"] = more
     return out
 
 
-def todo(st, approval, author):
+def todo(st, author):
     """[(who, what)] an open PR needs now."""
     if st.get("state") != "open":
         return []
@@ -55,17 +53,9 @@ def todo(st, approval, author):
         out.append((us, "put it back in the merge queue"))
     if st.get("autoTold"):
         out.append((us, "see why auto-merge is stuck"))
-    if approval:
-        left = approvals.waits(approval, st)
-        if approvals.moved(approval, st):
-            out.append((DESK, "decide on the new commit"))
-        elif left == []:
-            out.append((DESK, "merge"))
     asked = [x for x in st.get("requested") or [] if (st.get("reviewers") or {}).get(x) != "APPROVED"]
     if asked:
         out.append((names(asked), "review"))
-    elif approval and left and not out:
-        out.append(("", f"waits for {' and '.join(left)}"))
     return out
 
 
@@ -78,7 +68,7 @@ def joined(do):
             break
         by.setdefault(who, []).append(what)
         kept += 1
-    parts = [f"{who}: {', '.join(what)}" if who else ", ".join(what) for who, what in by.items()]
+    parts = [f"{who}: {', '.join(what)}" for who, what in by.items()]
     return "".join(f" · {x}" for x in parts) + (f" · +{len(do) - kept} more" if kept < len(do) else "")
 
 
@@ -92,7 +82,7 @@ def bare(st):
     return (st.get("state") or "not read yet") + (f" · {CI_WORD['pending']}" if ci else "")
 
 
-def whole(st, approval):
+def whole(st):
     n = sum(s == "APPROVED" for s in (st.get("reviewers") or {}).values())
     return " · ".join(x for x in (st.get("state") or "not read yet", CI_WORD.get(st.get("ci")) if st.get("state") == "open" else "",
-                                  f"{n} approval{'s' * (n != 1)}" if n else "", next_of(st, approval)) if x)
+                                  f"{n} approval{'s' * (n != 1)}" if n else "", next_of(st)) if x)

@@ -19,7 +19,6 @@ import {
   draftKey,
   dueText,
   entries,
-  fitTabs,
   fullOf,
   groups,
   headerTabs,
@@ -265,9 +264,6 @@ describe("one page, several desks", () => {
     const f = shows("review") as Frame;
     s = entry(s, { ...f, bodies: { review: f.bodies!.review } });
     expect([s.desk, s.payload?.desk?.id, s.bodies.build]).toEqual(["build", "build", undefined]);
-    // a piece of a picture has the room of the desks no page shows: they stay as they came
-    s = entry(s, { ...f, bodies: { build: f.bodies!.build }, piece: { id: "a1" } });
-    expect(Object.keys(s.bodies).sort()).toEqual(["build", "review"]);
     s = entry(s, { ...f, bodies: { build: f.bodies!.build } });
     expect(Object.keys(s.bodies)).toEqual(["build"]);
     const p = deskPayload();
@@ -332,22 +328,6 @@ describe("one page, several desks", () => {
     s = entry(s, undefined);
     expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
-  });
-});
-
-describe("the tabs a bar takes", () => {
-  const full = [100, 110, 120, 130];
-  const small = [50, 50, 50, 50];
-  const fit = (room: number, at = 0) => fitTabs(full, small, at, room, 40, 4);
-  it("all names, then icons but the open one, then as many as fit beside +N, the open one always", () => {
-    expect(fit(472)).toEqual({ names: true, shown: [0, 1, 2, 3] });
-    expect(fit(471)).toEqual({ names: false, shown: [0, 1, 2, 3] });
-    expect(fit(262)).toEqual({ names: false, shown: [0, 1, 2, 3] });
-    expect(fit(261)).toEqual({ names: false, shown: [0, 1, 2] });
-    expect(fit(261, 3)).toEqual({ names: false, shown: [0, 3] });
-    expect(fit(60, 3)).toEqual({ names: false, shown: [3] });
-    expect(fit(150, -1)).toEqual({ names: false, shown: [0, 1] });
-    expect(fit(0)).toEqual({ names: true, shown: [0, 1, 2, 3] }); // not laid out yet
   });
 });
 

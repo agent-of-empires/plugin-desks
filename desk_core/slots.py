@@ -101,8 +101,7 @@ def whole_text(it):
     body = str(c.get("body") or "")
     if not c.get("buttons") or any(c.get(k) for k in ("questions", "replies", "media", "outdated")) or RICH.search(body):
         return None
-    prs = [(watch_of(it, repo, n), (it.get("approvals") or {}).get(f"{repo}#{n}")) for repo, n in follows(it)]
-    if any(st.get("error") or todo(st, approval, "") for st, approval in prs):
+    if any(st.get("error") or todo(st, "") for st in (watch_of(it, repo, n) for repo, n in follows(it))):
         return None
     text = " ".join(plain(body).split())
     return text if text and len(text) <= TEXT_MAX else None

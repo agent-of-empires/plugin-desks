@@ -119,11 +119,10 @@ EOF
   git -C "$RIG/projects/widgets" remote add origin https://github.com/acme/widgets.git
 
   rig_env
-  # the plugin's settings, as the settings page saved them when it had a switch per desk: the Review
-  # desk off, which the first start takes over, so the rig runs the Build desk alone and shows a
+  # an install with both desks, the Review desk off, so the rig runs the Build desk alone and shows a
   # desk that is off; the Review specs turn it on on its page, with a session for each open PR
-  mkdir -p "$XDG_CONFIG_HOME/agent-of-empires"
-  printf '[plugins."agent-of-empires.desks".settings]\ndesk_review = false\n' > "$XDG_CONFIG_HOME/agent-of-empires/config.toml"
+  mkdir -p "$HOME/.agent-of-empires/plugin-data/agent-of-empires.desks/review"
+  echo '{"version": 1, "starter": "review", "enabled": false}' > "$HOME/.agent-of-empires/plugin-data/agent-of-empires.desks/review/definition.json"
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
   # the worker requires before it posts (the token URL is a token holder, refused like a script)
   echo "$PASSPHRASE" > "$RIG/passphrase"

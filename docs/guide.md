@@ -48,10 +48,8 @@ under what waits, a box each with up to three items and buttons to ask, open the
 resume; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
-The desks are tabs, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. When the names don't fit, the other desks are icons, and the ones left over are behind **+N**. **Add or
-manage desks** on All is where desks are added, edited, removed and brought back. An aoe that takes a page's tabs shows them in its own
-header. With one desk there are no tabs: its page is the overview.
+The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
+up. **Add or manage desks** on All is where desks are added, edited, removed and brought back. With one desk there are no tabs: its page is the overview.
 
 A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
 was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
@@ -61,8 +59,7 @@ With no card open, a desktop shows what happened last on the desk, what ended la
 
 The status at the top of a desk's cards opens its menu: Pause, Instructions, Rename
 and Turn off, and with one desk Manage desks. **Rename** gives any desk another name to read, also the Build and Review desks; its
-cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Where the page draws the
-tabs itself, a right click on a tab, or on a phone a press and hold, has it too. Each desk keeps its open card, its scroll position and the text you did not send
+cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a box per desk that is on: what needs you and for how long, what is in
@@ -183,7 +180,8 @@ what the body says it does. A task (something only you can do, such as a sign-in
 whose buttons are *Done* and *Can't do it*. A card may show up to four images or videos from its
 session's folder, or the orchestrator's when it names no session (the desk keeps a copy until the item goes, so they
 outlive the session), and
-one option or button may be marked as recommended.
+one option or button may be marked as recommended. An image with an `https` address in its text shows too, also in a comment it
+quotes; the server it comes from then sees your IP address.
 
 **Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the
 card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes
@@ -232,8 +230,7 @@ committed, so no Node is needed, and the one build step writes a launcher that p
 `python3` on your PATH (3.11 or later; the worker is stdlib only). Needs an aoe that has `speech.input` (until a release after
 1.30.0 has it, a build of aoe's main), whose featured index pins each release of this reserved `agent-of-empires.*` id, a container
 runtime for sandboxed sessions, and `gh` on the daemon's PATH, signed in. With `ffmpeg` on that PATH too,
-cards show recordings, and previews of their pictures. A click on a link in a card opens it from plugin
-API 45 on; with an older aoe, links are text to copy.
+cards show recordings, and previews of their pictures.
 
 **An update that asks for another permission needs your approval**; until you give it, the version you have keeps
 running, also with aoe's automatic updates on. Approve it with Update in aoe's plugin manager, or with
@@ -252,11 +249,6 @@ To install a checkout instead, run `tools/stage.sh` and `aoe plugin install --de
 installs from a folder only as a dev plugin, which keeps `aoe serve --remote` from starting): it copies
 the manifest, `desks/`, `desk_core/`, `desk_terminal/`, the built page and the build script. The checkout
 itself is refused while `page-src/node_modules` exists, since npm puts symlinks there.
-
-**Data from before the one card kind.** A store written by an earlier version is converted once,
-when it loads: an open card of any old kind becomes the one kind with its body, its choices as
-options or buttons, and the item's context; a decision you made that was not carried out yet
-reaches the orchestrator as an answer; done items keep their history as card records.
 
 ## In the terminal
 
@@ -324,19 +316,18 @@ JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 JSON
 ```
 
-Each desk has the same 14:
+Each desk has the same 13:
 
 | Command | What it does |
 |---|---|
 | `build.brief` | The orchestrator's brief, written to a file. |
 | `build.events` | What is new: `answers`, session `events`, `notes`, and after a plugin update `changes` (what changed in its brief). Each reply has a `batch` number; what it held comes again, marked `again`, until a call acknowledges it (`{"ack": <batch>}`). Reading an answer closes its card; the answer then goes into the card's session. |
-| `build.state` | The desk: projects, items, sessions (`byTool`), the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records. |
+| `build.state` | The desk: projects, items, sessions, the card you have open (`viewing`), disk, purge list, how many sessions count. With `key`, one item in full with its feed and card records. |
 | `build.view.set` | The Needs you order and the orchestrator's memory (up to 24 KB; a longer one is refused). |
 | `build.item.put` | Make or change an item: title, links, its PRs, stage, note, context, what is due and what it waits for, and which review findings were answered. |
 | `build.item.update` | A line on an item's feed (with `card`, a report kept on that card's record). |
 | `build.item.end` | End an item as done or dropped; its sessions are listed for purge. |
 | `build.card.put`, `build.card.drop` | Write the item's card whole, or withdraw it. |
-| `build.approval.put` | Record your approval to merge a PR at a commit by a method, keep it over a later change, or withdraw it. The desk tells the orchestrator when the PR can merge; the desk merges nothing. |
 | `build.session.plan` | What the desk owns of a session start: the project, branch and base, the brief, and an example `aoe add`. Refused while paused, under a disk floor or while the GitHub quota is low. |
 | `build.session.attach`, `build.session.forget` | Track a session (one the orchestrator started from a plan, or any live session it takes on), and stop tracking one it purged. |
 | `build.instructions.put` | Save the desk instructions. |
@@ -434,8 +425,7 @@ listings, long files in parts) and to read the brief once.
 - **Acting**: a relayed answer is what you decided. It does not say who posts, pushes, or
   merges. Your desk instructions do. The orchestrator carries answers out as those instructions
   say, with `gh`, `git` and `aoe`, after re-checking what each depends on, and reports on the
-  item's feed. `posted.json` is optional: when a session writes one, the desk adds its new
-  links to the item.
+  item's feed.
 - **Replies on one card**: a session writes every reply of a review round in `replies.json`;
   the card shows each one where it goes, editable, with Skip, and Post all sends only what you
   changed. They start folded under a line that counts them, names the PR and says how many you edited or skipped.
@@ -446,8 +436,6 @@ listings, long files in parts) and to read the brief once.
 - **Promises and waits**: what the orchestrator said happens by a time shows on the item, and what an item waits for shows with since when. A
   promise that is 10 minutes late moves the item to Late and goes to your phone once, when the desk's notifications are on, also while the
   orchestrator is out of usage. The desk never starts the work itself.
-- **Notes against facts**: at each refresh the orchestrator hears which items say something the desk knows is no longer so:
-  a note that waits for a merged PR, an item whose PRs are all over, a stage its sessions do not bear out.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
   page shows a warning with Open session.
@@ -517,9 +505,6 @@ GitHub text the desk passes to the orchestrator (titles, logins of changed issue
 comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder
 readable by you alone and deleted when their item ends.
 
-`posted.json` is optional. When a session writes one, new links are added to the item. Nothing
-requires the file.
-
 ## Limits
 
 - **Sessions**: the desk sets no limit on how many run at once. A number in the desk instructions is the orchestrator's to
@@ -535,9 +520,9 @@ requires the file.
 - **Ended items** go 14 days after they closed; `build.state` and `review.state` list them only as
   counts unless asked.
 - **Pictures and recordings**: up to 4 files a card, each at most 25 MB; larger pictures are shown 1920 px
-  wide. With an aoe whose pages can ask their worker (`workerRequests`), zooming in loads the original, up to 12 MB.
-  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs an
-  aoe whose pages can play video (`inlineMedia`) and an ffmpeg that writes H.264 (libx264); with either missing it is an
+  wide. Zooming in loads the original, up to 12 MB.
+  A recording plays with its sound, its first 3 minutes, at 1920 px or less when that is over 12 MB. It needs a
+  browser that plays H.264 and an ffmpeg that writes it (libx264); with either missing it is an
   animated image with no sound, its first 30 seconds at 8 frames a second. Without ffmpeg on the machine aoe runs
   on, a card shows pictures only. The
   copies a desk keeps are at most 200 MB. ffmpeg (and on a Mac, `sips`) runs on the host over files a session
@@ -547,11 +532,7 @@ requires the file.
 - **Page state** is capped at 64 KiB for all the desks: summaries, the open card in full, and its
   neighbours when they fit. Two windows on two desks too full for that get theirs in turns, about every 10 seconds.
 - **Data** lives under `~/.agent-of-empires/plugin-data/agent-of-empires.desks/`, a folder per desk;
-  `DESK_DATA_DIR` overrides it. An install from before the rename has it under `dev.njbrake.desks/`:
-  disable that plugin, move the folder to `agent-of-empires.desks/`, and archive each orchestrator session, whose
-  folder was inside it (a new one takes over with its memory). Until the folder is moved, the new id
-  writes nothing and its page says where the data is. The plugin's settings in aoe (the
-  Orchestrator session) stay with the old id: under the new one they are at their defaults until you set them again.
+  `DESK_DATA_DIR` overrides it.
 
 ## Development
 

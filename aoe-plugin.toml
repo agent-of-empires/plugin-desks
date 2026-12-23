@@ -15,8 +15,7 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   `aoe acp history` to read a structured (ACP) session's recent notices instead.
 # fs.read, fs.write: the desk store under ~/.agent-of-empires/plugin-data/, and briefs, answers and
 #   result files in each work session's aoe artifact folder.
-# browser_open: a click on a link in a card opens it in a new tab (page bridge openUrl, which aoe has from
-#   plugin API 45; an older one has the capability already and leaves links as text to copy).
+# browser_open: a click on a link in a card opens it in a new tab.
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # speech.input: dictation in the page's text boxes (plugin API 74; a nightly at 74 from before it refuses this
 #   plugin). aoe records; the page gets the text and the loudness.
@@ -122,10 +121,6 @@ name = "desk.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "desk.approval.put"
-timeout_ms = 10000
-
-[[provider_calls]]
 name = "desk.session.plan"
 timeout_ms = 10000
 
@@ -176,10 +171,6 @@ timeout_ms = 10000
 
 [[provider_calls]]
 name = "build.card.drop"
-timeout_ms = 10000
-
-[[provider_calls]]
-name = "build.approval.put"
 timeout_ms = 10000
 
 [[provider_calls]]
@@ -235,10 +226,6 @@ name = "review.card.drop"
 timeout_ms = 10000
 
 [[provider_calls]]
-name = "review.approval.put"
-timeout_ms = 10000
-
-[[provider_calls]]
 name = "review.session.plan"
 timeout_ms = 10000
 
@@ -258,7 +245,8 @@ timeout_ms = 10000
 # "sidebar", api_version >= 41; in the top bar while the sidebar is hidden). aoe takes its pages from
 # this file alone, so a desk made later can't have a row of its own: the desks are tabs on the page. The
 # page's state is capped at 64 KiB, which the desks that open pages show get first. split_view (api_version >= 43): the orchestrator's
-# session opens in a pane beside or below the desk.
+# session opens in a pane beside or below the desk. web_images (api_version >= 64): the https images of a card's text load,
+# in a release that aoe pins.
 [[ui]]
 slot = "page"
 id = "desks"
@@ -268,6 +256,7 @@ entry = "page/desk.html"
 deep_link = true
 placement = "sidebar"
 split_view = true
+web_images = true
 
 # The other way in besides the sidebar row: a section on the dashboard overview with a box per
 # desk, where a short card can be answered (api_version >= 13). The home pane is not a page, so it has no placement.

@@ -23,9 +23,7 @@ pane its count across desks.
 **The set of desks.** (`desk_core.roster`) `registry.json` in the plugin's data folder, `{"v": 1, "ids": [...]}`, holds
 which desks there are, in the page's order. Each is a folder with its `definition.json`, so a registry that can't be read costs
 the order alone, and a folder that has a definition and is not listed is added at the end. With no registry the install is new when no
-starter has data and aoe holds no saved value of the settings from before definitions (`desk_<id>`): then
-nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters, as it had. Until aoe answers,
-nothing starts and the Host asks again at every tick. `desk.remove` moves the folder to
+starter has data: then nothing starts until the page action `desk.add {starters, forms?}`. Otherwise it has both starters. `desk.remove` moves the folder to
 `removed/<id>-<date>-<time>/`, saves the registry, takes the orchestrator session out of the moved store and archives it; its work sessions are left
 running. Manage desks names a session aoe did not archive. `desk.restore {folder}` moves the folder back, unless its id is in use;
 files written in its place meanwhile are set aside as `removed/<id>-<date>-<time>.late/`.
@@ -49,20 +47,15 @@ written as atomically, in one of two forms. A starter's holds only what the main
 itself, checked whole (an unknown or missing field, a wrong type or a text past its limit is
 refused by name); an approved draft is written as one. Its fields are `version`, `enabled`, `id` (its
 folder's name), `title`, `prefix` (a starter's own, else `desk`), `icon`, `about`, `orchTitle`, `group`,
-`issuesUrl`, `itemPrefix`, `convert` (`"build"`, `"review"` or null: whose conversion of older
-stores), `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
+`issuesUrl`, `itemPrefix`, `stages` (1 to 12 `{id, label, group?}`), `roles` (`work`, `review` or both: `{name, brief, branch,
 files: [{name, urgent}]}`), `rules` and `setup`.
 
 A desk's `name.json`, `{"v": 1, "name": ...}`, has the name the maintainer gave it (`desk.rename {desk, name}`), read
 in place of the title on the page and in the terminal view; everything the orchestrator has keeps the title. A change to the desk that gives it
 a new title takes the name's place.
 
-A starter with no definition gets one at start, its `enabled` from the setting that did this
-before (`desk_<id>`, no longer in the manifest; aoe still returns a saved value): off when that says
-off, else on. The store is not opened for it, and the setting is never read again. Until aoe answers
-that read, nothing is written and the desk is held back: no Worker, its page entry and its commands say
-why, and the Host asks again at every tick; Turn on settles it too. A definition that can't be read (damaged, another
-version, another desk's) holds back its own desk the same way, without Turn on. The file is left as
+A starter with no definition gets one at start, on. The store is not opened for it. A definition that can't be read (damaged, another
+version, another desk's) holds back its own desk: no Worker, its page entry and its commands say why. The file is left as
 it is, and once it is corrected or deleted the next tick starts the desk.
 
 **Worker.** One per desk that is on. Its store (`desk.json` under
@@ -88,7 +81,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 ("Desk: 1 answer, 3 events"), and a refresh when the look for new work finds a change. An event that says little on its own goes
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
 a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
-on why, `changed`, `contradictions`, and a closed session with nothing left to purge. An answer and an urgent
+on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
 event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
@@ -135,13 +128,11 @@ on its card; nothing acts on it. The worker reads and writes in that folder only
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
-orchestrator at once; and `posted.json` (`{posted: [{what, url}]}`), optional. When a
-session writes one, the desk puts each new link from it on the item's feed, as a
-report on the latest answered card relayed to that session. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
+orchestrator at once. Limits on every plan: the 40 GB disk floor, for a sandboxed session on a Mac the 15 GB floor
 of the container VM's disk (`sandbox_disk.py`), the GitHub quota floor (1,500
 requests), and Pause. No number of sessions is one; `sessionsCounted` in `<prefix>.state` counts each session
 until it is purged (trashed and taken-on ones too), whatever its
-profile, and `<prefix>.state` lists them by tool (`byTool`). What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
+profile. What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
 the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
@@ -204,20 +195,7 @@ once as `not_asked_again` and stays in the PR's line. A request to a whole team 
 (one GraphQL point) in the repositories it knows. One that no live item of any desk names, at two looks in a row, is told once as `loose_prs`;
 `<prefix>.state` lists them all as `loosePrs`, and so do the page and the terminal, under the list.
 
-**Approvals.** (`desk_core.approvals`) `<prefix>.approval.put` records what the maintainer approved to merge: `item.approvals["owner/repo#12"] =
-{head, method, admin, at, card | said, kept?}`. `card` must be one they answered on that item; `said` is the orchestrator's word for an approval
-given elsewhere, and shows as that on the feed. The desk compares it with each whole read of the PR:
-- it can merge when its head is the approved one, its checks passed (or none began for 10 minutes), nothing conflicts, no finding is open, and GitHub's merge
-  state holds nothing back. `admin` passes a missing review and an old base, not the checks. Then `ready_to_merge {key, pr, head, method, admin?, run}`
-  wakes the orchestrator at once; it is told again only after the PR could not merge in between (GitHub working it out again is no such time);
-- while something is unread it is not ready, and `waitsFor` says what: the approved commit itself, review threads past the 500 the desk reads, or
-  the maintainer's GitHub login, without which no PR counts as theirs;
-- another head is `approval_outdated {…, newHead, own}`, once for each head. `keep` carries the approval to it, on the maintainer's own PR only: `kept`
-  holds from, to, why and when, and both the PR's line and the feed say so.
-
-An event that is told once is never dropped to make room; the next one about the same thing replaces it.
-
-The desk merges nothing. An approval goes when its PR merges, and waits while it is closed.
+The desk merges nothing.
 
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
 {for, on: people | checks, since}`; `{}` takes either away, and the same one sent again keeps its record. Each tick (30 seconds) compares them with the clock:
@@ -227,14 +205,8 @@ The desk merges nothing. An approval goes when its PR merges, and waits while it
   desk whose notifications are off tells none, and a paused one waits;
 - a wait is `old` after 24 hours on people and 2 hours on checks, once a `wait_old {key, for, since}` event.
 
-The desk starts nothing at a due time.
-
-**Notes against facts.** (`desk_core.facts`) At each refresh the desk compares each live item's hand-written words with what it knows: a PR that the
-`note`, `now` or `waits` names and that merged or closed after they were written (any desk's watch counts); every PR of the item over while it goes on with no card
-open; a wait for checks that names its PR while none runs there, required or not; an In progress stage while none of its sessions runs; a Waiting or Queued stage while one does. Each has to be so for 30 minutes. New ones are
-one `contradictions {items: [{key, what: [...]}]}` event, and `<prefix>.state` lists all that stand. The desk corrects nothing, and looks for no meaning
-in a text beyond the PRs it names. A name without an owner (`widgets#41`) means the item's own repository when that is its name, else the one owner whose
-PR fits; when several fit, it counts for nothing.
+The desk starts nothing at a due time. These events are told once and never dropped to make room; the next one about the
+same item replaces it.
 
 **Stall alerts.** (`desk_core.stall`) When a session the desk tracks turns Idle, Waiting or Error,
 and at each refresh while it is not Running, the worker reads the bottom of its pane (`aoe [-p
@@ -298,8 +270,7 @@ folder and one line pointing there; kept in the store's `relays` until done; one
 arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item ended meanwhile; when
 the desk no longer tracks the session nothing is sent, and the answer's `relay` says so). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
-answer only. The desk instructions decide who posts, pushes, or merges. `posted.json` is
-optional.
+answer only. The desk instructions decide who posts, pushes, or merges.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
@@ -365,11 +336,8 @@ no Approve, and the worker refuses its approval. History lists each version with
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
-**Older stores.** `Store(path, convert)` runs the desk's `convert` once when the stored version
-is older (`desk_core.convert` holds the shared part): an open card of any old kind becomes the
-one kind with its body, its choices as options or buttons, and the item's context; a decision not
-yet carried out becomes the item's answer with its event; history entries become records; the
-old sections and event types go. Nothing else in the code reads the old shapes.
+**Older stores.** A store of version 1, from before the first release (0.2.0), is moved aside as
+`desk.json.unreadable-<time>`, as one that does not parse is.
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
@@ -417,49 +385,28 @@ poster? (the preview), w?, h?, full? and orig?, or film?, play?, still? and secs
 `secs` is the length of a video that `play` leaves some of out and `film` does not.
 The large forms never go into a desk's payload: the page asks for a range of one by its id (`page-src/src/pictures.ts`).
 
-Where aoe's page bridge has `request` (`workerRequests` in its `context`), the page calls the provider call
-`desks.media {desk, id, at}` and gets `{at, size, b}`, up to 2 MB from `at` on with `b` in base64, or `{gone: true}`. It
-asks for one slice at a time, as the worker answers everything over one pipe. Only there does it ask for `orig`, once
-the opened picture is zoomed in, and for `film`, once the video is opened: that also needs `inlineMedia` in the `context`
-and a browser that plays H.264. Then `play` is never asked for; else the page shows it, with a note of what it leaves out.
+The page calls the provider call `desks.media {desk, id, at}` with the bridge's `request` and gets `{at, size, b}`, up to 2 MB
+from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a time, as the worker answers everything over
+one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
+plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
+`desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
-With an older aoe the host's sender puts one piece of the file into the page entry, beside the desks' `bodies`
-(`desk_core.pieces`):
-
-- `media.want {desk, page, id, at}`: the file's bytes from `at` on, for the page that calls itself `page` (a random
-  name per visit). The entry then holds `piece: {id, at, size, b}`, `b` in base64, up to what the state leaves of the
-  64 KiB, or `{id, gone: true}`. The next `media.want` also says that the last piece came.
-- `media.stop {desk, page}`: the card closed, or everything came.
-- `media.refs {desk, page, key}`: the media of a card that is not the one in focus, for a second page; the answer is
-  `piece: {page, desk, key, n, items}`.
-
-An id names only a file of a card the desk shows now; nothing the page sends is a path. A changed state is
-sent at once, with the piece that is up; a piece waits for its turn. Meanwhile the desks no page shows are left out of
-`bodies`, and the page keeps them as they were. Pages take turns, and a piece stays up until each
-page that waits for it asked on, for one second at most. When the state leaves less than 6 KB, the pieces are as
-small as the room, and the state is built again without the previews, which the page keeps, until the pages have what
-they asked for. Only with under 2 KB left do the rows' texts and the open item's older lines get shorter too. Pictures
-never cost a row of the list. A page asks for a moving picture only once it is opened. At most 8 pages wait at once and 2 files are in
-memory. A page keeps up to 48 MB of pictures for its visit.
+An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
+list. A page keeps up to 48 MB of pictures for its visit.
 
 **Swipes and shortcuts.** aoe puts its page script (`plugin-page-bridge.js`) in place of the tag in the page's head. It
 forwards touches, aoe's own shortcuts and focus, so that a swipe to the right opens aoe's session drawer on a phone.
 What drags or swipes by itself has `data-aoe-gesture="off"`: the picture viewer and the handle between list and card.
 
 **Links.** A web link in a body, a context line, a feed line or the instructions, and an item's link, opens in a new tab by
-itself where aoe's `context` has `webLinks: true`, which it gives for the capability `browser_open`. An older aoe lets the
-page's frame open no window, and a link that navigates it makes the dashboard remove it. There a click (Enter, a middle click and
-a Cmd or Ctrl click too) asks the dashboard to open it: the bridge's `openUrl {url}`. Safari blocks that tab, and the
-dashboard shows a toast to click instead. An aoe from before plugin API 45 does not have it; the page finds out
-with one call that names no address (`unknown_method`, where a newer one answers `invalid_params`), and there links
-are text with the address as the tooltip, and an item's link has its copy button. mailto and any other scheme are text everywhere. A body
+itself, which aoe allows for the capability `browser_open`. mailto and any other scheme are text everywhere. A body
 can quote strangers, so where a link goes shows beside its text, whatever the text says: the host, the end of a long
 one, or on github.com the repository and number, else the path. Only a github.com link whose whole text is its own
 address goes without (`page-src/src/links.ts`). A link's text is one line with no direction marks, so that it cannot
 push or turn the address beside it. An item's own links follow the same rule: in its repository "widgets#74" and
 "PR #80", anywhere else the host or the full repository and number.
 
-**Images in a text.** Where `context` has `webImages: true`, each `https:` image of a card, an update or the
+**Images in a text.** The page entry declares `web_images`. Where `context` then has `webImages: true`, each `https:` image of a card, an update or the
 instructions loads by itself when it comes near the screen, at most 320 px or half the page high, and with no `Referer`.
 aoe gives that to a featured plugin only, so to a desk release that this aoe pins. Its server learns the viewer's IP
 address and when the text was on screen, also when a stranger's comment named it. An image that does not load, and an
@@ -468,8 +415,7 @@ image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
 *Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
-From a card a work session opens in a new tab: the page opens `/session/<id>` itself where `context` has `webLinks: true`,
-and asks an older aoe with `newTab: true`, which Safari blocks. On a phone it opens in place. The host's
+From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
 does a session that replaces it take the pane over. So it needs nothing from that event's `splitView`, which
@@ -500,7 +446,7 @@ minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new starter also adds
-its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+its 13 commands to the manifest. A desk of the maintainer's own has a full definition with the same
 fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example.
 
 | Field | What |
@@ -512,13 +458,12 @@ fields instead, and nothing in the manifest: its commands are `desk.<command>` w
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
 | `rules`, `setup` | The desk's part of the brief, and the onboarding interview's questions, then `---` and what the proposed instructions hold, with the starter instructions. |
 | `item_prefix` | The letter of new item keys (`w12`, the Review desk's `j12`). |
-| `convert` | The desk's conversion of an older store. |
 
 ### The page schema
 
 The manifest has one page entry, `desks` (aoe takes pages from the manifest alone, so a desk made later can't have
-its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies, piece?}`
-(`rev` counts what was sent, not the pieces; `piece` is "Pictures" above).
+its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
+(`rev` counts what was sent).
 
 - `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
@@ -562,9 +507,9 @@ rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back i
 `ctx.msgs[key]`. A deep link is `<desk>` or `<desk>.<item>`, the item's key with `/`
 and `#` written as `~`; `manage` is Manage desks.
 
-**The tabs.** When aoe's `context` has `headerTabs: true`, the page sends its tabs to aoe's header with the request
+**The tabs.** The page sends its tabs to aoe's header with the request
 `header.tabs {tabs: [{id, title, icon?, count?, mark?, label?}], selected}`, again after each `context` and when
-they change, and follows the event `tab {id}`. Otherwise, or when aoe refuses them, it draws the same tabs in its own bar.
+they change, and follows the event `tab {id}`.
 
 ### The terminal
 
@@ -616,7 +561,7 @@ answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on
 brief says to push only to its own branch, and that the orchestrator tells it who posts, pushes, or merges), role `review`
 for a second look, role `job` for a session taken on. Its rules: plan a work session with
 `build.session.plan`, read its result files, ask on cards. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, pushes, or merges is the
-desk instructions. `posted.json` is an optional result file. Its starter instructions suggest
+desk instructions. Its starter instructions suggest
 who acts, and that line can be edited or deleted; they also suggest post only what was
 approved, as approved; merge, close, push to others' branches or post only after an answer;
 check the head and state first.

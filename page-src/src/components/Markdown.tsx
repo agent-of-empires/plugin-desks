@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { ImagesCtx, LinksCtx, goesTo, webUrl } from "../links";
+import { ImagesCtx, goesTo, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
 import { WebLink } from "./WebLink";
 
@@ -56,18 +56,17 @@ function WebImage({ src, alt, title, width, height }: { src?: string; alt?: stri
   return inLink ? text : <Anchor href={src} text={text}>{text}</Anchor>;
 }
 
-/** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
- *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes.
+/** A web link opens in a new tab; any other is inert text with its address as the tooltip: a click on it would navigate
+ *  the frame, which the dashboard then removes.
  *  An image can show any text, so its link always has the address, and before it: after a tall one it is out of sight. */
 function Anchor({ href, text, image, children }: { href?: string; text: string; image?: boolean; children: ReactNode }) {
-  const open = useContext(LinksCtx);
   const to = webUrl(href);
   const above = useContext(ImagesCtx) && image;
   const real = to && goesTo(above ? "" : text, to);
   return (
     <InLinkCtx value>
       {above && real && <span className="md-real">({real}) </span>}
-      {to && open ? (
+      {to ? (
         <WebLink url={to.href} className="md-link">
           {children}
         </WebLink>

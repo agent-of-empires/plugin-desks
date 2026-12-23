@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
-import { actions, card, DESK_META, loaded, open, opened, pageFrame, sentActions, SHOTS, toSession } from "./harness";
+import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS, toSession } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -38,7 +38,7 @@ const column = (f: FrameLocator) => f.getByRole("navigation", { name: "What wait
 /** Nothing waits on any desk. */
 const CALM = { payload: "quiet" as const, extra: { review: { payload: { ...reviewPayload(), items: [] }, full: {} } } };
 const calm = (n: number) => ({ ...CALM, ...desks(n), desks: {} });
-const onAll = (f: FrameLocator) => expect(f.getByRole("tab", { selected: true })).toContainText("All");
+const onAll = (page: Page) => expect(deskTabs(page).getByRole("tab", { selected: true })).toContainText("All");
 const marked = (f: FrameLocator) => column(f).locator("[aria-current]");
 const fits = (page: Page) => pageFrame(page).evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const title = (f: FrameLocator, name: string) => expect(f.getByRole("heading", { name, level: 1 })).toBeAttached();
@@ -67,14 +67,14 @@ for (const size of NARROW)
       const list = all(frame).getByRole("list", { name: "Desks" }).locator("[data-desk]");
       await expect(list).toHaveCount(n);
       await expect(list.nth(0)).toContainText(/Build desk.*Idle.*under way/);
-      await expect(frame.getByRole("tab", { selected: true })).toHaveText(`All${count}`);
+      await expect(deskTabs(page).getByRole("tab", { selected: true })).toHaveText(`All ${count}`);
       if (size.touch) for (const b of await needs(frame).all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await fits(page)).toBe(true);
       expect((await sentActions(page)).map((a) => a.method)).toEqual([]); // there is nothing to ask the worker for
       await shot(page, `all-${n}-${size.width}`);
       await list.nth(1).click();
       await title(frame, META[1].title);
-      await expect(frame.getByRole("tab", { selected: true })).toContainText(META[1].title);
+      await expect(deskTabs(page).getByRole("tab", { selected: true })).toContainText(META[1].title);
       expect(errors).toEqual([]);
     });
 
@@ -86,7 +86,7 @@ for (const size of WIDE) {
       await expect(column(frame).getByRole("heading", { level: 2 })).toHaveText(`Needs you ${count}`);
       await expect(needs(frame)).toHaveCount(count);
       await expect(marked(frame)).toHaveAttribute("data-key", `review:${RP}`);
-      await onAll(frame);
+      await onAll(page);
       await expect(column(frame).locator("[data-desk], [data-orch], [data-way]")).toHaveCount(0);
       const left = (await column(frame).boundingBox())!;
       const main = (await card(frame).boundingBox())!;
@@ -114,7 +114,7 @@ for (const size of WIDE) {
     await shot(page, `all-none-${size.width}`);
     await rows.nth(1).locator("[data-desk]").click();
     await title(frame, META[1].title);
-    await expect(frame.getByRole("tab", { selected: true })).toContainText(META[1].title);
+    await expect(deskTabs(page).getByRole("tab", { selected: true })).toContainText(META[1].title);
     expect(errors).toEqual([]);
   });
 }
@@ -155,7 +155,7 @@ for (const size of [...NARROW, ...WIDE])
 
 test("desktop: 1 to 9 ask a desk's orchestrator, while All lists the desks, and nothing beside a card", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...calm(12), desk: null });
-  await frame.getByRole("tab", { name: /^All desks/ }).click(); // a key reaches the frame that was clicked
+  await page.locator("#page").focus(); // a key reaches the frame that has the focus
   const box = frame.locator("[data-ask-desk]");
   for (const [k, desk] of [["2", "review"], ["9", "d4"]]) {
     await page.keyboard.press(k);
@@ -168,10 +168,14 @@ test("desktop: 1 to 9 ask a desk's orchestrator, while All lists the desks, and 
   for (const k of ["0", "Control+1"]) await page.keyboard.press(k);
   await expect(box).toHaveCount(0);
   // on a desk the digits do nothing
-  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
+  await title(frame, "Review desk");
+  await page.locator("#page").focus();
   await page.keyboard.press("1");
   await expect(box).toHaveCount(0);
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
+  await title(frame, "All desks");
+  await page.locator("#page").focus();
   await page.keyboard.press("2");
   await expect(box).toHaveAttribute("data-ask-desk", "review");
   expect(await opened(page)).toEqual([]);
@@ -209,7 +213,7 @@ test("phone: after an answer the next card opens, whatever desk it is from, with
   expect(box.y + box.height).toBeCloseTo((await frame.locator("[data-card-bar]").boundingBox())!.y, 0);
   await expect(frame.getByText(/^Sent to the/)).toHaveCount(0);
   await shot(page, "all-next-390");
-  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
   await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${RM}"]`).click();
   await card(frame).getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Undo" }).click();
   await expect(card(frame).getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label })).toBeEnabled();
@@ -223,7 +227,7 @@ test("desktop: a card opens beside what waits, then the next one from any desk, 
   await needs(frame).nth(1).click();
   const main = await loaded(frame);
   await expect(main).toContainText(REVIEW_FULL[RM].title!);
-  await onAll(frame);
+  await onAll(page);
   await title(frame, "All desks");
   await expect(marked(frame)).toHaveAttribute("data-key", `review:${RM}`);
   expect(await needs(frame).nth(1).boundingBox()).toEqual(was); // the column does not move
@@ -231,7 +235,7 @@ test("desktop: a card opens beside what waits, then the next one from any desk, 
   await shot(page, "all-card-1440");
   await main.getByRole("button", { name: REVIEW_FULL[RM].card!.buttons![0].label }).click();
   await expect(marked(frame)).toHaveAttribute("data-key", /^build:/);
-  await onAll(frame);
+  await onAll(page);
   await expect(frame.getByText(/^Sent to the/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -260,7 +264,7 @@ test("desktop: the keys go through what waits; Escape closes a picture and leave
   await page.keyboard.press("Escape");
   await expect(marked(frame)).toHaveAttribute("data-key", "build:w3");
   // the draft is the desk's: there too
-  await frame.getByRole("tab", { name: /^Build desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="w3"]').click();
   await expect((await loaded(frame)).getByRole("textbox").last()).toHaveValue("half a thought");
 });
@@ -269,7 +273,7 @@ test("desktop: a link opens its card on its desk, and aoe's Desks row what waits
   const { frame } = await open(page, { ...DESKTOP, desk: null });
   const link = (to: string | null) => page.evaluate((x) => (window as unknown as { __push: (e: string, d: object) => void }).__push("link", { link: x }), to);
   await frame.locator('[data-key="build:w2"]').click();
-  await onAll(frame);
+  await onAll(page);
   await link(null);
   await expect(marked(frame)).toHaveAttribute("data-key", `review:${RP}`);
   await link("build.w2");
@@ -290,7 +294,7 @@ test("aoe's split view beside the page: the card goes on in the narrow frame, an
   expect(await fits(page)).toBe(true);
   await page.evaluate(() => (window as unknown as { __select: (id: null) => void }).__select(null));
   await expect(marked(frame)).toHaveAttribute("data-key", "build:w2");
-  await onAll(frame);
+  await onAll(page);
   await expect(card(frame).getByRole("textbox").last()).toHaveValue("half a thought");
   expect(errors).toEqual([]);
 });
@@ -300,7 +304,7 @@ test("desktop, read-only: a card opens beside what waits and asks the worker for
   await expect(frame.locator('[data-key="build:w2"]')).toBeDisabled();
   await needs(frame).nth(1).click();
   await expect(card(frame)).toContainText(REVIEW_FULL[RM].title!);
-  await onAll(frame);
+  await onAll(page);
   expect(await sentActions(page)).toEqual([]);
 });
 
@@ -360,7 +364,7 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await bar.getByRole("button", { name: "Back to all desks" }).click();
   await title(frame, "All desks");
   // from the desk's own list, back leads there
-  await frame.getByRole("tab", { name: /^Build desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="w2"]').click();
   await bar.getByRole("button", { name: "Back to the cards" }).click();
   await title(frame, "Build desk");
@@ -439,17 +443,17 @@ test("phone, nothing waits: a line under the heading that stays while it is look
 test("a card of a desk the worker had no room for is there once the worker sent it", async ({ page }) => {
   const { frame } = await open(page, { desk: null, extra: { crowded: ["build"], openDelay: 400 } });
   await frame.locator('[data-key="build:w2"]').click();
-  await onAll(frame);
+  await onAll(page);
   await expect(card(frame)).toContainText("Loading");
   await harness(page, { crowded: [] });
   await expect(card(frame)).toContainText(FULL.w2.title!);
 });
 
 for (const size of [NARROW[0], WIDE[1]])
-  test(`${size.name}, one desk: no tabs and no All, its own page is the overview`, async ({ page }) => {
+  test(`${size.name}, one desk: one tab and no All, its own page is the overview`, async ({ page }) => {
     const { frame } = await open(page, { ...size, meta: DESK_META.slice(0, 1), on: ["build"], desk: null });
     await title(frame, "Build desk");
-    await expect(frame.getByRole("tablist")).toHaveCount(0);
+    await expect(deskTabs(page).getByRole("tab")).toHaveText(["Build desk"]);
     await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
     await shot(page, `one-desk-${size.width}`);
     await frame.getByRole("button", { name: /^Desk status/ }).click();
@@ -467,12 +471,11 @@ test("aoe's Desks row, while the page is open on a link, leads to All", async ({
 });
 
 test.describe("tabs in aoe's own header", () => {
-  const header = (page: Page) => page.locator("#header").getByRole("tab");
+  const header = (page: Page) => deskTabs(page).getByRole("tab");
   const sent = (page: Page) => page.evaluate(() => (window as unknown as { __tabs: { tabs: { id: string }[]; selected: string }[] }).__tabs);
 
-  test("the page has no bar of its own, sends them, and follows a pick, also of the open one", async ({ page }) => {
-    const { frame, errors } = await open(page, { ...desks(5), desk: null, headerTabs: true });
-    await expect(frame.locator("[data-tabs]")).toHaveCount(0);
+  test("the page sends them and follows a pick, also of the open one", async ({ page }) => {
+    const { frame, errors } = await open(page, { ...desks(5), desk: null });
     await expect(header(page)).toHaveText(["All 9", "Build desk 5", "Review desk 2", "Release desk", "Docs and translations desk", "Desk number 5"]);
     expect(await sent(page)).toHaveLength(1);
     await header(page).nth(1).click();
@@ -494,16 +497,14 @@ test.describe("tabs in aoe's own header", () => {
   });
 
   test("they work read-only", async ({ page }) => {
-    const { frame } = await open(page, { desk: null, readOnly: true, headerTabs: true });
+    const { frame } = await open(page, { desk: null, readOnly: true });
     await header(page).nth(2).click();
     await title(frame, "Review desk");
     await expect(header(page).nth(2)).toHaveAttribute("aria-selected", "true");
   });
 
-  test("one desk is a heading; an aoe that refuses them leaves them to the page", async ({ page }) => {
-    await open(page, { meta: DESK_META.slice(0, 1), on: ["build"], headerTabs: true });
+  test("one desk is a heading", async ({ page }) => {
+    await open(page, { meta: DESK_META.slice(0, 1), on: ["build"] });
     await expect(header(page)).toHaveText(["Build desk"]);
-    const { frame } = await open(page, { desk: null, headerTabs: true, extra: { tabsRefused: true } });
-    await expect(frame.getByRole("tablist", { name: "Desks" }).getByRole("tab")).toHaveCount(3);
   });
 });

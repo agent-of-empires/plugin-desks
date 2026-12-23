@@ -116,9 +116,9 @@ def desk(host, did, asks):
     out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
-        out.append({"rows": [{"text": held[0] if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
+        out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
                              *([do(did, DESK, "Turn on", "desk.set", f"Turn the {d.name} on?", "Its orchestrator goes on where it was.",
-                                   params={"enabled": True})] if not held or held[1] else [])]})
+                                   params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
     sid = w.store.data["orch"]["session"]
     for text, more, look in warnings(w):
@@ -225,8 +225,6 @@ def manage(host):
     out = [{"rows": [{"text": "Manage desks" if host.registry else "Choose your desks", "style": "title"},
                      {"text": "A desk is one job with an orchestrator of its own: it starts sessions, follows them, and brings you a card when it needs you.", "style": "dim"},
                      *([{"text": told, "style": "warn"}] if told else [])]}]
-    if not host.settled:
-        return [*out, {"rows": [{"text": host.wait_text(), "style": "warn"}]}]
     out.append({"title": "Being designed", "rows": designs(host)})
     out.append({"title": "Your desks", "rows": [to(did, f"{d.name}: {STATES.get(host.desk_row(did).get('state')) or 'On'}", DESK) for did, d in host.registry.items()]})
     if len(host.workers) > 1:

@@ -194,34 +194,32 @@ test("phone: a question the desk refused is in the sheet again", async ({ page }
   await expect(sheet.getByRole("textbox")).toHaveValue(QUESTION);
 });
 
-for (const workerRequests of [true, false])
-  test(`phone: a long question in the updates opens whole, ${workerRequests ? "by a request" : "by pieces"}`, async ({ page }) => {
-    const whole = long(9_000);
-    const full = structuredClone(FULL);
-    const more = { id: "words1", type: "text/plain", size: whole.length };
-    full.w1.feed!.push({ at: "2026-12-10T13:45:00Z", by: "you", text: `${whole.slice(0, 600)}…`, ask: true, card: 2, more });
-    const { frame, errors } = await open(page, {
-      ...UPRIGHT,
-      link: "w1",
-      workerRequests,
-      data: { payload: payloadFor("desk"), full },
-      extra: { strip: true, files: { words1: Buffer.from(whole).toString("base64") } },
-    });
-    await loaded(frame);
-    const line = frame.locator("[data-feed][data-ask]");
-    const all = line.getByRole("button", { name: "Show all of your question" });
-    await line.evaluate((e) => e.scrollIntoView({ block: "start" }));
-    await expect(line).not.toContainText(whole);
-    if (workerRequests) await shot(page, "words-feed-390");
-    await tap(page, all);
-    await expect(line).toContainText(whole);
-    const less = line.getByRole("button", { name: "Show less of your question" });
-    await less.scrollIntoViewIfNeeded();
-    if (workerRequests) await shot(page, "words-feed-all-390");
-    await tap(page, less);
-    await expect(line).not.toContainText(whole);
-    expect(errors).toEqual([]);
+test("phone: a long question in the updates opens whole", async ({ page }) => {
+  const whole = long(9_000);
+  const full = structuredClone(FULL);
+  const more = { id: "words1", type: "text/plain", size: whole.length };
+  full.w1.feed!.push({ at: "2026-12-10T13:45:00Z", by: "you", text: `${whole.slice(0, 600)}…`, ask: true, card: 2, more });
+  const { frame, errors } = await open(page, {
+    ...UPRIGHT,
+    link: "w1",
+    data: { payload: payloadFor("desk"), full },
+    extra: { strip: true, files: { words1: Buffer.from(whole).toString("base64") } },
   });
+  await loaded(frame);
+  const line = frame.locator("[data-feed][data-ask]");
+  const all = line.getByRole("button", { name: "Show all of your question" });
+  await line.evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await expect(line).not.toContainText(whole);
+  await shot(page, "words-feed-390");
+  await tap(page, all);
+  await expect(line).toContainText(whole);
+  const less = line.getByRole("button", { name: "Show less of your question" });
+  await less.scrollIntoViewIfNeeded();
+  await shot(page, "words-feed-all-390");
+  await tap(page, less);
+  await expect(line).not.toContainText(whole);
+  expect(errors).toEqual([]);
+});
 
 test("read-only: a long question shows how it begins, with no button that could not load it", async ({ page }) => {
   const payload = payloadFor("desk");

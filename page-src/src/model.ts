@@ -495,8 +495,6 @@ export interface DeskState {
   ctx: import("./types").Context;
   err: string;
   connected: boolean;
-  /** the dashboard opens a web address for the page (openUrl, aoe's plugin API 45) */
-  links: boolean;
   lastRev: number;
   busy: Record<string, Busy>;
   msgs: Record<string, string>;
@@ -563,7 +561,6 @@ export const initialState: DeskState = {
   ctx: { readOnly: false, cityhall: false, pluginId: null, link: null },
   err: "",
   connected: false,
-  links: false,
   lastRev: -1,
   busy: {},
   msgs: {},
@@ -623,7 +620,6 @@ function remember(cache: Item[], p: Payload): Item[] {
 
 export type Action =
   | { type: "connected" }
-  | { type: "links" }
   | { type: "wide"; wide: boolean }
   | { type: "entry"; body: unknown; err: string; now: number }
   | { type: "context"; ctx: Partial<import("./types").Context> }
@@ -967,8 +963,6 @@ function show(s: DeskState, body: unknown, now: number): DeskState {
 
 function step(s: DeskState, a: Action): DeskState {
   switch (a.type) {
-    case "links":
-      return { ...s, links: true };
     case "wide":
       return s.wide === a.wide ? s : { ...s, wide: a.wide };
     case "connected":
@@ -1021,8 +1015,7 @@ function step(s: DeskState, a: Action): DeskState {
       if (!a.body) return { ...s, err: a.err };
       const f = a.body as Frame;
       const was = s;
-      // while a piece of a picture has their room, the desks no page shows are as they last came
-      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: { ...(f.piece ? without(s.bodies, s.desk) : {}), ...f.bodies }, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
+      s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
       s = messaged(reopened(s));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
@@ -1254,25 +1247,6 @@ export function mediaName(m: MediaItem) {
 }
 
 // ---- the tabs ----------------------------------------------------------------------------
-
-/** Which desks' tabs a bar this wide takes: all with their names; else the others as icons; else as many of
- *  them as fit beside "+N" (`more` wide), the open one always. `at` is the open desk's place, -1 for none. */
-export function fitTabs(full: number[], small: number[], at: number, room: number, more: number, gap: number) {
-  const wide = (w: number[]) => w.reduce((n, x) => n + x, 0) + gap * Math.max(0, w.length - 1);
-  const every = full.map((_, i) => i);
-  if (!room || wide(full) <= room) return { names: true, shown: every };
-  const mixed = full.map((w, i) => (i === at ? w : small[i]));
-  if (wide(mixed) <= room) return { names: false, shown: every };
-  const shown = at < 0 ? [] : [at];
-  let left = room - more - (at < 0 ? 0 : full[at] + gap);
-  for (const i of every) {
-    if (i === at) continue;
-    if (small[i] + gap > left) break;
-    left -= small[i] + gap;
-    shown.push(i);
-  }
-  return { names: false, shown: shown.sort((x, y) => x - y) };
-}
 
 /** What a desk's row says besides its count, whether it waits for the maintainer, and its icon on the tab. */
 export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; waits?: boolean; mark?: string }> = {

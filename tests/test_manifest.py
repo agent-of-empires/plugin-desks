@@ -18,7 +18,7 @@ M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
 TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
        "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
        "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
-UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "lazy"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "web_images", "lazy"}
 
 
 def documented_capabilities():
@@ -103,7 +103,7 @@ class Manifest(unittest.TestCase):
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
             self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
         every = {f"desk.{n}": t for n, (_, t) in CORE.items()}  # any desk's, named in the params
-        self.assertEqual(len(every), 14)
+        self.assertEqual(len(every), 13)
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())
             self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler
@@ -129,7 +129,8 @@ class Manifest(unittest.TestCase):
         (page,) = [u for u in M["ui"] if u["slot"] == "page"]
         self.assertEqual(page, {"slot": "page", "id": "desks", "title": "Desks", "icon": "layout-grid", "entry": "page/desk.html",
                                 "deep_link": True, "placement": "sidebar",  # desktop sidebar; api_version >= 41
-                                "split_view": True})  # the orchestrator's pane; api_version >= 43
+                                "split_view": True,  # the orchestrator's pane; api_version >= 43
+                                "web_images": True})  # the https images of a card's text; api_version >= 64
         self.assertTrue((ROOT / page["entry"]).is_file())
 
     def test_worker_publishes_to_the_declared_slots(self):

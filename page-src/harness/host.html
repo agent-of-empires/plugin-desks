@@ -7,17 +7,19 @@
 <style>
   html, body { margin: 0; height: 100%; }
   body { background: var(--color-surface-950, #111); display: flex; flex-direction: column; }
-  body.beside { flex-direction: row; }
+  body.beside { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
   iframe { display: block; flex: 1 1 0; min-width: 0; min-height: 0; width: 100%; border: 0; }
+  body.beside iframe { height: 100%; }
   #pane { flex: none; height: 45%; overflow: auto; box-sizing: border-box; border-top: 4px solid var(--color-surface-700, #333); background: var(--term-background, #111); color: var(--term-foreground, #ddd); font: 13px/1.5 ui-monospace, "DejaVu Sans Mono", monospace; }
-  body.beside #pane { height: auto; width: var(--pane-w, 50%); border-top: 0; border-left: 4px solid var(--color-surface-700, #333); }
+  body.beside #pane { height: auto; width: var(--pane-w, 50vw); border-top: 0; border-left: 4px solid var(--color-surface-700, #333); }
   #pane[hidden], #header[hidden] { display: none; }
   #strip { flex: none; height: 92px; box-sizing: border-box; padding: 16px 24px 0; background: var(--color-surface-900); color: var(--color-text-primary); font: 600 15px sans-serif; }
-  @media (orientation: landscape) { #strip { height: 48px; padding-top: 0; } #strip div { margin-top: -4px; } }
+  @media (orientation: landscape) { #strip { height: 48px; padding-top: 0; } }
   #strip[hidden] { display: none; }
   #strip span { float: right; }
-  #strip div { margin-top: 18px; text-align: center; font-size: 17px; }
-  #header { display: flex; flex: none; gap: 4px; padding: 8px; overflow: hidden; }
+  #header { display: flex; flex: none; grid-column: 1 / -1; box-sizing: border-box; height: 44px; gap: 4px; padding: 8px; overflow: hidden; }
+  #strip:not([hidden]) + #header { position: absolute; inset: 48px 0 auto; }
+  @media (orientation: landscape) { #strip:not([hidden]) + #header { top: 4px; } }
   #header button { font: 13px sans-serif; padding: 4px 8px; white-space: nowrap; }
   #header [aria-selected="true"] { font-weight: 600; }
   #pane b { display: block; padding: 6px 12px; font-weight: 500; border-bottom: 1px solid var(--color-surface-700, #333); }
@@ -32,13 +34,12 @@
 </style>
 </head>
 <body>
-<!-- what aoe draws above a page on a phone, in its colour: the strip under the clock, and its header -->
-<div id="strip" hidden>9:41<span>100%</span><div>Desks</div></div>
-<!-- aoe's header, where it takes a page's tabs -->
+<!-- what aoe draws above a page on a phone, in its colour: the strip under the clock, and its header with the page's tabs -->
+<div id="strip" hidden>9:41<span>100%</span></div>
 <header id="header" role="tablist" aria-label="Desks" hidden></header>
-<!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts
-     allow-downloads and nothing else, a fresh nonce in the fragment. -->
-<iframe id="page" title="Desk" sandbox="allow-scripts allow-downloads"></iframe>
+<!-- Framed as the dashboard frames a plugin page (plugin-api.md "Pages"): sandbox allow-scripts,
+     allow-downloads and the popups of a link, a fresh nonce in the fragment. -->
+<iframe id="page" title="Desk" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe>
 <div id="row" hidden>
   <button data-does="cancel" aria-label="Cancel dictation">x</button><span tabindex="-1"></span>
   <button data-does="stop" aria-label="Stop dictating">&#9632;</button><button data-does="send" aria-label="Stop and send">&uarr;</button>
@@ -54,11 +55,11 @@
 // room for); one that is off or held back
 // is { off: true, id, title, turnOn, why? } there; "manage" (or no desk) is Manage desks, with
 // desks.starters to add, desks.removed and desks.counts; allRefused is what it says to a click; and any other desk than these two has an empty payload
-// (desks.waiting has cards for it, desks.way and desks.progress what is in progress); setRefused is what it says to Turn on and Turn off. ctx.headerTabs draws the page's
-// tabs in this host's own header, as an aoe with `header.tabs` does. split = { on, side:
+// (desks.waiting has cards for it, desks.way and desks.progress what is in progress); setRefused is what it says to Turn on and Turn off.
+// split = { on, side:
 // "below" | "beside", width?, toggle?, session?, titles?, text? } is aoe's split view; toggle plays an aoe that still has
 // the button for it: its pane stays while empty, and the selection push has no splitView. files = { id: base64 } are the large pictures the worker
-// sends in pieces of pieceBytes (a multiple of 3), each pieceDelay ms after it is asked for.
+// sends in slices of sliceBytes (a multiple of 3), each sliceDelay ms after it is asked for.
 const H = window.__HARNESS;
 H.desks = H.desks || { meta: [], on: ["build"] };
 const empty = {};
@@ -79,7 +80,6 @@ const manageBody = () => ({
   removed: H.desks.removed,
   designs: H.desks.designs || [],
   ...(H.desks.design ? { design: H.desks.design } : {}),
-  ...(H.desks.wait ? { wait: H.desks.wait } : {}),
   ...(H.desks.allMsg || {}),
 });
 // the page's changes to the set of desks (desk_core/host.py), cut down
@@ -139,13 +139,12 @@ function opened(id, by) {
   d.viewed = [id, ...(d.viewed || []).filter((x) => x !== id)].filter((x) => x !== ALL).slice(0, 3);
   d.acks = { ...d.acks, [by]: id };
 }
-// the frame with its count, and the piece that is up: it has the room of the desks no page shows
+// the frame with its count
 let frames = 0, frameLast = "";
 function frameOf(f) {
   const now = JSON.stringify(f);
   if (now !== frameLast) [frameLast, frames] = [now, frames + 1];
-  if (!H.piece) return { ...f, rev: frames };
-  return { ...f, rev: frames, bodies: Object.fromEntries(Object.entries(f.bodies).filter(([id]) => f.viewed.includes(id))), piece: H.piece };
+  return { ...f, rev: frames };
 }
 window.__bodies = () => Object.fromEntries(H.desks.meta.map((m) => [m.id, bodyOf(m)]));
 const on = (id) => H.desks.on.includes(id);
@@ -227,7 +226,7 @@ document.documentElement.style.colorScheme = H.theme.appearance;
 window.__tabs = [];
 function drawTabs({ tabs, selected }) {
   const bar = document.getElementById("header");
-  bar.hidden = !H.ctx.headerTabs;
+  bar.hidden = false;
   bar.replaceChildren(
     ...tabs.map((t) => {
       const b = document.createElement("button");
@@ -425,21 +424,6 @@ function onRequest({ data: m }) {
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
       }
-      if (m.params.method === "media.want" && p) {
-        const { id, at } = m.params.params;
-        const put = () => {
-          const f = (H.files || {})[id];
-          const n = H.pieceBytes || 30000;
-          H.piece = f ? { id, at, size: sizeOf(f), b: f.slice((at / 3) * 4, ((at + n) / 3) * 4) } : { id, gone: true };
-        };
-        if (H.pieceDelay) setTimeout(put, H.pieceDelay);
-        else put();
-      }
-      if (m.params.method === "media.stop") H.piece = undefined;
-      if (m.params.method === "media.refs" && p) {
-        const { key, page } = m.params.params;
-        H.piece = { page, desk: m.params.params.desk, n: null, items: [], ...(H.media || {})[key], key };
-      }
       if (m.params.method === "answer" && p) answer(m.params.params);
       if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
@@ -501,12 +485,12 @@ function onRequest({ data: m }) {
       return reply(m.id, { baselineRevision: 1 });
     }
     case "request": {
-      if (!H.ctx.workerRequests) return reply(m.id, null, { code: "unknown_method", message: m.method });
       if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
       // desks.media, as desk_core/host.py answers it
       const { name, params: q } = m.params;
       window.__requests.push({ name, ...q });
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
+      if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
       const f = (H.files || {})[q.id];
       const n = H.sliceBytes || 2097150;
       const slice = f ? { at: q.at, size: sizeOf(f), b: f.slice((q.at / 3) * 4, ((q.at + n) / 3) * 4) } : { gone: true };
@@ -515,25 +499,15 @@ function onRequest({ data: m }) {
     }
     case "header.tabs":
       window.__tabs.push(m.params);
-      if (H.tabsRefused) return reply(m.id, null, { code: "invalid_params", message: "tabs" });
       drawTabs(m.params);
       return reply(m.id, null);
     case "openSession":
-      window.__actions.push({ openSession: m.params.id, ...(m.params.newTab ? { newTab: true } : {}) });
+      window.__actions.push({ openSession: m.params.id });
       // the dashboard's refusal for a session sessions.list no longer has
       if ((H.goneSessions || []).includes(m.params.id))
         return reply(m.id, null, { code: "invalid_params", message: `No session ${m.params.id} in this profile.` });
-      if (H.split.on && !m.params.newTab) select(m.params.id);
+      if (H.split.on) select(m.params.id);
       return reply(m.id, null);
-    case "openUrl": {
-      // the dashboard's own checks, in its order; H.noOpenUrl plays an aoe before plugin API 45
-      const { url } = m.params || {};
-      if (H.noOpenUrl) return reply(m.id, null, { code: "unknown_method", message: m.method });
-      if (!/^https?:\/\//.test(url || "") || new URL(url).origin === location.origin)
-        return reply(m.id, null, { code: "invalid_params", message: "Invalid params for openUrl." });
-      window.__actions.push({ openUrl: url, active: navigator.userActivation.isActive });
-      return reply(m.id, { opened: true });
-    }
     case "speech.start":
       S.id += 1;
       S.sends = m.params.send;
@@ -603,7 +577,7 @@ addEventListener("message", (e) => {
   port = e.ports[0];
   port.onmessage = onRequest;
   reply(m.id, null);
-  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, ...(H.ctx.headerTabs ? { headerTabs: true } : {}), ...(H.ctx.workerRequests ? { workerRequests: true } : {}), ...(H.ctx.inlineMedia ? { inlineMedia: true } : {}), ...(H.ctx.webImages ? { webImages: true } : {}), ...(H.speech ? { speech: !H.ctx.readOnly } : {}) });
+  push("context", { readOnly: !!H.ctx.readOnly, cityhall: false, pluginId: H.ctx.pluginId, pageId: "desks", bridgeVersion: 1, link: H.ctx.link ?? null, headerTabs: true, workerRequests: true, inlineMedia: true, webLinks: true, ...(H.ctx.webImages ? { webImages: true } : {}), ...(H.speech ? { speech: !H.ctx.readOnly } : {}) });
   push("theme", H.theme);
   select(shown);
 });

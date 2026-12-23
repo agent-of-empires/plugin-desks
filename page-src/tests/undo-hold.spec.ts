@@ -2,7 +2,7 @@
 // under the tabs says what was answered, with Undo. u takes it back too.
 import { expect, test, type Page } from "@playwright/test";
 import { deskPayload, FULL, reviewPayload } from "../harness/fixtures";
-import { actions, DESK_META, loaded, open, SHOTS, tap } from "./harness";
+import { actions, DESK_META, deskTabs, loaded, open, SHOTS, tap } from "./harness";
 
 const shot = (page: Page, name: string) => process.env.SCREENSHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
 
@@ -33,7 +33,7 @@ for (const size of [
     await shot(page, `undo-hold-${size.width}`);
     // in the middle right under the tabs, clear of what answers the next card
     const box = (await given.boundingBox())!;
-    const tabs = (await frame.getByRole("tablist").boundingBox())!;
+    const tabs = (await deskTabs(page).boundingBox())!;
     expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThanOrEqual(1);
     expect(box.y - tabs.y - tabs.height).toBeGreaterThanOrEqual(0);
     expect(box.y - tabs.y - tabs.height).toBeLessThan(20);

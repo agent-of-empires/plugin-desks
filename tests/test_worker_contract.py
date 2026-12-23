@@ -73,8 +73,8 @@ class FakeHost:
             self.requests.put(msg)
 
     def answer(self, method, p):
-        if method == "config.get":  # only the Build desk is on; every orchestrator setting is blank
-            return {"value": False if p.get("key") == "desk_review" else None, "scope": None, "revision": 1}
+        if method == "config.get":  # every orchestrator setting is blank
+            return {"value": None, "scope": None, "revision": 1}
         if method == "sessions.list":
             return {"sessions": [{"id": sid, "title": "x", "status": "Running"} for sid in self.created]}
         if method == "projects.list":
@@ -166,6 +166,9 @@ class Started(unittest.TestCase):
         routes_file.write_text(json.dumps(routes()))
         # a fork checkout: Repository and Maintainer settings are empty, so the worker reads the
         # upstream remote for the repo and gh's login for the maintainer
+        for did, on in (("build", True), ("review", False)):
+            (data / did).mkdir(parents=True)
+            (data / did / "definition.json").write_text(json.dumps({"version": 1, "starter": did, "enabled": on}))
         project = root / "widgets"
         if not project.exists():
             project.mkdir()

@@ -3,7 +3,7 @@
 // above the card. harness/host.html stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, DESK_META, loaded, open, opened, pageFrame, toSession } from "./harness";
+import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
@@ -77,7 +77,7 @@ for (const width of [500, 600, 700])
     expect(n.height).toBeLessThanOrEqual(844 / 3);
     expect(c.height).toBeGreaterThan(844 / 2);
     await expect(row(frame, "w1")).toBeInViewport();
-    await expect(frame.getByRole("tab", { name: "Build desk, 5 need you" })).toBeVisible();
+    await expect(deskTabs(page).getByRole("tab", { name: "Build desk, 5 need you" })).toBeVisible();
     await expect(frame.getByRole("separator", { name: "Resize the card list" })).toBeHidden();
     await expect(main.locator("[data-card-bar]")).toBeHidden();
     // a desktop's button sizes
@@ -152,7 +152,7 @@ test("another desk's tab leaves the pane as it is, with a way to show its own or
   await expect(pane(page)).toHaveText(ORCH);
   await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: { review: { payload: { orch: object } } } }).__HARNESS.review.payload.orch, { session: "orch-r" }));
   await page.waitForTimeout(3300); // past a poll
-  await frame.getByRole("tab", { name: /^Review desk/ }).click();
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
   await ask(frame, "Review").click();
   const show = toSession(frame);
   await expect(show).toBeVisible();

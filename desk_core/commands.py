@@ -11,7 +11,7 @@ import shlex
 from datetime import datetime, timezone
 
 from . import card as cards
-from . import approvals, changes, due, fields, media, rules, sandbox_disk, watch
+from . import changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
@@ -111,7 +111,7 @@ def item_line(w, it, full=False):
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {})} if c else None,
          "answered": cards.summary(it["answer"]) if it.get("answer") else None,
-         "approvals": approvals.lines(it), "result": clip(it.get("result"), 300 if full else 160)}
+         "result": clip(it.get("result"), 300 if full else 160)}
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
         x = {**it, **x}
@@ -120,6 +120,7 @@ def item_line(w, it, full=False):
         if found:
             x["findings"] = found
         x.pop("watches", None)  # long; "next" and the findings say what they hold
+        x.pop("approvals", None)  # kept until 0.14, and no longer compared with the PR
     return x
 
 
@@ -148,8 +149,8 @@ def state(w, p):
         "orchestrator": {"session": o["session"], "status": o["status"],
                          **({"folder": str(own)} if (own := w.session_dir(o["session"])) else {})}, "order": o["order"],
         "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
-        **({"contradictions": wrong} if (wrong := w.contradictions()) else {}), **({"hidden": hidden} if hidden else {}),
-        "sessions": w.session_lines(), "byTool": w.by_tool(), "sessionsCounted": w.counted_sessions(),
+        **({"hidden": hidden} if hidden else {}),
+        "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
@@ -293,11 +294,6 @@ def context_of(p):
     return out
 
 
-def dated(w, it, said):
-    """`said` with the time its note, "now" and stage were set, unless they say what the item had already (facts.py)."""
-    return {**said, **{f"{k}At": w.iso_now() for k in ("note", "now", "stage") if k in said and said[k] != it.get(k)}}
-
-
 def parked_of(p):
     """True stores the flag, false removes it, and leaving the field out leaves it as it is."""
     if "parked" not in p:
@@ -320,7 +316,7 @@ def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
-    said = dated(w, {}, {**item_fields(p, {}), **context_of(p)})  # checked before it takes a number
+    said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
     return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
             "createdAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
@@ -341,7 +337,7 @@ def put_item(w, p):
     flag = parked_of(p)
     if p.get("key"):
         it = live_item(w, p)
-        said = dated(w, it, {**item_fields(p, it), **context_of(p)})
+        said = {**item_fields(p, it), **context_of(p)}
         if p.get("settled"):
             try:
                 watch.settle(it, p["settled"])
@@ -444,7 +440,7 @@ def put_card(w, p):
     c = cards.shape(p)
     if not item and not (p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
-    said = dated(w, item or {}, {**item_fields(p, item or {}), **context_of(p)})
+    said = {**item_fields(p, item or {}), **context_of(p)}
     name, pr = item["key"] if item else "a new item", said.get("pr") or (item or {}).get("pr")
     warnings, looked = [], None
     if p.get("session"):
@@ -516,20 +512,6 @@ def drop_card(w, p):
         raise CommandError(f"card: {item['key']}'s open card is {n}, not {p['card']}; nothing changed")
     w.close_card(item, "withdrawn")
     return {"ok": True, "key": item["key"]}
-
-
-def put_approval(w, p):
-    """Record what the maintainer approved to merge (approvals.py); its line goes on the item's feed."""
-    it = live_item(w, p)
-    refs = prs_of([p["pr"]], it.get("repo")) if p.get("pr") not in (None, "") else [{"repo": r, "pr": n} for r, n in watch.follows(it)]
-    if len(refs) != 1:
-        raise CommandError("pr: which of the item's PRs" if refs else f"{it['key']} has no PR")
-    repo, n = refs[0]["repo"], refs[0]["pr"]
-    said, row = approvals.put(w, it, p, repo, n)
-    at = w.iso_now()
-    add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": said})
-    it.update({"lastFeed": at, "updatedAt": w.stamp()})
-    return {"ok": True, "key": it["key"], **({"approval": approvals.line(row, repo, n, watch.watch_of(it, repo, n))} if row else {})}
 
 
 # ---- sessions --------------------------------------------------------------------------------
@@ -764,7 +746,7 @@ def instructions_put(w, p):
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
-    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000), "approval.put": (put_approval, 10000),
+    "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),
     "instructions.put": (instructions_put, 10000),
 }

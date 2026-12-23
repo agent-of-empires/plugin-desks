@@ -20,7 +20,6 @@ SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "pa
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
 DETAILS_MAX = 6
-LEAST = 2 * 1024  # of the entry, for a piece of a picture
 HISTORY_SHOWN = 12
 WORDS_SHOWN = 600  # characters of a text of the maintainer's that the page has at once; it asks for the rest
 WORDS_ID = "words"
@@ -243,11 +242,10 @@ def shrink(f):
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
 
 
-def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, spare=0, desk=None, latest=None):
+def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None):
     """The payload for the page. `latest` goes first when there is no room. Trims, in order: summary text, ended items, other summaries, the
     focused item's feed and records, and last its card's body (the page then sends no answer from it).
-    Its card's media and the `spare` bytes for a piece of a picture then take what room is left, or can be
-    made without a row or a word of the card going (add_media, make_room)."""
+    Its card's media then take what room is left, or can be made without a row or a word of the card going (add_media)."""
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
@@ -259,12 +257,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = for_page(full(items[focus_key], data.get("sessions"), desk))
     if size(payload) <= limit:
         add_media(payload, media, limit)
-        if spare:
-            make_room(payload, limit, spare)
-        else:
-            add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
-            if latest and size({**payload, "latest": latest}) <= limit:
-                payload["latest"] = latest
+        add_details(payload, order, focus_key, recent, limit, data.get("sessions"), desk)
+        if latest and size({**payload, "latest": latest}) <= limit:
+            payload["latest"] = latest
         return payload
     payload["items"] = short(payload["items"])
     if size(payload) > limit:
@@ -303,8 +298,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["focus"] = {k: f[k] for k in ("key", "title", "stage", "state", "group") if k in f}
         payload["focus"]["cut"] = True
     add_media(payload, media, limit)
-    if spare:
-        make_room(payload, limit, spare)
     return payload
 
 
@@ -345,17 +338,6 @@ def add_media(payload, media, limit):
         if compact(payload) <= limit:
             return
     del payload["media"]
-
-
-def make_room(payload, limit, spare):
-    """Room for a piece of a picture: the previews go, which the page that asks has already, and only when there is
-    still next to none, the rows' texts and the item's older lines. A piece is as small as it has to be."""
-    if payload.get("media") and compact(payload) > limit - spare:
-        payload["media"] = bare(payload["media"])
-    if compact(payload) > limit - LEAST:
-        payload["items"] = short(payload["items"])
-    if compact(payload) > limit - LEAST and "feed" in (payload["focus"] or {}):
-        shrink(payload["focus"])
 
 
 def add_details(payload, order, focus_key, recent, limit, sessions, desk=None):

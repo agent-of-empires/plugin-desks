@@ -1,6 +1,6 @@
 // Manage desks: the choice on a new install, then adding, removing and bringing back.
 import { expect, test, type Page } from "@playwright/test";
-import { DESK_META, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
+import { DESK_META, deskTabs, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const FITS = () => document.documentElement.scrollWidth <= innerWidth;
@@ -38,7 +38,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
 
   test(`${size.name}: Manage desks removes a desk after saying what stays, and brings it back`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, desks: { starters: STARTERS, counts: { build: [5, 2] } } });
-    await frame.getByRole("tab", { name: /^All desks/ }).click();
+    await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
     await frame.getByRole("button", { name: "Add or manage desks" }).click();
     const all = frame.getByRole("main", { name: "Manage desks" });
     await expect(all.getByRole("heading", { name: "Manage desks" })).toBeVisible();
@@ -67,12 +67,6 @@ test("a refused click says why, and the choice stays", async ({ page }) => {
   await frame.getByRole("button", { name: "Start 2 desks" }).click();
   await expect(frame.getByText("Refused: Choose desks")).toBeVisible();
   await expect(frame.getByRole("button", { name: "Start 2 desks" })).toBeEnabled();
-});
-
-test("until aoe says whether the install is new, there is nothing to choose", async ({ page }) => {
-  const { frame } = await open(page, { ...NEW, desks: { ...NEW.desks, wait: "aoe has not said yet whether desks were set up here before." } });
-  await expect(frame.getByText("aoe has not said yet")).toBeVisible();
-  await expect(frame.getByRole("checkbox")).toHaveCount(0);
 });
 
 test("a desk whose place is taken can't come back yet", async ({ page }) => {

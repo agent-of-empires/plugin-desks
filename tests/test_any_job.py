@@ -102,7 +102,7 @@ class Adopt(Case):
         self.assertTrue(out["ok"], out)
         folder = str(self.w.aoe_dir / "artifacts" / "A1")
         self.assertEqual((out["key"], out["tool"], out["role"], out["folder"]), ("w1", "mytool", "job", folder))
-        self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies", "posted")})
+        self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies")})
         self.assertTrue(out["send"].startswith("aoe -p other send A1 "), out["send"])
         self.assertIn("question.json, result.json", out["send"])
         s = self.w.store.data["sessions"]["A1"]
@@ -143,19 +143,6 @@ class Adopt(Case):
         st = self.run_("state")
         self.assertEqual(st["sessionsCounted"], 12)
         self.assertNotIn("sessionCap", st)
-
-    def test_state_lists_the_sessions_by_tool(self):
-        self.started(tool="claude")
-        self.adopt(key="w1")
-        self.adopt(sid="A2", title="other job")
-        self.w.session_status("A1", "Running")
-        self.w.session_status("A2", "Idle")
-        by = self.run_("state")["byTool"]
-        self.assertEqual({t: (v["running"], v["total"]) for t, v in by.items()}, {"claude": (0, 1), "mytool": (1, 2)})
-        a1 = next(x for x in by["mytool"]["sessions"] if x["id"] == "A1")
-        self.assertEqual((a1["key"], a1["profile"], a1["status"]), ("w1", "other", "Running"))
-        self.assertTrue(a1["since"])
-
 
 class Briefs(Case):
     """Each plan has a brief of its own, and an attach gives the session that plan's job."""

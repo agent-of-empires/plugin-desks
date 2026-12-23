@@ -15,8 +15,7 @@ and leave to the starter instructions what they already say.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe, first with the Build desk on and the Review desk off by the setting an
-older version saved: checks the off desk's page and commands, then takes one issue from a message
+Runs the page on a real aoe, first with the Build desk on and the Review desk off: checks the off desk's page and commands, then takes one issue from a message
 in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
 its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
 orchestrator through a prompt, a removal, a refused folder and a restart. Every check is on
@@ -60,17 +59,14 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   (`review.session.plan`, `aoe add`, attach), writing the session's `result.json` from
   `review-drafts.json`. It writes a card from each result file and stands in for the review
   session the desk relays each answer to. The relay has no posting rule. The fake chooses, on a
-  verdict, to re-check the head, post the review itself (its text following the reply) and write
-  `posted.json`, whose link the desk reports; on Change it it redrafts. The orchestrator ends the
-  item on `posted.json`, and merges,
-  approves the picked runs and posts the issue's reply itself. `review-control.json` holds it (it reads
+  verdict, to re-check the head, post the review itself (its text following the reply), report its
+  link and end the item; on Change it it redrafts. It merges, approves the picked runs and posts the issue's reply itself. `review-control.json` holds it (it reads
   no events, so an answer stays Undo-able) or shows Claude's folder-trust prompt. Elsewhere
   `claude` only waits for input. No worker code is stubbed; `DESK_E2E_NO_SANDBOX=1` only turns off
   the container sandbox, and `DESK_NUDGE_GAP` shortens the pause between two messages to
   the orchestrator.
-- Writes the plugin's settings into aoe's `config.toml` before the daemon starts, as the
-  settings page of an older version saved them: `desk_review = false`, so the Review desk is off until
-  the Review specs turn it on on its page.
+- Writes the Review desk's `definition.json` before the daemon starts, off, until the Review specs turn it
+  on on its page.
 - Installs this checkout with `aoe plugin install`.
 
 The desktop project (1440x900) runs the whole flow: the Review desk's page saying it is off
