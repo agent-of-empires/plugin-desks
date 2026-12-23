@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### Features
+
+* **page:** give each desk a page of its own ([#164](https://github.com/agent-of-empires/plugin-desks/issues/164)) ([73cc5c4](https://github.com/agent-of-empires/plugin-desks/commit/73cc5c4ba2199fb5894f4f45fff21386a88f0562))
+
 ## [0.16.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 
