@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **page:** swipe between desks on the phone ([#162](https://github.com/agent-of-empires/plugin-desks/issues/162)) ([58680cc](https://github.com/agent-of-empires/plugin-desks/commit/58680cc6a6e3db755f7f300af4218c39bb89b579))
+
 ## [0.15.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.14.0...v0.15.0) (2026-12-23)
 
 
