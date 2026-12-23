@@ -531,8 +531,8 @@ they change, and follows the event `tab {id}`.
 
 ### The terminal
 
-`desk_terminal/` is a program for aoe's terminal interface: the manifest's `[[agent_integrations]]` declares it as the agent `desks`, and
-the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
+`desk_terminal/` is a program for aoe's terminal interface: the page's `terminal` in the manifest gives it a row above the sessions,
+`[[agent_integrations]]` declares it as the agent `desks` too, and the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
 every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
 shape). That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
 answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on the way and may have been taken.
