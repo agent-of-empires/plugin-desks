@@ -1,13 +1,18 @@
 // A desk's page while the desk is off, with Turn on, or held back, with why.
 import clsx from "clsx";
-import { MANAGE } from "../model";
+import { useState } from "react";
+import { deskRow, MANAGE } from "../model";
+import { typed } from "../newDesk";
 import type { Desk } from "../useDesk";
+import { EditDesk } from "./Designs";
 import { Button, Msg } from "./ui";
 
 export function DeskOff({ d, className }: { d: Desk; className?: string }) {
   const off = d.s.off;
   const title = off?.title || "desk";
-  const msg = d.s.msgs.power || off?.msg;
+  const msg = d.s.msgs.power || d.s.msgs[MANAGE] || off?.msg;
+  const { desk } = d.s;
+  const [change, setChange] = useState(!!typed(d, `edit:${desk}`));
   return (
     <main
       aria-label="Desk off"
@@ -28,6 +33,16 @@ export function DeskOff({ d, className }: { d: Desk; className?: string }) {
           <Button pending={d.s.busy.power ? "sending" : false} disabled={d.ro || !d.s.connected} onClick={() => void d.setOn(true)}>
             Turn on
           </Button>
+        )}
+        {deskRow(d.s)?.own && !off?.why && !change && (
+          <Button small disabled={d.ro || !d.s.connected} onClick={() => setChange(true)}>
+            Change this desk
+          </Button>
+        )}
+        {change && (
+          <div className="w-full text-left">
+            <EditDesk d={d} id={desk} title={title} close={() => setChange(false)} />
+          </div>
         )}
         {d.s.desks?.total === 1 && (
           <Button small disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>

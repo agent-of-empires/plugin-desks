@@ -377,6 +377,7 @@ class Own(Designs):
         self.assertEqual(self.all()["designs"][0]["desk"], "release")
         self.do("design.start", desk="release", note="Again.")
         self.assertIn("being designed already", self.all()["msg"])
+        self.assertIn("being designed already", self.host.workers["release"].msgs["manage"][0])  # on its own page too
         self.ended(sid="D2")
         at = self.aoe / "artifacts" / "D2"
         self.assertEqual(json.loads((at / "current.json").read_text()), DRAFT)
@@ -396,6 +397,13 @@ class Own(Designs):
         self.set("release", False)
         self.set("release", True)  # said once
         self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)
+
+    def test_a_refused_change_says_so_on_the_desk_s_own_page_also_while_it_is_off(self):
+        self.do("design.start", "token", desk="release", note="Call it Ships.")
+        self.assertIn("aoe serve --auth passphrase", self.w.msgs["manage"][0])
+        self.do("desk.set", desk="release", enabled=False)
+        self.do("design.start", "token", desk="release", note="Call it Ships.")
+        self.assertIn("aoe serve --auth passphrase", self.host.refused["release"]["msg"])
 
     def test_a_name_the_maintainer_gave_outlives_a_change_until_one_names_the_desk(self):
         self.do("desk.rename", desk="release", name="Ships")

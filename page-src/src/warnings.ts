@@ -1,6 +1,6 @@
 // The warnings, each only while its condition holds, worst first, with no dismiss. One that needs
 // the maintainer is a line of the page's banner; one that passes by itself has a `badge` and is a
-// small badge beside the desk's status, with its text behind a click (both in components/Warnings.tsx).
+// small badge beside the desk's status, with its text on the desk's own page (components/Warnings.tsx, DeskPage.tsx).
 import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
@@ -52,7 +52,7 @@ export function warningsOf(d: Desk): Warning[] {
     });
   const sid = p?.orch?.session;
   // nothing to open while the split pane shows it
-  const open = sid && s.pane.session !== sid ? { label: "Open session", onClick: () => d.openSession(sid) } : undefined;
+  const open = sid && s.pane.session !== sid ? { label: "Open orchestrator", onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
   if (stall && sid) {
     out.push({

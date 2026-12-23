@@ -6,7 +6,8 @@ import type { Desk } from "./useDesk";
 export const NAME_MAX = 40;
 
 export const typed = (d: Desk, key: string) => d.s.drafts[key] || "";
-export const type = (d: Desk, key: string, text: string) => d.dispatch({ type: "draft", key, text });
+/** `desk`: the one it is a draft of, which may not be the one shown by now. */
+export const type = (d: Desk, key: string, text: string, desk?: string) => d.dispatch({ type: "draft", key, text, desk });
 
 /** The form as typed, or null while it can't be sent. */
 export function formOf(d: Desk) {

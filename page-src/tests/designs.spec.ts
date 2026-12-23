@@ -1,6 +1,6 @@
 // A desk of the maintainer's own: the form, the designer's draft, and a change to a desk there is.
 import { expect, test, type Page } from "@playwright/test";
-import { DESK_META, deskTabs, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
+import { DESK_META, deskPage, deskTabs, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
 
 const FITS = () => document.documentElement.scrollWidth <= innerWidth;
 const shot = async (page: Page, name: string, fullHeight?: number) => {
@@ -78,7 +78,7 @@ test("a draft its session rewrites while it is read: the one read stays, and onl
   // away and back it is still the one read
   await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
-  await frame.getByRole("button", { name: "Add or manage desks" }).click();
+  await frame.getByRole("button", { name: "Manage desks" }).click();
   await expect(go).toBeDisabled();
   await shot(page, "design-changed-1440");
   await card.getByRole("button", { name: "Show the new draft" }).click();
@@ -119,15 +119,28 @@ test("two drafts: the one that is not open opens at a click, and dropping asks f
   await expect(card).toHaveCount(0);
 });
 
-test("only a desk of your own has Edit, which asks for the change in words", async ({ page }) => {
-  const { frame } = await open(page, { desk: "manage", meta: OWN, on: ["build", "review", "releases"], desks: {} });
-  await expect(frame.getByRole("button", { name: /^Edit the/ })).toHaveCount(1);
-  await frame.getByRole("button", { name: "Edit the Release desk" }).click();
+test("only a desk of your own has Change this desk, which asks for it in words", async ({ page }) => {
+  const { frame } = await open(page, { meta: OWN, on: ["build", "review", "releases"], desks: {} });
+  const change = frame.getByRole("button", { name: /^Change this desk/ });
+  await deskPage(frame);
+  await expect(change).toHaveCount(0);
+  await deskTabs(page).getByRole("tab", { name: /^Release desk/ }).click();
+  await deskPage(frame);
+  await change.click();
   await frame.getByRole("textbox", { name: "What should change on the Release desk" }).fill("Add a stage for the demo.");
   await shot(page, "desks-edit-1440");
   await frame.getByRole("button", { name: "Draft the change" }).click();
   await expect(frame.getByRole("region", { name: "Being designed" })).toContainText("Release desk · a change");
   await expect.poll(() => changes(page)).toEqual([["design.start", { note: "Add a stage for the demo.", desk: "releases" }]]);
+});
+
+test("a desk of your own that is off can be changed too", async ({ page }) => {
+  const { frame } = await open(page, { meta: OWN, on: ["build", "review"], desks: {} });
+  await deskTabs(page).getByRole("tab", { name: /^Release desk/ }).click();
+  await frame.getByRole("main", { name: "Desk off" }).getByRole("button", { name: "Change this desk" }).click();
+  await frame.getByRole("textbox", { name: "What should change on the Release desk" }).fill("Add a stage.");
+  await frame.getByRole("button", { name: "Draft the change" }).click();
+  await expect.poll(() => changes(page)).toEqual([["design.start", { note: "Add a stage.", desk: "releases" }]]);
 });
 
 test("a draft that can't be used, a designer that waits on a prompt, and one that stopped say so", async ({ page }) => {

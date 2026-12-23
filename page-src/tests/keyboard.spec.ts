@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { DESK_META, DRAFT, drafts, loaded, menu, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
+import { DESK_META, deskPage, DRAFT, drafts, loaded, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
@@ -20,18 +20,20 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   },
   {
     on: "a change to a desk", fields: [/^What should change/],
-    opts: { desk: "manage", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },
-    to: (frame) => frame.getByRole("button", { name: "Edit the Release desk" }).click(),
+    opts: { desk: "releases", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },
+    to: async (frame) => (await deskPage(frame)).getByRole("button", { name: /^Change this desk/ }).click(),
   },
   {
     on: "a designer's draft", fields: [/^Ask for a change/],
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
   {
-    on: "another name for a desk", fields: [/^Another name/], opts: {},
+    on: "another name for a desk", fields: [/^Another name/], opts: { desks: { renameRefused: "Another desk has that name." } },
     to: async (frame) => {
-      await (await menu(frame)).getByRole("button", { name: "Rename" }).click();
-      await frame.locator("[data-sheet]").getByRole("button", { name: "Cancel" }).click();
+      await (await deskPage(frame)).getByRole("button", { name: /^Name/ }).click();
+      await frame.locator("[data-sheet]").getByRole("textbox").fill("Workshop");
+      await frame.locator("[data-sheet]").getByRole("button", { name: "Save" }).click();
+      await frame.getByText("Another desk has that name.").waitFor();
     },
   },
   {

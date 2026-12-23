@@ -1,5 +1,5 @@
-"""What the terminal program shows of the desks themselves (view.py has the shape of it): a desk with its warnings and its menu,
-its instructions with their history, Manage desks, and a desk being designed. The page has the same in its Status, Warnings,
+"""What the terminal program shows of the desks themselves (view.py has the shape of it): a desk with its warnings and what can be done
+with it, its instructions with their history, Manage desks, and a desk being designed. The page has the same in its DeskPage, Warnings,
 Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
@@ -110,7 +110,7 @@ def renaming(d):
 
 
 def desk(host, did, asks):
-    """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards and its orchestrator."""
+    """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
     d, w, row = host.registry[did], host.workers.get(did), host.desk_row(did)
     word = STATES.get(row.get("state")) or ("At work" if row.get("state") == "busy" else "Idle")
     out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
@@ -127,30 +127,34 @@ def desk(host, did, asks):
     if w.setting_up():
         out.append({"rows": [{"text": "Not set up yet: its orchestrator asks you, one question at a time, in its session. Then it proposes the desk instructions."}]})
     out += asks
-    rows = []
+    # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
-        rows.append(do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones."))
-    if w.paused():
-        rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
-                 do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
+        rows = [do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones.")]
     else:
-        rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
-                       params={"paused": True}))
+        rows = [{"text": "Open orchestrator", "open": session(w, sid)}] if sid else []
+        if w.paused():
+            rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
+                     do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
+        else:
+            rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
+                           params={"paused": True}))
     on = w.store.data["notify"]
     about = ("This aoe shows them on the dashboard only. Update aoe to get them on your phone." if host.phone.unable else
              "On the phone, turn on push notifications in aoe's settings first.")
-    rows.append(do(did, DESK, "Stop the notifications about new cards" if on else "Notify my phone about new cards", "notify.set",
-                   "No more notifications?" if on else "Notify your phone about each new card?", "" if on else about, params={"on": not on}))
-    rows += [*renaming(d), to(did, "Instructions", INSTRUCTIONS),
-             do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
-                "the desk's data stay, and you can turn it on again here.", params={"enabled": False})]
+    rows += [*renaming(d),
+             do(did, DESK, f"Notifications: {'on' if on else 'off'}", "notify.set", "No more notifications?" if on else
+                "Notify your phone about each new card?", "" if on else about, params={"on": not on}),
+             to(did, "Instructions", INSTRUCTIONS)]
     out.append({"title": "This desk", "rows": rows})
     if d.own:
-        out.append({"title": "Change it", "rows": [
+        out.append({"title": "Change this desk", "rows": [
             field(did, DESK, "note", "What should change", WORDS_MAX, "Its name, what it does, its stages, how its sessions work."),
             do(did, DESK, "Draft the change", "design.start", "Have the designer draft this change?", "You read and approve it under Manage desks. Cards, "
                "instructions and history stay as they are.", fields={"note": "note"})]})
-    return [*out, {"rows": [remove(host, did)]}]
+    return [*out, {"rows": [
+        do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
+           "the desk's data stay, and you can turn it on again here.", params={"enabled": False}),
+        remove(host, did)]}]
 
 
 def remove(host, did):

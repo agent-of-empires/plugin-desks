@@ -127,7 +127,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const sel = selOf(state);
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
-    const k = ins ? INSTRUCTIONS : sel.entry ? sel.key : "";
+    // on the desk's own page no card is open
+    const k = ins ? INSTRUCTIONS : sel.entry && state.page === "desk" ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
     const id = aside ? `${k} aside` : k;
@@ -419,16 +420,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     async changeDesks(method, params, desk) {
       const key = MANAGE;
       if (state.busy[key] || isReadOnly(state)) return false;
+      const on = state.desk; // another may be shown by the time it is answered
+      const done = () => dispatch({ type: "busy", key, busy: null, desk: on });
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: method } });
       try {
         const by = token();
         await act(method, { ...params, by }, desk);
         await follow(key, () => state.asked !== by || !state.busy[key], 15_000);
-        return state.asked !== by;
+        if (state.led === by) return true;
+        done();
+        return false;
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        done();
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk: on });
         return false;
       }
     },

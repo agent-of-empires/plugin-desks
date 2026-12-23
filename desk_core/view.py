@@ -126,7 +126,11 @@ def listed(host, by_time=False):
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
     out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
-    orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
+    orch = []
+    for w in host.workers.values():
+        orch += [ask] if (ask := asking(host, w)) else []
+        if sid := w.store.data["orch"]["session"]:
+            orch.append({"text": f"Open the {w.desk.orch_title}", "open": session(w, sid)})
     if orch:
         out.append({"title": "Orchestrators", "rows": orch})
     drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
@@ -183,21 +187,19 @@ def loose(workers):
 
 
 def one_desk(host, w):
-    """The desk alone: what waits on it, its groups and its orchestrator."""
+    """The desk alone: what waits on it, its groups, and to ask its orchestrator."""
     waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
     rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
-    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
+    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), *([{"title": "Orchestrator", "rows": [ask]}] if (ask := asking(host, w)) else [])]
 
 
-def orchestrator(host, w):
-    """A desk's orchestrator: to ask, once the desk is set up, and its session."""
-    sid, title = w.store.data["orch"]["session"], w.desk.orch_title
+def asking(host, w):
+    """To ask a desk's orchestrator, once the desk is set up."""
+    title = w.desk.orch_title
     if not w.setting_up():
-        yield {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
+        return {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
             ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
-    if sid:
-        yield {"text": f"{title}: open its session", "open": session(w, sid)}
 
 
 # one card ------------------------------------------------------------------------------------

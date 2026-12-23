@@ -67,16 +67,15 @@ test("the theme's surface paints the page", async ({ page }) => {
   expect(bg).not.toBe("");
 });
 
-test("the menu under the status turns notifications about new cards on and off", async ({ page }) => {
+test("the desk's page turns notifications about new cards on and off", async ({ page }) => {
   const { frame } = await open(page);
   await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const box = frame.getByRole("checkbox", { name: "Notify my phone about new cards" });
+  const box = frame.getByRole("switch", { name: /^Notifications/ });
   await expect(box).not.toBeChecked();
-  await box.check();
+  await box.click();
   await expect(box).toBeEnabled();
   await expect(box).toBeChecked();
-  await expect(frame.getByText("turn on push notifications in aoe")).toBeVisible();
-  await box.uncheck();
+  await box.click();
   await expect(box).toBeEnabled();
   await expect(box).not.toBeChecked();
   const sent = (await sentActions(page)).filter((a) => a.method === "notify.set");
