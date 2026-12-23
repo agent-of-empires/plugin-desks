@@ -14,3 +14,7 @@ const none = () => () => {};
 export function useWaits(attach?: Attach) {
   return useSyncExternalStore(attach?.files.subscribe ?? none, () => !!attach?.files.waits(attach.box));
 }
+/** Whether the box, which may take none, has files. */
+export function useAny(attach?: Attach) {
+  return useSyncExternalStore(attach?.files.subscribe ?? none, () => !!attach?.files.list(attach.box).length);
+}

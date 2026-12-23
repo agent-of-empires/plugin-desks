@@ -104,6 +104,7 @@ for (const { how, act } of [
     await main.getByRole("button", { name: "Ask about this card" }).click();
     const box = main.getByRole("textbox", { name: /^Your question about / });
     await box.fill("Why?");
+    await page.keyboard.press("Tab"); // Attach files
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     const stop = page.getByRole("button", { name: "Stop dictating" });
@@ -164,7 +165,7 @@ test("desktop, by mouse: in a draft come back to, the words go to its end; Escap
   await heard(page, "done", "and new");
   await expect(question).toHaveValue("Old and new");
   await page.keyboard.press("Escape");
-  await reply.click({ position: { x: 42, y: 16 } });
+  await reply.click({ position: { x: 7, y: 16 } });
   expect(await reply.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(3);
   expect(errors).toEqual([]);
 });
@@ -221,6 +222,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   const main = await loaded(frame);
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.getByRole("textbox", { name: /^Your question about / }).fill("Why?");
+  await page.keyboard.press("Tab"); // Attach files
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Stop dictating" }).focus();

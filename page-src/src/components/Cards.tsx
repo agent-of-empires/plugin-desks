@@ -660,6 +660,9 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
     });
 }
 
+/** The height of a reply's text over its files: they and the buttons stay in sight in a bar that may not grow. */
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-9rem),10rem)]";
+
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const { s: st, ro } = d;
@@ -673,6 +676,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const phone = usePhone();
   const speech = useSpeech(field);
   const attach = { files: d.files, box: replyBox(st.desk, dk) };
+  const { any } = useAttached(d.files, attach.box);
   const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
   const busy = speech.busy;
   // in a low window the recording came into sight inside the bar: back to the buttons after it
@@ -719,7 +723,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           disabled={ro}
           wrap={phone ? "min-w-0 short:flex-1" : "order-2 max-w-[46rem] min-w-64 flex-1"}
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
+          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : "max-h-40", !speech.busy && !only && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>

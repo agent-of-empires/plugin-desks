@@ -1,6 +1,6 @@
-// The paper clip of a box, the files that wait in it, and what became of them; and the files of a message that went out.
+// The button of a box that attaches files, the files that wait in it, and what became of them; and the files of a message that went out.
 import clsx from "clsx";
-import { FileText, Image as ImageIcon, Paperclip, X } from "lucide-react";
+import { FileText, Image as ImageIcon, Plus as AttachIcon, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ACCEPT, progressOf, type Attached } from "../files";
@@ -64,14 +64,19 @@ export function DropBox({ attach, className, children }: { attach: Attach; class
   );
 }
 
-export function Clip({ attach, disabled, className }: { attach: Attach; disabled?: boolean; className?: string }) {
+/** A round button in a text box. */
+export const IN_BOX =
+  "inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:size-11";
+
+export function AttachButton({ attach, disabled, className }: { attach: Attach; disabled?: boolean; className?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const { files, box } = attach;
   return (
-    <>
+    // an iPhone opens its menu at the input: so it is where the button is
+    <span className={clsx("relative inline-flex flex-none", className)}>
       <button
         type="button"
-        data-clip
+        data-attach-button
         aria-label="Attach files"
         title="Attach files"
         disabled={disabled}
@@ -80,12 +85,9 @@ export function Clip({ attach, disabled, className }: { attach: Attach; disabled
           files.keep();
           input.current!.click(); // inside the tap, or iOS opens nothing
         }}
-        className={clsx(
-          "inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:size-11",
-          className,
-        )}
+        className={IN_BOX}
       >
-        <Paperclip className="size-[18px] tap:size-[21px]" strokeWidth={1.75} aria-hidden />
+        <AttachIcon className="size-5 tap:size-6" strokeWidth={1.75} aria-hidden />
       </button>
       <input
         ref={input}
@@ -101,7 +103,7 @@ export function Clip({ attach, disabled, className }: { attach: Attach; disabled
           if (got.length) files.add(box, got);
         }}
       />
-    </>
+    </span>
   );
 }
 
@@ -176,7 +178,7 @@ export function Tiles({ attach, small, className }: { attach: Attach; small?: bo
     flushSync(() => files.remove(box, id));
     if (!keys) return;
     const next = [...around.querySelectorAll<HTMLElement>("[data-remove]")];
-    (next[Math.min(i, next.length - 1)] ?? around.querySelector<HTMLElement>("[data-clip]"))?.focus();
+    (next[Math.min(i, next.length - 1)] ?? around.querySelector<HTMLElement>("[data-attach-button]"))?.focus();
   };
   return (
     <ul ref={row} aria-label="Attached files" className={clsx("m-0 flex min-w-0 list-none flex-wrap gap-3 p-0 pt-2 pr-2 tap:gap-x-4", className)}>
