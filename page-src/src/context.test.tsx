@@ -55,6 +55,24 @@ describe("the item's context", () => {
     expect(body.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("marks an archived session in the context", async () => {
+    const original = FULL.w17.context!.sessions;
+    FULL.w17.context!.sessions = [
+      ...(original || []),
+      { id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true },
+    ];
+    try {
+      const { main } = await openCard("w17");
+      const rows = [...main.getByRole("region", { name: "Context" }).querySelectorAll("[data-ctx-session]")];
+      expect(rows.map((r) => r.textContent)).toEqual([
+        "Work session sess-w17: Waiting",
+        "Work session sess-old: Stopped · archived",
+      ]);
+    } finally {
+      FULL.w17.context!.sessions = original;
+    }
+  });
+
   it("with no room beside the card it opens from the line under the title, and stays open on that item, as a fold in the body does", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
     const { main, user } = await openCard("w17");

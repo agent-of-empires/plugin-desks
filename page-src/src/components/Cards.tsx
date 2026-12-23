@@ -409,6 +409,7 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
               <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
                 {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
                 {s.status ? `: ${s.status}` : ""}
+                {s.archived || s.state === "archived" ? " · archived" : ""}
               </p>
             ))}
           </Labeled>

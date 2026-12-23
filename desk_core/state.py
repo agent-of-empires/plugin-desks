@@ -130,17 +130,51 @@ def waiting(did, it):
     return {k: v for k, v in out.items() if v not in (None, "")}
 
 
+def session_state(s):
+    """A session's lifecycle word, derived from its archived flag and last aoe status."""
+    if s.get("archived"):
+        return "archived"
+    st = s.get("lastStatus")
+    if st in ("Idle", "Waiting"):
+        return "idle"
+    if st in ("Stopped", "Error"):
+        return "stopped"
+    return "running"
+
+
+def session_rows(it, sessions):
+    """The item's sessions as rows shown with its context: {id, role?, status?, state?, archived?}.
+    Live sessions come first, oldest first; then the archived ones."""
+    rows = []
+    for sid, s in (sessions or {}).items():
+        if not isinstance(s, dict) or s.get("key") != it.get("key"):
+            continue
+        st = session_state(s)
+        row = {"id": sid, **{k: v for k, v in (("role", s.get("role")), ("status", s.get("lastStatus")), ("state", st)) if v},
+               **({"archived": True} if st == "archived" else {})}
+        rows.append((st == "archived", s.get("created") or "", row))
+    rows.sort(key=lambda x: (x[0], x[1]))
+    return [r for _, _, r in rows]
+
+
+def recent(rows, n=3):
+    """At most n session rows for the card: the newest live rows first, then archived ones to fill; live first."""
+    live = [r for r in rows if not r.get("archived")]
+    archived = [r for r in rows if r.get("archived")]
+    if len(live) >= n:
+        return live[-n:]
+    return live + archived[-(n - len(live)):]
+
+
 def context(it, sessions=None):
     """The item's context for the top of its card: about, origin (and its link), now, and the
     aoe status of each of its sessions. None for an item that has none."""
     ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
     if not ctx:
         return None
-    rows = [{"id": sid, **{k: v for k, v in (("role", s.get("role")), ("status", s.get("lastStatus"))) if v}}
-            for sid, s in (sessions or {}).items()
-            if isinstance(s, dict) and s.get("key") == it.get("key")]
+    rows = session_rows(it, sessions)
     if rows:
-        ctx["sessions"] = rows[-3:]
+        ctx["sessions"] = recent(rows)
     return ctx
 
 
