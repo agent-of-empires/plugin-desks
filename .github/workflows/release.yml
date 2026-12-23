@@ -103,9 +103,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      # As in checks.yml: the picture tests need it.
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+
       # The worker is stdlib only, so the suite `checks.yml` runs on every PR is
       # the gate here; the page job there already proved page/desk.html matches.
       - name: Unit tests
+        env:
+          NEEDS_FFMPEG: "1"
         run: python3 -m unittest discover -s tests
 
       - name: No symlinks in the tree
