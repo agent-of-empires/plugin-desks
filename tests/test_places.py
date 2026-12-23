@@ -42,15 +42,21 @@ class Places(Designs):
         self.assertIn("Paused since", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Resume"), "ok")
         self.assertFalse(self.w.paused())
-        self.assertEqual(self.press("build", "desk", "Notify"), "ok")
+        self.assertEqual(self.press("build", "desk", "Notifications: off"), "ok")
         self.assertTrue(self.w.store.data["notify"])
-        self.assertEqual(self.press("build", "desk", "Stop the notifications"), "ok")
+        self.assertEqual(self.press("build", "desk", "Notifications: on"), "ok")
         self.assertFalse(self.w.store.data["notify"])
         self.assertEqual(self.press("build", "desk", "Turn off"), "ok")
         self.assertNotIn("build", self.host.workers)
         self.assertIn("The desk is off.", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
+
+    def test_a_desk_has_the_order_of_its_page(self):
+        self.w.store.data["orch"]["session"] = "S"
+        self.assertEqual(self.texts("build", "desk", "This desk"), [
+            "Open orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]", "Instructions"])
+        self.assertEqual(self.texts("build", "desk")[-2:], ["[ Turn off ]", "[ Remove the desk ]"])
 
     def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
         methods = {r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r} - {None}
@@ -71,6 +77,8 @@ class Places(Designs):
         self.w.orch.st.update(status="blocked", blocked=True, failure={"code": "E1", "reason": "No credit.", "hint": "Top up"})
         self.assertIn("Orchestrator stopped: E1", self.texts())
         self.assertIn("No credit. Fix: Top up.", "".join(self.texts("build", "desk")))
+        self.assertEqual(self.texts("build", "desk", "This desk")[0], "[ Retry ]")
+        self.assertNotIn("[ Pause ]", self.texts("build", "desk"))  # nothing runs until Retry
         self.assertEqual(self.press("build", "desk", "Retry"), "ok")
         self.assertNotEqual(self.w.orch.st["status"], "blocked")
         self.assertNotIn("[ Retry ]", self.texts("build", "desk"))

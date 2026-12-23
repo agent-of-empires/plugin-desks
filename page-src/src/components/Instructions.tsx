@@ -46,9 +46,9 @@ export function InstructionsView({
       )}
     >
       <div className="flex flex-none items-center gap-2 border-b border-surface-700 px-4 py-2 max-sm:px-3">
-        <Button small aria-label="Back to the cards" onClick={() => d.dispatch({ type: "page", page: "desk" })}>
+        <Button small aria-label="Back to this desk" onClick={() => d.dispatch({ type: "page", page: "about" })}>
           <ChevronLeft size={15} aria-hidden />
-          Cards
+          This desk
         </Button>
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-note font-semibold text-text-primary">

@@ -235,7 +235,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.getByRole("textbox", { name: /^Your question about / }).evaluate((e: HTMLElement) => e.blur());
   await page.keyboard.press("Control+Enter");
-  await main.getByRole("radio", { name: "This card" }).focus();
+  await main.getByRole("button", { name: "Cancel" }).focus();
   await page.keyboard.press("Control+Enter");
   expect(await actions(page, "answer")).toEqual([]);
   // the card's own answer still goes

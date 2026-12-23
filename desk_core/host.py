@@ -180,9 +180,22 @@ class Host:
 
     def design(self, method, params):
         """A click on a desk being designed (designer.py)."""
-        if not by_hand(params):
-            return self.say(not_signed_in(params, "Design a desk"))
         n, go = params.get("n"), None
+        did = params.get("desk") if method == "design.start" and params.get("desk") in self.registry else None  # asked for on its own page
+        w = self.workers.get(did)
+        if w:
+            w.msgs.pop(MANAGE, None)
+        self.refused.pop(did, None)
+
+        def refuse(why):
+            if w:
+                w.msg(MANAGE, why)
+                w.push()
+            elif did:
+                self.refused[did] = {"msg": why, "msgAt": time.time()}
+            self.say(why)
+        if not by_hand(params):
+            return refuse(not_signed_in(params, "Design a desk"))
         try:
             if method == "design.start":
                 self.designer.edit(params.get("desk"), params.get("note"))
@@ -198,7 +211,7 @@ class Host:
             else:
                 getattr(self.designer, method[7:])(n)
         except (No, OSError) as e:
-            return self.say(f"Nothing done. {e}")
+            return refuse(f"Nothing done. {e}")
         self.said = {}
         self.show(go or MANAGE, params)
         self.apply()

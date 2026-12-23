@@ -47,9 +47,8 @@ import {
   when,
 } from "../model";
 import { AnswerBar } from "./AnswerBar";
-import { AskBox } from "./AskDesk";
 import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../types";
-import { useAsk, useCloseSent } from "../useAsk";
+import { useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
 import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
@@ -932,7 +931,7 @@ function History({ d, c }: { d: Desk; c: Item }) {
 /** What the orchestrator takes "this" to mean, while a session is open beside the page: over the scrolled card, so it
  *  is seen while typing there. It sends nothing to the orchestrator. */
 function About({ d }: { d: Desk }) {
-  const { asks } = useAsk(d, d.s.desk, "card");
+  const { asks } = askOf(d.s, d.s.desk);
   const aside = d.s.aside === d.sel.key;
   if (!d.s.pane.session || !(asks || d.s.payload?.orch?.session)) return null;
   return (
@@ -987,14 +986,13 @@ export function Place({ d, k, className }: { d: Desk; k: string; className?: str
 function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
   const [asking, setAsking] = useState(false);
   const folded = useBeside(d) && !d.s.layout.collapsed; // the line over the card has its place
-  const { asks, name, orch } = useAsk(d, d.s.desk, "card");
   const onAll = inAll(d.s);
   const n = askedAbout(c);
   const refused = msgOf(d.s, `ask:${s.key}`);
   const what = c.card ? "card" : n ? "item's last card" : "item";
   return (
     <>
-      {full && asking && !d.ro && <AskPanel d={d} c={c} n={n} desk={asks} close={() => setAsking(false)} />}
+      {full && asking && !d.ro && <AskAbout d={d} c={c} n={n} close={() => setAsking(false)} />}
       {refused && <Msg className="flex-none border-t border-surface-700 px-5 py-2">{refused}</Msg>}
       <footer className="flex-none border-t border-surface-700 px-3 py-2">
         <UndoRow d={d}>
@@ -1007,13 +1005,6 @@ function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }
                   Ask<span className="hidden @[46rem]:inline"> about this {what}</span>
                 </span>
               </Button>
-            )}
-            {/* a desk's own page has it beside the desk's status */}
-            {onAll && orch && d.ro && (
-              <OpenSession d={d} id={orch}>
-                {/* the split pane shows another session, such as another desk's orchestrator */}
-                {d.s.pane.session ? `Show the ${name}` : "Open orchestrator"}
-              </OpenSession>
             )}
             {s.session && !s.sessionGone && (
               <OpenSession d={d} id={s.session} newTab label="Open session">
@@ -1151,42 +1142,10 @@ export function CardView(p: { d: Desk; s: Item }) {
   return usePhone() ? <PhoneCard {...p} /> : <WideCard {...p} />;
 }
 
-/** A question for the orchestrator, beside the card on a desktop (a phone has Ask in the bar under the card): about the
- *  card, or, where the `desk` takes one, about anything else. What was typed goes along to a box that is empty, but not
- *  while it is being sent: it could be sent twice. */
-function AskPanel({ d, c, n, desk, close }: { d: Desk; c: Item; n?: number; desk: boolean; close: () => void }) {
-  const [other, setOther] = useState(false);
-  const [mine, general] = [askKey(d.s.desk, c.key), d.s.desk];
-  const pick = (to: boolean) => {
-    const texts = [askedText(d.s, c.key), askOf(d.s, general).text];
-    const [from, into] = to ? texts : texts.reverse();
-    if (from.trim() && !into.trim()) {
-      d.dispatch({ type: "typed", desk: to ? general : mine, text: from });
-      d.dispatch({ type: "typed", desk: to ? mine : general, text: "" });
-    }
-    setOther(to);
-  };
-  return (
-    <div className="flex-none border-t border-surface-700 px-5 py-2.5 text-xs">
-      <div className="grid max-w-[46rem] gap-2">
-        {desk && (
-          <Switch
-            name="ask-about"
-            label="What your question is about"
-            disabled={!!d.s.busy[`ask:${c.key}`] || !!d.s.busy[`askdesk:${general}`]}
-            options={([[THIS_CARD, false], [ELSE, true]] as const).map(([label, to]) => ({ label, on: other === to, pick: () => pick(to) }))}
-          />
-        )}
-        {desk && other ? <AskBox d={d} desk={general} close={close} /> : <AskAbout d={d} c={c} n={n} close={close} />}
-      </div>
-    </div>
-  );
-}
-
-/** A question about the card. It answers on the item's feed; the card stays as it is. */
+/** A question about the card, over the bar under it on a desktop (a phone has Ask in that bar, App.tsx). It answers on
+ *  the item's feed; the card stays as it is. */
 function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () => void }) {
   const text = askedText(d.s, c.key);
-  const { orch } = askOf(d.s, d.s.desk);
   const sending = !!d.s.busy[`ask:${c.key}`];
   const field = `ask:${c.key}`;
   const speech = useSpeech(field);
@@ -1197,7 +1156,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
   };
   const sendSpoken = useSendTo(String(n), () => void send());
   return (
-    <div data-ask-about className="grid gap-2">
+    <div data-ask-about className="grid flex-none gap-2 border-t border-surface-700 px-5 py-2.5 text-xs *:max-w-[46rem]">
       <SpokenField
         field={field}
         put={put}
@@ -1216,23 +1175,18 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
           }
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
-        placeholder={`A question for the orchestrator. Its answer comes under Updates${c.card ? "; the card stays open" : ""}.`}
+        placeholder={`Your question about ${refOf(c)}`}
         className="min-h-12 font-[inherit]"
       />
       <SpokenProblem field={field} />
       <TooLong text={text} />
       <span className="flex flex-wrap items-center gap-2">
         <Button small main disabled={!text.trim() || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
-          Send question
+          Send
         </Button>
         <Button small onClick={close}>
           Cancel
         </Button>
-        {orch && (
-          <OpenSession d={d} id={orch} className="ml-auto" buttonClass="border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!">
-            Open orchestrator
-          </OpenSession>
-        )}
       </span>
     </div>
   );

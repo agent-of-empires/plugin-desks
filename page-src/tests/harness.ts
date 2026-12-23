@@ -177,15 +177,15 @@ export const opened = async (page: Page, tab = false) =>
 /** The desks' tabs, which aoe draws in its own header. */
 export const deskTabs = (page: Page) => page.getByRole("tablist", { name: "Desks" });
 
-/** The open desk's menu, under its status at the top of the cards. */
-export async function menu(frame: FrameLocator) {
+/** The open desk's own page, from its status at the top of the cards. */
+export async function deskPage(frame: FrameLocator) {
   await frame.getByRole("button", { name: /^Desk status/ }).click();
-  return frame.getByRole("dialog", { name: "Desk status" });
+  return frame.getByRole("main", { name: "This desk" });
 }
 
-/** The way from an open ask box, or the phone's sheet, to the orchestrator's session. */
-export const toSession = (scope: FrameLocator | Locator) =>
-  scope.locator("[data-ask-desk], [data-sheet]").getByRole("button", { name: /^Open (session|orchestrator)$/ });
+/** The way to the orchestrator's session, on the desk's page. */
+export const toSession = (frame: FrameLocator) =>
+  frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
 
 /** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
 export async function tap(page: Page, on: Locator) {

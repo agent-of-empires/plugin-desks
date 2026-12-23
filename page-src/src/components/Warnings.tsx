@@ -1,11 +1,11 @@
 // The warnings. Those that need the maintainer are one banner across the top of the page: one
 // line each, worst first. Those that pass by themselves are one small badge beside the desk's status that
-// opens to their text. Nothing to dismiss: a warning goes when what it says is no longer true.
+// leads to their text on the desk's page. Nothing to dismiss: a warning goes when what it says is no longer true.
 import clsx from "clsx";
 import { CircleAlert, TriangleAlert } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Warning } from "../warnings";
-import { Button, Popover } from "./ui";
+import { Button } from "./ui";
 
 export function WarningBanner({ warnings, footer }: { warnings: Warning[]; footer?: ReactNode }) {
   if (!warnings.length) return null;
@@ -53,45 +53,20 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
   );
 }
 
-export function WarningBadge({ warnings, short }: { warnings: Warning[]; short?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLButtonElement>(null);
+/** `onClick`: opens the desk's page, which has the text. */
+export function WarningBadge({ warnings, short, onClick }: { warnings: Warning[]; short?: boolean; onClick: () => void }) {
   if (!warnings.length) return null;
   const words = [...new Set(warnings.map((w) => w.badge))].join(" · ");
   return (
-    <>
-      <button
-        ref={ref}
-        type="button"
-        data-warning-badge
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-controls="warning-details"
-        aria-label={`${words}. Details`}
-        onClick={() => setOpen(!open)}
-        className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
-      >
-        <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
-        {!short && <span className="truncate">{words}</span>}
-      </button>
-      <Popover
-        anchor={ref}
-        open={open}
-        onClose={() => setOpen(false)}
-        label="Warning details"
-        id="warning-details"
-        align="start"
-        className="w-[22rem] p-3"
-      >
-        <div className="scroll-box min-h-0 space-y-2">
-          {warnings.map((w) => (
-            <div key={w.key} data-warning={w.key.split(":")[0]}>
-              <p className="m-0 font-medium">{w.text}</p>
-              {w.detail && <p className="m-0 text-text-secondary">{w.detail}</p>}
-            </div>
-          ))}
-        </div>
-      </Popover>
-    </>
+    <button
+      type="button"
+      data-warning-badge
+      aria-label={`${words}. Details`}
+      onClick={onClick}
+      className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
+    >
+      <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
+      {!short && <span className="truncate">{words}</span>}
+    </button>
   );
 }

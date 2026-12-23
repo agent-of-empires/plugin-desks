@@ -482,6 +482,8 @@ export interface DeskState {
   viewed: string[];
   /** the token of this page's last desk.open or click on the set of desks; "" once it was answered */
   asked: string;
+  /** the last click the worker answered with the desk it led to */
+  led: string;
   /** the other desks as this page left them: what was typed, opened and selected */
   kept: Record<string, Partial<DeskState>>;
   /** the desk is off: its entry says so instead of a payload */
@@ -530,7 +532,8 @@ export interface DeskState {
    *  under its token; `held`: it may still go out, so nothing else does meanwhile. `desks`: the ones it was for, while
    *  it has not gone out. `sent`: how many it just went to, and `done` counts the ones that went out */
   broadcast: { text: string; sending: boolean; why: string; out: { by: string; text: string; desks: string[] } | null; held: boolean; desks: string[]; sent: number; done: number };
-  page: "desk" | "instructions";
+  /** the desk's cards, its own page, or its instructions */
+  page: "desk" | "about" | "instructions";
   /** full items from earlier pushes, oldest first (fullOf uses them only while current) */
   cache: Item[];
   /** an item the selection moved to on its own, or the overview (HOME), and when; `ms`: how long its buttons take no
@@ -553,6 +556,7 @@ export const initialState: DeskState = {
   bodies: {},
   viewed: [],
   asked: "",
+  led: "",
   kept: {},
   off: null,
   manage: null,
@@ -642,13 +646,13 @@ export type Action =
   | { type: "fold"; group: GroupName; folded: boolean }
   | { type: "layout"; width?: number | null; collapsed?: boolean }
   | { type: "view"; view: "list" | "card" }
-  | { type: "page"; page: "desk" | "instructions" }
-  | { type: "draft"; key: string; text: string }
+  | { type: "page"; page: DeskState["page"] }
   | { type: "reread"; n: number }
   | { type: "form"; key: string; qid: string; value: FormAnswer }
   | { type: "reply"; key: string; i: number; value: ReplyDraft | null }
   | { type: "toggle"; key: string; open: boolean }
   // `desk`: the one the click was for, which may not be the one shown by now
+  | { type: "draft"; key: string; text: string; desk?: string }
   | { type: "msg"; key: string; text: string | null; desk?: string }
   | { type: "busy"; key: string; busy: Busy | null; desk?: string }
   | { type: "pause"; desk: string; busy?: boolean; msg?: string };
@@ -688,6 +692,7 @@ function toDesk(s: DeskState, id: string, now = Date.now()): DeskState {
   if (id === s.desk) return s;
   const kept = s.desk ? { ...s.kept, [s.desk]: perDesk(s) } : s.kept;
   const x: DeskState = { ...s, ...perDesk(initialState), ...kept[id], kept, desk: id, fromAll: false, aside: "", asking: null, armed: undefined, err: "" };
+  if (x.page === "about") x.page = "desk";
   return x.bodies[id] ? { ...show(x, x.bodies[id], now), armed: undefined } : x;
 }
 
@@ -770,7 +775,7 @@ function messaged(s: DeskState): DeskState {
   return { ...s, broadcast: text.trim() === out.text ? { ...went, done: done + 1, text: "" } : went };
 }
 
-/** What a question is about: the words of the switch above a card and of the phone's sheet. */
+/** What "this" is to the orchestrator: the words of the switch above a card. */
 export const THIS_CARD = "This card";
 export const ELSE = "Anything else";
 
@@ -788,10 +793,10 @@ export function askOf(s: DeskState, desk: string) {
   const ctx = body?.ctx;
   const refused = s.msgs[`askdesk:${desk}`] || ctx?.msgs?.["ask:"] || "";
   const typed = s.typed[desk];
+  const title = row?.title || deskTitle(body);
   return {
-    name: `${(row?.title || deskTitle(body)).replace(/ desk$/, "")} orchestrator`,
-    /** its session, to open: none while the split pane shows it */
-    orch: orchToOpen(s, desk),
+    title,
+    name: `${title.replace(/ desk$/, "")} orchestrator`,
     asks: !!(row || body) && !s.ctx.readOnly && !s.ctx.cityhall && !ctx?.setup && !["off", "held", "setup"].includes(row?.state || ""),
     open: s.asking?.desk === desk ? s.asking.at : undefined,
     waits: (row?.state && ASK_WAITS[row.state]) || "",
@@ -817,6 +822,8 @@ export function unsent(s: DeskState, now = Date.now()): boolean {
     const p = bodyOf(s, desk) ?? x.payload;
     // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
     const gone = (k: string) => {
+      // of the desk itself, another name or a change to it: gone with the desk
+      if (!k.includes("@")) return desk !== MANAGE && !!s.desks && arr(s.desks.rows).length === s.desks.total && !arr(s.desks.rows).some((r) => r.id === desk);
       const it = p?.items?.find((c) => k.startsWith(`${c.key}@`));
       return it ? draftKey(it) !== k || (it.state !== "open" && it.state !== "answered") : !!p?.items && !p.omitted;
     };
@@ -829,8 +836,7 @@ export function unsent(s: DeskState, now = Date.now()): boolean {
   });
 }
 
-/** Pause and Resume of a desk. `can`, for the overview: not on a desk that takes no question, nor to pause a
- *  stopped one. */
+/** Pause and Resume of a desk. */
 export function pauseOf(s: DeskState, desk: string) {
   const row = arr(s.desks?.rows).find((r) => r.id === desk);
   const ctx = bodyOf(s, desk)?.ctx;
@@ -838,7 +844,6 @@ export function pauseOf(s: DeskState, desk: string) {
   const sent = s.pauses[desk];
   return {
     paused,
-    can: askOf(s, desk).asks && (paused || row?.state !== "stopped"),
     busy: !!sent?.busy,
     refused: sent?.msg || ctx?.msgs?.pause || "",
     /** when the worker last refused one */
@@ -928,7 +933,7 @@ function holdsOf(was: DeskState["holds"], bodies: Record<string, unknown>, now: 
 }
 
 export function reducer(s: DeskState, a: Action): DeskState {
-  if ((a.type === "msg" || a.type === "busy") && a.desk && a.desk !== s.desk) {
+  if ((a.type === "msg" || a.type === "busy" || a.type === "draft") && a.desk && a.desk !== s.desk) {
     const there = step({ ...s, ...perDesk(initialState), ...s.kept[a.desk] }, a);
     return { ...s, kept: { ...s.kept, [a.desk]: perDesk(there) } };
   }
@@ -954,8 +959,10 @@ function show(s: DeskState, body: unknown, now: number): DeskState {
     // a Turn on or Turn off is answered by the desk's new state or a refusal
     const b = s.busy.power;
     const done = b && (b.state === "false" || off.msgAt !== s.off?.msgAt || now - b.at > 15000);
+    let busy = done ? without(s.busy, "power") : s.busy;
+    if (off.msgAt !== s.off?.msgAt) busy = without(busy, MANAGE); // a refused change to it
     // a worker that starts later counts its revisions afresh
-    return { ...s, off, manage: null, payload: null, lastRev: initialState.lastRev, busy: done ? without(s.busy, "power") : s.busy };
+    return { ...s, off, page: "desk", manage: null, payload: null, lastRev: initialState.lastRev, busy };
   }
   const x = s.off || s.manage ? { ...s, off: null, manage: null } : s;
   return step(x, { type: "payload", payload: body as Payload, err: "", now });
@@ -1020,7 +1027,7 @@ function step(s: DeskState, a: Action): DeskState {
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;
-      if (led) s = { ...s, asked: "", busy: without(s.busy, MANAGE) };
+      if (led) s = { ...s, asked: "", led: s.asked, busy: without(s.busy, MANAGE) };
       const to = place(s, led || s.desk || ALL);
       if (to !== s.desk) return toDesk(s, to, a.now);
       const body = s.bodies[s.desk];
@@ -1049,7 +1056,10 @@ function step(s: DeskState, a: Action): DeskState {
         for (const [k, b] of Object.entries(busy)) {
           if (/^ask(desk)?:/.test(k)) continue; // a question is on its way until its answer, which clears it
           const old = a.now - b.at > 15000;
-          if (k === "retry") {
+          if (k === MANAGE) {
+            // the page goes to Manage desks once the change is taken
+            if (said(k) || old) delete busy[k];
+          } else if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
@@ -1076,14 +1086,14 @@ function step(s: DeskState, a: Action): DeskState {
       const i = Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
       return list[i].key === s.cur ? s : pick(s, list[i].key);
     }
-    // the open desk's tab: back from its Instructions, else the cards from the top, with the first that needs you
+    // the open desk's tab: back from its own page or its Instructions, else the cards from the top, with the first that needs you
     case "home": {
-      if (s.page === "instructions") return { ...s, page: "desk" };
+      if (s.page !== "desk") return { ...s, page: "desk" };
       const first = groups(s.payload).need[0];
       return { ...(first ? pick(s, first.key) : s), view: "list", fromAll: false };
     }
     case "select":
-      return { ...pick(s, a.key), view: a.view ? "card" : s.view, fromAll: false };
+      return { ...pick(s, a.key), page: "desk", view: a.view ? "card" : s.view, fromAll: false };
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":

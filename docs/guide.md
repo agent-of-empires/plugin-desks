@@ -33,8 +33,8 @@ repositories it works in is the first thing its orchestrator asks you, with your
 designer* session (in the sidebar group *Desks*, run with the orchestrator session settings) drafts its stages, what
 its sessions are told, its orchestrator's rules and the questions it asks you first. Read the draft on the page or in
 the terminal, then start the desk, ask for a change, start over or drop it. Nothing runs from a draft before you
-approve it. **Edit** on a desk of your own drafts a change the same way and keeps its cards, instructions and history.
-The Build and Review desks have no Edit: their text comes with the plugin.
+approve it. **Change this desk**, on the page of a desk of your own (also while it is off), drafts a change the same way and keeps its cards, instructions and
+history. The Build and Review desks have none: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
@@ -44,12 +44,11 @@ card to card, and the desks are the tabs. With no card waiting the page has the 
 status, each item in progress with its stage and note, a green dot while a session works on it, and what the desk finished today.
 There *Ask* on each desk asks its orchestrator something (below), as do the keys `1` to `9` in the order of the desks; a card
 that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, the desks are always
-under what waits, a box each with up to three items and buttons to ask, open the orchestrator's session, and pause (it asks first) or
-resume; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
+under what waits, a box each with up to three items and *Ask*; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. **Add or manage desks** on All is where desks are added, edited, removed and brought back. With one desk there are no tabs: its page is the overview.
+up. **Manage desks** on All is where desks are added, removed and brought back. With one desk there are no tabs: its page is the overview.
 
 A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
 was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
@@ -57,16 +56,17 @@ read, and a card with room has what led to it, the updates and the history besid
 
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
 
-The status at the top of a desk's cards opens its menu: Pause, Instructions, Rename
-and Turn off, and with one desk Manage desks. **Rename** gives any desk another name to read, also the Build and Review desks; its
-cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
+**A desk's own page.** The status at the top of a desk's cards opens it, in the place of the open card: how the desk is and why, its
+orchestrator session, its name, notifications and Instructions, *Change this desk*, Turn off, and in the bar at the foot **Open
+orchestrator** and Pause, or Retry when it stopped. With one desk it also leads to Manage desks. A click on the status or on a card goes
+back. **Name** gives any desk another name to read, also the Build and Review desks; its cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a row per desk that needs you, with how many cards wait or why else, and a tap
 opens the desk: one that stopped, shows a prompt, is not set up or can't start is there too. A paused desk stays while
 cards wait on it. When no desk needs you, one row says so.
 
-**On and off.** **Turn off** is in the desk's menu, under its status, with a confirm step. A desk that is off starts no orchestrator and no
+**On and off.** **Turn off** is on the desk's page, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator
 session and data stay for when it is on again. The choice is kept in the desk's `definition.json`,
 next to its `desk.json`. An update from a version with the switches *Build desk on* and *Review
@@ -81,8 +81,7 @@ commands, while their orchestrators would run on. Their data stays.
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
 and starts a new orchestrator session with the desk's memory.
 
-**Notifications.** *Notify my phone about new cards*, in the menu under a desk's status, is off until you turn it on
-for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
+**Notifications.** *Notifications*, on a desk's page, is off until you turn it on for that desk. Each new card then sends a notification through aoe's push service with the item's title and the card's
 first question (else the first one in its body, else how its body begins), at most 140 characters, and a tap opens the
 card. A card that replaces another replaces its notification too. Three cards in 10 minutes get one each; the next ones
 are gathered for a minute or two into one that says how many wait. The orchestrator's answer to a question you asked
@@ -113,27 +112,24 @@ flowchart LR
   W -- cards, feeds --> P
 ```
 
-**Talk to the orchestrator.** Type to it in its own session (*Open session* in the box that asks the orchestrator,
-below): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
+**Talk to the orchestrator.** Type to it in its own session (*Open orchestrator* on the desk's page): "Fix #7", a link, a question. It can read which card you have open (`viewing` in the
 desk's state), so "this one" works. Asking about something else? While a session is open beside the
 page, set the switch above the card from *This card* to *Anything else*: it sends nothing, the orchestrator just sees no open card, and
 it goes back to *This card* when you open another. A phone has no such switch. If you leave text unsent in its input box, the desk's own
 messages wait and the status says so.
 
-**Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status on a desk's page, and *Ask about this card* in the bar under a card (on a
-phone **Ask**) with *Anything else* chosen, open a box for a question about no card. It becomes an item of the desk at
-once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. The box
-has a small *Open session* (*Open orchestrator* on a phone) for the orchestrator's session. While the desk is paused or stopped the question waits. A desk that
-is not set up yet opens the session instead: its orchestrator asks you there first.
+**Ask the orchestrator.** *Ask* on a desk where All lists them or beside the status over its cards opens a box for a question about no card. It becomes an item of the desk at
+once, under In progress, and the answer is that item's card, with *Got it* to end it; a reply on the card asks on. While the
+desk is paused or stopped the question waits. A desk that is not set up yet takes none: its orchestrator asks you first, in its session.
 
-**Message desks.** On **All**, beside *Add or manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
+**Message desks.** On **All**, beside *Manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
 orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time (after a send that failed, the ones you had picked); untick the ones that should not
 get it. A paused desk gets it when you resume it, and one that is off can't be picked. A desk answers with a card only if you ask something (one
 that is not set up yet answers in its session). The message changes no desk's instructions, and where those say otherwise, they win. The box also
 has the last message and which desks read it: *read* says that the orchestrator was given the text, not that it follows it. Only the page sends
 one, from a signed-in browser; the terminal view does not.
 
-**Ask about a card.** *Ask about this card* (in the bar under the card; on a phone **Ask**, which starts at *This card*) sends a
+**Ask about a card.** *Ask about this card* (in the bar under the card; on a phone **Ask**) sends a
 question about that card, or about the item's last card when none is open, without answering it. The orchestrator
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
@@ -147,7 +143,7 @@ heard, nothing is sent and the words so far stay, with *Try again* until you edi
 or another choice of desks, is there before the last words. On a phone every field but a number has it, in the sheet that opens over the keyboard;
 on a desktop the one-line fields and a drafted reply's text do not. The microphone needs aoe over https or on localhost.
 
-**Split view.** On a wide screen, *Open session* in the orchestrator's box shows its session in a pane below or beside the cards,
+**Split view.** On a wide screen, *Open orchestrator* on the desk's page shows its session in a pane below or beside the cards,
 and the pane keeps it whichever card you pick; close it and the desk has the whole page again. Where the page is narrow beside it, the
 list is one line over the open card: the previous and the next card, and **All cards** for the list. On another desk
 it stays too, until you open that desk's. If the page's header has a *Split view* button (aoe 1.29.0),
@@ -274,8 +270,9 @@ the card has *Undo*.
 
 **Ask.** `a` asks about the open card, or on the list the orchestrator of the selected row's desk; each desk's *Ask* also stands at the end of the list.
 
-**A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, Pause, the notifications, its instructions
-(read, approve or discard a change, restore an earlier version), Rename, Turn off and Remove. *Manage desks*, at the end of the list, adds a desk, has one
+**A desk.** Its name in the list opens the desk alone: its warnings with what to do about each, its cards, then as on the page Open orchestrator and
+Pause or Retry, the name, the notifications, its instructions (read, approve or discard a change, restore an earlier version), Change this
+desk, Turn off, and Remove. *Manage desks*, at the end of the list, adds a desk, has one
 designed and brings a removed one back. Each of these says what it does, and `y` does it.
 
 **Pictures and video.** A terminal shows none: the card gives each one's name, size and file, to open there or to copy with `scp`.
@@ -441,7 +438,7 @@ listings, long files in parts) and to read the brief once.
   orchestrator is out of usage. The desk never starts the work itself.
 - **Stall alerts**: when a session stops, the desk reads the bottom of its pane for a billing,
   quota or API error and tells the orchestrator; if the orchestrator itself is stuck on one, the
-  page shows a warning with Open session.
+  page shows a warning with Open orchestrator.
   A structured (ACP) work session has no pane. The desk runs `aoe acp status <id> --json`, which exits 0 for any id, so a
   session counts as structured only when its `highest_seq` is above 0 (aoe lists no view marker); that
   yes is kept per session, any other answer is asked again at the next check, and a terminal session is read from

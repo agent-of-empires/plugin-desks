@@ -79,19 +79,19 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // the ask box puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
+  // the desk's page puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
   // a browser tab, and the desk stays where it is; aoe 1.29.0 has a button that turns the pane on first
   const toggle = page.getByRole("button", { name: "Split view" });
   const toggled = (await toggle.count()) > 0;
   if (toggled) await toggle.click();
-  const ask = frame.getByRole("button", { name: "Ask the Build orchestrator" });
-  const session = frame.locator("[data-ask-desk]").getByRole("button", { name: "Open session" });
-  await ask.click();
+  const desk = frame.getByRole("button", { name: /^Desk status/ });
+  const session = frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
+  await desk.click();
   await session.click();
   const pane = page.getByTestId("plugin-page-split-title");
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
-  await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
+  await desk.click(); // back to the card
   const popup = page.waitForEvent("popup");
   await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Open session" }).filter({ visible: true }).click();
   const tab = await popup;
@@ -136,9 +136,9 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await openItem(frame);
   await viewing(KEY);
   if (toggled) await toggle.click();
-  await ask.click();
+  await desk.click();
   await session.click();
-  await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
+  await desk.click();
   const about = (name: string) => frame.getByRole("main", { name: "Card" }).getByText(name, { exact: true }).click();
   await about("Anything else");
   await viewing(undefined);

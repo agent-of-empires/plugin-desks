@@ -1,11 +1,10 @@
-import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { Button, Note, Switch } from "./ui";
+import { Button, Note } from "./ui";
 
 import { overLine, tooMany } from "../model";
 import { senderOf, setOpener, setSpeaker, type Open } from "../sheet";
-import { boxOf, cancelSpeech, edited, finishSpeech, focusField, leaveSpeech, startSpeech, useSpeech } from "../speech";
+import { boxOf, cancelSpeech, finishSpeech, focusField, leaveSpeech, startSpeech, useSpeech } from "../speech";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { useUnsent } from "../useUnsent";
 
@@ -29,7 +28,6 @@ function write(el: Field, text: string) {
  *  the text in the field. A mouse and the Tab key type in the field itself. */
 export function TextSheet() {
   const [field, setField] = useState<Open | null>(null);
-  const [all, setAll] = useState<Open[]>([]);
   const [gone, setGone] = useState(false);
   const [over, setOver] = useState(0);
   const [height, setHeight] = useState(room);
@@ -54,14 +52,12 @@ export function TextSheet() {
     const press = (e: MouseEvent) => {
       if (under(e)) e.preventDefault();
     };
-    const open = (all: Open[]) => {
-      const o = all[0];
+    const open = (o: Open) => {
       // drawn and focused inside the tap, or iOS opens no keyboard
       flushSync(() => {
         setGone(false);
         setOver(tooMany(o.value));
         setHeight(room());
-        setAll(all);
         setField(o);
       });
       box.current!.setSelectionRange(o.value.length, o.value.length);
@@ -80,8 +76,7 @@ export function TextSheet() {
     const openFor = (el: Field, speak?: string[]) => {
       const was = asks(el);
       const line = el.tagName === "INPUT";
-      open([
-        {
+      open({
           speak,
           asks: was,
           value: el.value,
@@ -95,8 +90,7 @@ export function TextSheet() {
             if (text !== el.value) write(el, line ? text.trim().replace(/\s*\n\s*/g, " ") : text);
             return true;
           },
-        },
-      ]);
+      });
     };
     setSpeaker(openFor);
     addEventListener("pointerdown", point, true);
@@ -134,16 +128,6 @@ export function TextSheet() {
     leaveSpeech("sheet");
     setField(null);
   };
-  const pick = (o: Open) => {
-    const el = box.current!;
-    // what was typed stays; only text the other question started with gives way
-    if (el.value === field.value) el.value = o.value;
-    edited("sheet", el.value);
-    setField(o);
-    setOver(tooMany(el.value));
-    // in the same tap, or iOS puts its keyboard away
-    el.focus({ preventScroll: true });
-  };
   // a draft may be too long still: only what goes out from here waits
   // and what is dictated is read before it goes out
   const held = !!field.sends && (!!over || speech.busy);
@@ -180,25 +164,14 @@ export function TextSheet() {
         <Button main className="col-start-3" disabled={held} onClick={() => void finish()}>
           {field.done}
         </Button>
-        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
-          {all.length > 1 && !speech.busy && (
-            <Switch name="sheet-about" label="What your question is about" options={all.map((o) => ({ label: o.about!, on: o === field, pick: () => pick(o) }))} />
-          )}
-          <div className={clsx("min-w-0 flex-1 items-center gap-2", gone || over ? "hidden" : "flex", all.length > 1 && "min-h-11")}>
+        {field.title && (
+          // on its side the phone has one row for this and what went wrong
+          <p className="col-start-2 row-start-1 m-0 min-w-0 truncate text-center text-title text-text-primary landscape:has-[+_:not(:empty)]:hidden">{field.title}</p>
+        )}
+        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note empty:hidden landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
+          {!field.title && !gone && !over && (
             <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary landscape:line-clamp-2">{field.asks}</p>
-            {field.link && (
-              <Button
-                small
-                className="border-transparent! bg-transparent! text-text-secondary!"
-                onClick={() => {
-                  close();
-                  field.link!.go();
-                }}
-              >
-                {field.link.label}
-              </Button>
-            )}
-          </div>
+          )}
           {!!over && (
             <p role="alert" data-too-long className="m-0 text-status-error-text">
               {overLine(over)}
@@ -213,7 +186,7 @@ export function TextSheet() {
           onSend={field.sends || field.then ? () => void finish(field.then) : undefined}
           spoken={!was.numeric}
           boxRef={box}
-          wrap="col-span-3 h-full min-h-0"
+          wrap="col-span-3 row-start-3 h-full min-h-0 landscape:row-start-2"
           defaultValue={field.value}
           placeholder={was.placeholder}
           inputMode={was.numeric ? "numeric" : undefined}

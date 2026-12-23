@@ -1,16 +1,20 @@
-// Another name for a desk, from its status menu. SCREENSHOTS=1 writes pictures to ../screenshots.
+// Another name for a desk, on its own page. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { actions, deskTabs, loaded, menu, open, SHOTS, tap } from "./harness";
+import { actions, deskPage, deskTabs, loaded, open, SHOTS, tap } from "./harness";
 
 const shot = async (page: Page, name: string) => {
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 const PHONE = { width: 390, height: 844, touch: true };
-const start = async (frame: FrameLocator) => (await menu(frame)).getByRole("button", { name: "Rename" }).click();
+const nameRow = (frame: FrameLocator) => frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: /^Name/ }).click();
+const start = async (frame: FrameLocator) => {
+  await deskPage(frame);
+  await nameRow(frame);
+};
 const allowed = (page: Page) =>
   page.evaluate(() => delete (window as unknown as { __HARNESS: { desks: { renameRefused?: string } } }).__HARNESS.desks.renameRefused);
 
-test("desktop: Rename in the status menu; a name that is taken says so there", async ({ page }) => {
+test("desktop: Name on the desk's page; a name that is taken says so there", async ({ page }) => {
   const { frame, errors } = await open(page, { link: "w1" });
   await loaded(frame);
   await start(frame);
@@ -23,7 +27,7 @@ test("desktop: Rename in the status menu; a name that is taken says so there", a
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
   expect(await actions(page, "desk.rename")).toEqual([]);
-  await start(frame);
+  await nameRow(frame);
   await expect(box).toHaveValue("Build desk");
   await page.keyboard.type("Workshop");
   await page.keyboard.press("Enter");
@@ -55,7 +59,6 @@ test("phone: a refusal of the worker stays in place", async ({ page }) => {
 test("Ctrl+Enter in the name saves the name and answers no card", async ({ page }) => {
   const { frame } = await open(page, { link: "w2" });
   await loaded(frame);
-  await expect(frame.locator('main [data-primary="true"]')).toBeEnabled(); // what Ctrl+Enter presses elsewhere
   await start(frame);
   await page.keyboard.type("Workshop");
   await page.keyboard.press("Control+Enter");
@@ -70,7 +73,7 @@ test("a late answer is for the name it was sent with, not for the next one typed
   await page.keyboard.type("First");
   await page.keyboard.press("Enter");
   await frame.getByRole("button", { name: "Cancel" }).click();
-  await start(frame);
+  await nameRow(frame);
   await page.keyboard.type("Second");
   await page.waitForFunction(() => (window as unknown as { __HARNESS: { desks: { named?: object } } }).__HARNESS.desks.named);
   await page.waitForTimeout(1500); // the page has read it by now
