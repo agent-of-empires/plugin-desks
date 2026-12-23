@@ -25,10 +25,10 @@ class Rules(unittest.TestCase):
         return commands.run(self.w, "build.instructions.put", params)
 
     def press(self, key, button=None, origin="dashboard", n=None, **more):
-        """The maintainer's answer on the item's open card, or on card n."""
+        """The maintainer's answer on the item's open card, or on card n, from a page that shows what changes."""
         self.w.msgs.pop(key, None)
         card = n or (self.w.store.items[key].get("card") or {}).get("n")
-        self.w.handle("answer", {"key": key, "card": card, "origin": origin, **({"button": button} if button else {}), **more})
+        self.w.handle("answer", {"key": key, "card": card, "origin": origin, "diff": True, **({"button": button} if button else {}), **more})
         return self.w.msgs.get(key, ("",))[0]
 
     def read(self):
@@ -65,6 +65,18 @@ class Rules(unittest.TestCase):
         self.assertEqual((v["by"], v["kind"], v["why"]), ("terminal", "approved", "Approved: Only widgets, as asked"))
         self.assertIn("+- acme/widgets only.", v["diff"])
         self.assertIn("the same text", self.put({"text": RULES, "why": "again"})["note"])
+
+    def test_a_page_from_before_the_card_showed_its_diff_approves_nothing(self):
+        before = self.w.instructions()
+        key = self.put({"text": RULES, "why": "Small wording fix"})["key"]
+        self.assertIn("Reload it", self.press(key, "Approve", diff=None))
+        it = self.w.store.items[key]
+        self.assertEqual((it["state"], it.get("answer"), it["card"]["n"], self.w.instructions()), ("open", None, 1, before))
+        self.assertEqual(self.press(key, "Approve", origin=TERMINAL, diff=None), "")  # its rows are the worker's, the diff too
+        self.w.handle("undo", {"key": key, "origin": "dashboard"})
+        self.assertEqual(self.press(key, "Discard", diff=None), "")
+        self.read()
+        self.assertEqual((it["state"], self.w.instructions()), ("dropped", before))
 
     def test_only_an_approval_puts_a_text_in_use(self):
         self.approve({"text": RULES, "why": "Only widgets"})
@@ -211,7 +223,7 @@ class Rules(unittest.TestCase):
     def test_a_live_desk_shows_the_text_before_a_change_from_before_the_update(self):
         w, run = live(self, BUILD)
         page = lambda: page_of([p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
-        w.handle("answer", {"key": run("instructions.put", text="New.", why="w")["key"], "card": 1, "button": "Approve", "origin": "dashboard"})
+        w.handle("answer", {"key": run("instructions.put", text="New.", why="w")["key"], "card": 1, "button": "Approve", "diff": True, "origin": "dashboard"})
         Case.hold_ends(w)
         run("events")
         self.assertEqual(w.instructions(), "New.")

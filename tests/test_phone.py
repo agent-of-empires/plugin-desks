@@ -331,11 +331,11 @@ class Batches(unittest.TestCase):
         put = lambda text: commands.run(self.host.workers["build"], "build.instructions.put", {"text": text, "why": "Is docs/ enough?"})["key"]
         press = lambda m, **p: self.host.handle(m, {"desk": "build", "key": key, "origin": "dashboard", **p})
         key = put("Ask first. Merge docs.")
-        press("answer", card=1, button="Approve")
+        press("answer", card=1, button="Approve", diff=True)
         self.assertEqual(self.at("10:30"), [])  # answered before the mark
         press("undo")
         key = put("Ask first. Merge docs/.")
-        press("answer", card=2, button="Approve")
+        press("answer", card=2, button="Approve", diff=True)
         press("undo")
         self.assertEqual(self.at("10:59"), [])
         self.tick("11:00")

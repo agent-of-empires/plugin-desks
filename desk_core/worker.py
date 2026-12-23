@@ -887,6 +887,9 @@ class Worker:
             return "You answered this card already; Undo first to change the answer."
         if params.get("card") != it["card"].get("n"):
             return "Nothing sent: the card changed since you opened it; read it again."
+        # a page from before such cards shows no diff, and says nothing of one; the terminal's rows are this worker's own (view.ask)
+        if it["card"].get("rules") and not press and params.get("button") == APPROVE and params["origin"] != TERMINAL and params.get("diff") is not True:
+            return "Not approved: this page is from before an update. Reload it, read the change, then approve."
         if press and it["card"].get("rules"):
             return "A change to the instructions is answered on its own card, which shows it."
         a, why = cards.answer_of(it["card"], params)

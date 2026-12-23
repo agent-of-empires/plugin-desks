@@ -341,7 +341,8 @@ that a person did. The desk commands carry no caller: any agent that reaches the
 After that it makes a card (`Worker.propose_rules`) on an item with `rules: true`, one at a time, a later put replacing it. The
 card holds the full text (`rules`, which the page does not get) and its `diff` from the text in use; `card.put` takes neither
 field. When the orchestrator reads an answer with Approve (`take_answer`), the text of that card is saved (a version `by: "you"` or
-`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An answer to the cards of a label
+`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An Approve from a page
+counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
 never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused. A Restore withdraws the card, as it was made from the text
 before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
