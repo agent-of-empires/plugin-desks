@@ -267,8 +267,8 @@ itself is refused while `page-src/node_modules` exists, since npm puts symlinks 
 
 ## In the terminal
 
-aoe's terminal interface has a row *Desks* above the sessions, with the number of cards that need you. `Enter` or a click opens the
-desks there, `Tab` opens them full screen. They do what the page does, without a browser. The row is no session: it is not in the
+aoe's terminal interface has a row *Desks* above the sessions, with the number of things that need you: cards, desks that are stopped or not
+set up, and desks being designed that wait for you. `Enter` or a click opens the desks there, `Tab` opens them full screen. They do what the page does, without a browser. The row is no session: it is not in the
 dashboard, and a session *Desks* from before can be hidden or deleted.
 
 `↑↓` select, `Enter` opens or chooses what is selected (a card, a folded group, a link, a session, a part of your answer), `Esc` goes back,
