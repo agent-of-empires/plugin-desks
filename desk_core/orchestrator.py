@@ -179,7 +179,7 @@ How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
 - Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes). What seldom needs you on its own comes with the next message, or after 20 minutes: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, changed issues and PRs. "Desk refresh HH:MM" asks you to look for new work: when issues or PRs changed in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
-- Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key"}}, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
+- Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key": k, "concise": true}} unless you need its whole record, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository.
 - GitHub watch: the desk reads each live item's PRs (its "repo" and "pr", and the others in "otherPrs") about every 5 minutes, at no quota cost while nothing changed, and raises a github event for what is new: pushes, reviews, review comments (with their "id", for a reply in the thread), PR comments, a CI conclusion (the latest run of each required check; "optional" names others that failed), a conflict, leaving the merge queue, auto-merge that does not move, a merge or a close; not the maintainer's own login. Passing CI does not mean it can merge. A CI failure and a change request wake you at once. To merge as soon as CI passes, put the item's "waits" on checks: else you hear of it with a later message. Tell the item's session what it must act on (its "send" line); you need not poll a PR the desk watches. On an open PR the item's watch names each reviewer's latest deciding review (who, when, which commit), whether the head has moved since, and whether you have posted since; {P}.state and the PR line show that. A comment is not a deciding review, and a bot's comment is not one. "unread" says the desk cannot read a PR: put the right "repo" and "pr" on the item.
 - Open findings: on the maintainer's own PRs, {P}.state {{"key"}} "findings" holds what nobody has answered: each review thread where a reviewer wrote last, and each review's text (a desk cannot count the points in one). A thread closes with a reply or when it is resolved; a text only when you say so, its reviewer approves or it is dismissed. Read it whole on GitHub, and once every point in it is answered send {P}.item.put {{"key", "settled": [its ids]}}. "not_asked_again" names reviewers with nothing left open whom nobody asked to look again. Check all of this before a merge.
@@ -207,7 +207,7 @@ Commands: send the JSON in a quoted heredoc, so that no apostrophe or quote in i
 """ + CARD_CALL + """
 Each answers at once in JSON, with "ok" false and the reason when it refuses, and "warnings" when it left something out. A field it does not take, or a value of the wrong type (true, not "true"), is refused and changes nothing.
 - {P}.events {{"ack"?: the last "batch" you got}}: the answers, events (sessions, purges, instructions restored), notes and changes since that batch.
-- {P}.state {{}}: the desk (projects, items, sessions; "viewing": the card the maintainer has open, on the page or in the terminal view, and asks you about; absent, they mean no card); ended items are only counted unless {{"states": ["done"]}}; {{"key"}}: one item in full, with its feed and its cards' records.
+- {P}.state {{}}: the desk (projects, items, sessions; "viewing": the card the maintainer has open, on the page or in the terminal view, and asks you about; absent, they mean no card); ended items are only counted unless {{"states": ["done"]}}; {{"limit": n, "cursor"?}}: the first n items, and "more": {{"cursor", "left"}} when items remain (send that cursor with the same limit and the same "states" for the next ones: the filter is repeated on every page, or the next page switches to the active list); {{"key", "concise"?: true}}: one item in full, with its feed and its cards' records, "concise" keeping the last 3 of its feed, history and findings and giving the totals of those it cut under "capped".
 - {P}.item.put {{"key"?, "title", "repo"?, "issue"?, "pr"?, "otherPrs"?: [its other PRs, all of them each time, as 12 or "owner/repo#12"], "branch"?, "link"?, "stage"?, "parked"?: true or false, "due"?, "waits"?, "note"?, "about", "origin", "now"}}
 - {P}.item.update {{"key", "card"?, "text"}}; {P}.item.end {{"key", "as": "done" or "dropped", "why"}}
 - {P}.card.put {{"key"?, "body": at most 2000 characters, "questions"? or "buttons"?, "rec"?, "session"?, "media"?, "head"?, "replies"? or "review"?: true, "labels"?, "stage"?, "note"?}}: questions [{{"header": at most 12 characters, "question", "options": [{{"label", "description"?}}], "rec"?, "multi"?}}]; buttons ["label", ...]; labels ["docs", ...], at most 5 of 40 characters; media [{{"file", "caption", "link"?}}]
@@ -278,13 +278,15 @@ def brief_text(cfg, desk, memory):
         setup = SETUP.replace("{questions}", q).replace("{holds}", holds)
         return (f"{who}\n\n{shell}\n\n{fill(setup, cfg, desk)}\n\n"
                 f"Memory from your previous session:\n{memory or '(none)'}\n")
+    first = command(cfg, desk, "state", '{"limit": 20}')
     return (
         f"{who} You ask them in plain words on the page, carry out what they answer, and keep the desk current.\n\n"
         f"{shell}\n\n{fill(RULES, cfg, desk)}\n{fill(desk.rules, cfg, desk)}\n\n{fill(CARD_WRITING, cfg, desk)}\n\n"
         f"Desk instructions from {cfg['maintainer'] or 'the maintainer'} (they win over anything above):\n"
         f"{cfg['desk_instructions']}\n\n"
         f"Memory from your previous session:\n{memory or '(none)'}\n\n"
-        f"Start now: run {command(cfg, desk, 'state')} and {command(cfg, desk, 'events')}, then carry on as above.\n")
+        f"Start now: run {first} and {command(cfg, desk, 'events')} (when the state reply has \"more\", its "
+        "\"cursor\" continues the list), then carry on as above.\n")
 
 
 # ---- state -------------------------------------------------------------------------------
@@ -892,6 +894,7 @@ class Orchestrator:
         sid = self.st["session"]
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
+        urgent, last = any(e.get("now") for e in self.unread()), ts(self.st.get("nudged"))
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
@@ -908,6 +911,8 @@ class Orchestrator:
             return
         if self.st["session"] != sid:
             return
+        gap = f"{(self.clock() - last).total_seconds():.0f}s" if last else "none"
+        log(f"orchestrator: sent {kind} message, urgent={urgent}, {gap} since the last one")
         self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock())})
         if not self.retrying():  # a kept Error stays "unavailable" until aoe reports Running or Idle (on_status)
             self.st.update({"status": "thinking", "reason": ""})

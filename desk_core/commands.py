@@ -22,6 +22,7 @@ PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
+CONCISE = 3  # entries of an item's feed, history and findings that state with "concise" keeps
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
@@ -131,35 +132,71 @@ def item_line(w, it, full=False):
 
 
 def state(w, p):
-    """The desk at a glance; items that ended only counted unless "states" asks for them; "key":
-    one item in full, whatever its state."""
+    """The desk at a glance; items that ended only counted unless "states" asks for them; "limit": the first
+    items only, "more" holding the "cursor" for the next ones (the position after the last one returned, by its
+    updatedAt and key, so an item updated between two pages is not skipped, though it may come again; a page
+    with a cursor holds only the items, "more", "viewing", "paused" and "pending"); "key": one item in full, whatever its state
+    ("concise": its feed, history and findings cut to the last 3)."""
+    limit, cursor = p.get("limit"), p.get("cursor")
     if p.get("key"):
-        return {"ok": True, "item": item_line(w, w.item(p), full=True)}
+        if limit is not None or cursor is not None:
+            raise CommandError("limit and cursor page the list of items, not one item")
+        x = item_line(w, w.item(p), full=True)
+        cut = {k: len(x[k]) for k in ("feed", "history", "findings") if p.get("concise") and len(x.get(k) or []) > CONCISE}
+        lean = {"watch": {k: v for k, v in x["watch"].items() if k not in watch.HEAVY}} if p.get("concise") and x.get("watch") else {}
+        return {"ok": True, "item": {**x, **lean, **{k: x[k][-CONCISE:] for k in cut}, **({"capped": cut} if cut else {})}}
+    if p.get("concise") is not None:
+        raise CommandError("concise: only with a key")
+    if limit is not None:
+        if isinstance(limit, str) and re.fullmatch(r"[0-9]+", limit):
+            try:
+                limit = int(limit)
+            except ValueError:
+                raise CommandError("limit: at most 4300 digits, such as 20") from None
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise CommandError("limit: a number above 0, such as 20")
+    elif cursor is not None:
+        raise CommandError("cursor needs limit")
     data, o = w.store.data, w.store.data["orch"]
     inner = w.host.sandbox_disk.state()
     focus = data.get("focus")
     want = p.get("states")
     if want is not None and (not isinstance(want, list) or not all(isinstance(x, str) for x in want)):
         raise CommandError('states: a list of item states, such as ["done"]')
-    items, hidden = [], {}
-    for it in sorted(w.store.items.values(), key=lambda it: it.get("updatedAt") or ""):
+    shown, hidden = [], {}
+    # a page walk needs a total order (ties by key); a plain read keeps the order it always had
+    for it in sorted(w.store.items.values(), key=lambda it: (it.get("updatedAt") or "", it["key"] if limit is not None else "")):
         st = told(it).get("state")
         if (st not in want) if want is not None else st in ENDED:
             hidden[st] = hidden.get(st, 0) + 1
             continue
-        items.append(item_line(w, it))
-    return {
+        shown.append(it)
+    more = None
+    if limit is not None:
+        if cursor is not None:
+            at, bar, last = cursor.partition("|") if isinstance(cursor, str) else ("", "", "")
+            if not bar or not last:
+                raise CommandError(f"cursor: no item {cursor!r} in this list; read it again from the start without a cursor")
+            shown = [it for it in shown if (it.get("updatedAt") or "", it["key"]) > (at, last)]
+        if len(shown) > limit:
+            left, shown = len(shown) - limit, shown[:limit]
+            more = {"cursor": f"{shown[-1].get('updatedAt') or ''}|{shown[-1]['key']}", "left": left}
+    items = [item_line(w, it) for it in shown]
+    out = {
         "ok": True, "profile": w.cfg.get("profile") or "default", "maintainer": w.cfg["maintainer"],
         **({"setup": "needed: no desk instructions yet"} if w.setting_up() else {}),
         "paused": w.paused(), **({"viewing": focus} if focus in w.store.items and not data.get("aside") else {}), "projects": w.projects,
         "orchestrator": {"session": o["session"], "status": o["status"],
                          **({"folder": str(own)} if (own := w.session_dir(o["session"])) else {})}, "order": o["order"],
-        "items": items, **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
+        "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
         "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
         "pending": len(o["events"]) + len(o["notes"]),
     }
+    if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
+        return {k: out[k] for k in ("ok", "items", "more", "viewing", "paused", "pending") if k in out}
+    return out
 
 
 def view_set(w, p):
