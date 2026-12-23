@@ -398,7 +398,8 @@ export function answerParams(
   if (c.cut) return { msg: CUT_MSG };
   const text = reply.trim();
   if (tooMany(text)) return { msg: "Your reply is too long to send." };
-  const params: Record<string, unknown> = { key: it.key, card: c.n };
+  // diff: this page shows it, and the worker takes an Approve of new instructions from no other
+  const params: Record<string, unknown> = { key: it.key, card: c.n, ...(c.diff ? { diff: true } : {}) };
   const qs = arr(c.questions);
   if (qs.length) {
     const left = unanswered(it, forms);

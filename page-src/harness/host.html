@@ -368,6 +368,7 @@ function answer(q) {
     else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
     else if (bs.length && (q.button || !text) && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
     else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
+    else if (c.diff && q.button === "Approve" && !q.diff) say(q.key, "Not approved: this page is from before an update. Reload it, read the change, then approve.");
     else {
       setItem(q.key, {
         state: "answered",
