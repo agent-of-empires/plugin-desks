@@ -435,6 +435,29 @@ export interface WaitingCard {
   ask?: string;
 }
 
+/** A card of a label, as the worker gives it when the label is open. */
+export interface LabelCard extends WaitingCard {
+  /** its card's number */
+  n: number;
+  buttons: string[];
+  /** the button it recommends */
+  rec?: string;
+}
+
+/** The newest answer to several cards of a label with some of it unread; without one, only `said`. */
+export interface Press {
+  by?: string;
+  label?: string;
+  /** the button's words */
+  what?: string;
+  /** cards whose answer no orchestrator has read yet */
+  left: number;
+  /** how long the orchestrators still wait for it */
+  ms?: number;
+  /** the last press or Undo: how many cards it answered or took back, and which it did not reach or could not take back */
+  said: { by: string; n?: number; back?: number; note?: string };
+}
+
 /** An item in progress, in a line of its desk's box on the overview. */
 export interface ProgressRow {
   key: string;
@@ -472,6 +495,9 @@ export interface Frame {
   desks?: DeskList;
   /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
   waiting?: WaitingCard[];
+  /** the labels that more than one waiting card has */
+  labels?: { name: string; n: number }[];
+  press?: Press;
   /** what is in progress on the desks of the list */
   progress?: Record<string, DeskProgress>;
   /** the desks the open pages show, the last one opened first */

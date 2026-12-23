@@ -14,6 +14,7 @@ QUESTIONS, OPTIONS, BUTTONS = (1, 4), (2, 4), (1, 4)
 HEADER_MAX, TEXT_MAX, LABEL_MAX, DESC_MAX, BUTTON_MAX = 12, 300, 60, 200, 40
 WORDS_MAX = 20_000  # characters of one text the maintainer writes, wherever they do; a longer one is refused, never cut
 MEDIA_PICK = 4
+LABELS_MAX, TAG_MAX = 5, 40  # labels on a card, and characters of one
 # a session's drafted replies on one card (replies.json): how many, each one's text, all of them
 REPLIES_MAX, REPLY_BODY_MAX, REPLIES_TOTAL = 30, 4000, 24000
 # a drafted review (result.json) has the same limits, but its review text may be longer; and all of it as the
@@ -36,6 +37,20 @@ def one_line(v, n, what):
     if len(s) > n:
         raise CommandError(f"{what}: at most {n} characters ({len(s)} sent)")
     return s
+
+
+def lowered(v):
+    """A label an agent wrote, in the one way it is kept: two spellings of it are the same label."""
+    return " ".join(str(v).lower().split())
+
+
+def labels(v):
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise CommandError('labels: a list of a few short words of your own, such as ["docs", "merge when green"]')
+    out = [*dict.fromkeys(filter(None, map(lowered, v)))]
+    if len(out) > LABELS_MAX or any(len(x) > TAG_MAX for x in out):
+        raise CommandError(f"labels: at most {LABELS_MAX}, each at most {TAG_MAX} characters")
+    return out
 
 
 def questions(qs):
@@ -136,7 +151,7 @@ def shape(p):
     if len(body) > BODY_MAX:
         raise CommandError(f"body: at most {BODY_MAX} characters ({len(body)} sent); put long evidence in the "
                            "session's files or on GitHub and link it")
-    card = {"body": body}
+    card = {"body": body, **({"labels": found} if (found := labels(p.get("labels") or [])) else {})}
     head = head_of(p.get("head"), "head")
     if head:
         card["head"] = head

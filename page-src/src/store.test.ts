@@ -43,3 +43,52 @@ describe("a page action that fails after the desk was switched", () => {
     expect(store.get().msgs[key]).toBeUndefined();
   });
 });
+
+describe("the cards of a label", () => {
+  const settled = () => new Promise((r) => setTimeout(r));
+  const rows = [{ desk: "build", key: "w1", n: 1, title: "A card", buttons: ["Merge"] }];
+  /** a store with a label open, and its reads, each to settle by hand */
+  async function opened() {
+    const reads: { ok(x: unknown): void; no(e: Error): void }[] = [];
+    const bridge: Bridge = {
+      ready: Promise.resolve(),
+      async call<T>(method: string, params?: object): Promise<T> {
+        if (method === "request" && (params as { params: { label?: string } }).params.label) return new Promise<T>((ok, no) => reads.push({ ok: ok as (x: unknown) => void, no }));
+        return (method === "plugins.uiState" ? uiBody({ build: deskPayload(), review: reviewPayload() }, undefined, "build") : null) as T;
+      },
+      subscribe(l) {
+        l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: null });
+        return () => {};
+      },
+    };
+    const store = createDeskStore(bridge, 60_000);
+    store.start();
+    await settled(); // its first poll
+    store.openLabel("docs");
+    return { store, reads };
+  }
+
+  it("a read slower than the polls still shows, and an older one never replaces a newer", async () => {
+    const { store, reads } = await opened();
+    await store.poll();
+    await store.poll();
+    expect(reads).toHaveLength(3);
+    reads[1]!.ok({ rows });
+    await settled();
+    expect(store.get().group?.rows).toEqual(rows);
+    reads[0]!.ok({ rows: [] });
+    await settled();
+    expect(store.get().group?.rows).toEqual(rows);
+  });
+
+  it("a failed read's message goes once the cards are here", async () => {
+    const { store, reads } = await opened();
+    reads[0]!.no(new Error("timeout"));
+    await settled();
+    expect(store.get().group?.why).toMatch(/timeout/);
+    await store.poll();
+    reads[1]!.ok({ rows });
+    await settled();
+    expect(store.get().group).toMatchObject({ rows, why: "" });
+  });
+});

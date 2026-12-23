@@ -393,6 +393,19 @@ class Batches(unittest.TestCase):
         self.reply = {"push": "queued"}
         self.assertEqual([self.at("10:31"), self.at("10:33"), self.at("10:36")], [[], ["2 cards need you"], []])
 
+    def test_cards_answered_by_their_label_are_left_out_unless_taken_back(self):
+        self.every(30)
+        cards = [[did, self.put(title, did=did, buttons=["Merge"], labels=["docs"]), 1] for title, did in (("One", "build"), ("Two", "notes"))]
+        self.put("Other")
+        press = lambda by: self.host.handle("answer", {"desk": "all", "label": "docs", "by": by, "cards": cards, "button": "Merge", "origin": "dashboard"})
+        press("p1")
+        self.assertEqual(self.at("10:30"), ["Other"])
+        self.host.handle("undo", {"desk": "all", "at": "p1", "origin": "dashboard"})
+        cards[:] = [[did, self.put(f"Next {did}", did=did, buttons=["Merge"], labels=["docs"]), 1] for did in ("build", "notes")]
+        press("p2")
+        self.host.handle("undo", {"desk": "all", "at": "p2", "origin": "dashboard"})
+        self.assertEqual(self.at("11:00"), ["5 cards need you"])
+
     def test_an_answer_goes_until_its_card_was_answered(self):
         w, keys = self.host.workers["build"], [self.put(f"Card {i}", buttons=["Yes"]) for i in range(1, 4)]
         self.tick("10:15")

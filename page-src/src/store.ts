@@ -17,15 +17,17 @@ import {
   pauseOf,
   reducer,
   selOf,
+  ticked,
   tooMany,
   unsent,
+  wordsFor,
   type Action,
   type DeskState,
   type GroupName,
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, ManageBody, Media, Payload, Piece } from "./types";
+import type { Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -63,6 +65,12 @@ export interface DeskStore {
   ask(key: string, card: number | undefined, text: string): Promise<boolean>;
   /** a question to the desk's orchestrator about no card */
   askDesk(desk: string, text: string): Promise<boolean>;
+  /** show the cards of a label */
+  openLabel(label: string): void;
+  /** one answer to the ticked cards of the open label: a button's label, or none for the reply alone */
+  answerLabel(button?: string): Promise<void>;
+  /** take back what is unread of the last answer to a label's cards */
+  undoLabel(): Promise<void>;
   /** the message to the desks, as typed, to these */
   messageDesks(desks: string[]): Promise<void>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
@@ -130,7 +138,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
     // on the desk's own page no card is open
-    const k = ins ? INSTRUCTIONS : sel.entry && state.page === "desk" ? sel.key : "";
+    const k = ins ? INSTRUCTIONS : sel.entry && state.page === "desk" && !state.group?.shown ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
     const id = aside ? `${k} aside` : k;
@@ -289,9 +297,27 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const frame = (await unpacked(entry)) as Frame | undefined;
       pictures.take((frame?.bodies?.[state.desk] as Payload | undefined)?.media);
       dispatch({ type: "entry", body: frame, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
+      void readLabel();
       syncVersion();
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
+    }
+  };
+
+  // the open label's cards: many, so no part of what every page gets
+  let reads = 0;
+  let read = 0; // the newest one that came: a slow one still counts while later ones are on their way
+  const readLabel = async () => {
+    const label = state.group?.label;
+    if (!label || isReadOnly(state)) return;
+    const n = ++reads;
+    try {
+      const { rows } = await bridge.call<{ rows?: LabelCard[] }>("request", { name: "desks.media", params: { label } });
+      if (n < read) return;
+      read = n;
+      dispatch({ type: "labelled", label, rows: arr(rows) });
+    } catch (e) {
+      if (n > read && state.group?.label === label && !state.group.rows) dispatch({ type: "group", is: { why: "Couldn't read the cards: " + errText(e) } });
     }
   };
 
@@ -495,6 +521,40 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return false;
       } finally {
         dispatch({ type: "busy", key: k, busy: null, desk: on });
+      }
+    },
+    openLabel(label) {
+      dispatch({ type: "label", label });
+      void readLabel();
+    },
+    async answerLabel(button) {
+      const { group: g } = state;
+      const text = wordsFor(state, g?.label).trim();
+      const cards = ticked(state, button).map((c) => [c.desk, c.key, c.n]);
+      if (!g || g.out || !cards.length || (!button && !text) || tooMany(text) || isReadOnly(state)) return;
+      const { label } = g;
+      const by = `${me}.g${++asks}`;
+      const took = () => state.press?.said.by === by;
+      const why = (why: string) => state.group?.out === by && dispatch({ type: "group", is: { out: "", why } });
+      dispatch({ type: "group", is: { out: by, why: "" } });
+      try {
+        await act("answer", { label, cards, by, ...(button ? { button } : {}), ...(text ? { text } : {}) }, ALL);
+        await follow(by, took, 15_000);
+        why(took() ? "" : "The desks have not answered yet. Look at the cards before you send it again.");
+        // a note names cards it did not reach: the words stay for them
+        if (text && took() && state.press?.said.n) dispatch({ type: "gave", by, label, text, all: !state.press.said.note });
+      } catch (e) {
+        why("Could not send that: " + errText(e));
+      }
+    },
+    async undoLabel() {
+      const by = state.press?.by;
+      if (!by || isReadOnly(state)) return;
+      try {
+        await act("undo", { at: by }, ALL);
+        await follow(`undo ${by}`, () => state.press?.by !== by, 15_000);
+      } catch (e) {
+        dispatch({ type: "group", is: { why: "Could not send that: " + errText(e) } });
       }
     },
     async messageDesks(desks) {

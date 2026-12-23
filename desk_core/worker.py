@@ -89,7 +89,7 @@ def stamp():
 
 TERMINAL = "terminal"  # the origin of what comes from desk_terminal/
 
-DONE = ("Approved", "Discarded", "Restored")  # what a message starts with that is no refusal
+DONE = ("Approved", "Discarded", "Restored", "Sent to", "Taken back")  # what a message starts with that is no refusal
 
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
@@ -287,7 +287,7 @@ class Worker:
         go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
-               **{k: a[k] for k in ("button", "answers", "text", "replies", "review") if a.get(k)},
+               **{k: a[k] for k in ("button", "answers", "text", "replies", "review", "label") if a.get(k)},
                **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
         sid = c.get("session")
         if sid and sid not in self.store.data["sessions"]:
@@ -296,7 +296,7 @@ class Worker:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
                                               "text": cards.session_text(c, a)})
-        self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
+        self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or f"Reply: {words}"
         add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"]})
@@ -859,26 +859,33 @@ class Worker:
     def answer(self, params):
         """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it), and
         the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
-        key = str(params.get("key") or "")
-        it = self.store.items.get(key)
         if not by_hand(params):
-            self.msg(key, not_signed_in(params, "Answers go"))
-        elif not it or not it.get("card"):
-            self.msg(key, "That card is gone.")
-        elif it.get("answer"):
-            self.msg(key, "You answered this card already; Undo first to change the answer.")
-        elif params.get("card") != it["card"].get("n"):
-            self.msg(key, "Nothing sent: the card changed since you opened it; read it again.")
+            why = not_signed_in(params, "Answers go")
         else:
-            a, why = cards.answer_of(it["card"], params)
-            if why:
-                self.msg(key, why)
-            else:
-                it["answer"] = {"n": it["card"]["n"], "at": iso_ms(now()), **a,  # to the ms: Undo names the answer by it
-                                **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
-                                "holdUntil": iso_ms(now() + timedelta(seconds=HOLD_SECONDS))}
-                it.update({"state": "answered", "updatedAt": stamp()})
-                self.release_later()
+            why = self.answered_with(params, now())
+        if why:
+            self.msg(str(params.get("key") or ""), why)
+        self.answers_kept()
+
+    def answered_with(self, params, at, press=None):
+        """The answer onto its card, or why not. press: {label, by} of one that answers several cards (labels.py)."""
+        it = self.store.items.get(str(params.get("key") or ""))
+        if not it or not it.get("card"):
+            return "That card is gone."
+        if it.get("answer"):
+            return "You answered this card already; Undo first to change the answer."
+        if params.get("card") != it["card"].get("n"):
+            return "Nothing sent: the card changed since you opened it; read it again."
+        a, why = cards.answer_of(it["card"], params)
+        if why:
+            return why
+        it["answer"] = {"n": it["card"]["n"], "at": iso_ms(at), **a, **(press or {}),  # to the ms: Undo names the answer by it
+                        **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
+                        "holdUntil": iso_ms(at + timedelta(seconds=HOLD_SECONDS))}
+        it.update({"state": "answered", "updatedAt": stamp()})
+
+    def answers_kept(self):
+        self.release_later()
         self.save()
         self.push()
 
@@ -956,13 +963,15 @@ class Worker:
         elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
             self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
-            n = it["answer"]["n"]
-            o = self.store.data["orch"]
-            o["events"] = [e for e in o["events"] if not (e.get("type") == "answer" and e.get("key") == key
-                                                          and e.get("card") == n)]
-            it.update({"answer": None, "state": "open", "updatedAt": stamp()})
+            self.taken_back(it)
         self.save()
         self.push()
+
+    def taken_back(self, it):
+        n = it["answer"]["n"]
+        o = self.store.data["orch"]
+        o["events"] = [e for e in o["events"] if not (e.get("type") == "answer" and e.get("key") == it["key"] and e.get("card") == n)]
+        it.update({"answer": None, "state": "open", "updatedAt": stamp()})
 
     def set_paused(self, params):
         """Paused: no orchestrator messages and no new session. Resume sends one catch-up refresh."""
