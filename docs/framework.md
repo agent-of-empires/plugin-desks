@@ -320,7 +320,21 @@ with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card i
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+text, more?, files?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+
+**Attached files.** (`desk_core.attachments`) The page sends a file with the provider call `desks.attach {upload, name, size, at, b}`: `upload` is a
+random id of 32 hex digits, `b` a slice in base64. The reply is `{got}`, the bytes that are there, so a lost slice goes on from
+there; with `type` once the file is whole, `{gone}` when it has to start over, or `{why}`. The type comes from the first bytes (PNG, JPEG, PDF, or UTF-8 text) and a
+picture loses its metadata. aoe does not say who makes this call, so it has a `pass`: 64 random hex digits the page chose and
+sent in the action `draft.open {pass}`, which counts only with the origin `dashboard`. Without one the reply is `{locked}`; the worker keeps the last 50, in memory, and a page
+that gets `{locked}` opens again once. `desks.media` asks for the same `pass` for a file that is not sent yet. A program that runs as the user can read `uploads/` and `drafts.json`.
+Unsent files are capped at 50 MB and 20 together and go after a day, but for those of an answer not read yet, also on a desk that is off. A file counts when a signed-in `ask` or `answer` names it in `files: [upload]`, 4 at most. A question's
+files move at once, an answer's when the orchestrator reads it, so Undo keeps them back: to `attachments/<item>/<upload>.<ext>` in the orchestrator's folder. The event
+or answer has `files: [{path, name, type, bytes}]`, and `filesInSessions: {session: [path]}` for the copies in `files/` of the item's sessions'
+artifact folders; `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
+the card's record have `files: [{id, name, type, size}]`, which `desks.media` serves by that id.
+The page action `draft.set {box, text, files: [{id, name}], gone}` (signed-in, else ignored) keeps what a box holds, as its frame has no storage; `desks.attach
+{drafts: true}` gives them back. `box` is `ask <desk>`, `ask <desk> <key>` or `reply <desk> <key>@<card>`; sending clears it, and a reply to a card that was answered is not kept again. An answer given through a label sends none of it, so it stays.
 
 **A message to the desks.** (`desk_core.broadcast`) The page action `desks.message {text, desks, by}` gives the orchestrator of each desk in `desks`
 an urgent `broadcast` event `{id, text, reply}`, never dropped to make room; `reply` says that it changes no instructions and when to

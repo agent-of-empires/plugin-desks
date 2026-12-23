@@ -404,6 +404,30 @@ function undo(q) {
 }
 /** The bytes of a base64 text. */
 const sizeOf = (b) => (b.length * 3) / 4 - (b.endsWith("==") ? 2 : b.endsWith("=") ? 1 : 0);
+// desks.attach and draft.set, as desk_core/attachments.py answers them; kept across a reload, as the worker keeps them
+const keptIn = (name) => JSON.parse(sessionStorage.getItem(`harness-${name}`) || "{}");
+const keepIn = (name, x) => sessionStorage.setItem(`harness-${name}`, JSON.stringify(x));
+const passes = new Set();
+async function attach(id, q) {
+  if (!passes.has(q.pass)) return reply(id, { locked: true });
+  const up = keptIn("uploads");
+  if (q.drafts) {
+    const drafts = keptIn("drafts");
+    for (const d of Object.values(drafts)) d.files = d.files.map((f) => ({ ...f, ...(up[f.id]?.type ? { type: up[f.id].type, size: up[f.id].size } : {}) }));
+    return reply(id, { drafts });
+  }
+  if (H.attachHeld) await new Promise((r) => (window.__letGo = r)); // until the test calls it
+  if (H.attachLost) return reply(id, null, { code: "failed", message: "The network connection was lost." });
+  if (H.attachWhy) return reply(id, { why: H.attachWhy });
+  const f = (up[q.upload] ||= { name: q.name, size: q.size, got: 0, b: "" });
+  if (q.at === f.got) {
+    f.b = btoa(atob(f.b) + atob(q.b));
+    f.got += sizeOf(q.b);
+  }
+  if (f.got === f.size) f.type = f.b.startsWith("iVBOR") ? "image/png" : f.b.startsWith("/9j/") ? "image/jpeg" : f.b.startsWith("JVBER") ? "application/pdf" : "text/plain";
+  keepIn("uploads", up);
+  reply(id, { got: f.got, ...(f.type ? { type: f.type } : {}) });
+}
 function onRequest({ data: m }) {
   if (m && m.aoeBridge === 1 && /^input\./.test(m.method)) return void window.__hints.push({ method: m.method, ...m.params });
   if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
@@ -432,6 +456,12 @@ function onRequest({ data: m }) {
     case "action": {
       if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
       window.__actions.push(m.params);
+      if (m.params.method === "draft.open" && !H.notSignedIn) passes.add(m.params.params.pass);
+      if (m.params.method === "draft.set") {
+        const { box, text, files } = m.params.params;
+        const { [box]: _, ...rest } = keptIn("drafts");
+        keepIn("drafts", text || files.length ? { ...rest, [box]: { text, files } } : rest);
+      }
       if (m.params.method === "focus" && p) {
         const k = m.params.params.key;
         // the worker publishes the item in full (and its neighbours) on its next push;
@@ -531,10 +561,12 @@ function onRequest({ data: m }) {
       // desks.media, as desk_core/host.py answers it
       const { name, params: q } = m.params;
       window.__requests.push({ name, ...q });
+      if (name === "desks.attach") return void attach(m.id, q);
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
       if (q.label) return reply(m.id, { rows: labelled()[q.label] || [] });
       if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
-      const f = (H.files || {})[q.id];
+      if (!(H.files || {})[q.id] && q.pass && !passes.has(q.pass)) return reply(m.id, { locked: true });
+      const f = (H.files || {})[q.id] || (q.pass && (keptIn("uploads")[q.id] || {}).b);
       const n = H.sliceBytes || 2097150;
       const slice = f ? { at: q.at, size: sizeOf(f), b: f.slice((q.at / 3) * 4, ((q.at + n) / 3) * 4) } : { gone: true };
       setTimeout(() => reply(m.id, slice), H.sliceDelay || 0);

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { askBox } from "./drafts";
 import { askOf, type AskAt } from "./model";
 import { openSheet } from "./sheet";
 import type { Desk } from "./useDesk";
@@ -32,8 +33,10 @@ export function useAsk(d: Desk, desk: string, at: AskAt, toggle?: () => void) {
       done: "Send",
       box: { placeholder: ASK_HINT },
       sends: true,
+      attach: { files: d.files, box: askBox(desk) },
+      keep: (text) => d.dispatch({ type: "typed", desk, text }),
       put: (text) => {
-        if (text.trim()) void d.askDesk(desk, text.trim());
+        void d.askDesk(desk, text.trim());
         return true;
       },
     });

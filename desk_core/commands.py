@@ -10,7 +10,7 @@ import secrets
 import shlex
 from datetime import datetime, timezone
 
-from . import card as cards
+from . import attachments, card as cards
 from . import changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE
@@ -121,7 +121,7 @@ def item_line(w, it, full=False):
          "result": clip(it.get("result"), 300 if full else 160)}
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
-        x = {**it, **x}
+        x = {**it, **x, **({"files": attachments.for_orchestrator(w, it, it["files"])} if it.get("files") else {})}
         found = [{**{k: v for k, v in f.items() if k != "text"}, "pr": f"{repo}#{n}", "untrusted": {"text": f["text"]}}
                          for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
         if found:
@@ -685,12 +685,18 @@ def attach(w, p):
     results = {f.name: str(d / f"{f.name}.json") for f in role.watched}
     warned = {"warnings": warnings} if warnings else {}
     files = ", ".join(f.name + ".json" for f in role.watched)
+    attached = ""
+    if item.get("files"):
+        try:
+            attached = " " + attachments.said(attachments.into_session(w, item, sid, item["files"], sandbox))
+        except OSError as e:
+            warned = {"warnings": [*warnings, f"the item's files did not reach the session: {e}"]}
     if slug:
-        say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
+        say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}.{attached}"
         return {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
                 "results": results, **warned}
     say = (f"The {w.desk.title} follows this session for {item['key']}. Write your result files as JSON in "
-           f"{inside}: {files}. Each one you write (or write again) reaches the desk.")
+           f"{inside}: {files}. Each one you write (or write again) reaches the desk.{attached}")
     return {"ok": True, "session": sid, "key": item["key"], "tool": tool, "role": role.name, "folder": inside,
             "results": results, **session_lines(w, sid, say), **warned,
             "note": (f"tell it its job on {item['key']} and where its result files go ({files} in {inside}); the "

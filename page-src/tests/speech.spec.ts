@@ -164,7 +164,7 @@ test("desktop, by mouse: in a draft come back to, the words go to its end; Escap
   await heard(page, "done", "and new");
   await expect(question).toHaveValue("Old and new");
   await page.keyboard.press("Escape");
-  await reply.click({ position: { x: 14, y: 16 } });
+  await reply.click({ position: { x: 42, y: 16 } });
   expect(await reply.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(3);
   expect(errors).toEqual([]);
 });

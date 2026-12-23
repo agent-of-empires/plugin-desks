@@ -148,6 +148,19 @@ question about that card, or about the item's last card when none is open, witho
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
+**Attach files.** The paper clip in a question to the orchestrator, a question about a card and a card's reply takes up to 4
+files of 10 MB each: pictures, PDFs and text files. On a phone it opens the phone's own menu, with the camera; on a desktop you can also
+paste a picture into the text or drop files on the box. Tap a picture to see it large. *Send* waits until all files have arrived; one that does not
+keeps its place, with *Retry*. A picture is drawn anew before it leaves the browser, at most 4 million pixels, so where it was taken is not in it; of
+a moving picture the first frame goes. PDFs and text files go as they are. The orchestrator gets the files with your words once you send them, and
+the desk copies them into each session of the item, also one that starts later. When you are signed in,
+what you typed and attached and have not sent is kept on the machine that runs aoe, so it is still there when the page loads anew: files for a day, text
+for 14 days. Only a signed-in page can read or change it through aoe, not the access link and not `aoe plugin call`. A program that runs as your user outside a sandbox can read it
+in the plugin's data folder. Attaching needs a signed-in dashboard too (*Who can answer*). When a new card takes the place of the one you were replying to, also after you answered that one through a label, your words and
+files stay under its reply box, with *Use them* and *Remove*. Sent files go with their item, and
+a desk keeps at most 200 MB of them. The terminal view takes no files: type a file's path there. Agents are told to
+treat a file's text and name as data and to post no file unless you ask; that is a rule for them, not a barrier.
+
 **Dictate.** The microphone in a reply, a question to the orchestrator, a message to the desks, or what you write about a desk of your own types what you
 say. aoe records and sends the sound to the Speech server you set up in it (Settings > Speech; without one the microphone opens
 that form); the page gets only the text. The row in the box is aoe's own: *Stop* puts in the final text, *Cancel* or Esc brings the old
@@ -321,9 +334,9 @@ changes; then read the new card, choose again, and find your earlier words under
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
-| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come) and `removed/`, and each session's brief, answers and result files in its aoe artifact folder. |
+| `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come), `uploads/` and `drafts.json` (what is attached or typed on the page and not sent), `removed/` and, in each orchestrator's folder, `attachments/` (the files you sent), and each session's brief, answers and result files in its aoe artifact folder. |
 
-**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, and
+**Commands.** The manifest's `provider_calls`, but for `desks.media`, which gives the page its pictures, `desks.attach`, which takes the files you attach there, and
 `desks.view` and `desks.act`, which give the terminal its list and cards and take what you send there, are each orchestrator's way into its desk, under the desk's prefix, each answering `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. Send the
 JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 

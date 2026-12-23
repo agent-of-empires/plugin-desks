@@ -4,8 +4,9 @@ import clsx from "clsx";
 import { Mic } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ComponentProps, type Ref } from "react";
 import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
-import { senderOf, senders, speakIn } from "../sheet";
+import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
 import { useUnsent } from "../useUnsent";
+import { AttachLine, Clip, DropBox, Tiles } from "./Attach";
 import { FIELD } from "./ui";
 
 type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
@@ -21,9 +22,13 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   spoken?: boolean;
   boxRef?: Ref<HTMLTextAreaElement>;
   wrap?: string;
+  /** the box takes files: a paper clip under it */
+  attach?: Attach;
+  /** the paper clip in the box instead, which has one line */
+  inline?: boolean;
 };
 
-export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, className, onKeyDown, placeholder, ...rest }: Props) {
+export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, className, onKeyDown, placeholder, ...rest }: Props) {
   const speech = useSpeech(field);
   const { busy, run, row, state, taken } = speech;
   const { value } = rest;
@@ -42,6 +47,7 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
     sender.current = onSend;
     if (onSend) senders.set(area(), sender);
     else senders.delete(area());
+    if (attach) attaches.set(area(), attach);
   });
   useUnsent(row);
   useEffect(() => () => leaveSpeech(field), [field]);
@@ -72,11 +78,12 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
     if (!coarse) focusField(el);
     startSpeech(field, boxOf(el, put), hints, senderOf(el));
   };
-  return (
+  const sheet = field === "sheet";
+  const box = (
     <div
       ref={root}
       data-recording={busy || undefined}
-      className={clsx("relative scroll-mb-3", wrap)}
+      className={clsx("relative scroll-mb-3", attach ? "min-h-0 min-w-0" : wrap)}
       onFocus={() => (inside.current = true)}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
@@ -96,8 +103,9 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD, className, offered && !row && "pr-11 tap:pr-13", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(FIELD, className, offered && !row && "pr-11 tap:pr-13", attach && inline && !row && "pl-10 tap:pl-12", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
+      {attach && inline && !row && <Clip attach={attach} disabled={rest.disabled} className="absolute bottom-1.5 left-1 tap:bottom-1 tap:left-0.5" />}
       {run && <Spoken {...run} />}
       {row && <Row />}
       {offered && !row && (
@@ -116,6 +124,26 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         </button>
       )}
     </div>
+  );
+  if (!attach) return box;
+  if (inline)
+    return (
+      <DropBox attach={attach} className={wrap}>
+        {box}
+        <Tiles attach={attach} className="mt-1 pl-1" />
+        <AttachLine attach={attach} className="mt-1.5" />
+      </DropBox>
+    );
+  return (
+    // on its side a phone has no room under the text: there the files are beside it
+    <DropBox attach={attach} className={clsx(wrap, sheet && "grid grid-rows-[minmax(0,1fr)_auto] landscape:grid-cols-[auto_minmax(0,1fr)] landscape:grid-rows-1 landscape:gap-2")}>
+      {box}
+      <div className={clsx("flex min-w-0 items-center gap-2 pt-1 tap:pt-1.5", sheet && "landscape:order-first landscape:items-start landscape:pt-0")}>
+        <Clip attach={attach} disabled={rest.disabled} />
+        <Tiles attach={attach} small={sheet} className={clsx(sheet && "landscape:flex-nowrap")} />
+      </div>
+      {!sheet && <AttachLine attach={attach} className="pt-1.5" />}
+    </DropBox>
   );
 }
 

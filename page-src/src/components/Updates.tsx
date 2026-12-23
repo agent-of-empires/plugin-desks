@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { updatesOf, when } from "../model";
 import type { FeedEntry, Item } from "../types";
 import type { Desk } from "../useDesk";
+import { SentFiles } from "./Attach";
 import { Markdown } from "./Markdown";
 import { Chip, Fold } from "./ui";
 import { Words } from "./Words";
@@ -34,6 +35,7 @@ function Line({ d, e, waits, open }: { d: Desk; e: FeedEntry; waits?: boolean; o
         ) : (
           <Markdown text={e.text} />
         )}
+        <SentFiles d={d} files={e.files} />
       </div>
       {waits && (
         <p data-waits className="m-0 mt-1 ml-3 text-xs text-text-secondary">

@@ -8,7 +8,7 @@ import type { Item } from "../src/types";
 import { DESK_META, deskPage, DRAFT, drafts, loaded, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
-const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
+const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
 
@@ -81,7 +81,7 @@ test("the walk below has every text field of the page", () => {
   const inSource = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => /(?<!\.test|TextSheet|SpokenField)\.tsx$/.test(f))
     .flatMap((f) => readFileSync(src + f, "utf8").match(/<(?:input|textarea|SpokenField)\b[\s\S]*?\/>|contentEditable/g) || [])
-    .filter((tag) => !/type=("checkbox"|"radio"|\{type\})/.test(tag));
+    .filter((tag) => !/type=("checkbox"|"radio"|"file"|\{type\})/.test(tag));
   // + the question box under a card, on a desktop only (a phone asks from the card bar, in the sheet: ask.spec.ts),
   // the box that asks a desk (the phone's is the sheet: ask.spec.ts too),
   // and a drafted reply's box: a phone edits it in the sheet from its Edit button (below)
@@ -175,9 +175,9 @@ test("a multi question: the sheet has its words, Enter puts the answer in, and O
 test("a text written for a card that is gone meanwhile stays in the sheet", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
-  await page.keyboard.type("Looks good.");
   // the box on the page is now another card's
   await pageFrame(page).evaluate(() => document.querySelector("[data-reply]")!.setAttribute("aria-label", "Reply on another"));
+  await page.keyboard.type("Looks good.");
   await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
   await expect(sheet(frame).getByText(/no longer on the page/)).toBeVisible();
   await expect(sheet(frame).getByRole("textbox")).toHaveValue("Looks good.");
