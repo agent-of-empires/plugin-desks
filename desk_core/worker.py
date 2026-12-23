@@ -569,6 +569,7 @@ class Worker:
         if o.get("blocked"):
             log("orchestrator was blocked; the plugin restarted, so creates may start again")
             o.update({"blocked": None, "fails": 0, "status": "starting", "reason": "", "lastCreate": None})
+        self.orch.forget_output()
         self.cfg["profile"] = aoe_profile()
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
@@ -587,6 +588,10 @@ class Worker:
                 self.propose_rules(prop["text"], prop["why"])
             else:
                 self.event({"type": "rules_too_long", "why": prop["why"]})
+        it = self.proposal()
+        if it and (it.get("card") or {}).get("rules") and not it["card"].get("diff"):  # from before instructions.put refused it
+            self.withdraw_proposal()
+            self.end(it, "dropped", "It changed no line of the instructions.")
         self.orch.upgrade()
         if self.desk.own:
             self.orch.redefined()
@@ -901,6 +906,9 @@ class Worker:
             return "You answered this card already; Undo first to change the answer."
         if params.get("card") != it["card"].get("n"):
             return "Nothing sent: the card changed since you opened it; read it again."
+        # a page from before such cards shows no diff, and says nothing of one; the terminal's rows are this worker's own (view.ask)
+        if it["card"].get("rules") and not press and params.get("button") == APPROVE and params["origin"] != TERMINAL and params.get("diff") is not True:
+            return "Not approved: this page is from before an update. Reload it, read the change, then approve."
         if press and it["card"].get("rules"):
             return "A change to the instructions is answered on its own card, which shows it."
         # one press on several cards takes no files
@@ -912,6 +920,7 @@ class Worker:
                         **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
                         "holdUntil": iso_ms(at + timedelta(seconds=HOLD_SECONDS))}
         it.update({"state": "answered", "updatedAt": stamp()})
+        self.msgs.pop(it["key"], None)  # why an earlier try was refused
 
     def answers_kept(self):
         self.release_later()

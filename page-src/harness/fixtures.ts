@@ -409,7 +409,7 @@ export const ORCH_STATES: Record<string, Orch> = {
   thinking: { status: "thinking", session: "orch-2", gen: 2, genStarted: "2026-12-10T11:00:00Z", turns: 8, at: "2026-12-10T13:59:00Z", queued: true },
   blocked: {
     status: "blocked", reason: "create failed twice", session: null, gen: 2, blocked: true,
-    failure: { code: "create_failed", reason: "aoe add exited 1: no such profile", hint: "check the desk's profile setting" },
+    failure: { code: "create_failed", reason: "The desk's aoe profile does not exist.", hint: "run aoe profile list on the computer that runs aoe to see the ones there are" },
   },
 };
 
