@@ -18,8 +18,9 @@ and leave to the starter instructions what they already say.
 Runs the page on a real aoe, first with the Build desk on and the Review desk off: checks the off desk's page and commands, then takes one issue from a message
 in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
 its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
-orchestrator through a prompt, a removal, a refused folder and a restart. Every check is on
-what would have reached GitHub.
+orchestrator through a prompt, a removal, a refused folder and a restart. Last it speaks into a
+card's reply, with a tone as the microphone and a stand-in Speech server. Every check of an answer is on
+what would have reached GitHub, or the orchestrator.
 
 ```sh
 cd page-src && npm ci
@@ -29,8 +30,8 @@ npm run e2e
 
 What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
 
-- Downloads the aoe Linux release named in `rig.sh` (sha256-checked, cached in
-  `e2e-artifacts/cache`), or uses `AOE_BIN` (required on macOS). Needs `tmux`
+- Downloads the aoe Linux release or nightly named in `rig.sh` (sha256-checked, cached in
+  `e2e-artifacts/cache`; aoe deletes a nightly after seven newer ones), or uses `AOE_BIN` (required on macOS). Needs `tmux`
   and `git`.
   aoe's tmux server is the rig's own (`AOE_TMUX_SOCKET`), never the caller's, even when run
   from inside tmux.

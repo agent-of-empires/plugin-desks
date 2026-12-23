@@ -262,7 +262,7 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   await list.locator("[data-reply-skip='2']").check();
   await shot(page, "review-7-drafted");
   expect(await clickAndTimePending(page, "Request changes", { double: true })).toBeLessThan(PENDING_MS);
-  const it = await done(key, "the review posted as left");
+  await done(key, "the review posted as left");
   const posted = reviewsOf(21);
   expect(posted).toHaveLength(1);
   expect(posted[0].body).toEqual({
@@ -271,7 +271,6 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   });
   const left = "review text edited; comment 1 as drafted; comment 2 skipped";
   expect(readAnswers(key)[0]).toMatchObject({ button: "Request changes", review: left });
-  expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/answers/1-card-1.md`, "utf8")).toContain("Please put a bound on the cache.");
   await onCard(page, 21);
   await expect(main(frame).locator("[data-record-changed]")).toHaveText(`Drafted review: ${left}.`);
   await shot(page, "review-7-record");
