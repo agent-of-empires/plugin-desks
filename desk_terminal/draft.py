@@ -9,6 +9,7 @@ class Draft:
         self.old = []  # words for a card that is gone
         self.fields = {}  # name -> words for what a row sends
         self.ticks = None  # which of a label's cards the answer is for
+        self.gave = {}  # an answer to a label -> its words, for an Undo
         self.clear()
 
     def clear(self):

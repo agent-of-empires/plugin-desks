@@ -58,7 +58,8 @@ for (const size of [
     expect(sent.cards).toHaveLength(5);
     await page.keyboard.press("u");
     await expect(group.locator("[data-row]")).toHaveCount(6);
-    await expect(merge).toHaveText("Merge 5"); // the ticks are as they were
+    await expect(merge).toHaveText("Merge 5"); // the ticks are as they were, and the words
+    await expect(group.getByRole("textbox")).toHaveValue("After lunch");
     expect(errors).toEqual([]);
   });
 
@@ -86,9 +87,11 @@ test("a card that changes while the label is open is not ticked, and one that ch
   const change = (key: string) => page.evaluate((k) => { (window as never as { __HARNESS: { full: Record<string, Item> } }).__HARNESS.full[k].card!.n = 2; }, key);
   await change("x0");
   await expect(group.locator("[data-button=Merge]")).toHaveText("Merge 5", { timeout: 6000 });
+  await group.getByRole("textbox").fill("After lunch");
   await change("x1");
   await group.locator("[data-button=Merge]").click();
   await expect(group.locator("[data-pressed]")).toContainText(`Sent to 4 of 5 cards. Not to ${TITLES[1]}`);
+  await expect(group.getByRole("textbox")).toHaveValue("After lunch"); // for the one it did not reach
 });
 
 test("190 waiting cards: the label has them all, and one press answers them", async ({ page }) => {
@@ -120,4 +123,17 @@ test("the page loads after the last answer was read, and Undo says which label i
   await frame.locator("[data-label=docs]").click();
   await frame.locator("[data-group] [data-button=Post]").click();
   await expect(frame.locator("[data-pressed]")).toContainText("Post · 1 card · docs");
+});
+
+test("a label can have the name of something every object has", async ({ page }) => {
+  const names = ["__proto__", "constructor"];
+  const { frame, errors } = await start(page, { width: 1440, height: 844 }, { build: [item(0, names), item(1, names)], review: [] });
+  for (const name of names) {
+    await frame.locator(`[data-label=${name}]`).click();
+    const box = frame.locator("[data-group]").getByRole("textbox");
+    await expect(box).toHaveValue("");
+    await box.fill("Go");
+    await expect(box).toHaveValue("Go");
+  }
+  expect(errors).toEqual([]);
 });

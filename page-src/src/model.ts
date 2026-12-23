@@ -477,6 +477,8 @@ export interface DeskState {
   group: { label: string; shown: boolean; rows: LabelCard[] | null; ticks: Record<string, boolean>; out?: string; why?: string } | null;
   /** the reply as typed, per label */
   said: Record<string, string>;
+  /** the words this page sent with an answer to a label, by its token, for an Undo */
+  gave: Record<string, { label: string; text: string }>;
   /** goes up each time nothing waits any more: the overview's line for that (quietLines.ts) */
   quiet: number;
   /** what is in progress on every desk */
@@ -561,6 +563,7 @@ export const initialState: DeskState = {
   press: null,
   group: null,
   said: {},
+  gave: {},
   quiet: 0,
   progress: {},
   fromAll: false,
@@ -647,6 +650,7 @@ export type Action =
   | { type: "labelled"; label: string; rows: LabelCard[] }
   | { type: "group"; is: Partial<NonNullable<DeskState["group"]>> }
   | { type: "said"; label: string; text: string }
+  | { type: "gave"; by: string; label: string; text: string; all: boolean }
   | { type: "step"; by: 1 | -1 }
   | { type: "asked"; by: string }
   | { type: "selection"; pane: Pane }
@@ -687,6 +691,17 @@ export const ticked = (s: DeskState, button?: string) =>
 function press(s: DeskState, p: Press | undefined, now: number): DeskState["press"] {
   const was = s.press;
   return p ? { ...p, end: was && was.by === p.by ? was.end : now + (p.ms || 0), seen: was && JSON.stringify(was.said) === JSON.stringify(p.said) ? was.seen : now } : null;
+}
+
+/** The reply as typed for a label, which can have the name of something every object has. */
+export const wordsFor = (s: DeskState, label = "") => (Object.hasOwn(s.said, label) ? s.said[label]! : "");
+
+/** After an Undo the words are back in their box, unless there are newer ones. */
+function reworded(s: DeskState): DeskState {
+  const { by = "", back } = s.press?.said ?? {};
+  const was = back ? s.gave[by] : undefined;
+  if (!was) return s;
+  return { ...s, gave: without(s.gave, by), said: wordsFor(s, was.label).trim() ? s.said : { ...s.said, [was.label]: was.text } };
 }
 
 /** Show one row: its group opens, and the queue position follows a Needs you pick. */
@@ -845,7 +860,7 @@ export function unsent(s: DeskState, now = Date.now()): boolean {
     const p = bodyOf(s, desk);
     return !typed.sent && !!typed.text.trim() && (!p?.items || !!p.omitted || p.items.some((c) => c.key === key));
   });
-  if (asking || s.group?.out || Object.entries(s.said).some(([label, x]) => x.trim() && (s.group?.label === label || s.labels.some((l) => l.name === label))) || s.broadcast.sending || s.broadcast.text.trim()) return true;
+  if (asking || s.group?.out || s.gave[s.press?.by ?? ""] || Object.entries(s.said).some(([label, x]) => x.trim() && (s.group?.label === label || s.labels.some((l) => l.name === label))) || s.broadcast.sending || s.broadcast.text.trim()) return true;
   return Object.entries({ ...s.kept, [s.desk]: s }).some(([desk, x]) => {
     const p = bodyOf(s, desk) ?? x.payload;
     // a card is gone once the item has another or none; a desk that is off, or Manage desks, lists no items
@@ -1034,12 +1049,15 @@ function step(s: DeskState, a: Action): DeskState {
       if (g?.label !== a.label) return s;
       // all are ticked as it opens; one that is new or changed since was not read, so it is not
       const ticks = Object.fromEntries(a.rows.map((c) => [cardId(c), g.ticks[cardId(c)] ?? !g.rows]));
-      return { ...s, group: { ...g, rows: a.rows, ticks: { ...g.ticks, ...ticks } } };
+      return { ...s, group: { ...g, rows: a.rows, ticks: { ...g.ticks, ...ticks }, why: g.rows ? g.why : "" } }; // before the first rows it says they could not be read
     }
     case "group":
       return s.group ? { ...s, group: { ...s.group, ...a.is } } : s;
     case "said":
       return { ...s, said: a.text ? { ...s.said, [a.label]: a.text } : without(s.said, a.label) };
+    case "gave":
+      s = { ...s, gave: { ...s.gave, [a.by]: { label: a.label, text: a.text } } };
+      return a.all && wordsFor(s, a.label).trim() === a.text ? { ...s, said: without(s.said, a.label) } : s;
     case "back":
       if (s.group) return backToLabel(s);
       return s.fromAll ? step(s, { type: "desk", id: ALL }) : { ...s, view: "list" };
@@ -1077,7 +1095,7 @@ function step(s: DeskState, a: Action): DeskState {
       const f = a.body as Frame;
       const was = s;
       s = { ...s, desks: f.desks || s.desks, waiting: arr(f.waiting), labels: arr(f.labels), press: press(s, f.press, a.now), progress: f.progress || {}, bodies: f.bodies || {}, viewed: arr(f.viewed), holds: holdsOf(s.holds, f.bodies || {}, a.now), err: "" };
-      s = messaged(reopened(s));
+      s = messaged(reopened(reworded(s)));
       if (f.desks && !f.desks.need && was.desks?.need !== 0) s.quiet += 1;
       // the desk this page's last click led to: another one than it asked for, once that one is gone
       const led = s.asked ? f.acks?.[s.asked] : undefined;

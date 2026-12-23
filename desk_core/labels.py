@@ -5,7 +5,7 @@ from .worker import by_hand, not_signed_in, now
 
 SHOWN = 30  # labels in a page's entry, the ones with the most cards first
 NAMED = 3  # cards a message names
-PRESSES = 5  # whose Undo is kept
+PRESSES = 5  # kept also once they are read, for what an Undo says
 TEXTS_MAX = 500_000  # bytes of one reply on all its cards: an orchestrator reads them in one go, and aoe passes on 1 MiB
 
 
@@ -22,7 +22,7 @@ class Labels:
     def __init__(self, host):
         self.host = host
         self.presses = []  # the last ones that answered a card, the newest last: {by, label, what, sent: [(desk, key, card number, title)]}
-        self.said = {}  # what became of the last press or Undo: {by, n?, note}
+        self.said = {}  # what became of the last press or Undo: {by, n? or back?: cards answered or taken back, note}
 
     def groups(self):
         """{label: the rows of its open cards}, the longest waiting first; a label of one card makes no group."""
@@ -46,11 +46,14 @@ class Labels:
         """What both views show: the newest press with answers no orchestrator has read (`left`), of `label` if given, and
         what became of the last press or Undo (`said`)."""
         for p in reversed(self.presses):
-            left = [it for *_, it in self.cards_of(p) if it and (it.get("answer") or {}).get("by") == p["by"]]
+            left = self.unread(p)
             if left and label in (None, p["label"]):
                 ms = max(map(state.hold_ms, left))
                 return {**{k: p[k] for k in ("by", "label", "what")}, "left": len(left), **({"ms": ms} if ms else {}), "said": self.said}
         return {"left": 0, "said": self.said} if self.said else None
+
+    def unread(self, press):
+        return [it for *_, it in self.cards_of(press) if it and (it.get("answer") or {}).get("by") == press["by"]]
 
     def cards_of(self, press):
         """(desk id, card number, title, the item) of each card it answered; no item once its desk is off or it is gone."""
@@ -83,7 +86,8 @@ class Labels:
         why = whys[0] if len({*whys}) == 1 else "They changed, or were answered already."
         self.said = {"by": by, "n": len(sent), "note": "" if not whys else f"Sent to {len(sent)} of {cards(len(picked))}. Not to {names(missed)}: {why}" if sent else why}
         if sent:
-            self.presses = [*self.presses, {"by": by, "label": label, "what": params.get("button") or "Your reply", "sent": sent}][-PRESSES:]
+            self.presses.append({"by": by, "label": label, "what": params.get("button") or "Your reply", "sent": sent})
+            self.presses = [p for p in self.presses[:-PRESSES] if self.unread(p)] + self.presses[-PRESSES:]
 
     def undo(self, params):
         """All of the press `at` that is still unread; the answers already read stay, and the note names them."""
@@ -105,4 +109,4 @@ class Labels:
             self.host.workers[did].answers_kept()
         note = (f"Taken back: {len(back)} of {cards(len(press['sent']))}." if back else "Nothing taken back.") + (
             f" The orchestrator had read {names(read)}." if read else "") + (f" The desk is off: {names(off)}." if off else "")
-        self.said = {"by": by, "note": note if read or off else ""}
+        self.said = {"by": by, "back": len(back), "note": note if read or off else ""}

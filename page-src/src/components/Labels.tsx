@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { ArrowLeft, ChevronRight, Tag, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { arr, cardId, HOLD_MS, refOf, ticked, titleOf, tooMany } from "../model";
+import { arr, cardId, HOLD_MS, refOf, ticked, titleOf, tooMany, wordsFor } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useSpeech } from "../speech";
@@ -88,11 +88,11 @@ export function Labels({ d, className }: { d: Desk; className?: string }) {
 /** The cards of the open label: ticked ones get the answer, and each opens as itself. */
 export function GroupView({ d, className }: { d: Desk; className?: string }) {
   const phone = usePhone();
-  const { group, said, desks, press } = d.s;
+  const { group, desks, press } = d.s;
   const { label, rows, ticks, out, why } = group!;
   const field = `label:${label}`;
   const speech = useSpeech(field);
-  const text = said[label] || "";
+  const text = wordsFor(d.s, label);
   const on = ticked(d.s);
   const off = !!out || d.ro || !d.s.connected || speech.busy || !!tooMany(text);
   // each button once, by how many cards have it; a card has the one it recommends first

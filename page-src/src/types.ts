@@ -451,8 +451,8 @@ export interface Press {
   left: number;
   /** how long the orchestrators still wait for it */
   ms?: number;
-  /** the last press or Undo: how many cards it answered, and which it did not reach or could not take back */
-  said: { by: string; n?: number; note?: string };
+  /** the last press or Undo: how many cards it answered or took back, and which it did not reach or could not take back */
+  said: { by: string; n?: number; back?: number; note?: string };
 }
 
 /** An item in progress, in a line of its desk's box on the overview. */

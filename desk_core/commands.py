@@ -70,7 +70,7 @@ def events(w, p):
     answers = [w.take_answer(it) for _, it in read]
     for (by, it), a in zip(read, answers):  # one press on cards that share a label
         if rest := by and [x["key"] for b, x in read if b == by and x is not it]:
-            a["with"] = [*rest[:WITH_MAX], *([f"and {len(rest) - WITH_MAX} more"] if len(rest) > WITH_MAX else [])]
+            a["with"] = rest[:WITH_MAX]
     rest = [e for e in out["events"] if e.get("type") != "answer"]
     res = {"ok": True, **w.orch.deliver({"answers": answers, "events": rest, "notes": out["notes"],
                                          "changes": out["changes"]})}

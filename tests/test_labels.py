@@ -66,7 +66,7 @@ class Labels(Desks):
         self.assertTrue(self.answer(self.keys[0]))
         self.host.handle("undo", {"desk": "all", "at": "p1", "origin": "dashboard"})
         self.assertEqual([self.answer(k) for k in self.keys], [None] * 3)
-        self.assertEqual(self.host.labels.public(), {"left": 0, "said": {"by": "p1", "note": "Taken back: 2 of 3 cards. The orchestrator had read Fix a link."}})
+        self.assertEqual(self.host.labels.public(), {"left": 0, "said": {"by": "p1", "back": 2, "note": "Taken back: 2 of 3 cards. The orchestrator had read Fix a link."}})
 
     def test_undo_calls_a_card_read_only_when_it_was(self):
         def undo():
@@ -90,6 +90,19 @@ class Labels(Desks):
         self.host.handle("undo", {"desk": "all", "at": "p3", "origin": "dashboard"})
         self.assertEqual(self.host.labels.public()["by"], "p1")
         self.assertIn("too long for 60 cards", self.press(self.keys * 20, by="p4", text="x" * 9000)["said"]["note"])
+
+    def test_a_press_keeps_its_undo_while_it_is_unread_however_many_follow(self):
+        self.press(button="Merge")
+        for i in range(6):
+            self.press([self.card(self.w, f"Reply {i}", ["merge when green"])], by=f"q{i}", button="Hold")
+        self.host.handle("undo", {"desk": "all", "at": "p1", "origin": "dashboard"})
+        self.assertEqual([self.answer(k) for k in self.keys], [None] * 3)
+
+    def test_with_has_only_keys_however_many_cards_a_press_answers(self):
+        keys = [self.card(self.w, f"Bump {i}", ["merge when green"]) for i in range(22)]
+        self.press(keys, button="Merge")
+        for a in self.read(self.w):
+            self.assertEqual((len(a["with"]), {*a["with"]} - {k[1] for k in keys}), (20, set()))
 
     def test_only_the_maintainer_answers_a_label(self):
         self.assertEqual(self.press(button="Merge", origin="token")["left"], 0)
@@ -121,7 +134,11 @@ class Labels(Desks):
         app.go({"desk": want[0], "key": want[1]})
         choose("Bump b")
         self.card(self.w, "Bump late", ["merge when green"])  # came after it was opened: not ticked
-        app.draft({"desk": want[0], "key": want[1]}).reply = "Go"
+        choose("Your reply")
+        app.box.text = "Go"
+        app.press("send")  # from the field: a confirm for the ticked cards, as with the button
+        self.assertEqual([x["text"] for x in app.box.rows], ["Bump a", "Fix a link", "Your words:", "Go"])
+        app.press("back")
         self.assertEqual(app.unsent(), [want[1]])  # an update of the program waits for it
         choose("[ Merge 2 ]")
         self.assertEqual([x["text"] for x in app.box.rows], ["Bump a", "Fix a link", "Your words:", "Go"])
@@ -130,8 +147,17 @@ class Labels(Desks):
         self.assertIn("u takes it back", "\n".join(look()))
         app.press("undo")
         do, params = app.out.pop()
+        self.assertEqual(app.draft(do).reply, "")
         self.assertTrue(by_terminal(self.host, params)["ok"])
-        self.assertEqual([self.answer(k) for k in self.keys], [None] * 3)
+        app.sent(do, params, "")
+        self.assertEqual(([self.answer(k) for k in self.keys], app.draft(do).reply), ([None] * 3, "Go"))
+        choose("Bump a")
+        choose("Fix a link")
+        choose("Send the reply alone 2")
+        commands.put_card(self.w, {"key": self.keys[0][1], "body": "The head moved."})  # on the way: the words stay for it
+        goes()
+        self.assertIn("Sent to 1 of 2", app.note)
+        self.assertEqual(app.draft(do).reply, "Go")
 
 
 del Desks  # its own tests run in test_desks

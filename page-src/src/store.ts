@@ -20,6 +20,7 @@ import {
   ticked,
   tooMany,
   unsent,
+  wordsFor,
   type Action,
   type DeskState,
   type GroupName,
@@ -303,15 +304,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   // the open label's cards: many, so no part of what every page gets
   let reads = 0;
+  let read = 0; // the newest one that came: a slow one still counts while later ones are on their way
   const readLabel = async () => {
     const label = state.group?.label;
     if (!label || isReadOnly(state)) return;
-    const read = ++reads;
+    const n = ++reads;
     try {
       const { rows } = await bridge.call<{ rows?: LabelCard[] }>("request", { name: "desks.media", params: { label } });
-      if (read === reads) dispatch({ type: "labelled", label, rows: arr(rows) });
+      if (n < read) return;
+      read = n;
+      dispatch({ type: "labelled", label, rows: arr(rows) });
     } catch (e) {
-      if (read === reads && !state.group?.rows) dispatch({ type: "group", is: { why: "Couldn't read the cards: " + errText(e) } });
+      if (n > read && state.group?.label === label && !state.group.rows) dispatch({ type: "group", is: { why: "Couldn't read the cards: " + errText(e) } });
     }
   };
 
@@ -523,7 +527,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     },
     async answerLabel(button) {
       const { group: g } = state;
-      const text = (state.said[g?.label ?? ""] || "").trim();
+      const text = wordsFor(state, g?.label).trim();
       const cards = ticked(state, button).map((c) => [c.desk, c.key, c.n]);
       if (!g || g.out || !cards.length || (!button && !text) || tooMany(text) || isReadOnly(state)) return;
       const { label } = g;
@@ -535,7 +539,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         await act("answer", { label, cards, by, ...(button ? { button } : {}), ...(text ? { text } : {}) }, ALL);
         await follow(by, took, 15_000);
         why(took() ? "" : "The desks have not answered yet. Look at the cards before you send it again.");
-        if (took() && state.press?.said.n && state.said[label]?.trim() === text) dispatch({ type: "said", label, text: "" });
+        // a note names cards it did not reach: the words stay for them
+        if (text && took() && state.press?.said.n) dispatch({ type: "gave", by, label, text, all: !state.press.said.note });
       } catch (e) {
         why("Could not send that: " + errText(e));
       }

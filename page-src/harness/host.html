@@ -194,7 +194,7 @@ function waiting() {
 let D = H;
 // the cards of each label, on every desk (desk_core/labels.py), cut down
 function labelled() {
-  const out = {};
+  const out = Object.create(null); // a label can be "constructor"
   for (const c of waiting()) {
     const { card } = deskOf(c.desk).full[c.key] || {};
     for (const x of card?.labels || []) (out[x] ||= []).push({ ...c, n: card.n, buttons: (card.buttons || []).map((b) => b.label), rec: card.buttons?.find((b) => b.rec)?.label });
@@ -208,7 +208,7 @@ function pressed(method, q) {
     const left = answersLeft();
     for (const [desk, key] of left) setItem(key, { state: "open", group: "need", answer: undefined, holdMs: undefined }, deskOf(desk));
     const read = press.sent.length - left.length;
-    press = { sent: [], said: { by: q.at, note: read ? `Taken back: ${left.length} of ${press.sent.length} cards. The orchestrator had read ${read}.` : "" } };
+    press = { sent: [], said: { by: q.at, back: left.length, note: read ? `Taken back: ${left.length} of ${press.sent.length} cards. The orchestrator had read ${read}.` : "" } };
   } else {
     const changed = q.cards.filter(([desk, key, n]) => deskOf(desk).full[key].card.n !== n);
     const sent = q.cards.filter((c) => !changed.includes(c)).map(([desk, key, card]) => {

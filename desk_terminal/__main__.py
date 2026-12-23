@@ -141,7 +141,10 @@ class App:
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
             self.note = f"Sent. {clean(do.get('hint'))}"
         elif params["method"] == "answer" and "cards" in params:
-            draft.reply, self.note = "" if draft.reply == params.get("text") else draft.reply, note or f"Sent to {len(params['cards'])}."
+            draft.gave[params["by"]] = params.get("text", "")
+            if not note and draft.reply == params.get("text"):  # a note names cards it did not reach: the words stay for them
+                draft.reply = ""
+            self.note = note or f"Sent to {len(params['cards'])}."
         elif params["method"] == "answer":
             draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
         elif do["act"] == "do":
@@ -152,6 +155,8 @@ class App:
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()
         else:
+            words = draft.gave.pop(params.get("at"), "")
+            draft.reply = draft.reply if draft.reply.strip() else words or draft.reply
             draft.sent, self.note = False, note or "Taken back."
             self.undoable = None
 
@@ -520,6 +525,9 @@ class App:
     def confirm(self, do):
         draft, form = self.draft(do), (self.cards.get((do["desk"], do.get("key"))) or {}).get("form")
         to = {k: do[k] for k in ("desk", "key") if k in do}
+        if do["act"] == "reply" and do["desk"] == "all":  # sent from the field: as the button for the reply alone
+            do = next((x for s in (self.cards.get((do["desk"], do["key"])) or {}).get("sections") or [] for r in s["rows"]
+                       if (x := r.get("open") or {}).get("act") == "press" and "button" not in x), do)
         if do["act"] == "undo":
             self.box = Confirm(do, [{"text": "The orchestrator has not read it. You can change it and send it again."}],
                                {"method": "undo", **to, "at": do["at"]}, self.clock())
@@ -538,6 +546,9 @@ class App:
             on, words = draft.ticked(do), draft.reply.strip()
             if not words and "button" not in do:
                 self.note = "Write your reply first."
+                return
+            if not on:
+                self.note = "Tick a card first."
                 return
             params = {"method": "answer", **to, "label": do["key"].removeprefix("label."), "by": secrets.token_hex(8), "cards": [c[:3] for c in on],
                       **({"button": do["button"]} if "button" in do else {}), **({"text": draft.reply} if words else {})}

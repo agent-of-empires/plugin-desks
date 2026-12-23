@@ -481,7 +481,7 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
-- `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo.
+- `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, back?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo: `n` cards answered, or `back` taken back.
 - `progress: {<desk>: {rows?: [{key, title, stage?, note?, live?}], done?: {n, titles}}}` has the lines of the overview's boxes for
   the desks in `desks.rows`: what is in progress, `live` while a session of the item works, and what was finished today (the
   machine's day). Every desk's first item goes first, then each one's next; `way` less the rows is what was cut. It is at most
