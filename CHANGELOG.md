@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.18.0...v0.19.0) (2026-12-23)
+
+
+### Features
+
+* a change to the desk instructions is a card ([#176](https://github.com/agent-of-empires/plugin-desks/issues/176)) ([8bbda63](https://github.com/agent-of-empires/plugin-desks/commit/8bbda63ad7dbc4df17b0c4392da12ed4acbac57f))
+* give the desks a row of their own in aoe's terminal interface ([#178](https://github.com/agent-of-empires/plugin-desks/issues/178)) ([51f1822](https://github.com/agent-of-empires/plugin-desks/commit/51f1822a7623b06f75dd52315a2a076e1f57663e))
+
 ## [0.18.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.1...v0.18.0) (2026-12-23)
 
 
