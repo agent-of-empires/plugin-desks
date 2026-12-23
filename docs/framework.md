@@ -510,7 +510,7 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
 `desks`, `waiting` and `progress`, so it has no body and the page asks for none. A card opened from it on a wide frame shows beside what waits: the page then tells the
-worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
+worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, about, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per

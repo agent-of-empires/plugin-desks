@@ -617,6 +617,8 @@ export interface ManageBody {
   every?: number;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
+  /** what each listed desk is for, in a line */
+  about?: Record<string, string>;
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */
   counts?: Record<string, [number, number]>;
   /** the last one first; `at`: YYYYMMDD-HHMMSS */

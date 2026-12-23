@@ -18,6 +18,7 @@ STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": 
           "waits": "Its session shows a prompt"}
 DESIGNS = {"starting": "Starting the designer", "working": "The designer is at work", "asks": "The designer's session shows a prompt",
            "fixing": "The designer corrects its draft", "ready": "Ready for you", "failed": "Stopped"}
+UNDER = {"style": "dim", "indent": 2, "more": True}  # a line that goes with the row over it
 ROLES = {"work": "Work session", "review": "Review session"}
 
 
@@ -35,6 +36,19 @@ def age(iso):
     except (ValueError, TypeError, AttributeError):
         return ""
     return f"{m}m" if m < 60 else f"{round(m / 60)}h" if m < 48 * 60 else f"{round(m / 1440)}d"
+
+
+def need_text(n):
+    return f"{n} need{'s' * (n == 1)} you" if n else "Nothing needs you"
+
+
+def word(row):
+    return STATES.get(row.get("state")) or ("Working" if row.get("state") == "busy" else "Idle")
+
+
+def status(row):
+    """A desk's one status: how many of its cards need the maintainer, else its state."""
+    return need_text(row["need"]) if row.get("need") else word(row)
 
 
 def session(w, sid):
@@ -122,9 +136,8 @@ def renaming(d):
 
 def desk(host, did, asks):
     """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
-    d, w, row = host.registry[did], host.workers.get(did), host.desk_row(did)
-    word = STATES.get(row.get("state")) or ("At work" if row.get("state") == "busy" else "Idle")
-    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
+    d, w = host.registry[did], host.workers.get(did)
+    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
@@ -227,10 +240,11 @@ def version(w, vid):
 def manage(host):
     told = host.said.get("msg")
     out = [{"rows": [{"text": "Manage desks" if host.registry else "Choose your desks", "style": "title"},
-                     {"text": "A desk is one job with an orchestrator of its own: it starts sessions, follows them, and brings you a card when it needs you.", "style": "dim"},
+                     {"text": "A desk handles one kind of job for you. It runs its own Sessions and brings you a card when it needs a decision.", "style": "dim"},
                      *([{"text": told, "style": "warn"}] if told else [])]}]
     out.append({"title": "Being designed", "rows": designs(host)})
-    out.append({"title": "Your desks", "rows": [to(did, f"{d.name}: {STATES.get(host.desk_row(did).get('state')) or 'On'}", DESK) for did, d in host.registry.items()]})
+    out.append({"title": "Your desks", "rows": [r for did, d in host.registry.items() for r in (
+        {**to(did, d.name, DESK), "note": status(host.desk_row(did))}, *([{"text": d.about, **UNDER}] if d.about else []))]})
     if len(host.workers) > 1:
         some_run = any(not w.paused() for w in host.workers.values())
         out[-1]["rows"].append(do("*", MANAGE, "Pause all desks" if some_run else "Resume all desks", "desk.pause", "Pause all desks?" if some_run else "Resume all desks?",
@@ -240,16 +254,16 @@ def manage(host):
         out.append(intervals(MANAGE, MANAGE, host.phone.all, host.phone.all))
     away = removed(host.root, host.templates)
     gone = {r["id"] for r in away}
-    rows = []
+    rows, verb = [], "Add" if host.registry else "Start"
     for did, d in host.templates.items():
         if did not in host.registry:
             empty = "It starts empty. Bring the removed one back to keep its cards." if did in gone else ""
-            rows += [do(MANAGE, MANAGE, f"Start the {d.title}", "desk.add", f"Start the {d.title}?", d.about, empty, params={"starters": [did]}),
-                     {"text": d.about, "style": "dim", "indent": 2, "more": True}]
+            rows += [do(MANAGE, MANAGE, f"{verb} the {d.title}", "desk.add", f"{verb} the {d.title}?", d.about, empty, params={"starters": [did]}),
+                     {"text": d.about, **UNDER}]
     out.append({"title": "Add a desk", "rows": rows})
     icon = [{"text": x.replace("-", " "), "indent": 2, "open": {"act": "set", "desk": MANAGE, "key": MANAGE, "name": "icon", "value": x}} for x in ICONS]
     out.append({"title": "Build your own", "rows": [
-        {"text": "Say what it is for, and a designer session drafts the desk. You read the draft here and approve it before the desk starts.", "style": "dim"},
+        {"text": "Say what it's for, and a designer drafts the desk with you. You read the draft here and approve it before the desk starts.", "style": "dim"},
         field(MANAGE, MANAGE, "name", "Name", NAME_MAX, "Such as: Release desk."),
         field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches and where, what it does, and what it asks you first."),
         do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "icon": "icon"})]})

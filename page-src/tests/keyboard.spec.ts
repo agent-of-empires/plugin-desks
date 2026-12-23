@@ -20,7 +20,7 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   {
     on: "a new desk's form", fields: ["Name", "What it does for you"],
     opts: { desk: "manage", desks: { starters: STARTERS } },
-    to: (frame) => frame.getByRole("checkbox", { name: /Build your own/ }).check(),
+    to: (frame) => frame.getByRole("button", { name: "Add a desk of your own" }).click(),
   },
   {
     on: "a change to a desk", fields: [/^What should change/],

@@ -646,7 +646,7 @@ class Real(contract.Started):
         self.yes("Done.")
         self.click("Add, remove or design a desk")
         self.click("[ Bring back the Build desk")
-        self.yes("Build desk: Paused")
+        self.yes("Build desk (Paused)")
 
     def test_a_card_is_answered_undone_and_answered_again_and_questions_go(self):
         self.set_up()

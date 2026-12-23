@@ -403,6 +403,7 @@ export function Popover({
   id,
   align = "end",
   top,
+  menu,
   className,
   children,
 }: {
@@ -414,6 +415,8 @@ export function Popover({
   align?: "start" | "end";
   /** at the top of the frame, for a button that can be anywhere on it */
   top?: boolean;
+  /** a list of choices (Menu.tsx): as wide as they are, also on a phone */
+  menu?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -423,7 +426,7 @@ export function Popover({
     if (!open || !anchor.current) return;
     const place = () => {
       const r = anchor.current!.getBoundingClientRect();
-      const narrow = innerWidth < 640;
+      const narrow = !menu && innerWidth < 640;
       const y = top ? { top: 8 } : r.top > innerHeight / 2 ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 };
       setPos(
         narrow
@@ -436,7 +439,7 @@ export function Popover({
     place();
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
-  }, [open, anchor, align, top]);
+  }, [open, anchor, align, top, menu]);
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
@@ -466,7 +469,7 @@ export function Popover({
     <div
       ref={panel}
       id={id}
-      role="dialog"
+      role={menu ? "menu" : "dialog"}
       aria-label={label}
       // not yet placed: unseen, but a field in it can take the focus
       style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top ?? pos.bottom) + 8}px - var(--safe-bottom))` : undefined }}
