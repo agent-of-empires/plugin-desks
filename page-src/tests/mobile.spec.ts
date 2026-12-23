@@ -35,7 +35,7 @@ test("the card's session button opens the session in place of the desk", async (
 test("360 px: the bar holds everything in one line at its touch size, the count gives way to wider fonts", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, width: 360, desk: null });
   const row = frame.locator("[data-card-bar] > div");
-  await frame.locator("[data-rows] button, main button").filter({ hasText: "Ship the theme fix" }).first().click();
+  await frame.getByRole("list", { name: "Needs you" }).getByRole("button", { name: /Ship the theme fix/ }).click();
   await loaded(frame);
   const count = row.locator("span > span").filter({ hasText: / of / });
   await count.evaluate((e) => (e.textContent = "12 of 120"));

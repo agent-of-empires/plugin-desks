@@ -160,7 +160,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   await ended.getByRole("button", { name: /Done/ }).first().click();
   await expect(ended).toContainText("Fix #7");
   await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
-  await expect(frame.getByRole("navigation", { name: "What waits" })).toContainText("Nothing needs you");
+  await expect(frame.getByRole("main", { name: "All desks" })).toContainText("Nothing needs you");
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
 });
@@ -182,7 +182,7 @@ test("a question from All is an item at once, and its answer a card; aoe's homep
   expect(it.feed?.[0]).toMatchObject({ by: "you", text: QUESTION, ask: true, answered: 1 });
   expect(hostSessions().length).toBe(sessions);
 
-  await frame.getByRole("navigation", { name: "What waits" }).locator(`[data-key="build:${ASKED}"]`).click();
+  await frame.locator(`[data-key="build:${ASKED}"]`).click();
   const card = frame.getByRole("main", { name: "Card" });
   await expect(card).toContainText("0 work sessions now.");
   await expect(card.getByRole("region", { name: "Updates" })).toContainText(QUESTION);

@@ -38,12 +38,24 @@ def age(iso):
     return f"{m}m" if m < 60 else f"{round(m / 60)}h" if m < 48 * 60 else f"{round(m / 1440)}d"
 
 
+def day(iso):
+    """"23 Nov", or the time of today."""
+    try:
+        at = ts(iso).astimezone()
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    return at.strftime("%H:%M") if at.date() == datetime.now().astimezone().date() else f"{at.day} {at:%b}"
+
+
 def need_text(n):
     return f"{n} need{'s' * (n == 1)} you" if n else "Nothing needs you"
 
 
 def word(row):
-    return STATES.get(row.get("state")) or ("Working" if row.get("state") == "busy" else "Idle")
+    """What a desk does, in words (deskWord in model.ts)."""
+    if row.get("state") == "busy":
+        return f"Working on {row['way']}" if row.get("way") else "Working"
+    return STATES.get(row.get("state")) or (f"Waiting on {some(row['live'], 'Session')}" if row.get("live") else "Idle")
 
 
 def status(row):

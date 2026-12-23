@@ -49,7 +49,10 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   },
   {
     on: "a message to the desks", fields: ["Your message to the desks"], opts: { desk: null },
-    to: (frame) => frame.getByRole("button", { name: "Message desks" }).click(),
+    to: async (frame) => {
+      await frame.getByRole("button", { name: "More for all desks" }).click();
+      await frame.getByRole("menuitem", { name: "Message all desks" }).click();
+    },
   },
   {
     on: "a label's cards", fields: ["Reply to the ticked cards"],

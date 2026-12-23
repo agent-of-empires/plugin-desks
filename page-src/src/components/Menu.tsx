@@ -1,7 +1,7 @@
 // The ⋯ button at the end of a row or a page's head, with what is needed too seldom for a button of its own.
 import clsx from "clsx";
 import { Ellipsis } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import { Button, Popover } from "./ui";
 
 export interface MenuItem {
@@ -19,9 +19,10 @@ const STEP: Record<string, (at: number, n: number) => number> = {
   End: (_, n) => n - 1,
 };
 
-export function Menu({ label, items, disabled }: { label: string; items: MenuItem[]; disabled?: boolean }) {
+export function Menu({ label, items, disabled, button }: { label: string; items: MenuItem[]; disabled?: boolean; button?: RefObject<HTMLButtonElement | null> }) {
   const [open, setOpen] = useState(false);
-  const at = useRef<HTMLButtonElement>(null);
+  const own = useRef<HTMLButtonElement>(null);
+  const at = button || own;
   const list = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   const first = items.findIndex((x) => !x.disabled);

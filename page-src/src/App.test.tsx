@@ -185,6 +185,19 @@ describe("the desk", () => {
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("what an older worker says was done today, titles alone, leaves the page as it is", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    t.bridge.call = (async (method: string, params?: object) => {
+      const r = await call(method, params);
+      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Old"] } } } });
+      return r;
+    }) as typeof call;
+    await act(() => t.store.poll());
+    await t.user.click(screen.getByRole("button", { name: "1 done today" }));
+    expect(screen.getByText("+1 more on the desk")).toBeTruthy();
+  });
+
   it("what was done today stays when the last work ends, and a number of no known repository keeps the names of the others", async () => {
     const p = deskPayload();
     p.items = p.items!.filter((it) => it.group !== "wait");
@@ -192,12 +205,12 @@ describe("the desk", () => {
     const call = t.bridge.call;
     t.bridge.call = async <T,>(method: string, params?: object) => {
       const r = await call<T>(method, params);
-      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Plan"] } } } });
+      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, rows: [{ key: "w11", title: "Plan" }] } } } });
       return r;
     };
     await act(() => t.store.poll());
     expect(screen.queryByRole("region", { name: "In progress" })).toBeNull();
-    expect(screen.getByText("Done today:").parentElement!.textContent).toBe("Done today: Plan");
+    expect(screen.getByRole("button", { name: "1 done today" })).toBeTruthy();
     expect(row("w1").textContent).not.toContain("widgets#");
     delete p.items.find((it) => it.num && it.key !== "w1")!.repo;
     p.ctx = { ...p.ctx, rev: 99 };
@@ -1265,6 +1278,7 @@ describe("one page for every desk", () => {
   });
 
   const waits = () => within(screen.getByRole("navigation", { name: "What waits" }));
+  const all = () => within(screen.getByRole("main", { name: "All desks" }));
 
   it("All beside its cards: a card opens there as on its desk, and after an answer the next one, whatever desk it is from", async () => {
     const t = twoDesks({ link: "all" });
@@ -1331,12 +1345,12 @@ describe("one page for every desk", () => {
       await act(() => t.store.poll());
     };
     const still = () => document.getElementById("desk")!.classList.contains("pointer-events-none");
-    await screen.findByRole("heading", { name: "Nothing needs you" });
+    await screen.findByText("Nothing needs you");
     await push({});
     await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!); // opened by hand its buttons work at once
     await t.user.click(await main().findByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
     await push({ state: "answered", group: "wait", holdMs: 60_000, updatedAt: "2026-12-10T15:00:00Z" });
-    expect(screen.getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
+    expect(screen.getByText("Nothing needs you")).toBeTruthy();
     expect(still()).toBe(true);
     await waitFor(() => expect(still()).toBe(false));
     await t.user.click(screen.getByRole("button", { name: "Undo" }));
@@ -1387,14 +1401,15 @@ describe("one page for every desk", () => {
     t.bodies.build.items!.push(card);
     t.bodies.build.ctx!.rev! += 1;
     await act(() => t.store.poll());
-    expect(waits().getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "Needs you" })).getAllByRole("listitem")).toHaveLength(1);
     await t.user.keyboard("estion{Control>}{Enter}{/Control}");
     expect(actionsOf(t.calls, "ask")).toMatchObject([{ desk: "build", text: "Half a question" }]);
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy(); // sent: now it opens
 
     cleanup();
     const m = twoDesks({ link: "all", calm: true });
-    await m.user.click(await screen.findByRole("button", { name: "Message desks" }));
+    await m.user.click(await screen.findByRole("button", { name: "More for all desks" }));
+    await m.user.click(screen.getByRole("menuitem", { name: "Message all desks" }));
     await m.user.click(screen.getByRole("checkbox", { name: /Review desk/ }));
     await m.user.type(screen.getByRole("textbox"), "Keep ");
     m.bodies.build.items!.push(structuredClone(card));
@@ -1438,16 +1453,19 @@ describe("one page for every desk", () => {
   it("All with nothing waiting: each desk with its lines, what was cut, and what it finished today; its name opens it", async () => {
     const t = twoDesks({ link: "all", calm: true });
     t.more.progress = {
-      build: { rows: [{ key: "w8", title: "Plugin config format", stage: "Build", note: "Tests pass.", live: true }, { key: "w9", title: "Docs" }], done: { n: 4, titles: ["A", "B", "C"] } },
+      build: { rows: [{ key: "w8", num: 31, title: "Plugin config format", status: "Build", at: new Date(Date.now() - 8 * 60_000).toISOString(), live: true }, { key: "w9", title: "Docs", left: true, status: "Left for now", asked: "2025-11-23T12:00:00Z" }], done: { n: 4, rows: [{ key: "w11", title: "A", result: "merged" }, { key: "b", title: "B" }] } },
     };
     t.more.way = { build: 5, review: 2 };
     await act(() => t.store.poll());
     const box = (name: string) => within(screen.getByRole("region", { name }));
-    const lines = within(box("Build desk").getByRole("list", { name: "In progress" })).getAllByRole("listitem").map((x) => x.textContent);
-    expect(lines).toEqual(["Its session works: Plugin config formatBuildTests pass.", "Docs", "+3 more"]);
-    expect(box("Build desk").getByText("Done today:").parentElement!.textContent).toBe("Done today: A, B, C +1 more");
+    const lines = within(box("Build desk").getByRole("list", { name: "Jobs" })).getAllByRole("listitem").map((x) => x.textContent);
+    expect(lines).toEqual(["Its session works: #31Plugin config formatBuild · 8m", "DocsLeft for now · asked 23 Nov", "+4 more"]);
+    expect(box("Build desk").queryByRole("list", { name: "Done today" })).toBeNull();
+    await t.user.click(box("Build desk").getByRole("button", { name: "4 done today" }));
+    expect(within(box("Build desk").getByRole("list", { name: "Done today" })).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Amerged", "B", "+2 more on the desk"]);
     expect(box("Review desk").getByRole("listitem").textContent).toBe("2 in progress"); // no room for a line of it
-    expect(waits().getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
+    expect(all().getByRole("heading", { name: "Desks" })).toBeTruthy();
+    expect(all().getByText("Nothing needs you")).toBeTruthy();
     await t.user.click(box("Review desk").getByRole("button", { name: /Review desk/ }));
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
   });

@@ -89,6 +89,28 @@ def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
+def job_status(it, labels):
+    """The one status of an item in progress, and since when. What its session stopped for or waits for says more than its
+    stage; an item with no stage has its note. One stored before `stageAt` was has no time until it moves."""
+    if it.get("state") == "answered":
+        return {"status": "Answer sent", "at": (it.get("answer") or {}).get("at")}
+    if it.get("asks"):
+        return {"status": asks_note(it), "at": it["asks"].get("at")}
+    if it.get("waits"):
+        return {"status": waits_note(it), "at": it["waits"].get("since")}
+    stage = str(it.get("stage") or "")
+    if stage:
+        label = labels.get(stage.lower(), stage)
+        return {"status": label[:1].upper() + label[1:], "at": it.get("stageAt")}
+    return {"status": it.get("note") or "In progress", "at": it.get("stageAt")}
+
+
+def left_status(it):
+    """A parked item's: when its last card asked the maintainer, else since when it is parked."""
+    asked = next((h["at"] for h in reversed(it.get("history") or []) if h.get("at")), None)
+    return {"status": "Left for now", **({"asked": asked} if asked else {"at": it.get("stageAt")})}
+
+
 def summary(it, short=SHORT, desk=None):
     it = {**it, "url": links(it)[0]}
     out = {"group": group_of(it, desk)}

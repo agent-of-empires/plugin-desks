@@ -126,6 +126,7 @@ def item_line(w, it, full=False):
                          for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
         if found:
             x["findings"] = found
+        x.pop("stageAt", None)  # for the page's times
         x.pop("watches", None)  # long; "next" and the findings say what they hold
         x.pop("approvals", None)  # kept until 0.14, and no longer compared with the PR
     return x
@@ -355,13 +356,24 @@ def apply_parked(it, flag):
         it.pop("parked", None)
 
 
+def staged(it):
+    """What an item's time in its stage counts from (moved)."""
+    return it.get("stage"), bool(it.get("parked"))
+
+
+def moved(w, it, was):
+    """An item in another stage than `was`, or parked or no longer: from now on."""
+    if staged(it) != was:
+        it["stageAt"] = w.iso_now()
+
+
 def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
     said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
     return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
-            "createdAt": w.iso_now(), **said, "updatedAt": w.stamp()}
+            "createdAt": w.iso_now(), "stageAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
 
 def live_item(w, p):
@@ -386,8 +398,10 @@ def put_item(w, p):
                 watch.settle(it, p["settled"])
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
+        was = staged(it)
         it.update({**said, "updatedAt": w.stamp()})
         apply_parked(it, flag)
+        moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
                 **({"parked": True} if it.get("parked") else {})}
     it = new_item(w, p)
@@ -522,7 +536,9 @@ def put_card(w, p):
         if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
             raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
     if item:
+        was = staged(item)
         item.update(said)
+        moved(w, item, was)
     else:
         item = new_item(w, p)
     open_card(w, item, c, looked)

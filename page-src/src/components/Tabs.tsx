@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { createElement } from "react";
 import { iconOf } from "../icons";
-import { DESK_WORDS, needText } from "../model";
+import { DESK_WORDS, deskWord, needText } from "../model";
 import type { DeskList, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { Button } from "./ui";
@@ -10,12 +10,12 @@ import { Button } from "./ui";
 export const DeskIcon = ({ name, size = 14, className }: { name?: string; size?: number; className?: string }) =>
   createElement(iconOf(name), { size, "aria-hidden": true, className: clsx("flex-none", className) });
 
-/** A desk's one status: how many of its cards need the maintainer, else its state in a word. */
+/** A desk's one status: how many of its cards need the maintainer, else what it does. */
 export function RowState({ r }: { r: DeskRow }) {
   const w = r.state && DESK_WORDS[r.state];
   return (
     <span data-status className={clsx("text-xs whitespace-nowrap", r.need || w?.waits ? "text-status-warning" : "text-text-secondary")}>
-      {r.need ? needText(r.need) : w?.word || "Idle"}
+      {r.need ? needText(r.need) : deskWord(r)}
     </span>
   );
 }

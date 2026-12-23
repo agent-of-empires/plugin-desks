@@ -1,4 +1,4 @@
-// A message to the desks: one quiet button on All, its sheet with the desks to pick, what became of the last message, and
+// A message to the desks: the menu in the head of All, its sheet with the desks to pick, what became of the last message, and
 // a send that failed. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
@@ -12,8 +12,14 @@ const SIZES = [
 ];
 const [, DESKTOP] = SIZES;
 const TEXT = "New model today: keep plans short, and run the full tests once, at the end.";
-const button = (f: FrameLocator) => f.getByRole("button", { name: /^Message desks/ });
-const sheet = (f: FrameLocator) => f.getByRole("dialog", { name: "Message desks" });
+const more = (f: FrameLocator) => f.getByRole("button", { name: "More for all desks" });
+/** What became of the last one, beside the menu for a while; pressed it opens the sheet too. */
+const said = (f: FrameLocator) => f.getByRole("button", { name: /^(Sent to|Not sent|No answer yet)/ });
+const start = async (f: FrameLocator) => {
+  await more(f).click();
+  await f.getByRole("menuitem", { name: "Message all desks" }).click();
+};
+const sheet = (f: FrameLocator) => f.getByRole("dialog", { name: "Message all desks" });
 const box = (f: FrameLocator) => sheet(f).getByRole("textbox");
 const desk = (f: FrameLocator, name: string) => sheet(f).getByRole("checkbox", { name });
 const send = (f: FrameLocator, n: string) => sheet(f).getByRole("button", { name: `Send to ${n}` });
@@ -37,11 +43,11 @@ async function shot(page: Page, name: string) {
 for (const size of SIZES)
   test(`${size.name}: it goes to the desks that are picked, and the sheet has who read it`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, ...DESKS });
-    const at = (await button(frame).boundingBox())!;
+    const at = (await more(frame).boundingBox())!;
     if (size.touch) expect(at.height).toBeGreaterThanOrEqual(44);
-    await button(frame).scrollIntoViewIfNeeded();
+    await more(frame).scrollIntoViewIfNeeded();
     await shot(page, `message-closed-${size.width}`);
-    await button(frame).click();
+    await start(frame);
     await inside(page, frame);
     for (const name of ["Build desk", "Review desk", "Docs desk"]) await expect(desk(frame, name)).toBeChecked();
     await expect(desk(frame, "Release desk")).toBeDisabled();
@@ -62,12 +68,12 @@ for (const size of SIZES)
     await shot(page, `message-open-${size.width}`);
     await send(frame, "2 desks").click();
     await expect(sheet(frame)).toHaveCount(0);
-    await expect(button(frame)).toHaveText("Sent to 2 desks");
+    await expect(said(frame)).toHaveText("Sent to 2 desks");
     expect(await sent(page)).toEqual([{ text: TEXT, desks: ["build", "docs"], by: expect.any(String), desk: size.touch ? "all" : "review" }]); // from the open card's desk, to those picked
-    await expect(button(frame)).not.toContainText("Sent", { timeout: 10_000 });
+    await expect(said(frame)).toHaveCount(0, { timeout: 10_000 });
     await expect(frame.getByText("Last message")).toHaveCount(0); // nothing of it stays on the page
 
-    await button(frame).click();
+    await start(frame);
     await expect(box(frame)).toHaveValue("");
     await expect(desk(frame, "Review desk")).toBeChecked(); // every desk again
     await expect(last(frame)).toContainText(TEXT);
@@ -83,9 +89,9 @@ for (const size of SIZES)
     expect(errors).toEqual([]);
   });
 
-test("a refused send keeps the text and the picks, and says so on the button when the sheet is closed", async ({ page }) => {
+test("a refused send keeps the text and the picks, and says so beside the menu when the sheet is closed", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...DESKS, desks: { messageRefused: "Refused: sign in first.", messageLate: 1500 } });
-  await button(frame).click();
+  await start(frame);
   await box(frame).fill(TEXT);
   await desk(frame, "Docs desk").uncheck();
   await box(frame).press("Control+Enter");
@@ -94,16 +100,16 @@ test("a refused send keeps the text and the picks, and says so on the button whe
   await frame.getByRole("list", { name: "Needs you" }).getByRole("button").first().click();
   const reply = frame.getByRole("main", { name: "Card" }).getByRole("textbox", { name: /^Reply on/ });
   await reply.click();
-  await expect(button(frame)).toHaveText("Not sent");
+  await expect(said(frame)).toHaveText("Not sent");
   await expect(reply).toBeFocused(); // no word meant for the card goes into the message
-  await button(frame).click();
+  await said(frame).click();
   await expect(sheet(frame).getByRole("alert")).toHaveText("Refused: sign in first.");
   await expect(box(frame)).toHaveValue(TEXT);
   await expect(desk(frame, "Docs desk")).not.toBeChecked();
   await change(page, { messageRefused: "" });
   await send(frame, "2 desks").click();
-  await expect(button(frame)).toHaveText("Sent to 2 desks");
-  await expect(button(frame)).toBeFocused();
+  await expect(said(frame)).toHaveText("Sent to 2 desks");
+  await expect(more(frame)).toBeFocused();
   const [a, b] = await sent(page);
   expect(b.by).not.toBe(a.by); // answered, so it is another try
   expect(b.desks).toEqual(a.desks);
@@ -112,7 +118,7 @@ test("a refused send keeps the text and the picks, and says so on the button whe
 test("with no answer nothing changes, the next try is the same message to the same desks, and a late answer counts", async ({ page }) => {
   test.setTimeout(60_000);
   const { frame } = await open(page, { ...DESKTOP, ...DESKS, desks: { mute: true } });
-  await button(frame).click();
+  await start(frame);
   await box(frame).fill(TEXT);
   await desk(frame, "Docs desk").uncheck();
   await send(frame, "2 desks").click();
@@ -120,9 +126,9 @@ test("with no answer nothing changes, the next try is the same message to the sa
   await expect(box(frame)).not.toBeEditable(); // other words would go out beside these
   await expect(desk(frame, "Docs desk")).toBeDisabled();
   await sheet(frame).getByRole("button", { name: "Close" }).click();
-  await expect(button(frame)).toHaveText("No answer yet");
-  await expect(button(frame)).toBeFocused();
-  await button(frame).click();
+  await expect(said(frame)).toHaveText("No answer yet");
+  await expect(more(frame)).toBeFocused();
+  await said(frame).click();
   await expect(desk(frame, "Docs desk")).not.toBeChecked();
   await send(frame, "2 desks").click();
   await expect.poll(async () => (await sent(page)).length).toBe(2);
@@ -130,14 +136,14 @@ test("with no answer nothing changes, the next try is the same message to the sa
   expect(b).toEqual(a);
   await change(page, { named: { [a.by as string]: "" } });
   await expect(sheet(frame)).toHaveCount(0, { timeout: 10_000 });
-  await expect(button(frame)).toHaveText("Sent to 2 desks");
+  await expect(said(frame)).toHaveText("Sent to 2 desks");
 });
 
 test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...DESKS, desks: { messageRefused: "Refused: sign in first.", messageLate: 1500 } });
   await frame.getByRole("list", { name: "Needs you" }).getByRole("button", { name: /Add --dry-run/ }).click();
   await expect(frame.locator('main [data-primary="true"]')).toBeVisible();
-  await button(frame).click();
+  await start(frame);
   await box(frame).fill(TEXT);
   await desk(frame, "Docs desk").uncheck(); // the focus is on a tick, which the send turns off
   await page.keyboard.press("Control+Enter");
@@ -153,8 +159,8 @@ test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ p
   // given up: the next message starts with every desk
   await box(frame).fill("");
   await page.keyboard.press("Escape");
-  await expect(button(frame)).toHaveText("Message desks");
-  await button(frame).click();
+  await expect(said(frame)).toHaveCount(0);
+  await start(frame);
   await expect(send(frame, "3 desks")).toBeVisible();
 });
 
@@ -163,7 +169,7 @@ test("a message can be dictated: it goes out once the words are final, and Escap
   const heard = (state: string, text: string) =>
     page.evaluate(([s, t]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, {}), [state, text] as const);
   const stop = page.getByRole("button", { name: "Stop dictating" });
-  await button(frame).click();
+  await start(frame);
   await box(frame).fill("Away.");
   await sheet(frame).getByRole("button", { name: "Dictate" }).click();
   await expect(stop).toBeVisible();
@@ -197,7 +203,8 @@ for (const size of SIZES)
       await meanwhile?.();
       await heard("done", words);
     };
-    await go(button(frame));
+    await go(more(frame));
+    await go(frame.getByRole("menuitem", { name: "Message all desks" }));
     await say("Away.", async () => {
       await change(page, { on: ["build", "review", "docs", "releases"] });
       await expect(desk(frame, "Release desk")).toBeChecked();
@@ -212,11 +219,11 @@ for (const size of SIZES)
 
 test("what is typed stays while the sheet is closed, a desk turned off meanwhile is not sent to, and a read-only page has no sheet", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...DESKS });
-  await button(frame).click();
+  await start(frame);
   await box(frame).fill("Half a message");
   await frame.getByRole("list", { name: "Needs you" }).click({ position: { x: 2, y: 2 } }); // beside the sheet
   await expect(sheet(frame)).toHaveCount(0);
-  await button(frame).click();
+  await start(frame);
   await expect(box(frame)).toHaveValue("Half a message");
   await change(page, { on: ["review", "docs"] });
   await expect(desk(frame, "Build desk")).toBeDisabled();
@@ -224,5 +231,5 @@ test("what is typed stays while the sheet is closed, a desk turned off meanwhile
   await expect(sheet(frame)).toHaveCount(0);
   expect((await sent(page))[0].desks).toEqual(["review", "docs"]);
   const other = await open(await page.context().newPage(), { ...DESKTOP, ...DESKS, readOnly: true });
-  await expect(button(other.frame)).toBeDisabled();
+  await expect(more(other.frame)).toBeDisabled();
 });

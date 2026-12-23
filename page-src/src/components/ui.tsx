@@ -12,6 +12,7 @@ import {
 } from "react";
 import { goesTo, webUrl } from "../links";
 import { dueText, overLine, tooMany, when } from "../model";
+import type { DoneRows } from "../types";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -26,14 +27,35 @@ const FILL: Record<Intent, string> = {
   say: "border-accent-500 bg-accent-500 text-text-on-accent enabled:hover:brightness-110",
 };
 
-/** What a desk finished today: the titles that fit, and how many more. */
-export function DoneToday({ done, className }: { done: { n: number; titles: string[] }; className?: string }) {
-  const more = done.n - done.titles.length;
+/** What a desk finished today: a count, which opens to the last ones, each with its result. */
+export function DoneToday({ done, open, className }: { done: DoneRows; open: (key: string) => void; className?: string }) {
+  const [shown, setShown] = useState(false);
+  const rows = done.rows || [];
+  const more = done.n - rows.length;
+  const line = "cursor-pointer rounded-md text-left hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11";
   return (
-    <p data-done title={done.titles.join(", ")} className={clsx("m-0 truncate text-xs text-text-secondary", className)}>
-      <b className="font-medium">Done today:</b> {done.titles.join(", ")}
-      {more > 0 && ` +${more} more`}
-    </p>
+    <div data-done className={clsx("text-xs text-text-secondary", className)}>
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className={clsx(line, "inline-flex items-center gap-1")}>
+        {shown ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
+        {`${done.n} done today`}
+      </button>
+      {shown && (
+        <ul aria-label="Done today" className="m-0 list-none p-0">
+          {rows.map((x) => (
+            <li key={x.key}>
+              <button type="button" title={x.title} onClick={() => open(x.key)} className={clsx(line, "flex w-full min-w-0 items-start gap-1.5 py-1")}>
+                <Check size={13} aria-hidden className="mt-0.5 flex-none text-status-running" />
+                <span className="min-w-0">
+                  <span className="line-clamp-2 text-text-primary">{x.title}</span>
+                  {x.result && <span className="line-clamp-2">{x.result}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+          {more > 0 && <li className="py-1 pl-5">{`+${more} more on the desk`}</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 

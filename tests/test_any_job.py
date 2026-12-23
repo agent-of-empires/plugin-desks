@@ -66,7 +66,10 @@ class Items(Case):
         out = self.run_("item.put", title="Parser split", stage="review", parked=True)
         self.assertEqual(out.get("parked"), True)
         self.assertEqual((self.item()["stage"], self.item().get("parked"), self.item()["state"]), ("review", True, "active"))
-        out = self.run_("item.put", key="w1", note="still parked")
+        old = "2026-11-02T10:00:00Z"
+        self.item()["stageAt"] = old
+        out = self.run_("item.put", key="w1", note="still parked", stage="review")
+        self.assertEqual(self.item()["stageAt"], old)  # the time in a state: a note does not move it
         self.assertTrue(out.get("parked"))
         self.assertTrue(self.item().get("parked"))
         self.assertEqual(self.item()["stage"], "review")
@@ -81,6 +84,7 @@ class Items(Case):
         self.assertTrue(page["items"][0]["parked"])
         out = self.run_("item.put", key="w1", parked=False)
         self.assertNotIn("parked", out)
+        self.assertGreater(self.item()["stageAt"], old)
         self.assertNotIn("parked", self.item())
         self.assertEqual(self.item()["stage"], "review")
         self.assertNotIn("parked", self.run_("state")["items"][0])

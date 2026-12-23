@@ -4,7 +4,7 @@ decided here; the program draws what it gets and knows no desk.
 
 {ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add or del.
+on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for, or how it ended. `style` is title, head, dim, code, warn, add or del.
 `more`: the row goes with the one above. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
 does. `open` is what Enter does: {desk, key} a card or a place; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
@@ -33,10 +33,11 @@ from .labels import cards as count
 from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
-from .places import DESK, INSTRUCTIONS, MANAGE, STATES, age, session, when
+from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
 from .worker import DESIGN_ACTIONS
 
 ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
+LEFT_ROWS = 3  # jobs of a desk that are left for now; the group Parked has them all
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
 AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.restore"}
@@ -124,10 +125,11 @@ def listed(host, by_time=False):
             else:
                 rows += mine["need"]
             for g in mine:
-                if g != "need":
+                if g not in ("need", "late", "wait"):  # those are the desk's jobs
                     groups[g] += [{**r, "text": which + r["text"]} for r in mine[g]]
+            rows += jobs(w, row)
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
-                    "note": STATES.get(row.get("state")) or slots.need_text(row.get("need", 0))})
+                    "note": places.status(row)})
     out[:0] = labelled(host)
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
@@ -143,6 +145,19 @@ def listed(host, by_time=False):
         out.append({"title": "Orchestrators", "rows": orch})
     drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
     return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+
+
+def jobs(w, row):
+    """The desk's jobs as the page's All has them: the title, and under it one status with its time."""
+    shown, _ = w.progress(LEFT_ROWS)
+    out = []
+    for x in shown:
+        since = f"asked {day(x['asked'])}" if x.get("asked") else age(x.get("at"))
+        out += [{"text": " ".join(f"{'#%s ' % x['num'] if x['num'] else ''}{x['title']}".split()), "open": {"desk": w.desk.id, "key": x["key"]},
+                 **({"note": f"{age(x['late'])} late"} if x.get("late") else {}), **({"live": True} if x.get("live") else {})},
+                {"text": " · ".join(y for y in (state.clip(x["status"], 140), since) if y), "style": "dim", "indent": 4, "more": True}]
+    more = row.get("left", 0) - sum("left" in x for x in shown)
+    return [*out, *([{"text": f"+{more} left for now", "style": "dim"}] if more > 0 else [])]
 
 
 def mark(r):
@@ -191,6 +206,8 @@ def grouped(w, waits):
             line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
         else:
             line.update({"note": due_note(it)} if due_note(it) else {})
+            if g == "done" and it.get("result"):
+                line["aside"] = state.clip(" ".join(it["result"].split()), 140)
             if g in ("wait", "late") and it["key"] in live:
                 line["live"] = True
         out[g].append(line)
