@@ -793,7 +793,7 @@ class Host:
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
-        elif method in PAGE_ACTIONS or method == "orch.retry":
+        elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)
 
     def page_action(self, method, params):
@@ -856,8 +856,10 @@ class Host:
         late = sum(bool((it.get("due") or {}).get("late")) for it in way)
         word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
                 else "paused" if w.paused() else "busy" if st["status"] in ("thinking", "starting") else None)
-        why = word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
+        step = w.setup_step() if word in ("setup", "stopped") else None
+        why = step.get("reason") if step else word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
         return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
+                **({"step": step["state"]} if step else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
@@ -899,7 +901,7 @@ class Host:
                 shown.append(r)
         drafts = self.designing("waiting") or []
         cards = sum(r.get("need", 0) for r in rows)
-        need = cards + sum(r.get("state") in slots.STUCK for r in rows) + len(drafts)
+        need = cards + sum(map(slots.stuck, rows)) + len(drafts)
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"message": message} if message else {}),

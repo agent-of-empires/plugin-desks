@@ -450,7 +450,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
   };
 }
 
-export type PayloadName = "desk" | "empty" | "setup" | "quiet" | "warnings" | "paused" | "thinking" | "html" | "replies" | "review";
+export type PayloadName = "desk" | "empty" | "setup" | "starting" | "failed" | "noproject" | "quiet" | "warnings" | "paused" | "thinking" | "html" | "replies" | "review";
 
 export function payloadFor(name: PayloadName): Payload {
   if (name === "desk") return deskPayload();
@@ -465,6 +465,22 @@ export function payloadFor(name: PayloadName): Payload {
   if (name === "setup") {
     const p = deskPayload(null, 1, "idle", []);
     p.ctx!.setup = true;
+    p.ctx!.step = { state: "ready", since: p.orch!.genStarted, session: p.orch!.session! };
+    return p;
+  }
+  if (name === "starting" || name === "failed" || name === "noproject") {
+    const p = deskPayload(null, 1, name === "failed" ? "blocked" : "idle", []);
+    p.ctx!.setup = true;
+    if (name === "starting") p.ctx!.step = { state: "starting", since: new Date(Date.now() - 12_000).toISOString() };
+    else if (name === "failed")
+      p.ctx!.step = {
+        state: "failed", reason: "An on_create hook of aoe failed.", hint: "run aoe logs -n 50 on the computer that runs aoe to see why",
+      };
+    else {
+      p.ctx!.noProjects = "No registered projects in this aoe profile";
+      p.ctx!.step = { state: "failed", reason: "The desk has no project to start sessions in.", hint: "choose a folder", project: true, folders: ["/home/alice/src/widgets", "/home/alice/src/docs"] };
+    }
+    if (name !== "failed") p.orch = { status: name === "starting" ? "starting" : "no_projects", session: null, gen: 0 };
     return p;
   }
   if (name === "paused") {
@@ -496,6 +512,8 @@ export const SCENES: { name: string; payload: PayloadName; link: string | null }
   { name: "home", payload: "quiet", link: null },
   { name: "empty", payload: "empty", link: null },
   { name: "setup", payload: "setup", link: null },
+  { name: "noproject", payload: "noproject", link: null },
+  { name: "nostart", payload: "failed", link: null },
   { name: "warnings", payload: "warnings", link: "w1" },
   { name: "instructions", payload: "desk", link: "instructions" },
 ];

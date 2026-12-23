@@ -224,7 +224,7 @@ export default function App({ store }: { store: DeskStore }) {
   const { desk, view, page } = s;
   const about = page === "about";
   const all = inAll(s);
-  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge && !(about && w.key.startsWith("stopped:"))); // its page says it itself
+  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge && !(about && w.key.startsWith("stopped:")) && !(w.setup && page === "desk" && !all)); // its page says it itself
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && view === "card" && d.sel.key === HOME;

@@ -104,8 +104,47 @@ test("an empty desk: the home says how work comes in", async ({ page }) => {
 
 test("set up: the orchestrator's session opens from the home", async ({ page }) => {
   const { frame } = await open(page, { payload: "setup" });
-  await frame.getByRole("main", { name: "Desk home" }).getByRole("button", { name: "Set up with the orchestrator" }).click();
+  await frame.getByRole("main", { name: "Desk home" }).getByRole("button", { name: "Answer questions" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
+});
+
+test("set up: with no project a chosen folder starts the orchestrator, and its start counts", async ({ page }) => {
+  const { frame, errors } = await open(page, { width: 390, height: 844, touch: true, payload: "noproject" });
+  const card = frame.locator("[data-setup]");
+  await expect(card).toContainText("The desk has no project to start sessions in.");
+  await expect(frame.getByRole("alert")).toHaveCount(1); // the reason is said once, here
+  await shot(page, "setup-noproject-phone");
+  await card.getByRole("textbox").fill("src");
+  await card.getByRole("button", { name: "Use this folder" }).click();
+  await expect(card).toContainText("Type the whole path");
+  await card.getByRole("button", { name: "Use /home/alice/src/docs" }).click();
+  await expect(card.locator("[data-start]")).toHaveText(/^Starting the orchestrator 0:0[1-9]$/);
+  expect(await actions(page, "project.add")).toEqual([{ path: "src" }, { path: "/home/alice/src/docs" }]);
+  expect(errors).toEqual([]);
+});
+
+test("set up: why the orchestrator didn't start, and Retry", async ({ page }) => {
+  const { frame } = await open(page, { payload: "failed" });
+  const card = frame.locator("[data-setup]");
+  await expect(card.getByRole("alert")).toContainText("An on_create hook of aoe failed.");
+  await expect(card).toContainText("Run aoe logs -n 50 on the computer that runs aoe to see why.");
+  await expect(card).not.toContainText("create_failed");
+  await shot(page, "setup-failed");
+  await expect(frame.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1);
+  await card.getByRole("button", { name: "Retry" }).click();
+  await expect(card).toContainText("Usually under 30 seconds.");
+});
+
+test("set up: a paused desk promises no other try, and one of an older worker, which sends no step, opens its session", async ({ page }) => {
+  const paused = payloadFor("failed");
+  paused.ctx!.step = { state: "failed", reason: "The session could not be created.", paused: true };
+  const { frame } = await open(page, { data: { payload: paused, full: {} } });
+  await expect(frame.locator("[data-setup]")).toContainText("it tries once more when you resume it");
+  await expect(frame.locator("[data-setup]")).not.toContainText("by itself soon");
+  const older = payloadFor("setup");
+  delete older.ctx!.step;
+  const { frame: other } = await open(await page.context().newPage(), { data: { payload: older, full: {} } });
+  await expect(other.locator("[data-setup]").getByRole("button", { name: "Answer questions" })).toBeEnabled();
 });
 
 test("Pause and Resume", async ({ page }) => {

@@ -41,6 +41,7 @@ export function useDesk(store: DeskStore) {
     setOn: store.setOn,
     renameDesk: store.renameDesk,
     retryOrch: store.retryOrch,
+    addProject: store.addProject,
     setFold: store.setFold,
     setLayout: store.setLayout,
     showVersion: store.showVersion,

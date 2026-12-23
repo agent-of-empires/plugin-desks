@@ -221,8 +221,14 @@ class Draft(Designs):
         self.do("desk.add", starters=[], forms=[FORM])
         self.ended(code=1, err="Error: use a different title")
         self.assertIn("Desk designer 2", self.ran[-1][0])  # aoe held the first one
-        self.ended(code=1, err="Error: no such agent")
-        self.assertEqual((self.designs(), self.all()["designs"][0]["why"]), ([(1, "failed")], "Error: no such agent"))
+        self.ended(code=1, err="Error: on_create hook failed: export GH_TOKEN=ghp_FAKE")
+        self.assertEqual((self.designs(), self.all()["designs"][0]["why"]),
+                         ([(1, "failed")], "An on_create hook of aoe failed. Run aoe logs -n 50 on the computer that runs aoe to see why."))
+        d = self.host.designer
+        d.designs[0]["why"] = "export GH_TOKEN=ghp_FAKE"  # as an older version kept it
+        d.save()
+        d.load()
+        self.assertEqual(d.designs[0]["why"], "The session could not be created. Run aoe logs -n 50 on the computer that runs aoe to see why.")
         self.do("design.redo", n=1)
         self.ended(sid="D2")
         self.assertEqual((self.designs(), len(self.told("D2"))), ([(1, "working")], 1))

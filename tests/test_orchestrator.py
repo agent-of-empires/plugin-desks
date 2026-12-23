@@ -146,10 +146,10 @@ class Create(Desk):
         self.assertEqual(self.w.orch.title(), "Build orchestrator")
 
     def test_a_failed_create_shows_why_and_a_second_blocks_until_retry(self):
-        self.create = (1, "", "Error: unknown tool 'claud'\n")
+        self.create = (1, "", "Error: daemon returned HTTP 400 Bad Request: Unknown tool: claud\n")
         self.w.orch.refresh()
         self.assertEqual((self.o["session"], self.o["status"], self.o["fails"]), (None, "unavailable", 1))
-        self.assertEqual(self.o["failure"]["reason"], "Error: unknown tool 'claud'")
+        self.assertEqual(self.o["failure"]["reason"], "The orchestrator's agent is not one that aoe knows.")
         self.w.orch.ensure()  # within the gap: no second try yet
         self.assertEqual(len(self.spawned), 1)
         self.clock.tick(seconds=61)
@@ -175,10 +175,27 @@ class Create(Desk):
         self.assertEqual([a[a.index("-t") + 1] for a in self.spawned], ["Build orchestrator", "Build orchestrator 5"])
         self.assertEqual((self.o["session"], self.o["title"], self.o["fails"]), ("O2", "Build orchestrator 5", 0))
 
-    def test_the_reason_is_aoes_error_line(self):
-        self.create = (1, "", "Error: folder /nope does not exist\nTip: pick another folder\n")
-        self.w.orch.refresh()
-        self.assertEqual(self.o["failure"]["reason"], "Error: folder /nope does not exist")
+    def test_nothing_aoe_printed_of_a_failed_create_is_kept_sent_or_logged(self):
+        hook = "echo export GH_TOKEN=ghp_FAKE; echo error: open https://login.example/device?code=FAKE >&2; exit 3"
+        aoe = (f"preparing\nError: daemon returned HTTP 400 Bad Request: on_create hook failed: Hook command failed with exit code 3: {hook}\n"
+               "output:\nexport GH_TOKEN=ghp_FAKE\nerror: open https://login.example/device?code=FAKE\n")  # as aoe 1.31 prints it
+        self.w.store.data["instructions"] = None
+        for said, why in ((aoe, "An on_create hook of aoe failed."), ("error: ghp_FAKE\nlogin.example\n", "The session could not be created.")):
+            self.create = (1, "", said)
+            self.clock.tick(seconds=61)
+            with mock.patch.object(O, "log") as log:
+                self.w.orch.ensure()
+            self.assertEqual((self.o["failure"]["reason"], self.w.setup_step()["reason"]), (why, why))
+            self.assertIn("aoe logs", self.o["failure"]["hint"])
+            seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
+            self.assertNotRegex(seen, "FAKE|login.example")
+
+    def test_a_line_aoe_printed_that_an_older_version_kept_is_gone_after_the_update(self):
+        old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings", "log": ["ghp_FAKE"]}
+        self.o.update({"status": "unavailable", "reason": f"create_failed: {old['reason']}", "fails": 1, "failure": old})
+        self.w.orch.forget_output()
+        self.assertNotIn("FAKE", json.dumps(self.w.store.data, default=str))
+        self.assertEqual(self.w.orch.public()["failure"]["reason"], "The session could not be created.")
 
     def test_output_without_an_id_is_a_failed_create(self):
         self.create = (0, "Created a session\n", "")
@@ -249,7 +266,7 @@ class Create(Desk):
         self.assertEqual(self.o["session"], "O1")
 
     def test_a_new_view_retries_a_blocked_create(self):
-        self.create = (1, "", "Error: unknown tool 'claud'\n")
+        self.create = (1, "", "Error: daemon returned HTTP 400 Bad Request: Unknown tool: claud\n")
         self.w.orch.refresh()
         self.clock.tick(seconds=61)
         self.w.orch.ensure()

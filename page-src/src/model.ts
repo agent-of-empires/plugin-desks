@@ -1141,6 +1141,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old) delete busy[k];
           } else if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
+          } else if (k === "project") {
+            if (said(k) || old || !p.ctx?.step?.project) delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "notify") {
@@ -1236,6 +1238,9 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (!p) return { tone: "none", label: "Connecting", sub: "" };
   const o = p.orch || {};
   const paused = p.ctx?.paused;
+  const step = p.ctx?.step;
+  if (step?.state === "failed")
+    return { tone: "err", label: "Failed", sub: step.project ? "needs a project" : step.again ? "retrying" : step.paused ? "paused" : step.session ? "open its session" : "needs Retry" };
   if (o.status === "blocked") return { tone: "err", label: "Stopped", sub: "needs Retry" };
   if (paused) return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
@@ -1244,6 +1249,7 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (o.status === "unsent") return { tone: "warn", label: "Orchestrator waits", sub: "for your unsent text" };
   const q = p.status?.github;
   if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `resets ${clock(q.resetAt)}` };
+  if (step?.state === "ready") return { tone: "warn", label: "Ready", sub: "for your answers" };
   if (o.status === "starting") return { tone: "busy", label: "Starting", sub: "the orchestrator" };
   if (o.status === "thinking") return { tone: "busy", label: "Orchestrator thinking", sub: o.queued ? "more queued" : "" };
   const last = [o.at, p.status?.lastPass].filter(Boolean).sort().pop();
@@ -1344,16 +1350,25 @@ export function mediaName(m: MediaItem) {
 export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; waits?: boolean; mark?: string }> = {
   off: { word: "Off", mark: "power" },
   held: { word: "Can't start", waits: true, mark: "triangle-alert" },
-  setup: { word: "Not set up", waits: true, mark: "circle-dashed" },
+  setup: { word: "Needs setup", waits: true, mark: "circle-dashed" },
   paused: { word: "Paused", mark: "pause" },
   stopped: { word: "Stopped", waits: true, mark: "octagon-alert" },
   waits: { word: "Orchestrator waits", waits: true, mark: "circle-alert" },
   busy: { word: "Working" },
 };
 
+/** The same for a desk that is being set up. While its orchestrator starts, it waits for nobody. */
+const STEP_WORDS: Partial<Record<NonNullable<DeskRow["step"]>, { word: string; waits?: boolean; mark?: string }>> = {
+  starting: { word: "Starting", mark: "circle-dashed" },
+  ready: { word: "Ready", waits: true, mark: "circle-alert" },
+  failed: { word: "Failed", waits: true, mark: "octagon-alert" },
+};
+
+export const stateOf = (r: DeskRow) => (r.step && STEP_WORDS[r.step]) || (r.state && DESK_WORDS[r.state]);
+
 /** What a desk does, in words (word() in places.py). */
 export const deskWord = (r: DeskRow) =>
-  r.state === "busy" && r.way ? `Working on ${r.way}` : r.state ? DESK_WORDS[r.state].word : r.live ? `Waiting on ${n(r.live, "Session")}` : "Idle";
+  r.state === "busy" && r.way ? `Working on ${r.way}` : r.state ? stateOf(r)!.word : r.live ? `Waiting on ${n(r.live, "Session")}` : "Idle";
 
 export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you` : "Nothing needs you");
 
@@ -1373,7 +1388,7 @@ export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
   if (desks.total === 1) return { tabs: [desk === MANAGE ? { id: MANAGE, title: "Manage desks" } : { id: rows[0].id, title: rows[0].title, icon: rows[0].icon }], selected: desk };
   const all: Tab = { id: ALL, title: "All", icon: "layout-grid", count: desks.need, label: `All desks, ${needText(desks.need).toLowerCase()}` };
   const of = (r: DeskRow): Tab => {
-    const w = r.state && DESK_WORDS[r.state];
+    const w = stateOf(r);
     return {
       id: r.id,
       title: r.title,

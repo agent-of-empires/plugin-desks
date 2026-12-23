@@ -381,7 +381,7 @@ describe("the desk", () => {
 
   it("a desk with no instructions offers set up with the orchestrator", async () => {
     const t = await setup(payloadFor("setup"));
-    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Set up with the orchestrator" }));
+    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Answer questions" }));
     expect(t.calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
   });
 

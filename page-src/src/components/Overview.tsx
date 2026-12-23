@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { ChevronDown, ChevronUp, ExternalLink, MessageCircle, MessageSquare, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, orchToOpen, selOf, titleOf } from "../model";
+import { age, arr, askOf, day, inAll, isShut, MANAGE, needText, refOf, orchToOpen, selOf, stateOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
@@ -35,7 +35,7 @@ const HERE = "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(--color-
 /** Dots mean one thing each: teal works, amber needs the maintainer, grey is idle, and hollow is left for now. */
 const DOT = { works: "bg-accent-500", needs: "bg-status-warning", idle: "bg-surface-600", left: "border-[1.5px] border-text-muted" };
 const Dot = ({ is }: { is: keyof typeof DOT }) => <span aria-hidden data-dot={is} className={clsx("size-2 flex-none rounded-full", DOT[is])} />;
-const dotOf = (r: DeskRow) => (r.need || (r.state && DESK_WORDS[r.state].waits) ? "needs" : r.state === "busy" || (!r.state && r.live) ? "works" : "idle");
+const dotOf = (r: DeskRow) => (r.need || stateOf(r)?.waits ? "needs" : r.state === "busy" || r.step === "starting" || (!r.state && r.live) ? "works" : "idle");
 
 /** What a desk being designed needs the maintainer for. */
 const DESIGN: Record<string, [(title: string) => string, string]> = {
@@ -51,6 +51,13 @@ const ASKS: Partial<Record<NonNullable<DeskRow["state"]>, [(title: string) => st
   waits: [(t) => `The ${t}'s orchestrator waits`, "It shows a prompt in its session"],
   held: [(t) => `The ${t} can't start`, "Its definition can't be used"],
 };
+
+/** And while it is set up: it waits for nobody while its orchestrator starts. */
+const STEP_ASKS: Partial<Record<NonNullable<DeskRow["step"]>, [(title: string) => string, string]>> = {
+  ready: [(t) => `The ${t} is ready for your answers`, "It asks you a few questions, then starts"],
+  failed: [(t) => `The ${t}'s orchestrator didn't start`, "Open the desk to see why"],
+};
+const asksOf = (r: DeskRow) => (r.step === "starting" ? undefined : (r.step && STEP_ASKS[r.step]) || (r.state && ASKS[r.state]));
 
 // the card last scrolled into view: the one that opens by itself after an answer may be further down the column
 let scrolled = "";
@@ -94,7 +101,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
   const { desks, waiting } = d.s;
   const rows = arr(desks?.rows);
   const of = new Map(rows.map((r) => [r.id, r]));
-  const asking = rows.filter((r) => r.state && ASKS[r.state]);
+  const asking = rows.filter(asksOf);
   const designs = arr(desks?.designs).filter((x) => DESIGN[x.state]);
   // the rest: cards past what fits the page's entry, and desks on another part of the list
   const rest = (desks?.need || 0) - waiting.length - asking.length - designs.length;
@@ -135,14 +142,14 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
           onClick={() => d.openDesk(r.id)}
           first={
             <>
-              {createElement(markOf(DESK_WORDS[r.state!].mark!), { size: 14, "aria-hidden": true, className: "flex-none text-status-warning" })}
-              <span className="min-w-0 flex-1 truncate font-medium">{ASKS[r.state!]![0](r.title)}</span>
+              {createElement(markOf(stateOf(r)!.mark!), { size: 14, "aria-hidden": true, className: "flex-none text-status-warning" })}
+              <span className="min-w-0 flex-1 truncate font-medium">{asksOf(r)![0](r.title)}</span>
             </>
           }
           second={
             <>
               <DeskIcon name={r.icon} size={13} />
-              <span className="min-w-0 truncate" title={r.why}>{r.why || ASKS[r.state!]![1]}</span>
+              <span className="min-w-0 truncate" title={r.why}>{r.why || asksOf(r)![1]}</span>
             </>
           }
         />

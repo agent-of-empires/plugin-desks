@@ -360,11 +360,31 @@ export interface DeskSchema {
   stages?: Stage[];
 }
 
+export interface SetupStep {
+  /** paused: nothing starts until the desk is resumed */
+  state: "starting" | "ready" | "failed" | "paused";
+  since?: string | null;
+  /** its orchestrator's session, once there is one */
+  session?: string;
+  /** why it did not start, as it was told, and what to do about it */
+  reason?: string;
+  hint?: string;
+  /** the desk tries once more by itself */
+  again?: boolean;
+  /** the same, once the paused desk is resumed */
+  paused?: boolean;
+  /** no project is registered; `folders`: repositories to choose one from */
+  project?: boolean;
+  folders?: string[];
+}
+
 export interface PayloadCtx {
   rev?: number;
   paused?: string | null;
   noProjects?: string | null;
   setup?: boolean;
+  /** how far the setup of a desk with no instructions is */
+  step?: SetupStep;
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
@@ -395,6 +415,8 @@ export interface DeskRow {
   need?: number;
   /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
   state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
+  /** how far its setup is, in place of the state's word */
+  step?: SetupStep["state"];
   /** also while its state says that it stopped or waits */
   paused?: boolean;
   /** why it stopped or could not start */

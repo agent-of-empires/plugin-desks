@@ -59,13 +59,13 @@ const ONE: [string, Opts, RegExp, string?][] = [
   ["one desk", { meta: DESK_META.slice(0, 1), on: ["build"], link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
   ["paused", { payload: "paused", link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
   ["read-only", { readOnly: true, link: "w1" }, /^$/],
-  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, /^Set up with the orchestrator$/],
+  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, /^Answer questions$/],
   ["off", { on: ["review"] }, /^$/],
 ];
 for (const [name, o, label, text] of ONE)
   test(`${name}: at most one way to the orchestrator on the screen`, async ({ page }) => {
     const { frame, errors } = await open(page, o);
-    const ways = frame.getByRole("button", { name: /^(Ask the .*|Open|Set up with the) orchestrator$/ });
+    const ways = frame.getByRole("button", { name: /^(Ask the .* orchestrator|Open orchestrator|Answer questions)$/ });
     if (label.source === "^$") {
       await expect(frame.getByRole("main")).toBeVisible();
       await expect(ways).toHaveCount(0);

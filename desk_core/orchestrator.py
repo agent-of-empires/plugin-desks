@@ -53,7 +53,18 @@ ERROR_RETRY = timedelta(seconds=30)
 RECOVER = "Your last turn failed (an API error). Run {events} and {state}, then continue where you left off."
 MODE_HINT = ("aoe did not put the session in auto mode: open it in aoe and set its mode to auto, "
              "or turn off the ACP view in the orchestrator's session settings")
-SETTINGS_HINT = "change the Orchestrator session settings on the plugin's settings page in aoe"
+LOGS_HINT = "run aoe logs -n 50 on the computer that runs aoe to see why"
+# aoe's own errors of a failed `aoe add`, each as (its line, the desk's words, what to do). None of what aoe printed is kept or shown: it
+# quotes the on_create hook and its output, which can hold a token, and aoe shows that on its own computer only
+CREATE_ERRORS = (
+    (r"on_create hook failed|An on_create hook |The Repo hook ", "An on_create hook of aoe failed.", LOGS_HINT),
+    (r"Profile '.*' does not exist", "The desk's aoe profile does not exist.", "run aoe profile list on the computer that runs aoe to see the ones there are"),
+    (r"agent hook paths have not been approved", "Agent hooks are not approved in aoe yet.", "run aoe hooks approve on the computer that runs aoe"),
+    (r"Unknown tool: ", "The orchestrator's agent is not one that aoe knows.", "choose another on the plugin's settings page in aoe"),
+    (r"Agent '.*' is not installed", "The orchestrator's agent is not installed on the computer that runs aoe.",
+     "install it there, or choose another on the plugin's settings page in aoe"),
+)
+CREATE_FAILED = "The session could not be created."  # any other error
 
 
 def now():
@@ -427,6 +438,12 @@ def add_argv(cfg, s, home, title, group):
             *(["--extra-args", " ".join(extra)] if extra else []), "-l"]
 
 
+def create_error(out, err):
+    """Why `aoe add` failed, in the desk's words, and what to do."""
+    said = "\n".join(x for x in f"{err or ''}\n{out or ''}".splitlines() if x.startswith("Error: "))
+    return next(((why, hint) for line, why, hint in CREATE_ERRORS if re.search(line, said, re.I)), (CREATE_FAILED, LOGS_HINT))
+
+
 def archive_argv(cfg, sid):
     return [*cli(cfg), "session", "archive", sid]
 
@@ -598,10 +615,8 @@ class Orchestrator:
             self.create()
             return
         if code != 0 or not m:
-            said = [ln.strip() for ln in f"{err or ''}\n{out or ''}".splitlines() if ln.strip()]
-            said = [ln for ln in said if ln.lower().startswith("error")] or said[-1:]
-            self.failed({"code": "create_failed", "reason": clip(said[0] if said else f"aoe add exited {code}", 400),
-                         "hint": SETTINGS_HINT})
+            why, hint = create_error(out, err)
+            self.failed({"code": "create_failed", "reason": why, "hint": hint})
             return
         sid, name, self.numbered = m.group(1), self.session_name(), False
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
@@ -636,6 +651,14 @@ class Orchestrator:
         else:
             self.st.update({"status": "unavailable", "reason": clip(why.rstrip("."), 400)})
         self.save()
+
+    def forget_output(self):
+        """A failed create from before create_error has a line that aoe printed."""
+        f = self.st.get("failure") or {}
+        if f.get("code") == "create_failed" and f.get("hint") not in {LOGS_HINT, *(hint for _, _, hint in CREATE_ERRORS)}:
+            self.st["failure"] = {"code": f["code"], "reason": CREATE_FAILED, "hint": LOGS_HINT, "at": f.get("at")}
+            if self.st["reason"].startswith(f["code"]):
+                self.st["reason"] = f"{f['code']}: {CREATE_FAILED}".rstrip(".")
 
     def retry(self):
         """The maintainer's Retry, or a plugin restart: creates are allowed again."""
@@ -672,6 +695,24 @@ class Orchestrator:
             log(f"orchestrator session {self.st['session']} is gone ({how})")
             self.forget()
             self.st.update({"status": "starting", "reason": "The orchestrator session is gone; a new one starts"})
+
+    def setup_step(self, stall=None):
+        """How far the start of a desk that is not set up yet is, from what is stored already: `starting` (`since` when), `ready`
+        for the maintainer's answers, `failed` with the reason as it was told (`again`: the desk tries once more by itself, `paused`: once it is resumed),
+        or `paused`, when it starts nothing. `stall`: what its session's pane says it stopped on."""
+        st, sid = self.st, self.st["session"]
+        here = {"session": sid} if sid else {}
+        if sid and (st["briefed"] or self.worked()):
+            return {"state": "ready", "since": st["genStarted"], **here}
+        f = st.get("failure") or {}
+        if st["status"] == "blocked" or not sid and st["status"] == "unavailable" and f:
+            return {"state": "failed", "reason": f.get("reason") or st["reason"] or "It failed twice.", "hint": f.get("hint") or "",
+                    **({} if st["status"] == "blocked" else {"paused": True} if self.paused() else {"again": True})}
+        if self.paused():
+            return {"state": "paused", **here}
+        if stall:
+            return {"state": "failed", "reason": stall["line"], "hint": "open its session to see it", **here}
+        return {"state": "starting", **({"since": st["lastCreate"]} if sid or self.creating else {}), **here}
 
     def worked(self):
         """Whether this session ran a desk command. A typed brief proves nothing: a first-run question of its agent

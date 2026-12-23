@@ -16,6 +16,8 @@ export interface Warning {
   alert?: boolean;
   /** nothing to do about it: the few words of its badge, in place of a banner line */
   badge?: string;
+  /** the setup on the desk's own page says it */
+  setup?: boolean;
   action?: WarningAction;
 }
 
@@ -25,14 +27,26 @@ export function warningsOf(d: Desk): Warning[] {
   const out: Warning[] = [];
   const f = p?.orch?.failure;
   const fix = f?.hint ? ` Fix: ${f.hint}.`.replace(/\.\.$/, ".") : "";
-  if (p?.orch?.status === "blocked")
+  const step = p?.ctx?.step;
+  const retry = { label: "Retry", onClick: d.retryOrch, pending: !!s.busy.retry, disabled: d.ro || !s.connected };
+  const blocked = p?.orch?.status === "blocked";
+  if (step?.state === "failed")
     out.push({
-      key: `stopped:${f?.code || ""}:${f?.reason || p.orch.reason || ""}`,
-      text: `Orchestrator stopped${f?.code ? `: ${f.code}` : ""}`,
-      detail: `${f?.reason || p.orch.reason || "The orchestrator failed twice."}${fix} The orchestrator failed twice in a row, so no new one starts until you click Retry. The next orchestrator session removes the failed ones.`,
+      key: `${blocked ? "stopped" : "failed"}:setup:${step.reason}`,
+      text: `The orchestrator didn't start: ${step.reason}`,
       severity: 5,
       alert: true,
-      action: { label: "Retry", onClick: d.retryOrch, pending: !!s.busy.retry, disabled: d.ro || !s.connected },
+      setup: true,
+      action: blocked ? retry : undefined,
+    });
+  else if (blocked)
+    out.push({
+      key: `stopped:${f?.code || ""}:${f?.reason || p?.orch?.reason || ""}`,
+      text: `Orchestrator stopped${f?.code ? `: ${f.code}` : ""}`,
+      detail: `${f?.reason || p?.orch?.reason || "The orchestrator failed twice."}${fix} The orchestrator failed twice in a row, so no new one starts until you click Retry. The next orchestrator session removes the failed ones.`,
+      severity: 5,
+      alert: true,
+      action: retry,
     });
   else if (f)
     out.push({
@@ -42,7 +56,7 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 4,
       alert: true,
     });
-  if (p?.orch?.status === "unavailable")
+  if (p?.orch?.status === "unavailable" && step?.state !== "failed")
     out.push({
       key: `unavailable:${p.orch.reason || ""}`,
       text: p.ctx?.paused ? "Orchestrator unavailable" : "Orchestrator unavailable · retrying",
@@ -54,7 +68,7 @@ export function warningsOf(d: Desk): Warning[] {
   // nothing to open while the split pane shows it
   const open = sid && s.pane.session !== sid ? { label: "Open orchestrator", onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
-  if (stall && sid) {
+  if (stall && sid && step?.state !== "failed") {
     out.push({
       key: `stall:${sid}:${stall.line}`,
       text: stall.kind === "quota" ? "Orchestrator stalled on a usage or billing limit" : "Orchestrator stalled on an error",
@@ -106,7 +120,7 @@ export function warningsOf(d: Desk): Warning[] {
       severity: 3,
       badge: both ?? `${inner.freeGB} GB free`,
     });
-  if (p?.ctx?.noProjects)
+  if (p?.ctx?.noProjects && !step)
     out.push({
       key: `noprojects:${p.ctx.noProjects}`,
       text: p.ctx.noProjects,

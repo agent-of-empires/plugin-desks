@@ -14,8 +14,10 @@ from .times import EVERY, ts
 INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key; "instructions.<id>" is one version
 DESK = "desk"  # the desk itself
 MANAGE = "manage"  # in place of a desk's id, as on the page
-STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": "Paused", "stopped": "Stopped",
+STATES = {"off": "Off", "held": "Not started", "setup": "Needs setup", "paused": "Paused", "stopped": "Stopped",
           "waits": "Its session shows a prompt"}
+STEPS = {"starting": "Starting", "ready": "Ready", "failed": "Failed"}  # of the setup, in place of the state
+SLOW = 30  # seconds a start takes at most as a rule
 DESIGNS = {"starting": "Starting the designer", "working": "The designer is at work", "asks": "The designer's session shows a prompt",
            "fixing": "The designer corrects its draft", "ready": "Ready for you", "failed": "Stopped"}
 UNDER = {"style": "dim", "indent": 2, "more": True}  # a line that goes with the row over it
@@ -51,11 +53,23 @@ def need_text(n):
     return f"{n} need{'s' * (n == 1)} you" if n else "Nothing needs you"
 
 
+def state_word(row):
+    return STEPS.get(row.get("step")) or STATES.get(row.get("state"))
+
+
+def took(iso):
+    """The seconds since then."""
+    try:
+        return max(0, int((datetime.now(timezone.utc) - ts(iso)).total_seconds()))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def word(row):
     """What a desk does, in words (deskWord in model.ts)."""
     if row.get("state") == "busy":
         return f"Working on {row['way']}" if row.get("way") else "Working"
-    return STATES.get(row.get("state")) or (f"Waiting on {some(row['live'], 'Session')}" if row.get("live") else "Idle")
+    return state_word(row) or (f"Waiting on {some(row['live'], 'Session')}" if row.get("live") else "Idle")
 
 
 def status(row):
@@ -89,6 +103,10 @@ def to(did, text, key):
 def warnings(w):
     """[(the line, its details, its session is where to look)], the worst first (warnings.ts)."""
     o, st, out = w.orch.public(), w.store.data.get("status") or {}, []
+    step = w.setup_step()
+    if step and step["state"] == "failed":  # the setup says the rest
+        out.append((f"Its orchestrator didn't start: {sentence(step['reason'])}", "", False))
+        o = {**o, "status": "", "failure": None}
     f = o["failure"]
     fix = f" Fix: {f['hint'].rstrip('.')}." if f and f["hint"] else ""
     code = f": {f['code']}" if f and f["code"] else ""
@@ -123,10 +141,45 @@ def warnings(w):
         out.append((f"Sandbox disk low: {inner['freeGB']} GB free, no new sandboxed sessions",
                     f"Sandboxes write to the disk of {inner.get('runtime')}'s virtual machine, and none starts with under {inner['floorGB']} GB free there. "
                     "The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.", False))
-    if w.no_projects:
+    if w.no_projects and not step:
         out.append((w.no_projects, "The desk reads the registered projects of the profile the aoe daemon serves, and watches those whose GitHub repository "
                     "your gh login can read. Register one with aoe project add, or serve the profile that has them.", False))
     return out
+
+
+def sentence(text):
+    text = text.strip().rstrip(".")
+    return f"{text[:1].upper()}{text[1:]}."
+
+
+def setup(w):
+    """The setup of a desk, a line for each step, and under them what the one it is at waits for (SetUp.tsx)."""
+    did, step, sid = w.desk.id, w.setup_step(), w.store.data["orch"]["session"]
+    at, s = step["state"], took(step.get("since"))
+    clock = f" {s // 60}:{s % 60:02}" if at == "starting" and s is not None else ""
+    second = {"starting": f"▸ Starting the orchestrator{clock}", "ready": "✓ Orchestrator started", "failed": "✗ The orchestrator didn't start",
+              "paused": "○ Start the orchestrator"}[at]
+    rows = [{"text": "✓ Desk added", "style": "dim"}, {"text": second, **({"style": "warn"} if at == "failed" else {"style": "dim"} if at == "ready" else {})},
+            {"text": ("▸" if at == "ready" else "○") + " Answer a few questions", **({} if at == "ready" else {"style": "dim"})},
+            {"text": "○ Agree to the desk's instructions", "style": "dim"}]
+    look = [{"text": "Answer questions" if at == "ready" else "Open its session", "open": session(w, sid)}] if sid else []
+    if at == "ready":
+        now = [{"text": "Its orchestrator asks you, one question at a time, in its session. Nothing runs until you agree to its instructions."}, *look]
+    elif at == "paused":
+        now = [{"text": "The desk is paused: its orchestrator starts when you resume it."}, *look]
+    elif at == "starting":
+        now = [{"text": "Taking longer than usual.", "style": "warn"}, *look] if s is not None and s >= SLOW else [{"text": "Usually under 30 seconds.", "style": "dim"}]
+    elif step.get("project"):
+        now = [{"text": f"{step['reason']} Choose one; aoe adds it to its projects."},
+               *(do(did, DESK, f"Use {p}", "project.add", "Add this folder to aoe's projects?", p, "The desk's orchestrator starts then.", params={"path": p})
+                 for p in step["folders"]),
+               field(did, DESK, "path", "Another folder", 1000, "The whole path, on the machine aoe runs on, such as /home/you/project."),
+               do(did, DESK, "Use that folder", "project.add", "Add that folder to aoe's projects?", "The desk's orchestrator starts then.", fields={"path": "path"})]
+    else:
+        now = [{"text": sentence(step["reason"])}, *([{"text": sentence(step["hint"]), "style": "dim"}] if step.get("hint") else []),
+               *([{"text": "The desk tries once more by itself soon.", "style": "dim"}] if step.get("again") else
+                 [{"text": "The desk is paused: it tries once more when you resume it.", "style": "dim"}] if step.get("paused") else []), *look]
+    return [{"title": "Set up", "rows": [*rows, *now]}]
 
 
 def intervals(did, key, own, shared):
@@ -157,11 +210,12 @@ def desk(host, did, asks):
                                    params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
     sid = w.store.data["orch"]["session"]
-    for text, more, look in warnings(w):
+    failed = (w.setup_step() or {}).get("state") == "failed"
+    for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
                              *([{"text": "Open its session", "open": session(w, sid)}] if look and sid else [])]})
     if w.setting_up():
-        out.append({"rows": [{"text": "Not set up yet: its orchestrator asks you, one question at a time, in its session. Then it proposes the desk instructions."}]})
+        out += setup(w)
     out += asks
     # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
