@@ -111,7 +111,7 @@ export async function iphone(page: Page, { reads = "at focus", lock = true }: IP
         true,
       );
       addEventListener("focusout", (e) => (e.target as Element).matches(TEXT) && tell("blur", e.target as Element), true);
-      addEventListener("input", (e) => queueMicrotask(() => tell("key", e.target as Element)), true);
+      addEventListener("input", (e) => (e.target as Element).matches(TEXT) && queueMicrotask(() => tell("key", e.target as Element)), true);
       const at = () => {
         const el = document.activeElement;
         if (el?.matches(TEXT)) tell("at", el);

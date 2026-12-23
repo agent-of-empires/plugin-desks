@@ -246,7 +246,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
 
 test("phone with a keyboard: in a one-line field's sheet, Enter on a button presses it and is not Done", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true, speech: {} } });
-  await tap(page, (await loaded(frame)).getByLabel("Checks: your own answer"));
+  await tap(page, (await loaded(frame)).locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await sheet.getByRole("button", { name: "Dictate" }).press("Enter");
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
@@ -344,10 +344,11 @@ test("desktop: aoe's row lies on the strip in the box as it grows, and at the bo
     return !!a && !!b && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width)) < 1;
   };
   await expect.poll(same).toBe(true);
-  const first = (await row.boundingBox())!.y;
+  const height = async () => (await main.locator("[data-reply]").boundingBox())!.height;
+  const first = await height();
   await heard(page, "recording", "run the tests ".repeat(30));
   await expect.poll(same).toBe(true);
-  expect((await row.boundingBox())!.y).toBeGreaterThan(first);
+  expect(await height()).toBeGreaterThan(first);
   await frame.locator("body").evaluate((b) => b.insertAdjacentHTML("beforeend", '<div id="over" style="position:fixed;inset:0;z-index:99"></div>'));
   await expect(row).toHaveAttribute("data-on", "page");
   await frame.locator("#over").evaluate((e) => e.remove());

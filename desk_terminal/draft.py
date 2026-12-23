@@ -79,6 +79,11 @@ class Draft:
                 **({"answers": got} if (got := {k: a for k, a in answers.items() if a["picks"] or a.get("other")}) else {}),
                 **({"replies": replies} if replies else {}), **({"text": self.reply} if self.reply.strip() else {})}
 
+    def count(self, form):
+        """How many of the card's questions have an answer, as the page counts them."""
+        qs = form["questions"]
+        return f"{sum(bool(self.picks.get(q['id']) or q['id'] in self.on) for q in qs)} of {len(qs)} answered" if qs else ""
+
     def said(self, form, sent):
         """The same in rows, to read before it goes."""
         out = [{"text": sent["button"], "style": "title"}] if sent.get("button") else []
@@ -129,6 +134,8 @@ def filled(view, draft):
                 text = f"{mark(do['i'] in d.skips, {'multi': True})} {text}"
             elif act == "tick":
                 text = f"{mark(d.ticks is None or d.ticks.get(do['id']), {'multi': True})} {text}"
+            elif act == "send" and "button" not in do and (count := d.count(view["form"])):
+                r = {**r, "note": count}
             elif act == "press":
                 n = len(d.ticked(do))
                 if not n:

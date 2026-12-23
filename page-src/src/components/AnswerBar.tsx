@@ -1,5 +1,5 @@
-// Where a card is answered. On a desktop a bar at the top of the scrolled card, in one place for every card, near the
-// list and the tabs; on a phone under what it answers, and at the lower edge while that is further down.
+// Where a card is answered: a bar at the lower edge, in view while the card scrolls. On a desktop it stands there under a
+// short card too, so that the buttons are in one place for every card; on a phone it is under what it answers.
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
 import { AGAIN_MS } from "../model";
@@ -29,7 +29,7 @@ export function AnswerBar({ children }: { children: ReactNode }) {
     const line = () => el.toggleAttribute("data-held", end.current!.getBoundingClientRect().top > pane.getBoundingClientRect().bottom + 1);
     const look = () => {
       // what is scrolled to stays clear of it (index.css), and in a low window it leaves the card some room
-      pane.style.setProperty(phone ? "--bar-under" : "--bar-over", `${el.offsetHeight}px`);
+      pane.style.setProperty("--bar-under", `${el.offsetHeight}px`);
       const most = phone ? "" : `${Math.max(112, pane.clientHeight * 0.45)}px`;
       el.style.maxHeight = most;
       el.style.setProperty("--bar-most", most);
@@ -42,7 +42,7 @@ export function AnswerBar({ children }: { children: ReactNode }) {
     return () => {
       o.disconnect();
       pane.removeEventListener("scroll", line);
-      pane.style.removeProperty(phone ? "--bar-under" : "--bar-over");
+      pane.style.removeProperty("--bar-under");
     };
   }, [phone]);
   return (
@@ -57,16 +57,17 @@ export function AnswerBar({ children }: { children: ReactNode }) {
         }}
         className={clsx(
           // under the boxes that open from the list, which has a layer of its own (z-10)
-          "sticky z-5 -mx-5 bg-surface-900 px-5",
+          "sticky bottom-0 z-5 -mx-5 grid gap-2 border-t bg-surface-900 px-5",
           phone
-            ? "bottom-0 mt-1 grid gap-2 border-t border-transparent py-2 data-held:border-surface-700 max-sm:-mx-4 max-sm:px-4 short:flex short:flex-wrap short:items-start short:gap-y-1"
-            : "top-0 order-first mb-1.5 flex overflow-y-auto flex-wrap items-start gap-x-3 gap-y-2 border-b border-surface-700 py-2.5",
+            ? "mt-1 border-transparent py-2 data-held:border-surface-700 max-sm:-mx-4 max-sm:px-4 short:flex short:flex-wrap short:items-start short:gap-y-1"
+            : // in a low window it scrolls, under its buttons (scroll-pb: what is scrolled to stays clear of them)
+              "order-last mt-auto scroll-pb-14 overflow-y-auto border-surface-700 pt-2.5",
         )}
       >
         {children}
       </div>
-      {/* the end of the answer, wherever the bar is held */}
-      <div ref={end} data-answer-end aria-hidden />
+      {/* the end of the answer, wherever the bar is held; on a desktop the card's lower edge */}
+      <div ref={end} data-answer-end aria-hidden className={clsx(!phone && "h-4 flex-none")} />
     </>
   );
 }

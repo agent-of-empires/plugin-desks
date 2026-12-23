@@ -295,7 +295,7 @@ test("fork CI: the held runs on one card, picked as many as wanted; only the pic
   await expect(main(frame).getByRole("checkbox", { name: /#32 run 7002/ })).toBeVisible();
   await run31.check();
   await shot(page, "review-5-fork-ci");
-  expect(await clickAndTimePending(page, "Submit", { double: true })).toBeLessThan(PENDING_MS);
+  expect(await clickAndTimePending(page, "Submit answers", { double: true })).toBeLessThan(PENDING_MS);
   await done(key, "the picked run approved");
   expect(writes().filter((w) => w.path.includes("/actions/runs/")).map((w) => w.path)).toEqual(["repos/acme/widgets/actions/runs/7001/approve"]);
   expect(readAnswers(key)[0].answers[0].picks).toEqual(["#31 run 7001"]);
