@@ -40,6 +40,15 @@ CHANGES = [
 - A card with no "session" can show "media" from your own folder ("orchestrator" in {P}.state has its path in "folder"; make it if it is not there): start no session only to show a picture. The desk keeps a copy, so the card shows it also after you are replaced.
 - An answer to a card whose session is gone says so in "relay", with no relay_failed event: nothing was sent.""", None),
     (39, """\
+- "contradictions" is gone from {P}.state, and so is its event: that a note, a stage or a wait of an item is no longer so is yours to see.""", None),
+    (40, """\
+- {P}.approval.put is gone, with "approvals" in {P}.state and the ready_to_merge and approval_outdated events. Keep in your memory what the maintainer approved to merge: the PR, its head commit and the method. What you recorded before is a line on its item's feed ({P}.state {{"key"}}): take the ones that stand into your memory now. gh pr merge --match-head-commit refuses another head. To hear when CI passes, put the item's "waits" on checks.""", None),
+    (41, """\
+- The desk no longer puts the links of a session's posted.json on the item's feed: when something was posted, send its link yourself with {P}.item.update.
+- "byTool" is gone from {P}.state: each row of "sessions" names its "tool", and "live": true while it works.""", None),
+    (42, """\
+- An image with an https address in a card's text now shows on the page: ![what it shows](https://...). A file in a session's folder still goes on the card with "media". Links in a card open in a new tab.""", None),
+    (43, """\
 - To read less: for your first read of the desk, use {P}.state {{"limit": 20}} and page on with the "cursor" of its "more" ({P}.state {{"limit": 20, "cursor": the cursor}}). When you do not need an item's whole feed and history, use {P}.state {{"key": k, "concise": true}}: the last 3 of its feed, history and findings, and "capped" with the totals of those it cut.
 - An ended item no longer keeps the quoted text of its review threads (read it on GitHub); nothing else in {P}.state changed.""", None),
 ]

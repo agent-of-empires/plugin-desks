@@ -4,7 +4,7 @@ from unittest import mock
 
 from tests.base import CONTEXT, REPO, Case
 
-TOP = {"ok", "profile", "maintainer", "paused", "projects", "orchestrator", "order", "items", "sessions", "byTool",
+TOP = {"ok", "profile", "maintainer", "paused", "projects", "orchestrator", "order", "items", "sessions",
        "sessionsCounted", "purge", "disk", "github", "pending"}
 ROW = {"key", "repo", "num", "title", "stage", "state"}
 ITEM = {"key", "stage", "state", "history", "feed", "createdAt", "title", "repo", "issue", "url", "num", "about", "origin",
