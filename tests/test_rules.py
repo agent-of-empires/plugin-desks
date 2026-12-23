@@ -78,6 +78,34 @@ class Rules(unittest.TestCase):
         self.read()
         self.assertEqual((it["state"], self.w.instructions()), ("dropped", before))
 
+    def test_a_refusal_goes_once_a_later_answer_is_taken(self):
+        key = self.put({"text": RULES, "why": "Only widgets"})["key"]
+        send = lambda **p: self.w.handle("answer", {"key": key, "card": 1, "button": "Approve", "origin": "dashboard", **p})
+        send()
+        self.assertIn("Not approved", self.w.msgs[key][0])
+        send(card=2, diff=True)
+        self.assertIn("the card changed", self.w.msgs[key][0])
+        send(diff=True)
+        self.assertEqual((self.w.store.items[key]["state"], key in self.w.msgs), ("answered", False))
+
+    def test_a_text_that_changes_no_line_makes_no_card(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        for same in (RULES + "\n", RULES.replace("\n", "\r\n")):
+            self.assertIn("nothing changed", self.put({"text": same, "why": "tidy"}).get("note", ""))
+        self.assertIsNone(self.w.proposal())
+        for press in (None, "Approve"):  # one stored before, also approved and not read yet
+            key = self.w.propose_rules(RULES + "\n", "tidy")["key"]
+            if press:
+                self.press(key, press, origin=TERMINAL)
+                Case.hold_ends(self.w)
+            self.w.start()
+            it = self.w.store.items[key]
+            self.assertEqual((it["state"], it["card"], it["answer"], self.w.proposal(), self.w.needs_you()), ("dropped", None, None, None, []))
+            self.assertEqual((self.read()["answers"], self.w.instructions()), ([], RULES))
+        self.w.store.data["proposed"] = {"id": "a1", "at": "2026-12-23T10:00:00Z", "why": "tidy", "text": RULES + "\n"}
+        self.w.start()
+        self.assertIsNone(self.w.proposal())
+
     def test_only_an_approval_puts_a_text_in_use(self):
         self.approve({"text": RULES, "why": "Only widgets"})
         key = self.put({"text": "Other.", "why": "x"})["key"]

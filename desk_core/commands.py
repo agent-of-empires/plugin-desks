@@ -778,9 +778,10 @@ def instructions_put(w, p):
     if w.setting_up():  # the first instructions go live: the maintainer agreed to them in the session
         v = w.save_rules(entry["text"], "orchestrator", "orchestrator", entry["why"])
         return {"ok": True, "version": v["id"] if v else None}
-    if entry["text"] == w.instructions():
+    diff = rules.diff(w.instructions(), entry["text"])
+    if not diff:  # also a last newline more or less: a card would have no change to show
         return {"ok": True, "version": None, "note": "the same text: nothing changed"}
-    if not rules.whole(rules.diff(w.instructions(), entry["text"])):
+    if not rules.whole(diff):
         raise CommandError(f"a change whose diff is over {rules.DIFF_MAX // 1024} KB can't be shown whole for the maintainer to "
                            "approve: send it in smaller steps, the next after they approve one")
     it = w.proposal()

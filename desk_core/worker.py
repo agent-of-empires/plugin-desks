@@ -575,6 +575,10 @@ class Worker:
                 self.propose_rules(prop["text"], prop["why"])
             else:
                 self.event({"type": "rules_too_long", "why": prop["why"]})
+        it = self.proposal()
+        if it and (it.get("card") or {}).get("rules") and not it["card"].get("diff"):  # from before instructions.put refused it
+            self.withdraw_proposal()
+            self.end(it, "dropped", "It changed no line of the instructions.")
         self.orch.upgrade()
         if self.desk.own:
             self.orch.redefined()
@@ -899,6 +903,7 @@ class Worker:
                         **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
                         "holdUntil": iso_ms(at + timedelta(seconds=HOLD_SECONDS))}
         it.update({"state": "answered", "updatedAt": stamp()})
+        self.msgs.pop(it["key"], None)  # why an earlier try was refused
 
     def answers_kept(self):
         self.release_later()
