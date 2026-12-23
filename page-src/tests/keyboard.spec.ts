@@ -194,6 +194,38 @@ test("a frame that gets shorter for the keyboard keeps the sheet whole", async (
   expect(b.height).toBeGreaterThan(300);
 });
 
+for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] as [string, Opts][])
+  test(`a wide foldable on its side, ${on}: the keyboard leaves the box that is typed in, and its text`, async ({ page }) => {
+    const OPEN = { width: 951, height: 620 }; // an iPhone Duo's, unfolded
+    const keyboard = async (up: boolean) => {
+      await page.setViewportSize({ ...OPEN, height: up ? 330 : OPEN.height });
+      await pageFrame(page).waitForFunction((low) => innerHeight < 500 === low, up);
+      await drawn(page);
+    };
+    const { frame, errors } = await open(page, { ...OPEN, touch: true, ...opts });
+    const main = await loaded(frame);
+    await tap(page, main.getByRole("button", { name: /^Ask about/ }));
+    const ask = main.getByRole("textbox", { name: /^Your question about/ });
+    await expect(ask).toBeFocused();
+    await keyboard(true);
+    await expect(ask).toBeFocused();
+    await page.keyboard.type("Why now?");
+    await expect(ask).toHaveValue("Why now?");
+    await expect(ask).toBeInViewport({ ratio: 1 });
+    await tap(page, main.getByRole("button", { name: "Cancel" }));
+    await keyboard(false);
+
+    const reply = main.getByRole("textbox", { name: /^Reply on/ });
+    await tap(page, reply);
+    await keyboard(true);
+    await page.keyboard.type("Looks good.");
+    await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+    await expect(sheet(frame)).toHaveCount(0);
+    await keyboard(false);
+    await expect(reply).toHaveValue("Looks good.");
+    expect(errors).toEqual([]);
+  });
+
 for (const [what, size, act] of [
   ["a click on a desktop", { width: 1440, height: 420 }, (_: Page, on: Locator) => on.click()],
   ["a click in a small window on a desktop", { width: 600, height: 420 }, (_: Page, on: Locator) => on.click()],
