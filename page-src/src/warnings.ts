@@ -114,15 +114,6 @@ export function warningsOf(d: Desk): Warning[] {
         "The desk reads the registered projects of the profile the aoe daemon serves, and watches those whose GitHub repository your gh login can read. Register one with aoe project add, or serve the profile that has them.",
       severity: 2,
     });
-  const prop = p?.ctx?.proposed;
-  if (prop && s.page !== "instructions")
-    out.push({
-      key: `proposed:${prop.id}`,
-      text: "A change to the desk instructions waits for your approval",
-      detail: `${prop.why || "No reason given."} It is not in use until you approve it. A desk command sent it, which any agent on this machine can run.`,
-      severity: 3,
-      action: { label: "Review", onClick: () => d.dispatch({ type: "page", page: "instructions" }) },
-    });
   if (s.err) out.push({ key: `page:${s.err}`, text: "Page error", detail: s.err, severity: 2 });
   return out.sort((a, b) => b.severity - a.severity);
 }

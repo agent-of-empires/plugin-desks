@@ -55,6 +55,10 @@ CHANGES = [
     (44, """\
 - Labels: a card.put may carry "labels", a few short words of your own, such as ["docs", "merge when green"]; they are kept in lower case. Cards with the same label form a group, and the maintainer can answer the ticked ones with one press. Label cards that could well get the same answer, or that belong to one topic, with the words the desk instructions or your open cards already use ({P}.state shows them). Under one label, word the buttons the same ("Merge", not "Merge it" on one and "Merge when green" on the next), unless they mean different things. Each card must still make sense from its row: put what matters for the decision in the title and the first line of the question. Leave the label off a card that needs its own reading: hard to undo, a design or direction question, or anything the desk instructions keep apart. When unsure, leave it off.
 - An answer with "with" was one press on several cards of a "label"; "with" has the others' keys. Check each card again before you act, as always: if one moved, ask again about that one and carry out the rest.""", None),
+    (45, """\
+- A change to the desk instructions is a card now. {P}.instructions.put makes it, and shows the maintainer what changes, with Approve and Discard. Its answer comes in {P}.events like any other: with "instructions": "in use now" the text is in use and the item has ended; on Discard it has ended too; words alone change nothing, so send the text again as they say. An Approve on a card of your own puts no text in use.
+- The rules_discarded event is gone, and rules_changed now only means that the maintainer restored a version. "withdrawn" there names the item whose card went with it: propose that change again from the text in use, or end the item.
+- A rules_too_long event means a change that waited could not be shown whole on a card and is gone: send it again in smaller steps.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

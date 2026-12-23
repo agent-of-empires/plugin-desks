@@ -84,8 +84,6 @@ export interface DeskStore {
   /** History: show this version's diff (null: none); `before`: and the text it replaced */
   showVersion(id: number | null, before?: boolean): void;
   restoreInstructions(id: number): Promise<void>;
-  /** Approve or discard the change to the instructions that waits, by its id. */
-  decideProposal(id: string, approve: boolean): Promise<void>;
   /** Pause a desk, by default the open one (no orchestrator turns, no new sessions), or resume it. */
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
@@ -677,19 +675,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         dispatch({ type: "msg", key, text: "Could not restore: " + errText(e), desk });
       }
       dispatch({ type: "busy", key, busy: null, desk });
-      setTimeout(() => poll(), 300);
-    },
-    async decideProposal(id, approve) {
-      const key = INSTRUCTIONS;
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now() } });
-      try {
-        await act(approve ? "instructions.approve" : "instructions.discard", { id });
-      } catch (e) {
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-      }
-      dispatch({ type: "busy", key, busy: null });
       setTimeout(() => poll(), 300);
     },
     setFold(group, folded) {

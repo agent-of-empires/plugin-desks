@@ -56,7 +56,8 @@ import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
 import { Pictures } from "./Pictures";
-import { FIELD, Button, Chip, CutText, Fold, Msg, ShortLink, ShowAll, Switch, TooLong } from "./ui";
+import { FIELD, Button, Chip, CutText, Fold, Msg, Note, ShortLink, ShowAll, Switch, TooLong } from "./ui";
+import { Diff } from "./RulesHistory";
 import { useArming } from "./timing";
 import { UndoRow } from "./UndoBanner";
 import { Updates } from "./Updates";
@@ -597,6 +598,16 @@ function Reply({ c, r, e, off, set, grouped }: {
   );
 }
 
+/** What a card about the desk instructions changes in them, whole: approving it puts it in use. */
+function Change({ text }: { text: string }) {
+  return (
+    <section aria-label="Proposed change" className="mt-4 grid gap-2">
+      <Diff text={text} whole />
+      <Note>Not in use until you approve it. Any agent on this machine can propose a change: approve only one you want.</Note>
+    </section>
+  );
+}
+
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const { s: st, ro } = d;
@@ -1047,6 +1058,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
               {/* a place that is always there: the cut text watches what stands over it */}
               <div>{F && !beside && context && <Context d={d} c={F} className={OPENED} />}</div>
               {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
+              {F?.card?.diff && <Change text={F.card.diff} />}
               {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
               {!F && <Skeleton />}
               {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}
@@ -1124,6 +1136,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
         </header>
         <div>{F && context && <Context d={d} c={F} className={OPENED} />}</div>
         {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
+        {F?.card?.diff && <Change text={F.card.diff} />}
         {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
         {!F && <Skeleton />}
         {cut && <Msg className="mt-4">{CUT_MSG}</Msg>}

@@ -84,10 +84,11 @@ function Version({ d, v, current, open }: { d: Desk; v: RulesVersion; current: b
   );
 }
 
-export function Diff({ text }: { text: string }) {
+/** `whole`: as long as it is, with no scrolling of its own. */
+export function Diff({ text, whole }: { text: string; whole?: boolean }) {
   if (!text.trim()) return <Note>No change to the text.</Note>;
   return (
-    <pre aria-label="Change" className="m-0 max-h-72 overflow-auto rounded-md border border-surface-700 bg-surface-950 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+    <pre aria-label="Change" className={clsx("m-0 rounded-md border border-surface-700 bg-surface-950 py-1 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]", !whole && "max-h-72 overflow-auto")}>
       {text.split("\n").map((l, i) => (
         <div
           key={i}

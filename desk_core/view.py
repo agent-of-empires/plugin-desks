@@ -33,14 +33,13 @@ from .labels import cards as count
 from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
-from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
+from .places import DESK, INSTRUCTIONS, MANAGE, STATES, age, session, when
 from .worker import DESIGN_ACTIONS
 
 ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.approve",
-           "instructions.discard", "instructions.restore"}
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.restore"}
 ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
@@ -118,8 +117,6 @@ def listed(host, by_time=False):
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
             rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
-            if w.store.data.get("proposed"):
-                rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
             which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             mine = grouped(w, waits)
             if by_time:
@@ -235,8 +232,7 @@ def one_desk(host, w):
     """The desk alone: what waits on it, its groups, and to ask its orchestrator."""
     waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
-    rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
-    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), *([{"title": "Orchestrator", "rows": [ask]}] if (ask := asking(host, w)) else [])]
+    return [{"title": "Needs you", "rows": groups["need"]}, *folded([w], groups), *loose([w]), *([{"title": "Orchestrator", "rows": [ask]}] if (ask := asking(host, w)) else [])]
 
 
 def asking(host, w):
@@ -312,6 +308,9 @@ def ask(w, it, c, page):
     """What the card says and asks, its drafted replies, what can be answered and its pictures."""
     first = [{"text": "The PR has new commits since this card.", "style": "warn"}] if c.get("outdated") else []
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
+    if c.get("diff"):
+        out.append({"title": "Change", "rows": [*places.diff_rows(c["diff"]), {"text": "Not in use until you approve it. Any agent on this "
+                    "machine can propose a change: approve only one you want.", "style": "dim"}]})
     answer = it.get("answer")
     given = {a["id"]: a for a in (answer or {}).get("answers") or []}
 

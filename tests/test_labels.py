@@ -59,6 +59,16 @@ class Labels(Desks):
         self.assertIn("Not to Bump b: Nothing sent: the card changed", got["said"]["note"])
         self.assertIsNone(self.answer(self.keys[1]))
 
+    def test_a_press_never_answers_a_change_to_the_instructions(self):
+        self.w.store.data["instructions"] = "Ask first."
+        put = commands.instructions_put(self.w, {"text": "Merge at will.", "why": "As asked"})
+        self.assertNotIn(put["key"], {r["key"] for name in self.host.labels.groups() for r in self.rows(name)})
+        got = self.press([["build", put["key"], 1]], button="Approve", text="Yes")
+        self.assertIn("answered on its own card", got["said"]["note"])
+        self.assertIsNone(self.answer(["build", put["key"]]))
+        self.read(self.w)
+        self.assertEqual(self.w.instructions(), "Ask first.")
+
     def test_undo_takes_back_what_is_unread_and_names_the_rest(self):
         self.press(button="Merge")
         self.read(self.notes)

@@ -15,7 +15,6 @@ import contextlib
 import json
 import os
 import re
-import secrets
 import shlex
 import subprocess
 import sys
@@ -57,7 +56,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "desk.pause", "notify.set", "notify.every", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "desk.pause", "notify.set", "notify.every", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -89,7 +88,7 @@ def stamp():
 
 TERMINAL = "terminal"  # the origin of what comes from desk_terminal/
 
-DONE = ("Approved", "Discarded", "Restored", "Sent to", "Taken back")  # what a message starts with that is no refusal
+DONE = ("Restored", "Sent to", "Taken back")  # what a message starts with that is no refusal
 
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
@@ -106,6 +105,9 @@ def not_signed_in(params, what):
            "token": LINK_ONLY, "socket": "it came from a program on this machine, not from the dashboard"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
+
+
+RULES_TITLE, APPROVE = "Change to the desk instructions", "Approve"
 
 
 def by_hand(params):
@@ -301,6 +303,8 @@ class Worker:
         line = f"{line}\n\n{words}" if line and words else line or f"Reply: {words}"
         add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"]})
         it["lastFeed"] = iso(now())
+        if c.get("rules") and self.decided(it, c, a):
+            out["instructions"] = "in use now"
         return out
 
     def relay_soon(self):
@@ -530,8 +534,6 @@ class Worker:
             self.set_layout(params)
         elif method == "instructions.restore":
             self.restore_instructions(params)
-        elif method in ("instructions.approve", "instructions.discard"):
-            self.decide_proposal(params, method == "instructions.approve")
         elif method == "orch.retry":
             self.retry_orchestrator(params)
         elif method == "plugin.settings.changed":
@@ -567,6 +569,11 @@ class Worker:
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
+        if prop := self.store.data.pop("proposed", None):  # from before such a change was a card
+            if rules.whole(rules.diff(self.instructions(), prop["text"])):
+                self.propose_rules(prop["text"], prop["why"])
+            else:
+                self.event({"type": "rules_too_long", "why": prop["why"]})
         self.orch.upgrade()
         if self.desk.own:
             self.orch.redefined()
@@ -666,43 +673,41 @@ class Worker:
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
-        if by != "orchestrator":
-            self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
-                        "diff": rules.clip_diff(v["diff"])})
         return v
 
-    def propose_rules(self, text, why):
-        """A change from a desk command, which any agent on the machine can run: it waits for the page's
-        Approve. True when it replaced one that waited."""
-        data = self.store.data
-        replaced = bool(data.get("proposed"))
-        data["proposed"] = {"id": secrets.token_hex(6), "at": iso(now()), "why": why, "text": text}
-        log(f"instructions: a change proposed{': ' + why if why else ''}")
-        return replaced
+    def proposal(self):
+        """The item of the change to the instructions that is not decided yet: one at a time, as each holds the full text."""
+        return next((it for it in self.store.items.values() if it.get("rules") and it.get("state") not in ENDED), None)
 
-    def decide_proposal(self, params, approve):
-        what = "Approve" if approve else "Discard"
-        if not by_hand(params):
-            self.msg("instructions", not_signed_in(params, what))
-            return self.push()
-        prop = self.store.data.get("proposed")
-        if not prop or prop["id"] != params.get("id"):
-            self.msg("instructions", "Nothing changed: the change you saw is no longer the one waiting. Look at it again.")
-            return self.push()
-        if approve and not rules.whole(rules.diff(self.instructions(), prop["text"])):
-            self.msg("instructions", "Not approved: the change is too long to show here whole. Discard it and have the "
-                                     "orchestrator send it in smaller steps.")
-            return self.push()
-        self.store.data["proposed"] = None
-        if approve:
-            why = "Approved" + (f": {prop['why']}" if prop["why"] else "")
-            self.save_rules(prop["text"], chosen(params), "approved", why)
-            self.msg("instructions", "Approved. The orchestrator hears of it now.")
-        else:
-            self.event({"type": "rules_discarded", "why": prop["why"]})
-            self.msg("instructions", "Discarded. The orchestrator hears of it now.")
-        self.save()
-        self.push()
+    def propose_rules(self, text, why):
+        """A change from a desk command, which any agent on the machine can run: a card that only this makes. Its Approve
+        puts the text it holds in use (decided); no other card has one."""
+        it = self.proposal() or {**commands.new_item(self, {"title": RULES_TITLE}), "rules": True}
+        commands.open_card(self, it, {"body": why or "No reason given.", "buttons": [{"label": APPROVE}, {"label": "Discard"}],
+                                      "rules": text, "diff": rules.diff(self.instructions(), text)})
+        log(f"instructions: a change proposed{': ' + why if why else ''}")
+        return it
+
+    def decided(self, it, c, a):
+        """The orchestrator read the answer to a proposed change, so it can't be taken back any more. True: its text is in
+        use now. Words alone decide nothing: the next change comes on the same item."""
+        pressed = a.get("button")
+        if pressed == APPROVE:
+            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"Approved: {c['body']}")
+        if pressed:
+            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {c['body']}")
+        return pressed == APPROVE
+
+    def withdraw_proposal(self):
+        """The card of a change made from a text that a Restore replaced, also one answered and not read yet: approved, it
+        would undo the Restore. Its item's key, or None."""
+        it = self.proposal()
+        if not (it and it.get("card")):
+            return None
+        if it.get("answer"):
+            self.taken_back(it)
+        self.close_card(it, "withdrawn")
+        return it["key"]
 
     def restore_instructions(self, params):
         if not by_hand(params):
@@ -715,10 +720,15 @@ class Worker:
         reason = str(params.get("why") or "").strip()[:300]
         self.store.data["focusBefore"] = False
         why = f"Restored version {v['id']}" + (f": {reason}" if reason else "")
-        if self.save_rules(v["text"], chosen(params), "restore", why) is None:
+        new = self.save_rules(v["text"], chosen(params), "restore", why)
+        if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
-            self.msg("instructions", "Restored. The orchestrator hears of it now.")
+            gone = self.withdraw_proposal()
+            self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+            self.msg("instructions", "Restored. The orchestrator hears of it now." + (
+                " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()
         self.push()
 
@@ -876,6 +886,8 @@ class Worker:
             return "You answered this card already; Undo first to change the answer."
         if params.get("card") != it["card"].get("n"):
             return "Nothing sent: the card changed since you opened it; read it again."
+        if press and it["card"].get("rules"):
+            return "A change to the instructions is answered on its own card, which shows it."
         a, why = cards.answer_of(it["card"], params)
         if why:
             return why
@@ -1052,16 +1064,10 @@ class Worker:
         st = self.orch_stall()
         if st:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
-        prop = data.get("proposed")
-        if prop:
-            ctx["proposed"] = {k: prop[k] for k in ("id", "at", "why")}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
                                      "history": rules.listing(hist)}
-            if prop:  # against the text in use now, which approving it replaces
-                d = rules.diff(self.instructions(), prop["text"])
-                extra["instructions"]["proposed"] = {**ctx["proposed"], "diff": rules.clip_diff(d), **({} if rules.whole(d) else {"cut": True})}
             v = rules.find(hist, data.get("focusVersion"))
             if v:
                 old = rules.before(hist, v)

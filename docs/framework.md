@@ -327,17 +327,18 @@ went to and the last 20 tokens taken; the row of each has `told`: `read` once an
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Approve, Discard, Retry, Turn on, Turn off and a message to the desks are
+**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Turn on, Turn off and a message to the desks are
 accepted only with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof
 that a person did. The desk commands carry no caller: any agent that reaches the daemon can run them.
 
 **A change to the instructions.** `instructions.put` saves the first instructions at once (the setup).
-After that it stores a proposal (`proposed: {id, at, why, text}`, one at a time, a later put replacing it):
-the page's banner and Instructions view show it as a diff from the text in use, and it takes effect only on
-`instructions.approve` with its `id` (a version `by: "you"`, `kind: "approved"`, and a `rules_changed`
-event); `instructions.discard` drops it (a `rules_discarded` event). Approve needs the whole diff on the page: a put whose
-diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one that grew past it (after a Restore) shows cut, with `cut: true` and
-no Approve, and the worker refuses its approval. History lists each version with who
+After that it makes a card (`Worker.propose_rules`) on an item with `rules: true`, one at a time, a later put replacing it. The
+card holds the full text (`rules`, which the page does not get) and its `diff` from the text in use; `card.put` takes neither
+field. When the orchestrator reads an answer with Approve (`take_answer`), the text of that card is saved (a version `by: "you"` or
+`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An answer to the cards of a label
+never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused. A Restore withdraws the card, as it was made from the text
+before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
+card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
