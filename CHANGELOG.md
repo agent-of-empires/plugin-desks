@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.1...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* batch the notifications about cards ([#173](https://github.com/agent-of-empires/plugin-desks/issues/173)) ([3743374](https://github.com/agent-of-empires/plugin-desks/commit/3743374256a66343172340f8704ecbfc5f45b798))
+* **brief:** ask less, and hand long work to sessions ([#170](https://github.com/agent-of-empires/plugin-desks/issues/170)) ([d617f2d](https://github.com/agent-of-empires/plugin-desks/commit/d617f2d10000c55c89d5cc0847553ccf5b2524e2))
+* labels on cards, and one answer to the cards of a label ([#172](https://github.com/agent-of-empires/plugin-desks/issues/172)) ([fffbcf7](https://github.com/agent-of-empires/plugin-desks/commit/fffbcf7d8e9a223f4990e0eb42b7252894fa33b4))
+
+
+### Bug Fixes
+
+* **page:** keep the box you type in when the keyboard opens on a wide foldable ([#174](https://github.com/agent-of-empires/plugin-desks/issues/174)) ([cac5d24](https://github.com/agent-of-empires/plugin-desks/commit/cac5d241745c851460b92950a607258b3eaa0eb8))
+
 ## [0.17.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.0...v0.17.1) (2026-12-23)
 
 
