@@ -330,22 +330,26 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   await expect.poll(refreshes, { timeout: TURN_MS }).toBe(before + 1);
 });
 
-test("instructions: the orchestrator's command proposes them, the page approves, and shows them after a reload", async ({ page }) => {
+test("instructions: the orchestrator's command makes a card, the page approves it, and shows them after a reload", async ({ page }) => {
   const line = `E2E line ${Date.now()}`;
   const was = review().instructions;
   const text = `${was}\n- ${line}\n`;
   const before = writes().length;
+  reviewAgent({ hold: true });
   const put = deskCall("review.instructions.put", { text, why: "e2e" });
-  expect(put.ok && put.proposed).toBeTruthy();
-  expect(review().instructions).toBe(was);
-  const { frame } = await openDesk(page, "instructions", "review");
+  expect(put.ok && put.card).toBe(1);
+  const { frame } = await openDesk(page, put.key as string, "review");
+  await expect(main(frame).getByRole("region", { name: "Proposed change" })).toContainText(line);
+  await shot(page, "review-instructions-card");
+  await actions(frame).getByRole("button", { name: "Approve" }).click();
+  await expect(main(frame).getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(review().instructions).toBe(was); // it can still be taken back
+  reviewAgent({});
+  await expect.poll(() => review().instructions, { timeout: TURN_MS }).toBe(text);
+  await done(put.key as string, "the change in use");
+  await page.goto("about:blank");
+  await openDesk(page, "instructions", "review");
   const doc = frame.getByRole("article", { name: "Desk instructions" });
-  const prop = frame.getByRole("region", { name: "Proposed change" });
-  await expect(prop).toContainText(line);
-  await shot(page, "review-instructions-proposed");
-  await prop.getByRole("button", { name: "Approve" }).click();
-  await expect.poll(() => review().instructions).toBe(text);
-  await expect(prop).toHaveCount(0);
   await expect(doc).toContainText(line);
   // its History shows the change, with no notice of it; the text before it can be read
   await frame.getByRole("button", { name: "History" }).click();

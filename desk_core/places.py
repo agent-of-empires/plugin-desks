@@ -14,7 +14,6 @@ from .times import EVERY, ts
 INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key; "instructions.<id>" is one version
 DESK = "desk"  # the desk itself
 MANAGE = "manage"  # in place of a desk's id, as on the page
-PROPOSED = "A change to the desk instructions waits for your approval"
 STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": "Paused", "stopped": "Stopped",
           "waits": "Its session shows a prompt"}
 DESIGNS = {"starting": "Starting the designer", "working": "The designer is at work", "asks": "The designer's session shows a prompt",
@@ -199,19 +198,6 @@ def instructions(w):
     did, hist = w.desk.id, w.store.data["rulesHistory"]
     last = f"Changed {when(hist[-1]['at'])}. {by(hist[-1])}: {hist[-1]['why'] or 'no reason given'}" if hist else "No changes yet."
     out = [{"rows": [{"text": f"{w.desk.name}: instructions", "style": "title"}, {"text": last, "style": "dim"}]}]
-    prop = w.store.data.get("proposed")
-    if prop:
-        d = rules.diff(w.instructions(), prop["text"])
-        whole = rules.whole(d)
-        out += [{"rows": [{"text": PROPOSED, "style": "warn"}, {"text": f"Proposed {when(prop['at'])}, not in use yet.", "style": "dim"},
-                          {"text": f"{(prop.get('why') or 'No reason given').rstrip('.')}. A desk command sent it, which any agent on this machine can run: "
-                                   "approve only a change you asked for."}]},
-                {"title": "Change", "rows": diff_rows(d)},
-                {"rows": [*([do(did, INSTRUCTIONS, "Approve", "instructions.approve", "Put this change in use?", prop.get("why"), "The orchestrator hears of it now.",
-                                params={"id": prop["id"]})] if whole else
-                            [{"text": "Too long to show here whole, so it can't be approved. Discard it and have the orchestrator send it in smaller steps."}]),
-                          do(did, INSTRUCTIONS, "Discard", "instructions.discard", "Discard this change?", prop.get("why"), "The orchestrator hears of it now.",
-                             params={"id": prop["id"]})]}]
     sid = w.store.data["orch"]["session"]
     if sid:
         out.append({"rows": [{"text": "Change them with the orchestrator: ask it in its session", "open": session(w, sid)}]})

@@ -73,6 +73,8 @@ export interface Card {
   buttons?: CardButton[];
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
+  /** a proposed change to the desk instructions, as a diff from the text in use */
+  diff?: string;
   /** the PR got new commits after the card was written */
   outdated?: boolean;
   /** how many pictures and videos it shows */
@@ -369,14 +371,6 @@ export interface PayloadCtx {
   loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
-  /** a change to the instructions a desk command sent, not in use until the maintainer approves it */
-  proposed?: Proposal;
-}
-
-export interface Proposal {
-  id: string;
-  at: string;
-  why: string;
 }
 
 /** What a desk's tab and its row on the overview say. */
@@ -540,8 +534,6 @@ export interface Instructions {
   version?: { id: number; diff: string; before?: boolean } | null;
   /** `text` is the one the open version replaced, not the one in use */
   shows?: "before";
-  /** the change waiting for approval, as a diff from the text in use; `cut`: too long to show whole, so it can't be approved */
-  proposed?: Proposal & { diff: string; cut?: boolean };
 }
 
 export interface RulesVersion {

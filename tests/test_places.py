@@ -134,25 +134,6 @@ class Places(Designs):
         data["orchStall"] = {"session": "S", "kind": "error", "line": "x", "at": "2026-12-18T10:00:00Z"}
         self.assertEqual([x[0] for x in view.places.warnings(self.w)], ["Orchestrator unavailable · retrying"])
 
-    def test_a_change_to_the_instructions_is_approved_or_discarded_in_the_terminal(self):
-        self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
-        self.assertIn("+Never force push.", self.texts("build", "instructions", "Change"))
-        old = next(r["open"] for r in flat(self.view("build", "instructions")) if r["text"] == "[ Approve ]")
-        self.w.propose_rules(self.w.instructions() + "\nAsk twice.", "Ask.")
-        self.assertIn("no longer the one waiting", by_terminal(self.host, {"method": old["method"], "desk": "build", **old["params"]})["error"])
-        self.assertEqual(self.press("build", "instructions", "Approve"), "Approved. The orchestrator hears of it now.")
-        self.assertTrue(self.w.instructions().endswith("Ask twice."))
-        self.assertIn("The terminal: Approved: Ask. (in use)", self.texts("build", "instructions", "History")[0])
-        self.w.propose_rules("x", "Away with it.")
-        self.assertEqual(self.press("build", "instructions", "Discard"), "Discarded. The orchestrator hears of it now.")
-        self.assertIsNone(self.w.store.data["proposed"])
-        self.w.propose_rules("\n".join(f"line {i} " + "x" * 80 for i in range(400)), "Long.")
-        texts = self.texts("build", "instructions")
-        self.assertNotIn("[ Approve ]", texts)
-        self.assertIn("Too long to show here whole", "".join(texts))
-        self.assertIn("too long", by_terminal(self.host, {"method": "instructions.approve", "desk": "build",
-                                                                                "params": 1, "id": self.w.store.data["proposed"]["id"]})["error"])
-
     def test_an_earlier_version_is_read_and_restored(self):
         first = self.w.instructions()
         self.w.save_rules(first + "\nMore.", "orchestrator", "orchestrator", "Added a line")

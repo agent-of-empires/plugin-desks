@@ -212,7 +212,7 @@ def full(it, sessions=None, desk=None):
     c = it.get("card") or {}
     if c:
         out["card"] = {"n": c.get("n"), "body": c.get("body") or "",
-                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated") if c.get(k)},
+                       **{k: c[k] for k in ("questions", "buttons", "replies", "outdated", "diff") if c.get(k)},
                        **({"media": len(c["media"])} if c.get("media") else {})}
         if c.get("replies"):
             out["card"]["replies"] = [{**r, **({"quote": q} if (q := quote(it, r)) else {})} for r in c["replies"]]

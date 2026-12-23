@@ -326,6 +326,22 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.titles(), [])
         self.assertEqual(self.at("11:00"), ["Answer: Release 1.29"])
 
+    def test_a_change_to_the_instructions_waits_for_the_mark_also_after_an_undo(self):
+        self.every(30)
+        put = lambda text: commands.run(self.host.workers["build"], "build.instructions.put", {"text": text, "why": "Is docs/ enough?"})["key"]
+        press = lambda m, **p: self.host.handle(m, {"desk": "build", "key": key, "origin": "dashboard", **p})
+        key = put("Ask first. Merge docs.")
+        press("answer", card=1, button="Approve")
+        self.assertEqual(self.at("10:30"), [])  # answered before the mark
+        press("undo")
+        key = put("Ask first. Merge docs/.")
+        press("answer", card=2, button="Approve")
+        press("undo")
+        self.assertEqual(self.at("10:59"), [])
+        self.tick("11:00")
+        self.assertEqual([(x["title"], x["body"], x["link"]["value"]) for x in self.told()],
+                         [("Change to the desk instructions", "Is docs/ enough?", f"build.{key}")])
+
     def test_a_restart_loses_nothing_and_tells_nothing_twice(self):
         self.every(60)
         self.put("One"), self.put("Two")
