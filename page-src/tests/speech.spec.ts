@@ -311,6 +311,32 @@ test("desktop: the arrow of aoe's row sends the reply alone once the final text 
   expect(errors).toEqual([]);
 });
 
+test("phone: the arrow of a reply waits for its file: the sheet stays, and says so", async ({ page }) => {
+  const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {}, attachHeld: true } });
+  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  const arrow = async (words: string) => {
+    await tap(page, sheet.getByRole("button", { name: "Dictate" }));
+    await heard(page, "recording", words);
+    await tap(page, page.getByRole("button", { name: "Stop and send" }));
+    await heard(page, "done", words);
+  };
+  await sheet.locator('input[type="file"]').setInputFiles({ name: "build.log", mimeType: "text/plain", buffer: Buffer.from("step 3 failed") });
+  await page.waitForFunction(() => "__letGo" in window);
+  await arrow("Look at this.");
+  await expect(sheet.getByRole("textbox")).toHaveValue("Look at this.");
+  await expect(sheet.locator("[data-attach-line]")).toContainText("Send waits for it.");
+  await page.evaluate(() => {
+    const w = window as never as { __HARNESS: { attachHeld: boolean }; __letGo: () => void };
+    w.__HARNESS.attachHeld = false;
+    w.__letGo();
+  });
+  await expect(sheet.locator("[data-tile=ready]")).toHaveCount(1);
+  await arrow("Thanks.");
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => actions(page, "answer")).toMatchObject([{ text: "Look at this. Thanks.", files: [expect.any(String)] }]);
+});
+
 test("phone: the arrow sends the reply straight from the text sheet, and a question too", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
   const main = await loaded(frame);

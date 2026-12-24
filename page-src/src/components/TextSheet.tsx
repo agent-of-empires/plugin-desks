@@ -147,7 +147,7 @@ export function TextSheet() {
   // and what is dictated is read before it goes out
   const held = !!field.sends && (!!over || speech.busy || waits);
   const finish = async (then?: () => void) => {
-    if (held) return;
+    if (held || (then && waits)) return;
     const el = box.current!;
     // a failed one keeps the sheet open, with its reason
     if (!(await finishSpeech("sheet")) || !el.isConnected) return;
