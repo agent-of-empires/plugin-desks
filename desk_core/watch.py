@@ -74,13 +74,12 @@ def tick(w):
     want = {}
     for _, repo, n, st in prs:  # what reviewers said is followed on the maintainer's own PRs
         want[repo, n] = want.get((repo, n)) or st.get("mine") is not False or st.get("me") != me
-    given = [(it.get("approvals") or {}).get(f"{repo}#{n}") for it, repo, n, _ in prs]  # one put from here on waits for the next read
     pics, why = picture.read(w.gh, list(want), {k for k, ours in want.items() if ours})
-    for (it, repo, n, _), approval in zip(prs, given):
+    for it, repo, n, _ in prs:
         if low(w):
             break
         if live(w, it, repo, n):
-            poll(w, it, repo, n, pics.get((repo, n)), why, approval)
+            poll(w, it, repo, n, pics.get((repo, n)), why)
 
 
 def live(w, it, repo, n):
@@ -113,9 +112,9 @@ def baseline(it, repo, n):
     return st
 
 
-def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
+def poll(w, it, repo, n, pic=None, pic_error=None):
     """One read of one of the item's PRs: what changed since the last read becomes one github event.
-    `pic`: its checks and merge state (picture.py), None when that read failed. `approval`: the PR's before any of it was read."""
+    `pic`: its checks and merge state (picture.py), None when that read failed."""
     pr_id = f"{repo}#{n}"
     st = baseline(it, repo, n)
     first = "state" not in st
@@ -127,8 +126,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
     if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
         st.pop("etags", None)
     st["me"] = me
-    if st.get("state") == "closed":
-        st.setdefault("endedAt", iso_at(st.get("t")))
     st["t"] = time.time()
     etags = st.setdefault("etags", {})
     new, unread = [], False
@@ -149,7 +146,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
                 new.append({"what": "pushed", "head": head})
             if moved or (state == "open" and st.get("state") == "closed"):
                 # nothing is known of the head yet: whatever its checks say is news
-                st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": "", "ciStill": ""})
+                st.update({"ci": "", "failed": [], "optional": [], "conflict": False, "left": ""})
             if not first and state != st.get("state"):
                 by = ((pr.get("merged_by") or {}).get("login") or "") if state == "merged" else ""
                 new.append({"what": state if state in ("merged", "closed") else "reopened", "url": pr.get("html_url") or "",
@@ -158,7 +155,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
             if mine and not st.get("mine"):
                 st["sift"] = True  # the first read of it as theirs
             st.update({"state": state, "head": head, "url": pr.get("html_url") or st.get("url") or "",
-                       **({"endedAt": pr.get("merged_at") or pr.get("closed_at") or iso_at(st["t"])} if state != "open" else {}),
                        "mine": mine})
         if st.get("state") not in ("merged", "closed"):
             if mark_card(w, it, pr_id, st.get("head")) and new and new[0]["what"] == "pushed":
@@ -209,9 +205,6 @@ def poll(w, it, repo, n, pic=None, pic_error=None, approval=None):
                  "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
                 wake=not all(rides(x, it) for x in new), urgent=urgent)
         it["updatedAt"] = w.stamp()
-    from .approvals import check
-    # a picture of another head says nothing of this one
-    check(w, it, repo, n, st, not st.get("error") and (st["state"] != "open" or bool(pic and pic["head"] == st.get("head"))), approval)
 
 
 def fenced(x):
@@ -301,8 +294,7 @@ def note_picture(st, pic, me, new):
     elif not idle or st.get("autoIdle") != standing:
         st["autoTold"] = False
     st.update({"ci": ci, "failed": pic["failed"], "optional": pic["optional"], "merge": pic["merge"],
-               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else "",
-               "ciStill": "" if pic["runs"] else st.get("ciStill") or iso_at(time.time())})  # since when no check runs
+               "queued": pic["queued"], "left": left["why"] if left else "", "autoIdle": standing if idle else ""})
 
 
 def pages(get, st, name, path):
@@ -323,7 +315,7 @@ def pages(get, st, name, path):
             n += 1
     except GhError:  # the pages read are not used, so the next poll must get them again
         for page in read:
-            st["etags"].pop(page, None)
+            (st.get("etags") or {}).pop(page, None)  # slim may have taken them from an ended item
         raise
     return rows
 
@@ -596,6 +588,19 @@ def findings(st):
     return sorted(rows, key=lambda f: f["at"])
 
 
+SLIM = ("said", "etags")  # what only a live PR's next read needs and an ended item drops
+HEAVY = (*SLIM, "settled")  # what a concise read of an item leaves out as well
+
+
+def slim(it):
+    """An ended item keeps the read its PR line shows and drops the quoted comments and the conditional-request
+    tags (the text of a finding then shows empty). It keeps "settled": a poll in flight would add the findings
+    back as open."""
+    for st in (it.get("watch") or {}, *(it.get("watches") or {}).values()):
+        for k in SLIM:
+            st.pop(k, None)
+
+
 def settle(it, ids):
     """The orchestrator says these were answered. Refused whole when one is not open."""
     mine = {f["id"]: (st, f) for st in (watch_of(it, *x) for x in follows(it)) for f in findings(st)}
@@ -647,16 +652,15 @@ def public_move(m):
     return out
 
 
-def next_of(st, approval=None):
-    """The plain phrase for what a PR waits on, what the maintainer approved, and a read that failed."""
-    from .approvals import phrase as approved  # it reads this module
-    parts = [approved(approval, st) if approval else "", merge_phrase(st), phrase(st.get("moves")), open_phrase(st)] if st.get("state") == "open" else []
+def next_of(st):
+    """The plain phrase for what a PR waits on, and a read that failed."""
+    parts = [merge_phrase(st), phrase(st.get("moves")), open_phrase(st)] if st.get("state") == "open" else []
     return " · ".join(x for x in (*parts, f"last read failed: {st['error']}" if st.get("error") else "") if x)
 
 
-def other_line(own, repo, n, st, approval):
+def other_line(own, repo, n, st):
     """Another PR of the item in a few words, for the end of its own PR's line."""
-    words = [st.get("state") or "not read yet", CI_WORD.get(st.get("ci")) if st.get("state") == "open" else "", next_of(st, approval)]
+    words = [st.get("state") or "not read yet", CI_WORD.get(st.get("ci")) if st.get("state") == "open" else "", next_of(st)]
     return f"also PR {'' if repo == own else repo}#{n}: " + ", ".join(x.replace(" · ", ", ") for x in words if x)
 
 
@@ -668,9 +672,8 @@ def line(it):
     if not prs or not it.get("pr"):
         return None
     st = watch_of(it, *prs[0])
-    ok = it.get("approvals") or {}
-    own = next_of(st, ok.get(st.get("pr")))
-    nxt = " · ".join([*([own] if own else []), *(other_line(it["repo"], *x, watch_of(it, *x), ok.get("%s#%d" % x)) for x in prs[1:])])
+    own = next_of(st)
+    nxt = " · ".join([*([own] if own else []), *(other_line(it["repo"], *x, watch_of(it, *x)) for x in prs[1:])])
     if not st.get("state"):
         return {"pr": it["pr"], "state": "not read yet", "approved": 0, "changes": 0, "at": iso_at(st.get("t")), "next": nxt} if nxt else None
     by = (st.get("reviewers") or {}).values()

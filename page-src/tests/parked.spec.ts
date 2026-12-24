@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, parkedPayload } from "../harness/fixtures";
-import { card, open } from "./harness";
+import { card, deskTabs, open } from "./harness";
 
 const OUT = process.env.DEMO_SHOTS || "";
 const KEYS = ["w31", "w8", "w32", "w30", "w11"];
@@ -49,7 +49,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
     // the next card opened meanwhile
     await expect(card(frame)).not.toContainText(FULL.w31.title!);
     if (name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
-    await frame.getByRole("tab", { name: /^Build desk/ }).click();
+    await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
     const row = frame.getByRole("region", { name: "In progress" }).locator('[data-key="w31"]');
     await expect(row.locator("[data-chip]")).toHaveText("Sent");
     await row.click();

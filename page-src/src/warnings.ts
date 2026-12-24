@@ -1,6 +1,6 @@
 // The warnings, each only while its condition holds, worst first, with no dismiss. One that needs
 // the maintainer is a line of the page's banner; one that passes by itself has a `badge` and is a
-// small badge beside the desk's status, with its text behind a click (both in components/Warnings.tsx).
+// small badge beside the desk's status, with its text on the desk's own page (components/Warnings.tsx, DeskPage.tsx).
 import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
@@ -52,7 +52,7 @@ export function warningsOf(d: Desk): Warning[] {
     });
   const sid = p?.orch?.session;
   // nothing to open while the split pane shows it
-  const open = sid && s.pane.session !== sid ? { label: "Open session", onClick: () => d.openSession(sid) } : undefined;
+  const open = sid && s.pane.session !== sid ? { label: "Open orchestrator", onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
   if (stall && sid) {
     out.push({
@@ -113,15 +113,6 @@ export function warningsOf(d: Desk): Warning[] {
       detail:
         "The desk reads the registered projects of the profile the aoe daemon serves, and watches those whose GitHub repository your gh login can read. Register one with aoe project add, or serve the profile that has them.",
       severity: 2,
-    });
-  const prop = p?.ctx?.proposed;
-  if (prop && s.page !== "instructions")
-    out.push({
-      key: `proposed:${prop.id}`,
-      text: "A change to the desk instructions waits for your approval",
-      detail: `${prop.why || "No reason given."} It is not in use until you approve it. A desk command sent it, which any agent on this machine can run.`,
-      severity: 3,
-      action: { label: "Review", onClick: () => d.dispatch({ type: "page", page: "instructions" }) },
     });
   if (s.err) out.push({ key: `page:${s.err}`, text: "Page error", detail: s.err, severity: 2 });
   return out.sort((a, b) => b.severity - a.severity);

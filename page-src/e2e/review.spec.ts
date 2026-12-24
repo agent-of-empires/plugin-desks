@@ -2,7 +2,7 @@
 // orchestrator (scripts/e2e/fake_review.py) finds the open PRs with gh, starts a real review
 // session for each one to review and writes a card from the session's result file. Every answer
 // relayed to the card's session. The relay has no posting rule. This fake chooses to post what
-// the answer approved, after a re-check of the head, and writes posted.json, whose link the desk
+// the answer approved, after a re-check of the head, whose link the orchestrator
 // reports on the card's record; the orchestrator merges, approves runs and posts its own drafts.
 // The fake gh's write log
 // is the record of what reached GitHub. The desk writes nothing to GitHub.
@@ -110,10 +110,9 @@ test("approve: the recommended button first and filled, pending at once; a doubl
   expect(posted[0].body).toMatchObject({ event: "APPROVE", body: draft(11), commit_id: expect.stringMatching(/^a0011a0/) });
   expect(readAnswers(key), "one answer for a double click").toHaveLength(1);
   expect(it.history?.at(-1)).toMatchObject({ n: 1, closed: "answered", answer: { button: "Approve" } });
-  // the session posted it and named the link in posted.json: the desk's report on the card
+  // the orchestrator's report on the card
   expect(it.history?.at(-1)?.reports?.map((r) => r.text)).toEqual([
     `Posted: [PR #11 approve review](https://github.com/acme/widgets/pull/11#pullrequestreview-1010)`]);
-  expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/posted.json`, "utf8")).toContain("pullrequestreview-1010");
   // the done card, opened again, offers nothing to press
   await onCard(page, 11);
   await expect(actions(frame)).toHaveCount(0);
@@ -197,7 +196,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
     reviewAgent({});
   }
   const { frame, errors } = await onCard(page, 14);
-  await replyBox(frame).fill(REPLY);
+  await expect(replyBox(frame), "kept over Undo and a reload").toHaveValue(REPLY);
   expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
   const it = await done(key, "posted with the reply");
   expect(readAnswers(key), "only the answer that was not taken back").toHaveLength(1);
@@ -263,7 +262,7 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   await list.locator("[data-reply-skip='2']").check();
   await shot(page, "review-7-drafted");
   expect(await clickAndTimePending(page, "Request changes", { double: true })).toBeLessThan(PENDING_MS);
-  const it = await done(key, "the review posted as left");
+  await done(key, "the review posted as left");
   const posted = reviewsOf(21);
   expect(posted).toHaveLength(1);
   expect(posted[0].body).toEqual({
@@ -272,7 +271,6 @@ test("a drafted review: the text edited and a comment skipped; what posts is wha
   });
   const left = "review text edited; comment 1 as drafted; comment 2 skipped";
   expect(readAnswers(key)[0]).toMatchObject({ button: "Request changes", review: left });
-  expect(readFileSync(`${artifacts(it.history!.at(-1)!.session!)}/answers/1-card-1.md`, "utf8")).toContain("Please put a bound on the cache.");
   await onCard(page, 21);
   await expect(main(frame).locator("[data-record-changed]")).toHaveText(`Drafted review: ${left}.`);
   await shot(page, "review-7-record");
@@ -297,7 +295,7 @@ test("fork CI: the held runs on one card, picked as many as wanted; only the pic
   await expect(main(frame).getByRole("checkbox", { name: /#32 run 7002/ })).toBeVisible();
   await run31.check();
   await shot(page, "review-5-fork-ci");
-  expect(await clickAndTimePending(page, "Submit", { double: true })).toBeLessThan(PENDING_MS);
+  expect(await clickAndTimePending(page, "Submit answers", { double: true })).toBeLessThan(PENDING_MS);
   await done(key, "the picked run approved");
   expect(writes().filter((w) => w.path.includes("/actions/runs/")).map((w) => w.path)).toEqual(["repos/acme/widgets/actions/runs/7001/approve"]);
   expect(readAnswers(key)[0].answers[0].picks).toEqual(["#31 run 7001"]);
@@ -319,7 +317,7 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   const refreshes = () => readFileSync(`${STATE}/review-events.jsonl`, "utf8").split("\n").filter((l) => l.includes('"typed"') && l.includes("Desk refresh")).length;
   const before = refreshes();
   const t0 = Date.now();
-  await frame.getByRole("button", { name: /^Desk status/ }).click(); // its menu stays open over the two clicks
+  await frame.getByRole("button", { name: /^Desk status/ }).click(); // its page stays open over the two clicks
   await frame.getByRole("button", { name: "Pause" }).click();
   await expect(frame.getByRole("button", { name: "Resume" })).toBeVisible({ timeout: 3000 });
   note(`pause shown after ${Date.now() - t0} ms`);
@@ -332,22 +330,26 @@ test("pause and resume: this desk only, and Resume sends the orchestrator one ca
   await expect.poll(refreshes, { timeout: TURN_MS }).toBe(before + 1);
 });
 
-test("instructions: the orchestrator's command proposes them, the page approves, and shows them after a reload", async ({ page }) => {
+test("instructions: the orchestrator's command makes a card, the page approves it, and shows them after a reload", async ({ page }) => {
   const line = `E2E line ${Date.now()}`;
   const was = review().instructions;
   const text = `${was}\n- ${line}\n`;
   const before = writes().length;
+  reviewAgent({ hold: true });
   const put = deskCall("review.instructions.put", { text, why: "e2e" });
-  expect(put.ok && put.proposed).toBeTruthy();
-  expect(review().instructions).toBe(was);
-  const { frame } = await openDesk(page, "instructions", "review");
+  expect(put.ok && put.card).toBe(1);
+  const { frame } = await openDesk(page, put.key as string, "review");
+  await expect(main(frame).getByRole("region", { name: "Proposed change" })).toContainText(line);
+  await shot(page, "review-instructions-card");
+  await actions(frame).getByRole("button", { name: "Approve" }).click();
+  await expect(main(frame).getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(review().instructions).toBe(was); // it can still be taken back
+  reviewAgent({});
+  await expect.poll(() => review().instructions, { timeout: TURN_MS }).toBe(text);
+  await done(put.key as string, "the change in use");
+  await page.goto("about:blank");
+  await openDesk(page, "instructions", "review");
   const doc = frame.getByRole("article", { name: "Desk instructions" });
-  const prop = frame.getByRole("region", { name: "Proposed change" });
-  await expect(prop).toContainText(line);
-  await shot(page, "review-instructions-proposed");
-  await prop.getByRole("button", { name: "Approve" }).click();
-  await expect.poll(() => review().instructions).toBe(text);
-  await expect(prop).toHaveCount(0);
   await expect(doc).toContainText(line);
   // its History shows the change, with no notice of it; the text before it can be read
   await frame.getByRole("button", { name: "History" }).click();

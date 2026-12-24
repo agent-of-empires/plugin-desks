@@ -158,4 +158,4 @@ def ci(checks, suites, required):
     else:
         word, names = ("success" if judged else "none"), []
     optional = named(FAILED, [r for r in rows if r not in judged])
-    return {"ci": word, "failed": names, "optional": optional, "runs": running or bool(named({"pending", "expected"}, rows))}
+    return {"ci": word, "failed": names, "optional": optional}

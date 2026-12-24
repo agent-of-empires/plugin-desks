@@ -15,7 +15,6 @@ import contextlib
 import json
 import os
 import re
-import secrets
 import shlex
 import subprocess
 import sys
@@ -23,8 +22,8 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import card as cards
-from . import commands, due, facts, folder as folders, look, media, requests, rules, stall, watch
+from . import attachments, card as cards
+from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
                      orch_settings, repo_from_remote)
@@ -43,7 +42,6 @@ RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
-POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 REFRESH_MINUTES = 15
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
@@ -58,7 +56,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "item.unpark", "media.refs", "desk.pause", "notify.set", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "item.unpark", "draft.open", "draft.set", "media.refs", "desk.pause", "notify.set", "notify.every", "instructions.restore", "instructions.approve", "instructions.discard", "folds.set", "layout.set"}
 
 
 def now():
@@ -90,7 +88,7 @@ def stamp():
 
 TERMINAL = "terminal"  # the origin of what comes from desk_terminal/
 
-DONE = ("Approved", "Discarded", "Restored")  # what a message starts with that is no refusal
+DONE = ("Restored", "Sent to", "Taken back")  # what a message starts with that is no refusal
 
 LINK_ONLY = ("this dashboard was opened with the access link alone, which an agent on this machine can hold too. Start it with "
              "a passphrase (aoe serve --auth passphrase, the passphrase in AOE_SERVE_PASSPHRASE), sign in, and click again")
@@ -107,6 +105,9 @@ def not_signed_in(params, what):
            "token": LINK_ONLY, "socket": "it came from a program on this machine, not from the dashboard"}.get(
         str(params.get("origin") or ""), "aoe did not mark it as a signed-in dashboard click")
     return f"Refused: {what} only from a signed-in dashboard click; {why}."
+
+
+RULES_TITLE, APPROVE = "Change to the desk instructions", "Approve"
 
 
 def by_hand(params):
@@ -188,9 +189,7 @@ class Worker:
         self.host = host
         self.handlers = commands.handlers(desk)
         self.commands = desk.commands()
-        self.store = store or Store(host.root / desk.id / "desk.json", desk.convert)
-        if store is not None and desk.convert and not store.converted:
-            store.convert(desk.convert)
+        self.store = store or Store(host.root / desk.id / "desk.json")
         self.media = {}  # item -> its open card's media for the page, {for, n, items, files}: the last RECENT shown
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
@@ -201,6 +200,7 @@ class Worker:
         self.last_refresh = 0.0
         self.last_sync = 0.0
         self.msgs = {}
+        self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
@@ -254,7 +254,7 @@ class Worker:
         rec = cards.record(c, closed, at, answer, taken=at if answer else None)
         item["history"] = [*(item.get("history") or []), rec][-HISTORY_MAX:]
         item.update({"card": None, "answer": None, "state": "active" if item.get("state") not in ENDED else item["state"],
-                     "stageAt": at, "updatedAt": stamp()})  # from here on its stage has to be right (facts.py)
+                     "updatedAt": stamp()})
         if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
             item.pop("stage")  # an item needs you only while a card is open
         self.media.pop(item["key"], None)
@@ -289,21 +289,35 @@ class Worker:
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
         go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
+        whole = a
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
-               **{k: a[k] for k in ("button", "answers", "text", "replies", "review") if a.get(k)},
+               **{k: a[k] for k in ("button", "answers", "text", "replies", "review", "label") if a.get(k)},
                **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
+        files, where = a.get("files") or [], {}
+        if files:
+            try:
+                self.host.attachments.claim(self, it, files)
+                out.update(attachments.for_event(self, it, files))
+                where = out.get("filesInSessions") or {}
+            except OSError as e:
+                a, files = {k: v for k, v in a.items() if k != "files"}, []
+                out["filesLost"] = f"could not be kept ({e}); ask for them again"
+        if not a.get("label"):  # a press on a label sends nothing of the card's own reply
+            self.host.attachments.sent(f"reply {self.desk.id} {it['key']}@{a['n']}")
         sid = c.get("session")
         if sid and sid not in self.store.data["sessions"]:
             out.update({"session": sid, "relay": "the session is gone: nothing was sent to it"})
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
-            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
-                                              "text": cards.session_text(c, a)})
-        self.close_card(it, "answered", {k: v for k, v in a.items() if k != "n"})
+            about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
+        self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
-        line = f"{line}\n\n{words}" if line and words else line or f"Reply: {words}"
-        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"]})
+        line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
+        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
         it["lastFeed"] = iso(now())
+        if c.get("rules") and self.decided(it, c, a):
+            out["instructions"] = "in use now"
         return out
 
     def relay_soon(self):
@@ -340,6 +354,7 @@ class Worker:
             (self.store.path.parent / "briefs" / f"{slug}.md").unlink(missing_ok=True)
         for k in ("asks", "due", "waits"):
             item.pop(k, None)
+        watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
 
@@ -475,6 +490,8 @@ class Worker:
 
     def save(self):
         self.store.save()
+        if not self.store.closed:
+            self.host.attachments.saved(self)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
@@ -523,10 +540,6 @@ class Worker:
             self.push()
         elif method == "__media__":
             self.media_made(**params["made"])
-        elif method == "__again__":
-            self.push()
-        elif method == "media.refs":
-            self.media_refs(params)
         elif method == "desk.pause":
             self.set_paused(params)
         elif method == "notify.set":
@@ -539,8 +552,6 @@ class Worker:
             self.set_layout(params)
         elif method == "instructions.restore":
             self.restore_instructions(params)
-        elif method in ("instructions.approve", "instructions.discard"):
-            self.decide_proposal(params, method == "instructions.approve")
         elif method == "orch.retry":
             self.retry_orchestrator(params)
         elif method == "plugin.settings.changed":
@@ -563,6 +574,7 @@ class Worker:
         if o.get("blocked"):
             log("orchestrator was blocked; the plugin restarted, so creates may start again")
             o.update({"blocked": None, "fails": 0, "status": "starting", "reason": "", "lastCreate": None})
+        self.orch.forget_output()
         self.cfg["profile"] = aoe_profile()
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
@@ -576,6 +588,15 @@ class Worker:
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
+        if prop := self.store.data.pop("proposed", None):  # from before such a change was a card
+            if rules.whole(rules.diff(self.instructions(), prop["text"])):
+                self.propose_rules(prop["text"], prop["why"])
+            else:
+                self.event({"type": "rules_too_long", "why": prop["why"]})
+        it = self.proposal()
+        if it and (it.get("card") or {}).get("rules") and not it["card"].get("diff"):  # from before instructions.put refused it
+            self.withdraw_proposal()
+            self.end(it, "dropped", "It changed no line of the instructions.")
         self.orch.upgrade()
         if self.desk.own:
             self.orch.redefined()
@@ -675,43 +696,41 @@ class Worker:
             data["orch"]["briefed"] = False  # set up: the full brief, then a refresh
         v = rules.add(data["rulesHistory"], old=old, new=text, by=by, kind=kind, why=why, at=iso(now()))
         log(f"instructions: version {v['id']} by {by} ({kind}){': ' + why if why else ''}")
-        if by != "orchestrator":
-            self.event({"type": "rules_changed", "kind": kind, "why": why, "version": v["id"],
-                        "diff": rules.clip_diff(v["diff"])})
         return v
 
-    def propose_rules(self, text, why):
-        """A change from a desk command, which any agent on the machine can run: it waits for the page's
-        Approve. True when it replaced one that waited."""
-        data = self.store.data
-        replaced = bool(data.get("proposed"))
-        data["proposed"] = {"id": secrets.token_hex(6), "at": iso(now()), "why": why, "text": text}
-        log(f"instructions: a change proposed{': ' + why if why else ''}")
-        return replaced
+    def proposal(self):
+        """The item of the change to the instructions that is not decided yet: one at a time, as each holds the full text."""
+        return next((it for it in self.store.items.values() if it.get("rules") and it.get("state") not in ENDED), None)
 
-    def decide_proposal(self, params, approve):
-        what = "Approve" if approve else "Discard"
-        if not by_hand(params):
-            self.msg("instructions", not_signed_in(params, what))
-            return self.push()
-        prop = self.store.data.get("proposed")
-        if not prop or prop["id"] != params.get("id"):
-            self.msg("instructions", "Nothing changed: the change you saw is no longer the one waiting. Look at it again.")
-            return self.push()
-        if approve and not rules.whole(rules.diff(self.instructions(), prop["text"])):
-            self.msg("instructions", "Not approved: the change is too long to show here whole. Discard it and have the "
-                                     "orchestrator send it in smaller steps.")
-            return self.push()
-        self.store.data["proposed"] = None
-        if approve:
-            why = "Approved" + (f": {prop['why']}" if prop["why"] else "")
-            self.save_rules(prop["text"], chosen(params), "approved", why)
-            self.msg("instructions", "Approved. The orchestrator hears of it now.")
-        else:
-            self.event({"type": "rules_discarded", "why": prop["why"]})
-            self.msg("instructions", "Discarded. The orchestrator hears of it now.")
-        self.save()
-        self.push()
+    def propose_rules(self, text, why):
+        """A change from a desk command, which any agent on the machine can run: a card that only this makes. Its Approve
+        puts the text it holds in use (decided); no other card has one."""
+        it = self.proposal() or {**commands.new_item(self, {"title": RULES_TITLE}), "rules": True}
+        commands.open_card(self, it, {"body": why or "No reason given.", "buttons": [{"label": APPROVE}, {"label": "Discard"}],
+                                      "rules": text, "diff": rules.diff(self.instructions(), text)})
+        log(f"instructions: a change proposed{': ' + why if why else ''}")
+        return it
+
+    def decided(self, it, c, a):
+        """The orchestrator read the answer to a proposed change, so it can't be taken back any more. True: its text is in
+        use now. Words alone decide nothing: the next change comes on the same item."""
+        pressed = a.get("button")
+        if pressed == APPROVE:
+            self.save_rules(c["rules"], a.get("from") or "you", "approved", f"Approved: {c['body']}")
+        if pressed:
+            self.end(it, "done" if pressed == APPROVE else "dropped", f"{'In use' if pressed == APPROVE else 'Discarded'}: {c['body']}")
+        return pressed == APPROVE
+
+    def withdraw_proposal(self):
+        """The card of a change made from a text that a Restore replaced, also one answered and not read yet: approved, it
+        would undo the Restore. Its item's key, or None."""
+        it = self.proposal()
+        if not (it and it.get("card")):
+            return None
+        if it.get("answer"):
+            self.taken_back(it)
+        self.close_card(it, "withdrawn")
+        return it["key"]
 
     def restore_instructions(self, params):
         if not by_hand(params):
@@ -724,10 +743,15 @@ class Worker:
         reason = str(params.get("why") or "").strip()[:300]
         self.store.data["focusBefore"] = False
         why = f"Restored version {v['id']}" + (f": {reason}" if reason else "")
-        if self.save_rules(v["text"], chosen(params), "restore", why) is None:
+        new = self.save_rules(v["text"], chosen(params), "restore", why)
+        if new is None:
             self.msg("instructions", "That version is the text in use: nothing changed.")
         else:
-            self.msg("instructions", "Restored. The orchestrator hears of it now.")
+            gone = self.withdraw_proposal()
+            self.event({"type": "rules_changed", "kind": "restore", "why": why, "version": new["id"],
+                        "diff": rules.clip_diff(new["diff"]), **({"withdrawn": gone} if gone else {})})
+            self.msg("instructions", "Restored. The orchestrator hears of it now." + (
+                " The change that waited on a card was made from the text before, so that card is withdrawn." if gone else ""))
         self.save()
         self.push()
 
@@ -822,27 +846,18 @@ class Worker:
         if self.media.pop(key, None):
             self.show_media(key)
 
-    def media_refs(self, params):
-        """What a page asks of a card it shows while another page's card is the one in focus."""
-        key = str(params.get("key") or "")
+    def media_of(self, key):
         self.show_media(key)
         m = self.media.get(key) or {"n": None, "items": []}
-        self.host.pieces.say(str(params.get("page") or ""), self.desk.id, {"key": key, "n": m["n"], "items": m["items"]})
-
-    def picture(self, fid):
-        """The bytes of a form one of the shown cards names by this id, or of a long text (state.folded), else None.
-        The page never names a file."""
-        if words := self.words(fid):
-            return words
-        f = self.picture_file(fid)
-        with contextlib.suppress(OSError):
-            return f and folders.read(self.media_dir, f, media.PLAY_MAX)
-        return None
+        return {"key": key, "n": m["n"], "items": m["items"]}
 
     def picture_part(self, fid, at, n):
-        """(the file's size, its bytes from `at` on), else None: as picture(), and of an original too."""
+        """(the size, the bytes from `at` on) of a form one of the shown cards names by this id, or of a long text
+        (state.folded), else None. The page never names a file."""
         if words := self.words(fid):
             return len(words), words[at:at + n]
+        if got := attachments.file_part(self, fid, at, n):
+            return got
         f = self.picture_file(fid)
         with contextlib.suppress(OSError):
             return f and folders.part(self.media_dir, f, at, n)
@@ -879,26 +894,41 @@ class Worker:
     def answer(self, params):
         """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it), and
         the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
-        key = str(params.get("key") or "")
-        it = self.store.items.get(key)
         if not by_hand(params):
-            self.msg(key, not_signed_in(params, "Answers go"))
-        elif not it or not it.get("card"):
-            self.msg(key, "That card is gone.")
-        elif it.get("answer"):
-            self.msg(key, "You answered this card already; Undo first to change the answer.")
-        elif params.get("card") != it["card"].get("n"):
-            self.msg(key, "Nothing sent: the card changed since you opened it; read it again.")
+            why = not_signed_in(params, "Answers go")
         else:
-            a, why = cards.answer_of(it["card"], params)
-            if why:
-                self.msg(key, why)
-            else:
-                it["answer"] = {"n": it["card"]["n"], "at": iso_ms(now()), **a,  # to the ms: Undo names the answer by it
-                                **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
-                                "holdUntil": iso_ms(now() + timedelta(seconds=HOLD_SECONDS))}
-                it.update({"state": "answered", "updatedAt": stamp()})
-                self.release_later()
+            why = self.answered_with(params, now())
+        if why:
+            self.msg(str(params.get("key") or ""), why)
+        self.answers_kept()
+
+    def answered_with(self, params, at, press=None):
+        """The answer onto its card, or why not. press: {label, by} of one that answers several cards (labels.py)."""
+        it = self.store.items.get(str(params.get("key") or ""))
+        if not it or not it.get("card"):
+            return "That card is gone."
+        if it.get("answer"):
+            return "You answered this card already; Undo first to change the answer."
+        if params.get("card") != it["card"].get("n"):
+            return "Nothing sent: the card changed since you opened it; read it again."
+        # a page from before such cards shows no diff, and says nothing of one; the terminal's rows are this worker's own (view.ask)
+        if it["card"].get("rules") and not press and params.get("button") == APPROVE and params["origin"] != TERMINAL and params.get("diff") is not True:
+            return "Not approved: this page is from before an update. Reload it, read the change, then approve."
+        if press and it["card"].get("rules"):
+            return "A change to the instructions is answered on its own card, which shows it."
+        # one press on several cards takes no files
+        files, why = ([], None) if press else self.host.attachments.named(self, params.get("files"))
+        a, wrong = cards.answer_of(it["card"], params, files)
+        if wrong or why:
+            return why or wrong
+        it["answer"] = {"n": it["card"]["n"], "at": iso_ms(at), **a, **(press or {}),  # to the ms: Undo names the answer by it
+                        **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
+                        "holdUntil": iso_ms(at + timedelta(seconds=HOLD_SECONDS))}
+        it.update({"state": "answered", "updatedAt": stamp()})
+        self.msgs.pop(it["key"], None)  # why an earlier try was refused
+
+    def answers_kept(self):
+        self.release_later()
         self.save()
         self.push()
 
@@ -922,23 +952,38 @@ class Worker:
             self.msg(f"ask:{key}", not_signed_in(params, "Questions go"))
         elif not it:
             self.msg(f"ask:{key}", "That item is gone.")
-        elif not text:
+        elif not text and not params.get("files"):
             self.msg(f"ask:{key}", "Write the question first.")
         elif why := cards.too_long(text, "your question"):
             self.msg(f"ask:{key}", why)
         elif n is not None and n != (it.get("card") or {}).get("n") and not any(h.get("n") == n for h in it.get("history") or []):
             self.msg(f"ask:{key}", "Nothing sent: the card changed since you opened it; read it again.")
+        elif (sent := self.asked_with(params, it))[1]:
+            self.msg(f"ask:{key}", sent[1])
         else:
-            self.take_question(params)
+            files, about = sent[0], attachments.for_event(self, it, sent[0])
+            self.take_question(params, f"ask {self.desk.id} {key}")
             at = iso(now())
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text, "ask": True, **({"card": n} if n else {})})
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
+                                                 **({"card": n} if n else {}), **({"files": files} if files else {})})
             it["lastFeed"] = at
-            self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text,
+            self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text, **about,
                         "reply": ASK_REPLY}, urgent=True)
         self.save()
         self.push()
 
-    def take_question(self, params):
+    def asked_with(self, params, it):
+        """(the question's files, now the item's, why not)"""
+        files, why = self.host.attachments.named(self, params.get("files"))
+        try:
+            if files:
+                self.host.attachments.claim(self, it, files)
+        except OSError as e:
+            why = f"Nothing sent: the files could not be kept ({e})."
+        return files, why
+
+    def take_question(self, params, box):
+        self.host.attachments.sent(box)
         if params.get("id"):
             self.questions_taken.append(params["id"])
 
@@ -949,20 +994,27 @@ class Worker:
             self.msg("ask:", not_signed_in(params, "Questions go"))
         elif self.setting_up():
             self.msg("ask:", "The desk is not set up yet: its orchestrator asks you first, in its session.")
-        elif not text:
+        elif not text and not params.get("files"):
             self.msg("ask:", "Write the question first.")
         elif why := cards.too_long(text, "your question"):
             self.msg("ask:", why)
+        elif why := self.host.attachments.named(self, params.get("files"))[1]:
+            self.msg("ask:", why)
         else:
-            self.take_question(params)
-            it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": clip(text, commands.CONTEXT_MAX["about"]),
+            named = text or attachments.words(self.host.attachments.named(self, params.get("files"))[0])
+            it = commands.new_item(self, {"title": clip(" ".join(named.split()), ASK_TITLE), "about": clip(named, commands.CONTEXT_MAX["about"]),
                                           "origin": "You asked " + ("in the terminal" if params["origin"] == TERMINAL else "on the Desks page"),
                                           "stage": ASKED})
-            at = iso(now())
-            it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True, "of": "desk"}], "lastFeed": at})
-            self.store.items[it["key"]] = it
-            self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, "reply": ASK_DESK_REPLY},
-                       urgent=True)
+            files, why = self.asked_with(params, it)
+            if why:
+                self.msg("ask:", why)
+            else:
+                self.take_question(params, f"ask {self.desk.id}")
+                at = iso(now())
+                it.update({"feed": [{"at": at, "by": "you", "text": named, "ask": True, "of": "desk", **({"files": files} if files else {})}], "lastFeed": at})
+                self.store.items[it["key"]] = it
+                self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, **attachments.for_event(self, it, files),
+                            "reply": ASK_DESK_REPLY}, urgent=True)
         self.save()
         self.push()
 
@@ -976,13 +1028,15 @@ class Worker:
         elif params.get("at", it["answer"]["at"]) != it["answer"]["at"]:
             self.msg(key, "Nothing taken back: there is a newer answer than the one you saw. Read it again.")
         else:
-            n = it["answer"]["n"]
-            o = self.store.data["orch"]
-            o["events"] = [e for e in o["events"] if not (e.get("type") == "answer" and e.get("key") == key
-                                                          and e.get("card") == n)]
-            it.update({"answer": None, "state": "open", "updatedAt": stamp()})
+            self.taken_back(it)
         self.save()
         self.push()
+
+    def taken_back(self, it):
+        n = it["answer"]["n"]
+        o = self.store.data["orch"]
+        o["events"] = [e for e in o["events"] if not (e.get("type") == "answer" and e.get("key") == it["key"] and e.get("card") == n)]
+        it.update({"answer": None, "state": "open", "updatedAt": stamp()})
 
     def set_paused(self, params):
         """Paused: no orchestrator messages and no new session. Resume sends one catch-up refresh."""
@@ -1069,7 +1123,7 @@ class Worker:
         data = self.store.data
         ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
-               "layout": data["listLayout"], "notify": data["notify"], "aside": bool(data.get("aside")),
+               "layout": data["listLayout"], "notify": data["notify"], "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
@@ -1081,16 +1135,10 @@ class Worker:
         st = self.orch_stall()
         if st:
             extra["orch"]["stall"] = {k: st[k] for k in ("kind", "line", "at")}
-        prop = data.get("proposed")
-        if prop:
-            ctx["proposed"] = {k: prop[k] for k in ("id", "at", "why")}
         if data.get("focus") == "instructions":
             hist = data["rulesHistory"]
             extra["instructions"] = {"text": self.instructions(), "custom": bool(data.get("instructions")),
                                      "history": rules.listing(hist)}
-            if prop:  # against the text in use now, which approving it replaces
-                d = rules.diff(self.instructions(), prop["text"])
-                extra["instructions"]["proposed"] = {**ctx["proposed"], "diff": rules.clip_diff(d), **({} if rules.whole(d) else {"cut": True})}
             v = rules.find(hist, data.get("focusVersion"))
             if v:
                 old = rules.before(hist, v)
@@ -1104,7 +1152,7 @@ class Worker:
             status["sandboxDisk"] = disk
         focus = data.get("focus")
         m = self.media.get(focus)
-        return build(data, focus, ctx=ctx, limit=limit, spare=self.host.pieces.reserve(self.desk.id), extra=extra, status=status,
+        return build(data, focus, ctx=ctx, limit=limit, extra=extra, status=status,
                      recent=data.get("recent") or (), media=m and {"key": focus, "n": m["n"], "items": m["items"]}, desk=self.desk,
                      latest=latest(data["items"]))
 
@@ -1112,8 +1160,7 @@ class Worker:
         self.msgs[key or "_"] = (text, time.time())
 
     def needs_you(self):
-        """The items that need the maintainer, in the orchestrator's order (the home pane counts
-        and lists them across desks)."""
+        """The items that need the maintainer, in the orchestrator's order."""
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
@@ -1173,10 +1220,7 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
-                if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, folder)
-                self.event(ev, urgent=f.urgent)
+                self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1184,39 +1228,12 @@ class Worker:
         files = {f["name"]: File(**f) for f in s.get("watch") or []}
         return {**files, **{f.name: f for f in (role.watched if role else [])}}.values()
 
-    def posted(self, sid, s, folder):
-        """Links from an optional posted.json: each new one goes on its item's feed, as a report
-        on the latest answered card relayed to that session."""
-        try:
-            got = folders.read_json(folder, "posted.json")
-        except (OSError, ValueError):
-            return []
-        rows = got.get("posted") if isinstance(got, dict) else got
-        new, seen = [], s.setdefault("posted", [])
-        for r in rows if isinstance(rows, list) else []:
-            url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
-            if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
-                continue
-            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
-            seen.append(url)
-        del seen[:-POSTED_KEEP]
-        it = self.store.items.get(s.get("key") or "")
-        if new and it:
-            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
-            rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
-            at = iso(now())
-            if rec:
-                rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": line}][-commands.REPORTS_MAX:]
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
-            it["lastFeed"] = at
-        return new
-
     def session_status(self, sid, status, row=None):
         s = self.store.data["sessions"].get(sid)
         if not s or s.get("lastStatus") == status:
             return
         turned = WORKS in (status, s.get("lastStatus"))
-        s.update({"lastStatus": status, "statusAt": iso(now())})
+        s["lastStatus"] = status
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             it = self.store.items.get(s.get("key") or "")
@@ -1450,7 +1467,6 @@ class Worker:
         self.prune()
         if not self.setting_up():
             look.read_loose(self)
-            facts.check(self)
             go = look.due(self)
             if go or not quiet:
                 self.orch.refresh(wait=quiet and go == "wait")
@@ -1463,9 +1479,6 @@ class Worker:
     def loose_prs(self):
         """The maintainer's open PRs that no live item names (look.py)."""
         return [look.loose_line(x) for x in look.not_named(self, self.store.data["look"].get("loose") or {})]
-
-    def contradictions(self):
-        return facts.contradictions(self)
 
     def prune(self):
         """Items that ended go ENDED_KEEP after they closed."""
@@ -1480,6 +1493,7 @@ class Worker:
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
         media.drop(self.media_dir, key)
+        attachments.forget(self, key)
 
     # sessions ------------------------------------------------------------------------------
     def session_lines(self):
@@ -1497,21 +1511,6 @@ class Worker:
         for x in out:
             for f in self.parked.get(x["id"], []):
                 x[f] = True
-        return out
-
-    def by_tool(self):
-        """The tracked sessions by harness (aoe's tool), for the orchestrator to spread work across
-        them as the instructions say: per tool how many are running now and how many it tracks,
-        and per session its profile, start time and last aoe status. Nothing here limits a tool."""
-        out = {}
-        for sid, s in self.store.data["sessions"].items():
-            t = out.setdefault(s.get("tool") or "unrecorded", {"running": 0, "total": 0, "sessions": []})
-            status = s.get("lastStatus") or ""
-            t["total"] += 1
-            t["running"] += status == "Running"
-            t["sessions"].append({k: v for k, v in {
-                "id": sid, "key": s.get("key"), "profile": self.profile_of(sid) or "default",
-                "since": s.get("created"), "status": status or None}.items() if v})
         return out
 
     def counted_sessions(self):

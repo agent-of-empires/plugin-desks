@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from desks.build import DESK
+from desk_core import commands
 from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
@@ -18,7 +19,8 @@ from tests.helpers import REPO, FakeGh, page_of
 class UnreadableStore(unittest.TestCase):
     def test_a_store_that_does_not_parse_is_set_aside_and_the_worker_starts(self):
         for text in ('{"items": {"x"', "null", "[]", '"s"', '{"items": null, "sessions": [], "orch": 3, "status": null}',
-                     '{"version": "3", "orch": {"events": null, "old": {}}}'):
+                     '{"version": "3", "orch": {"events": null, "old": {}}}',
+                     '{"version": 1, "items": {"w1": {"key": "w1", "card": {"kind": "merge"}}}}'):  # from before 0.2.0
             with tempfile.TemporaryDirectory() as d:
                 path = os.path.join(d, "desk.json")
                 with open(path, "w") as f:
@@ -34,7 +36,7 @@ class UnreadableStore(unittest.TestCase):
                     parsed = json.loads(text)
                 except ValueError:
                     parses = False
-                self.assertEqual(bool(kept), not parses or not isinstance(parsed, dict), text)
+                self.assertEqual(bool(kept), not parses or not isinstance(parsed, dict) or parsed.get("version") == 1, text)
 
     def test_a_good_store_loads_as_it_was(self):
         with tempfile.TemporaryDirectory() as d:
@@ -43,6 +45,38 @@ class UnreadableStore(unittest.TestCase):
                 json.dump({"version": VERSION, "cards": {"a": {"key": "a"}}, "watch": [REPO]}, f)
             s = Store(path)
             self.assertEqual((s.data["cards"], s.data["watch"]), ({"a": {"key": "a"}}, [REPO]))
+
+    def test_a_store_with_what_the_desk_no_longer_keeps_loses_no_item(self):
+        """Fields and events of 0.14: the contradictions, the approvals to merge, posted.json."""
+        head, at = "a" * 40, "2026-12-14T10:00:00Z"
+        about = {"at": at, "key": "w1", "pr": f"{REPO}#12", "head": head, "method": "squash"}
+        old = {"version": VERSION, "instructions": "Rules.", "look": {"wrong": {"w1": ['"note" names #41, which merged after it was written']}},
+               "orch": {"events": [{"type": "contradictions", "at": at, "items": [{"key": "w1", "what": ["x"]}]},
+                                   {"type": "ready_to_merge", "run": "gh pr merge 12", **about},
+                                   {"type": "approval_outdated", "newHead": "b" * 40, "own": True, **about},
+                                   {"type": "session_file", "at": at, "session": "S1", "key": "w1", "file": "posted", "posted": []}]},
+               "sessions": {"S1": {"session": "S1", "key": "w1", "role": "build", "state": "running", "lastStatus": "Idle", "statusAt": at,
+                                   "files": {"posted": "1"}, "posted": ["https://github.com/acme/widgets/pull/12"]}},
+               "items": {"w1": {"key": "w1", "title": "One", "stage": "working", "state": "active", "repo": REPO, "pr": 12, "session": "S1",
+                                "note": "Waits for #41", "noteAt": at, "nowAt": at, "stageAt": at, "feed": [], "history": [],
+                                "watch": {"pr": f"{REPO}#12", "state": "open", "head": head, "ci": "none", "ciStill": at, "endedAt": at},
+                                "approvals": {f"{REPO}#12": {"head": head, "method": "squash", "admin": False, "at": at, "said": "chat", "told": True}}},
+                         "w2": {"key": "w2", "title": "Two", "state": "open", "feed": [], "history": [],
+                                "card": {"n": 1, "kind": "ask", "at": at, "body": "Merge?", "buttons": [{"label": "Yes"}]}}}}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "desk.json")
+            with open(path, "w") as f:
+                json.dump(old, f)
+            w = Worker(DESK, io.StringIO(), io.StringIO(), gh=FakeGh(), store=Store(path))
+            w.call = lambda *a, **kw: {}
+            self.assertEqual([it["key"] for it in commands.run(w, "build.state", {})["items"]], ["w1", "w2"])
+            self.assertNotIn("approvals", commands.run(w, "build.state", {"key": "w1"})["item"])
+            self.assertEqual(len(commands.run(w, "build.events", {})["events"]), 4)
+            self.assertTrue(commands.run(w, "build.item.put", {"key": "w1", "note": "Installs it"})["ok"])
+            w.push()
+            w.save()
+            kept = Store(path).data["items"]
+        self.assertEqual((kept["w1"]["note"], kept["w1"]["pr"], kept["w2"]["card"]["body"]), ("Installs it", 12, "Merge?"))
 
 
 class HostErrors(unittest.TestCase):
@@ -63,7 +97,7 @@ class CardVersions(unittest.TestCase):
 
 
 class NothingToWatch(unittest.TestCase):
-    """No registered project: one line on the page and the home pane, and no orchestrator
+    """No registered project: one line on the page, and no orchestrator
     session that could only watch nothing."""
 
     def setUp(self):
@@ -149,9 +183,11 @@ class Blocked(unittest.TestCase):
         self.w.start = Worker.start.__get__(self.w)
         self.w.identify = lambda: None
         self.w.refresh = lambda force: None
-        self.w.start()
         o = self.w.store.data["orch"]
+        o["failure"] = {"code": "create_failed", "reason": "Error: ghp_FAKE", "hint": "x"}  # as an older version kept it
+        self.w.start()
         self.assertEqual((o["blocked"], o["fails"], o["status"]), (None, 0, "starting"))
+        self.assertNotIn("FAKE", self.w.store.path.read_text())
 
 
 class Settings(unittest.TestCase):

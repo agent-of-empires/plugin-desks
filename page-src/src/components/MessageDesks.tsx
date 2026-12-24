@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Check, Megaphone } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { age, arr, DESK_WORDS, tooMany } from "../model";
-import { useSpeech } from "../speech";
+import { useSendTo, useSpeech } from "../speech";
 import type { DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
@@ -47,8 +47,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
     return () => clearTimeout(t);
   }, [sent, done, dispatch]);
   const { desks } = d.s;
-  if (!desks) return null;
-  const rows = arr(desks.rows);
+  const rows = arr(desks?.rows);
   const chosen = rows.filter((r) => isOn(r) && !skip.includes(r.id)).map((r) => r.id);
   const locked = sending || held;
   const to = locked ? was : chosen;
@@ -60,11 +59,13 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   };
   const send = async () => {
     if (cant || sending) return;
-    // the ticks and the button it may be on take no focus meanwhile
-    box.current?.focus({ preventScroll: true });
+    // the ticks and the button it may be on take no focus meanwhile; one outside the page keeps it
+    if (document.hasFocus()) box.current?.focus({ preventScroll: true });
     await d.messageDesks(to);
     if (wasOpen.current && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
   };
+  const sendSpoken = useSendTo(to.join(), () => void send());
+  if (!desks) return null;
   const last = desks.message;
   const ago = age(last?.at);
   const listed = rows.filter((r) => r.told).length;
@@ -106,6 +107,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
           <SpokenField
             field={FIELD}
             spoken={!locked}
+            onSend={sendSpoken}
             autoFocus={!phone}
             value={text}
             rows={3}

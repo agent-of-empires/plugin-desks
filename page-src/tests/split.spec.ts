@@ -3,7 +3,7 @@
 // above the card. harness/host.html stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, DESK_META, loaded, open, opened, pageFrame, toSession } from "./harness";
+import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
@@ -21,16 +21,15 @@ const replaceOrch = (page: Page, session: string | null) =>
 
 // toggle: an aoe that still has its Split view button, turned on
 for (const [side, toggle] of [["below", false], ["beside", false], ["below", true]] as const) {
-  test(`${side}${toggle ? ", older aoe" : ""}: the ask box puts the orchestrator in the pane; picking cards never changes it`, async ({ page }) => {
+  test(`${side}${toggle ? ", older aoe" : ""}: the desk's page puts the orchestrator in the pane; picking cards never changes it`, async ({ page }) => {
     const { frame, errors } = await open(page, { link: "w1", height: 1000, extra: { split: { on: true, side, toggle } } });
     await loaded(frame);
     if (toggle) await expect(pane(page)).toHaveText("No session selected");
     else await expect(pane(page)).toBeHidden();
-    await ask(frame).click();
+    await deskPage(frame);
     await toSession(frame).click();
     await expect(pane(page)).toHaveText(ORCH);
     await expect(toSession(frame)).toHaveCount(0);
-    await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
     for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
     await (await loaded(frame)).getByRole("button", { name: "Open session" }).click();
     await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
@@ -43,7 +42,7 @@ for (const [side, toggle] of [["below", false], ["beside", false], ["below", tru
 test("the pane follows a new orchestrator, and stays closed once the maintainer closes it", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", height: 1000, extra: { split: { on: true, side: "below" } } });
   await loaded(frame);
-  await ask(frame).click();
+  await deskPage(frame);
   await toSession(frame).click();
   await expect(pane(page)).toHaveText(ORCH);
   await replaceOrch(page, null);
@@ -77,7 +76,7 @@ for (const width of [500, 600, 700])
     expect(n.height).toBeLessThanOrEqual(844 / 3);
     expect(c.height).toBeGreaterThan(844 / 2);
     await expect(row(frame, "w1")).toBeInViewport();
-    await expect(frame.getByRole("tab", { name: "Build desk, 5 need you" })).toBeVisible();
+    await expect(deskTabs(page).getByRole("tab", { name: "Build desk, 5 need you" })).toBeVisible();
     await expect(frame.getByRole("separator", { name: "Resize the card list" })).toBeHidden();
     await expect(main.locator("[data-card-bar]")).toBeHidden();
     // a desktop's button sizes
@@ -152,8 +151,8 @@ test("another desk's tab leaves the pane as it is, with a way to show its own or
   await expect(pane(page)).toHaveText(ORCH);
   await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: { review: { payload: { orch: object } } } }).__HARNESS.review.payload.orch, { session: "orch-r" }));
   await page.waitForTimeout(3300); // past a poll
-  await frame.getByRole("tab", { name: /^Review desk/ }).click();
-  await ask(frame, "Review").click();
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
+  await deskPage(frame);
   const show = toSession(frame);
   await expect(show).toBeVisible();
   await expect(pane(page)).toHaveText(ORCH);
@@ -179,6 +178,13 @@ test("beside a session: the keyboard goes on from the list to its line and back,
   await expect(row(frame, "w1")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(row(frame, "w2")).toBeFocused();
+  // a push draws the list again meanwhile
+  await page.evaluate(() => {
+    const p = (window as unknown as { __HARNESS: { payload: { items: { key: string; title: string }[]; ctx: { rev: number } } } }).__HARNESS.payload;
+    p.items.find((i) => i.key === "w2")!.title = "Renamed meanwhile";
+    p.ctx.rev += 1;
+  });
+  await expect(row(frame, "w2")).toContainText("Renamed meanwhile");
   await page.keyboard.press("Enter");
   await expect(all).toBeFocused();
   await select(null);

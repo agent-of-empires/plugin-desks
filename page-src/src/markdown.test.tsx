@@ -3,7 +3,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ShortLink } from "./components/ui";
 import { Markdown, type Folds } from "./components/Markdown";
-import { ImagesCtx, LinksCtx } from "./links";
+import { ImagesCtx } from "./links";
 import { hasFolds } from "./sanitize";
 
 const html = (text: string) => render(<Markdown text={text} />).container.querySelector(".draft-md")!;
@@ -102,54 +102,27 @@ describe("the body sanitizer", () => {
     expect(label("https://evil.example/github.com/acme/widgets/pull/12")).toBe("evil.example");
   });
 
-  it("web links become real ones where the dashboard can open them; every other stays text", () => {
-    const opened: string[] = [];
-    const open = async (u: string) => !!opened.push(u) && !u.includes("refused");
+  it("web links open in a new tab, by the browser itself; every other stays text", () => {
     const text = "[fix](https://example.com/1) [mail](mailto:a@example.com) [path](/x) <https://example.com/2> [github.com](https://evil.example/)";
-    const { container } = render(
-      <LinksCtx value={open}>
-        <Markdown text={text} />
-      </LinksCtx>,
-    );
+    const { container } = render(<Markdown text={text} />);
     const links = [...container.querySelectorAll("a")];
-    expect(links.map((a) => [a.getAttribute("href"), a.title])).toEqual(
-      ["https://example.com/1", "https://example.com/2", "https://evil.example/"].map((u) => [u, u]),
+    expect(links.map((a) => [a.getAttribute("href"), a.title, a.target, a.rel])).toEqual(
+      ["https://example.com/1", "https://example.com/2", "https://evil.example/"].map((u) => [u, u, "_blank", "noopener noreferrer"]),
     );
+    expect(fireEvent.click(links[0])).toBe(true);
     expect([...container.querySelectorAll("span.md-link")].map((x) => x.getAttribute("title"))).toEqual(["mailto:a@example.com", "/x"]);
     expect(container.textContent).toContain("github.com (evil.example)");
     const img = render(<Markdown text="[acme/widgets#12![sign in at evil.example](https://a.example/b.png)](https://github.com/acme/widgets/pull/12)" />);
     expect(img.container.textContent).toContain("(acme/widgets#12)"); // an image's text is part of what it claims
-    for (const go of [
-      () => fireEvent.click(links[0]),
-      () => fireEvent.click(links[0], { ctrlKey: true }),
-      () => fireEvent.click(links[0], { metaKey: true }),
-      () => fireEvent(links[0], new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })),
-    ])
-      expect(go(), "the frame itself never follows it").toBe(false);
-    fireEvent(links[0], new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
-    expect(opened).toEqual(Array(4).fill("https://example.com/1"));
-  });
-
-  it("where aoe allows it, the browser follows a web link itself", () => {
-    const { container } = render(
-      <LinksCtx value="browser">
-        <Markdown text="[fix](https://example.com/1)" />
-      </LinksCtx>,
-    );
-    const a = container.querySelector("a")!;
-    expect([a.target, a.rel]).toEqual(["_blank", "noopener noreferrer"]);
-    expect(fireEvent.click(a)).toBe(true);
   });
 
   it("an https image loads where aoe allows it, and a broken one shows its link", () => {
     const text = '<img src="https://a.example/a.png" alt="shot" width="900" height="600">\n\n![plain](http://a.example/b.png) [![badge](https://a.example/c.png)![two](https://a.example/d.png)](https://example.com/)';
     const view = (web: boolean) =>
       render(
-        <LinksCtx value="browser">
           <ImagesCtx value={web}>
             <Markdown text={text} />
-          </ImagesCtx>
-        </LinksCtx>,
+          </ImagesCtx>,
       ).container;
     const old = view(false);
     expect([old.querySelectorAll("img").length, old.querySelector('[title="https://a.example/a.png"]')?.textContent]).toEqual([0, "[shot]"]);
@@ -174,11 +147,9 @@ describe("the body sanitizer", () => {
     ['github.com/acme/<b><img src="https://a.example/a.png" alt="x"></b>', "https://github.com/acme/[x]", "github.com/acme/[x]"],
   ])("a link with an image has its address before it: %s", (content, href, real) => {
     const { container } = render(
-      <LinksCtx value="browser">
         <ImagesCtx value>
           <Markdown text={`<a href="${href}">${content}</a>`} />
         </ImagesCtx>
-      </LinksCtx>,
     );
     expect(container.querySelector(".md-real:has(+ a img)")?.textContent).toBe(`(${real}) `);
     expect(container.querySelectorAll(".md-real")).toHaveLength(1);

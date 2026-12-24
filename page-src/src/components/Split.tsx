@@ -152,6 +152,11 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
     focused.current = false;
     if (document.activeElement === document.body) el.querySelector<HTMLElement>("[data-all-cards], nav [aria-current]")?.focus();
   }, []);
+  // one function for every redraw: a new one would be called again each time, and forget the focus
+  const list = useCallback((el: HTMLDivElement | null) => {
+    box.current = el;
+    goOn(el);
+  }, [goOn]);
   // the list's laid-out width (the default is CSS's, and the frame bounds a saved one)
   const [shown, setShown] = useState(0);
   useEffect(() => {
@@ -174,7 +179,7 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
     return (
       <div key="line" ref={goOn} data-list-line {...focus} className="flex flex-none items-center gap-2 px-1 pt-1">
         <DeskHead d={d} />
-        <Place d={d} k={d.sel.key} className="ml-auto flex" />
+        {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
         <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
           All cards
         </Button>
@@ -184,10 +189,7 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   return (
     <div
       key="list"
-      ref={(el) => {
-        box.current = el;
-        goOn(el);
-      }}
+      ref={list}
       {...focus}
       onClick={(e) => (e.target as Element).closest("nav [data-key]") && setListed(false)}
       className={clsx("contents", live !== null && "select-none")}

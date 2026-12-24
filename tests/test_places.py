@@ -42,15 +42,32 @@ class Places(Designs):
         self.assertIn("Paused since", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Resume"), "ok")
         self.assertFalse(self.w.paused())
-        self.assertEqual(self.press("build", "desk", "Notify"), "ok")
+        self.assertEqual(self.press("build", "desk", "Notifications: off"), "ok")
         self.assertTrue(self.w.store.data["notify"])
-        self.assertEqual(self.press("build", "desk", "Stop the notifications"), "ok")
+        self.assertEqual(self.press("build", "desk", "Notifications: on"), "ok")
         self.assertFalse(self.w.store.data["notify"])
         self.assertEqual(self.press("build", "desk", "Turn off"), "ok")
         self.assertNotIn("build", self.host.workers)
         self.assertIn("The desk is off.", "".join(self.texts("build", "desk")))
         self.assertEqual(self.press("build", "desk", "Turn on"), "ok")
         self.assertIn("build", self.host.workers)
+
+    def test_when_notifications_come_for_all_desks_and_for_one(self):
+        self.assertNotIn("[ Every hour ]", self.texts("build", "desk"))  # its switch is off
+        self.press("build", "desk", "Notifications: off")
+        self.assertEqual(self.press("manage", "manage", "Every hour"), "ok")
+        self.assertIn(("When notifications come", "As all desks: every hour"),
+                      [(s.get("title"), s.get("note")) for s in self.view("build", "desk")["sections"]])
+        self.assertEqual(self.press("build", "desk", "Every 2 hours"), "ok")
+        self.assertEqual((self.host.phone.all, self.w.store.data["every"]), (60, 120))
+        self.assertEqual(self.press("build", "desk", "As all desks"), "ok")
+        self.assertIsNone(self.w.store.data["every"])
+
+    def test_a_desk_has_the_order_of_its_page(self):
+        self.w.store.data["orch"]["session"] = "S"
+        self.assertEqual(self.texts("build", "desk", "This desk"), [
+            "Open orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]", "Instructions"])
+        self.assertEqual(self.texts("build", "desk")[-2:], ["[ Turn off ]", "[ Remove the desk ]"])
 
     def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
         methods = {r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r} - {None}
@@ -71,6 +88,8 @@ class Places(Designs):
         self.w.orch.st.update(status="blocked", blocked=True, failure={"code": "E1", "reason": "No credit.", "hint": "Top up"})
         self.assertIn("Orchestrator stopped: E1", self.texts())
         self.assertIn("No credit. Fix: Top up.", "".join(self.texts("build", "desk")))
+        self.assertEqual(self.texts("build", "desk", "This desk")[0], "[ Retry ]")
+        self.assertNotIn("[ Pause ]", self.texts("build", "desk"))  # nothing runs until Retry
         self.assertEqual(self.press("build", "desk", "Retry"), "ok")
         self.assertNotEqual(self.w.orch.st["status"], "blocked")
         self.assertNotIn("[ Retry ]", self.texts("build", "desk"))
@@ -114,25 +133,6 @@ class Places(Designs):
         self.w.orch.host_status = "Error"
         data["orchStall"] = {"session": "S", "kind": "error", "line": "x", "at": "2026-12-18T10:00:00Z"}
         self.assertEqual([x[0] for x in view.places.warnings(self.w)], ["Orchestrator unavailable · retrying"])
-
-    def test_a_change_to_the_instructions_is_approved_or_discarded_in_the_terminal(self):
-        self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
-        self.assertIn("+Never force push.", self.texts("build", "instructions", "Change"))
-        old = next(r["open"] for r in flat(self.view("build", "instructions")) if r["text"] == "[ Approve ]")
-        self.w.propose_rules(self.w.instructions() + "\nAsk twice.", "Ask.")
-        self.assertIn("no longer the one waiting", by_terminal(self.host, {"method": old["method"], "desk": "build", **old["params"]})["error"])
-        self.assertEqual(self.press("build", "instructions", "Approve"), "Approved. The orchestrator hears of it now.")
-        self.assertTrue(self.w.instructions().endswith("Ask twice."))
-        self.assertIn("The terminal: Approved: Ask. (in use)", self.texts("build", "instructions", "History")[0])
-        self.w.propose_rules("x", "Away with it.")
-        self.assertEqual(self.press("build", "instructions", "Discard"), "Discarded. The orchestrator hears of it now.")
-        self.assertIsNone(self.w.store.data["proposed"])
-        self.w.propose_rules("\n".join(f"line {i} " + "x" * 80 for i in range(400)), "Long.")
-        texts = self.texts("build", "instructions")
-        self.assertNotIn("[ Approve ]", texts)
-        self.assertIn("Too long to show here whole", "".join(texts))
-        self.assertIn("too long", by_terminal(self.host, {"method": "instructions.approve", "desk": "build",
-                                                                                "params": 1, "id": self.w.store.data["proposed"]["id"]})["error"])
 
     def test_an_earlier_version_is_read_and_restored(self):
         first = self.w.instructions()

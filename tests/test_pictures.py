@@ -1,161 +1,16 @@
-"""A card's pictures: the previews in the page state, the large forms sent in pieces to the pages that ask, and what
+"""A card's pictures: the previews in the page state, the large forms sent to the pages that ask, and what
 card.put says of a file that can't be shown."""
 import base64
-import io
 import json
 import os
 import subprocess
-import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
 
-from desk_core import media, pieces, state as S
-from desk_core.pieces import Pieces
+from desk_core import media, state as S
 from tests.base import CONTEXT, Case
-from tests.helpers import FakeGh, page_of, png
-
-BIG = bytes(range(256)) * 500  # 128,000 bytes
-
-
-def frame(body, **more):
-    """The page's entry, with a page open on the Build desk; more: other desks, sent along."""
-    return {"v": 1, "viewed": ["build"], "bodies": {"build": body, **more}}
-
-
-class Sender:
-    """The host's sender, played by hand: what each send puts in the entry."""
-
-    def __init__(self, files, payload=None):
-        self.now = 100.0
-        self.again = []
-        self.p = Pieces(lambda desk, fid: files.get(fid) if desk == "build" else None, lambda desk: desk, self.again.append,
-                        lambda: None, clock=lambda: self.now)
-        self.state = frame(payload or {"v": 1, "items": ["x" * 20_000]})
-        self.entry = self.p.add("build", self.state)
-
-    def turn(self):
-        """The sender looks once: the piece in the entry afterwards."""
-        e = self.p.step()
-        if e is not None:
-            self.entry = self.p.add(e, self.p.sent[e])
-        return self.entry.get("piece")
-
-    def ask(self, page, fid, at, desk="build"):
-        self.p.want({"page": page, "desk": desk, "id": fid, "at": at})
-
-
-class Page:
-    """A page: takes what it can use of the entry it reads, and where it would go on."""
-
-    def __init__(self, fid, size):
-        self.fid, self.got, self.size = fid, b"", size
-
-    def read(self, entry):
-        p = entry.get("piece") or {}
-        if p.get("id") == self.fid and p.get("at", 1 << 40) <= len(self.got):
-            self.got += base64.b64decode(p["b"])[len(self.got) - p["at"]:]
-
-
-class PiecesTest(unittest.TestCase):
-    def test_a_file_arrives_whole_each_entry_under_the_cap_with_the_state_in_it(self):
-        s, page, n = Sender({"f1": BIG}), Page("f1", len(BIG)), 0
-        while len(page.got) < len(BIG):
-            s.ask("a", "f1", len(page.got))
-            s.turn()
-            self.assertLessEqual(len(json.dumps(s.entry, separators=(",", ":"))), S.LIMIT)
-            self.assertEqual(s.entry["bodies"], s.state["bodies"])
-            page.read(s.entry)
-            n += 1
-        self.assertEqual((page.got, n), (BIG, 4))
-        s.p.stop({"page": "a"})
-        self.assertIsNone(s.turn())
-        self.assertIsNone(s.p.wait())  # nothing left to do: the sender sleeps
-
-    def test_two_pages_each_get_their_file_and_the_same_piece_serves_both(self):
-        files = {"f1": BIG, "f2": BIG[::-1]}
-        for wanted in (("f1", "f2"), ("f1", "f1")):
-            s = Sender(files)
-            pages, n = {"a": Page(wanted[0], len(BIG)), "b": Page(wanted[1], len(BIG))}, 0
-            for p, x in pages.items():
-                s.ask(p, x.fid, 0)
-            while any(len(x.got) < len(BIG) for x in pages.values()):
-                s.turn()
-                n += 1
-                for p, x in pages.items():
-                    was = len(x.got)
-                    x.read(s.entry)
-                    if len(x.got) == len(BIG):
-                        s.p.stop({"page": p})
-                    elif len(x.got) != was:
-                        s.ask(p, x.fid, len(x.got))
-                self.assertLess(n, 20)
-            self.assertEqual([x.got for x in pages.values()], [files[f] for f in wanted])
-            self.assertEqual(n, 8 if wanted[0] != wanted[1] else 4)
-
-    def test_a_page_that_went_away_holds_the_others_up_for_a_second_once(self):
-        s = Sender({"f1": BIG, "f2": BIG})
-        s.ask("gone", "f1", 0)
-        self.assertEqual(s.turn()["id"], "f1")
-        s.ask("here", "f2", 0)
-        self.assertEqual(s.turn()["id"], "f1")
-        self.assertAlmostEqual(s.p.wait(), pieces.HOLD)
-        s.now += pieces.HOLD
-        self.assertEqual(s.turn()["id"], "f2")
-        s.now += pieces.HOLD
-        self.assertIsNone(s.turn())  # and the last one leaves the entry by itself
-
-    def test_state_that_changes_goes_at_once_with_the_piece_that_is_up(self):
-        s = Sender({"f1": BIG})
-        s.ask("a", "f1", 0)
-        up = s.turn()
-        s.entry = s.p.add("build", frame({"v": 2, "details": {"w2": "y" * 5000}, "items": []}, review={"v": 1, "items": ["z" * 30_000]}))
-        self.assertEqual((s.entry["piece"]["at"], s.entry["piece"]["id"]), (0, up["id"]))
-        # what is sent along only to spare a wait, other desks too, makes way for the piece
-        self.assertEqual(s.entry["bodies"], {"build": {"v": 2, "items": []}})
-
-    def test_a_full_state_is_asked_for_room_and_gets_it_back(self):
-        s = Sender({"f1": BIG}, {"v": 1, "items": ["x" * 62_000]})
-        s.ask("a", "f1", 0)
-        little = len(s.turn()["b"])  # not held up by it: a small piece goes at once
-        self.assertTrue(pieces.LEAST < little < pieces.SMALL, little)
-        self.assertEqual((s.again, s.p.reserve("build"), s.p.reserve("review")), (["build"], pieces.RESERVE, 0))
-        s.entry = s.p.add("build", frame({"v": 1, "items": ["x" * 62_500]}))  # a state that can make none: not asked again
-        self.assertEqual(s.again, ["build"])
-        s.entry = s.p.add("build", frame({"v": 1, "items": ["x" * 50_000]}))
-        self.assertGreater(len(s.entry["piece"]["b"]), pieces.SMALL)
-        s.p.stop({"page": "a"})
-        s.turn()
-        self.assertEqual((s.again, s.p.reserve("build")), (["build"] * 2, 0))
-
-    def test_what_a_page_asks_of_a_card_comes_without_its_previews_when_they_have_no_room(self):
-        s = Sender({}, {"v": 1, "items": ["x" * 62_000]})
-        items = [{"name": "a.png", "src": "A" * 2700, "full": {"id": "f1"}}] * 2
-        s.p.say("a", "build", {"key": "w1", "n": 1, "items": items})
-        self.assertEqual(s.turn()["items"], [{"name": "a.png", "full": {"id": "f1"}}] * 2)
-
-    def test_only_an_id_of_a_shown_file_is_answered(self):
-        s = Sender({"f1": BIG})
-        for params in ({"page": "a", "desk": "build", "id": "../desk.json", "at": 0}, {"page": "a", "desk": "build", "id": "f1", "at": -1},
-                       {"page": "a", "desk": "build", "id": "f1", "at": "0"}, {"page": "a b", "desk": "build", "id": "f1", "at": 0},
-                       {"page": "a", "desk": "build", "id": ["f1"], "at": True}, {}):
-            s.p.want(params)
-            self.assertIsNone(s.turn(), params)
-        s.ask("a", "deadbeef", 0)
-        self.assertEqual(s.turn(), {"id": "deadbeef", "gone": True})
-        s.ask("a", "f1", len(BIG) + 5)
-        self.assertTrue(s.turn()["gone"])
-
-    def test_only_so_many_pages_wait_and_little_is_held_in_memory(self):
-        s = Sender({f"f{i}": BIG for i in range(20)})
-        for i in range(20):
-            s.ask(f"p{i}", f"f{i}", 0)
-        self.assertEqual(len(s.p.wants), pieces.PAGES_MAX)
-        for _ in range(8):
-            s.turn()
-            s.now += pieces.HOLD
-            self.assertLessEqual(len(s.p.files), pieces.KEPT)
+from tests.helpers import page_of, png
 
 
 class CardCase(Case):
@@ -190,33 +45,14 @@ class CardCase(Case):
 
 
 class Asked(CardCase):
-    def test_a_page_gets_the_picture_by_its_id_until_the_card_closes(self):
-        raw = png(noise=90_000)
-        (self.d / "a.png").write_bytes(raw)
-        self.put("a.png")
-        m = self.focus()
-        self.assertEqual((m["key"], m["n"], len(m["items"])), ("w1", 1, 1))
-        ref = m["items"][0]["full"]
-        self.assertEqual((ref["size"], ref["type"]), (len(raw), "image/png"))
-        self.assertNotIn("1-1", json.dumps(m))  # nothing of where it is kept
-        got = b""
-        while len(got) < len(raw):
-            self.w.host.route("media.want", {"desk": "build", "page": "p1", "id": ref["id"], "at": len(got)})
-            got += base64.b64decode(self.page()["piece"]["b"])
-        self.assertEqual(got, raw)
-        self.w.host.route("media.stop", {"desk": "build", "page": "p1"})
-        self.assertNotIn("piece", self.page())
-        self.run_("card.drop", key="w1")
-        self.w.push()
-        self.w.host.route("media.want", {"desk": "build", "page": "p1", "id": ref["id"], "at": 0})
-        self.assertTrue(self.page()["piece"]["gone"])
-
     def test_a_page_s_request_gets_the_picture_and_its_original_in_slices_and_the_state_stays_as_it_is(self):
         raw = png(noise=90_000)
         (self.d / "a.png").write_bytes(raw)
         with mock.patch.object(media, "convert", lambda *a: {"full": ("webp", b"sharp" * 100)}):
             self.put("a.png")
-        (m,) = self.focus()["items"]
+        shown = self.focus()
+        self.assertEqual((shown["key"], shown["n"]), ("w1", 1))
+        (m,) = shown["items"]
         self.assertEqual((m["full"]["size"], m["orig"]["size"], m["orig"]["type"]), (500, len(raw), "image/png"))
         sent = len(self.calls)
         with mock.patch("desk_core.host.SLICE", 40_000):
@@ -253,17 +89,12 @@ class Asked(CardCase):
         (self.d / "a.png").write_bytes(png())
         self.put("a.png")
         self.w.focus({"key": None})
-        self.w.handle("media.refs", {"desk": "build", "page": "p2", "key": "w1"})
-        p = self.page()
-        self.assertNotIn("media", p)
-        self.assertEqual((p["piece"]["page"], p["piece"]["key"], p["piece"]["n"]), ("p2", "w1", 1))
-        self.assertIn("full", p["piece"]["items"][0])
-        self.w.handle("media.refs", {"desk": "build", "page": "p3", "key": "nope"})
-
-    def test_the_host_takes_no_odd_request(self):
-        for params in ([], "x", {"desk": ["build"]}, {"desk": "nope", "page": "p", "id": "ab", "at": 0}, {"page": "p"}):
-            self.w.host.route("media.want", params)
-
+        got = self.request(key="w1")
+        self.assertNotIn("media", self.page())
+        self.assertEqual((got["key"], got["n"], len(got["items"])), ("w1", 1, 1))
+        self.assertIn("full", got["items"][0])
+        self.assertEqual(self.request(key="nope"), {"key": "nope", "n": None, "items": []})
+        self.assertEqual(self.request(key="w1", desk="review"), {"gone": True})
 
 class Warned(CardCase):
     def test_card_put_names_each_file_that_does_not_show(self):
@@ -418,24 +249,13 @@ class InThePayload(unittest.TestCase):
             data["items"]["w1"]["feed"] = [{"at": "1", "by": "orch", "text": "f" * 300}] * 9
             keys = lambda p: [r["key"] for r in p["items"]]
             alone = S.build(data, "w1")
-            for spare in (0, pieces.RESERVE):
-                p = S.build(data, "w1", media=self.MEDIA, spare=spare)
-                self.assertEqual((keys(p), p["omitted"]), (keys(alone), alone["omitted"]), rows)
-                self.assertEqual(p["focus"]["card"], alone["focus"]["card"])
-                self.assertLessEqual(S.compact(p), S.LIMIT - S.MARGIN)
-                self.assertEqual([m["full"]["id"] for m in p["media"]["items"]], ["a" * 16] * 4)
+            p = S.build(data, "w1", media=self.MEDIA)
+            self.assertEqual((keys(p), p["omitted"]), (keys(alone), alone["omitted"]), rows)
+            self.assertEqual(p["focus"]["card"], alone["focus"]["card"])
+            self.assertLessEqual(S.compact(p), S.LIMIT - S.MARGIN)
+            self.assertEqual([m["full"]["id"] for m in p["media"]["items"]], ["a" * 16] * 4)
             full += bool(alone["omitted"])
-            s = Sender({"f1": BIG}, p)  # and they come, in small pieces when the desk is full
-            s.ask("a", "f1", 0)
-            self.assertGreater(len(s.turn()["b"]), 1000, rows)
         self.assertGreater(full, 10)
-
-    def test_room_for_a_piece_comes_from_the_previews_first_and_the_lines_stay(self):
-        data = self.data()
-        data["items"]["w1"]["feed"] = [{"at": "1", "by": "orch", "text": "f" * 3000}] * 15
-        p = S.build(data, "w1", media=self.MEDIA, spare=pieces.RESERVE)
-        self.assertEqual((len(p["focus"]["feed"]), ["src" in m for m in p["media"]["items"]]), (15, [False] * 4))
-
 
 # the tests' runners set it, so that a runner that lost its ffmpeg fails instead of skipping these
 @unittest.skipUnless(media.has_ffmpeg() or os.environ.get("NEEDS_FFMPEG"), "no ffmpeg here")
@@ -600,53 +420,6 @@ class WithFfmpeg(CardCase):
         (self.d / "a.png").write_bytes(png())
         with mock.patch.object(media, "PIXELS_MAX", 10):
             self.assertIn("pixels is too many", self.put("a.png")["warnings"][0])
-
-
-class Threaded(unittest.TestCase):
-    """The host's own threads: answers and pieces at the same time."""
-
-    def test_a_state_push_is_not_held_up_by_pages_asking(self):
-        from desk_core.host import Host
-        with tempfile.TemporaryDirectory() as tmp:
-            h = Host({}, io.StringIO(), io.StringIO(), gh=FakeGh(), root=tmp)
-            sent = []
-
-            def call(method, params=None, **kw):
-                time.sleep(0.005)
-                sent.append((time.monotonic(), params["payload"]))
-            h.call, h.threaded = call, True
-            h.picture = lambda did, fid: BIG
-            h.pieces.find = h.picture
-            threading.Thread(target=h.sender, daemon=True).start()
-            h.send_state("page", "desks", {**frame({}), "v": 0})
-            stop = threading.Event()
-
-            def page(name):
-                at = 0
-                while not stop.is_set():
-                    h.route("media.want", {"desk": "build", "page": name, "id": "f1", "at": at})
-                    time.sleep(0.004)
-                    at = (at + 40_000) % len(BIG)
-            ts = [threading.Thread(target=page, args=(p,)) for p in ("a", "b")]
-            for t in ts:
-                t.start()
-            time.sleep(0.2)
-            waits = []
-            for v in range(1, 21):
-                t0 = time.monotonic()
-                h.send_state("page", "desks", {**frame({}), "v": v})
-                while not any(p["v"] == v for _, p in sent):
-                    time.sleep(0.001)
-                waits.append(time.monotonic() - t0)
-            stop.set()
-            for t in ts:
-                t.join()
-            self.assertLess(max(waits), 0.2)
-            self.assertTrue(any("piece" in p for _, p in sent))
-            end = time.monotonic() + 3
-            while "piece" in sent[-1][1] and time.monotonic() < end:
-                time.sleep(0.02)
-            self.assertNotIn("piece", sent[-1][1])  # nobody asks any more: it leaves the entry
 
 
 if __name__ == "__main__":

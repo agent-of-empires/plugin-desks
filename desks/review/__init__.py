@@ -3,7 +3,7 @@ each, posted by the orchestrator only as the maintainer answers; declared on des
 (docs/framework.md "The Review desk")."""
 from desk_core.desk import Desk, File, Role
 
-from . import convert, prompts
+from . import prompts
 
 ISSUES = "https://github.com/agent-of-empires/plugin-desks/issues"
 
@@ -15,5 +15,5 @@ DESK = Desk(
     stages=[("working", "Working"), ("waiting", "Waiting", "waiting"), ("queued", "Queued", "queued")],
     rules=prompts.RULES, setup=prompts.SETUP.replace("STARTER", prompts.STARTER),
     about="The PRs and issues that need you, each with a review session's draft.",
-    item_prefix="j", convert=convert.store,
+    item_prefix="j",
 )

@@ -1,10 +1,10 @@
-// A card's pictures and videos, on a desktop and a phone: the small previews at once, the sharp ones in their place
-// piece by piece, and the viewer with its zoom, its next and previous, and every way to close it.
+// A card's pictures and videos, on a desktop and a phone: the small previews at once, the sharp ones in their place,
+// and the viewer with its zoom, its next and previous, and every way to close it.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { deskPayload, FULL, payloadFor } from "../harness/fixtures";
 import { FILES, PICTURES } from "../harness/pictures";
 import type { Item, Media, Payload } from "../src/types";
-import { actions, card, loaded, open, pageFrame, requests, sentActions, SHOTS, type Opts } from "./harness";
+import { card, deskTabs, loaded, open, pageFrame, requests, SHOTS, type Opts } from "./harness";
 
 const DESKTOP = { width: 1440, height: 844 };
 const PHONE = { width: 390, height: 844 };
@@ -34,24 +34,22 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 
 for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: previews at once, then the sharp pictures in their place, and nothing jumps`, async ({ page }) => {
-    const { frame, main, errors } = await openCard(page, size, { pieceDelay: 60 });
+    const { frame, main, errors } = await openCard(page, size, { sliceDelay: 60, sliceBytes: 30_000 });
     const imgs = main.locator("[data-media-item] img");
     await expect(imgs).toHaveCount(4);
     for (const i of [0, 1, 2, 3]) await expect(imgs.nth(i)).toBeVisible();
     expect(await sharp(frame).count()).toBeLessThan(4);
     const before = await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)));
-    await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/pictures-${name}-previews.png` });
-    await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 }); // 60 ms a piece, and more on a busy machine
+    await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 }); // 60 ms a slice, and more on a busy machine
     expect(await imgs.evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().height)))).toEqual(before);
     expect(await imgs.first().evaluate((e: HTMLImageElement) => [e.naturalWidth, e.src.slice(0, 5)])).toEqual([1440, "blob:"]);
     await page.screenshot({ path: `${SHOTS}/pictures-${name}.png` });
     expect(await pageFrame(page).evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(size.width);
-    await expect.poll(async () => (await actions(page, "media.stop")).length).toBeGreaterThan(0);
-    const asked = await actions(page, "media.want");
-    expect(Object.keys(asked[0]).sort()).toEqual(["at", "id", "page"]); // an id, never a path
+    const asked = await requests(page);
+    expect(Object.keys(asked[0]).sort()).toEqual(["at", "desk", "id", "name"]); // an id, never a path
     await page.waitForTimeout(600);
-    expect((await actions(page, "media.want")).length).toBe(asked.length); // and no more once all are there
+    expect(await requests(page)).toHaveLength(asked.length); // and no more once all are there
     expect(errors).toEqual([]);
   });
 }
@@ -102,21 +100,21 @@ test("desktop: the viewer's keys, zoom and buttons; the desk behind it hears non
 });
 
 test("phone: back on the list, nothing more is asked for; the card again goes on", async ({ page }) => {
-  const { frame, main } = await openCard(page, PHONE, { pieceDelay: 120 });
-  await expect.poll(async () => (await actions(page, "media.want")).length).toBeGreaterThan(0);
+  const { frame, main } = await openCard(page, PHONE, { sliceDelay: 120, sliceBytes: 30_000 });
+  await expect.poll(async () => (await requests(page)).length).toBeGreaterThan(0);
   await main.getByRole("button", { name: "Back to the cards" }).click();
-  await expect.poll(async () => (await actions(page, "media.stop")).length).toBe(1);
-  const n = (await actions(page, "media.want")).length;
+  await expect(frame.locator('nav [data-key="w3"]')).toBeVisible();
+  const n = (await requests(page)).length;
   await page.waitForTimeout(800);
-  expect((await actions(page, "media.want")).length).toBe(n);
+  expect(await requests(page)).toHaveLength(n);
   await frame.locator('nav [data-key="w3"]').click();
   await expect(sharp(frame)).toHaveCount(4, { timeout: 15_000 });
 });
 
-test("with aoe's worker requests a picture is one reply, and zooming in brings its original", async ({ page }) => {
+test("a picture is one reply, and zooming in brings its original", async ({ page }) => {
   const original = PICTURES.items[0].orig!;
   const sliceBytes = Math.ceil(original.size / 9) * 3; // three replies, cut where base64 can be
-  const { frame, main, errors } = await openCard(page, { ...DESKTOP, workerRequests: true }, { sliceBytes: 9e6 });
+  const { frame, main, errors } = await openCard(page, { ...DESKTOP }, { sliceBytes: 9e6 });
   await expect(sharp(frame)).toHaveCount(4);
   expect((await requests(page)).map((r) => `${r.name} ${r.id}@${r.at}`)).toEqual(["a1", "a2", "a3", "a4"].map((id) => `desks.media ${id}@0`));
   await page.evaluate((h) => Object.assign((window as unknown as { __HARNESS: object }).__HARNESS, h), { sliceBytes, sliceDelay: 400 });
@@ -139,26 +137,20 @@ test("with aoe's worker requests a picture is one reply, and zooming in brings i
   await v.getByRole("button", { name: "Zoom in" }).click();
   await page.waitForTimeout(300);
   expect(await requests(page)).toHaveLength(7); // this one has no other original
-  expect(await actions(page, "media.want")).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test("an original the desk no longer has says so over the sharp picture, and an aoe without requests is not asked for it", async ({ page }) => {
-  const { frame, main } = await openCard(page, { ...DESKTOP, workerRequests: true }, { files: { ...FILES, o1: undefined } });
+test("an original the desk no longer has says so over the sharp picture", async ({ page }) => {
+  const { frame, main } = await openCard(page, { ...DESKTOP }, { files: { ...FILES, o1: undefined } });
   await main.getByRole("button", { name: /^Before: the list/ }).click();
   await viewer(frame).getByRole("button", { name: "Zoom in" }).click();
   await expect(viewer(frame).locator("[data-media-status]")).toHaveText("The original did not come.");
   await expect(viewer(frame).getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(big(frame)).toHaveAttribute("data-sharp", "");
-  const old = await openCard(page, DESKTOP);
-  await expect(sharp(old.frame)).toHaveCount(4);
-  await old.main.getByRole("button", { name: /^Before: the list/ }).click();
-  await viewer(old.frame).getByRole("button", { name: "Zoom in" }).click();
-  await page.waitForTimeout(400);
-  await expect(viewer(old.frame).locator("[data-media-status]")).toHaveCount(0);
-  expect((await actions(page, "media.want")).map((a) => a.id)).not.toContain("o1");
-  expect(await requests(page)).toEqual([]);
 });
+
+/** A browser that plays no H.264. */
+const noVideo = (page: Page) => page.addInitScript(() => void (HTMLVideoElement.prototype.canPlayType = () => ""));
 
 /** The two colours of the moving picture, read off the screen. */
 async function colours(page: Page, frame: FrameLocator) {
@@ -172,11 +164,12 @@ async function colours(page: Page, frame: FrameLocator) {
   return seen.size;
 }
 
-test("a video moves in the viewer, and pauses", async ({ page }) => {
+test("with no H.264, a video moves in the viewer, and pauses", async ({ page }) => {
+  await noVideo(page);
   const { frame, main } = await openCard(page, DESKTOP);
   await expect(sharp(frame)).toHaveCount(4);
   await page.waitForTimeout(300);
-  expect((await actions(page, "media.want")).map((a) => a.id)).not.toContain("a5"); // the largest by far: not before it is opened
+  expect((await requests(page)).map((r) => r.id)).not.toContain("a5"); // the largest by far: not before it is opened
   await main.getByRole("button", { name: "Filtering the list: play" }).click();
   await expect(viewer(frame).locator('[data-media-play="on"]')).toBeVisible();
   await expect(big(frame)).toHaveAttribute("data-sharp", "");
@@ -185,14 +178,13 @@ test("a video moves in the viewer, and pauses", async ({ page }) => {
   expect(await colours(page, frame)).toBe(1);
 });
 
-const FILMS = { workerRequests: true, inlineMedia: true };
 const film = (f: FrameLocator) => f.locator("video[data-media-film]");
 const state = (f: FrameLocator) =>
   film(f).evaluate((v: HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) => ({ at: v.currentTime, paused: v.paused, muted: v.muted, sound: v.webkitAudioDecodedByteCount }));
 
 for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
-  test(`${name}: where aoe lets a page play video, one plays with its sound and the browser's controls`, async ({ page }) => {
-    const { frame, main, errors } = await openCard(page, { ...size, ...FILMS });
+  test(`${name}: a video plays with its sound and the browser's controls`, async ({ page }) => {
+    const { frame, main, errors } = await openCard(page, size);
     await expect(sharp(frame)).toHaveCount(4);
     await expect(main.getByText(/^Shortened/)).toHaveCount(0);
     expect((await requests(page)).map((r) => r.id)).not.toContain("v1"); // not before it is opened
@@ -218,7 +210,7 @@ for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 }
 
 test("the video's keys: Space, and the arrows on the video seek and beside it go on", async ({ page }) => {
-  const { frame, main } = await openCard(page, { ...DESKTOP, ...FILMS });
+  const { frame, main } = await openCard(page, DESKTOP);
   await main.getByRole("button", { name: "Filtering the list: play" }).click();
   const v = viewer(frame);
   await expect.poll(async () => (await state(frame)).paused).toBe(false);
@@ -241,22 +233,20 @@ test("the video's keys: Space, and the arrows on the video seek and beside it go
   await expect(v).toHaveCount(0);
 });
 
-test("with an aoe that lets no page play video, and in a browser with no H.264, the moving picture says what it leaves out", async ({ page }) => {
-  for (const [o, codec] of [[{ workerRequests: true }, true], [FILMS, false]] as const) {
-    if (!codec) await page.addInitScript(() => void (HTMLVideoElement.prototype.canPlayType = () => ""));
-    const { frame, main } = await openCard(page, { ...DESKTOP, ...o });
-    await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
-    await main.getByRole("button", { name: "Filtering the list: play" }).click();
-    await expect(big(frame)).toHaveAttribute("data-sharp", "");
-    expect(await colours(page, frame)).toBeGreaterThan(1);
-    await expect(film(frame)).toHaveCount(0);
-    expect((await requests(page)).map((r) => r.id)).not.toContain("v1");
-  }
+test("in a browser with no H.264, the moving picture says what it leaves out", async ({ page }) => {
+  await noVideo(page);
+  const { frame, main } = await openCard(page, DESKTOP);
+  await expect(main.getByText("Shortened: the first 30 of 95 seconds.")).toBeVisible();
+  await main.getByRole("button", { name: "Filtering the list: play" }).click();
+  await expect(big(frame)).toHaveAttribute("data-sharp", "");
+  expect(await colours(page, frame)).toBeGreaterThan(1);
+  await expect(film(frame)).toHaveCount(0);
+  expect((await requests(page)).map((r) => r.id)).not.toContain("v1");
 });
 
 test("a video that can't be decoded says so over its frame", async ({ page }) => {
   const broken = Buffer.from(FILES.v1, "base64").fill(7, 40);
-  const { frame, main } = await openCard(page, { ...DESKTOP, ...FILMS }, { files: { ...FILES, v1: broken.toString("base64") } });
+  const { frame, main } = await openCard(page, DESKTOP, { files: { ...FILES, v1: broken.toString("base64") } });
   await main.getByRole("button", { name: "Filtering the list: play" }).click();
   await expect(viewer(frame).locator("[data-media-status]")).toHaveText("This browser can't show the video.");
   await expect(big(frame)).toBeVisible();
@@ -302,15 +292,14 @@ test("the pictures go with their card, and an open viewer does not come back wit
 });
 
 test("while a picture comes the other desks open at once, and their cards show none of its pictures", async ({ page }) => {
-  const { frame, main, errors } = await openCard(page, DESKTOP, { pieceDelay: 250, pieceBytes: 3000 });
+  const { frame, main, errors } = await openCard(page, DESKTOP, { sliceDelay: 250, sliceBytes: 3000 });
   await expect(main.locator("[data-media-item]")).toHaveCount(4);
-  await expect.poll(async () => (await actions(page, "media.want")).length).toBeGreaterThan(2);
-  await frame.getByRole("tab", { name: /Review desk/ }).click();
+  await expect.poll(async () => (await requests(page)).length).toBeGreaterThan(2);
+  await deskTabs(page).getByRole("tab", { name: /Review desk/ }).click();
   await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
   await expect(frame.locator("[data-media-item]")).toHaveCount(0);
-  await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "media.stop").length).toBeGreaterThan(0);
-  expect(await actions(page, "media.want", "review")).toEqual([]);
-  await frame.getByRole("tab", { name: /Build desk/ }).click();
+  expect((await requests(page)).filter((r) => r.desk !== "build")).toEqual([]);
+  await deskTabs(page).getByRole("tab", { name: /Build desk/ }).click();
   await expect(card(frame).locator("[data-media-item]")).toHaveCount(4);
   expect(errors).toEqual([]);
 });
@@ -328,7 +317,7 @@ test("one kept on its side shows with its own proportions", async ({ page }) => 
 test("a zoomed picture stays as it is when the line under it goes", async ({ page }) => {
   const long = "A caption that goes on. ".repeat(4); // a line more beside the status than alone
   const media = { ...PICTURES, items: [{ ...PICTURES.items[0], caption: long }, ...PICTURES.items.slice(1)] };
-  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, pieceDelay: 150 });
+  const { frame, main } = await openCard(page, PHONE, { media: { w3: media }, sliceDelay: 150, sliceBytes: 30_000 });
   await main.getByRole("button", { name: /^A caption that goes on/ }).click();
   const status = viewer(frame).locator("[data-media-status]");
   await expect(status).toHaveText(/^Loading \d\d%$/); // beside "0%" the caption can still fit one line less
@@ -365,26 +354,25 @@ test("a click right after a picture opened keeps its zoom, however late the stag
 test("a read-only dashboard asks for nothing and says why the picture stays small", async ({ page }) => {
   // it can't bring a card into focus either: the one another page has open shows in full
   const payload = { ...deskPayload("w3"), media: PICTURES };
-  const { frame } = await open(page, { ...DESKTOP, readOnly: true, workerRequests: true, link: "w3", data: { payload, full: FULL } });
+  const { frame } = await open(page, { ...DESKTOP, readOnly: true, link: "w3", data: { payload, full: FULL } });
   const main = await loaded(frame);
   await main.getByRole("button", { name: /^Before: the list/ }).click();
   await viewer(frame).getByRole("button", { name: "Zoom in" }).click();
   await expect(viewer(frame).locator("[data-media-status]")).toHaveText("This dashboard is read-only: only a small picture shows.");
-  expect(await actions(page, "media.want")).toEqual([]);
   expect(await requests(page)).toEqual([]);
 });
 
 test("one the desk no longer has says so, with Try again; leaving the card stops the asking", async ({ page }) => {
-  const { frame, main } = await openCard(page, DESKTOP, { files: { ...FILES, a1: undefined }, pieceDelay: 40 });
+  const { frame, main } = await openCard(page, DESKTOP, { files: { ...FILES, a1: undefined }, sliceDelay: 40, sliceBytes: 30_000 });
   await main.getByRole("button", { name: /^Before: the list/ }).click();
   await expect(viewer(frame).locator("[data-media-status]")).toHaveText("The full picture did not come.");
   await expect(viewer(frame).getByRole("button", { name: "Try again" })).toBeVisible();
   await page.keyboard.press("Escape");
   await frame.locator('[data-key="w1"]').first().click();
   await page.waitForTimeout(300);
-  const n = (await actions(page, "media.want")).length;
+  const n = (await requests(page)).length;
   await page.waitForTimeout(600);
-  expect((await actions(page, "media.want")).length).toBe(n);
+  expect((await requests(page)).length).toBe(n);
 });
 
 test.describe("with a finger", () => {
@@ -425,14 +413,15 @@ test.describe("with a finger", () => {
     expect(errors).toEqual([]);
   });
 
-  test("with less motion asked for, a video stays still until it is played, and is not fetched before", async ({ page }) => {
+  test("with less motion asked for, a moving picture stays still until it is played, and is not fetched before", async ({ page }) => {
+    await noVideo(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { frame, main } = await openCard(page, PHONE);
     await expect(sharp(frame)).toHaveCount(4);
     await main.getByRole("button", { name: "Filtering the list: play" }).tap();
     const v = viewer(frame);
     await expect(v.locator('[data-media-play="off"]')).toBeVisible();
-    expect((await actions(page, "media.want")).map((a) => a.id)).not.toContain("a5");
+    expect((await requests(page)).map((r) => r.id)).not.toContain("a5");
     await v.getByRole("button", { name: "Play" }).tap();
     await expect(big(frame)).toHaveAttribute("data-sharp", "");
     expect(await colours(page, frame)).toBeGreaterThan(1);

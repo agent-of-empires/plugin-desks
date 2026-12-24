@@ -22,7 +22,7 @@ class Folder(Case):
         self.host = self.w.aoe_dir / "host"  # the host's own files
         self.host.mkdir()
         self.secret = self.host / "secret.json"
-        self.secret.write_text('{"posted": [{"what": "x", "url": "https://example.com/secret"}], "pr": 1, "body": "secret"}')
+        self.secret.write_text('{"pr": 1, "body": "secret"}')
         self.was = self.secret.read_text()
 
     def in_time(self, fn):
@@ -120,22 +120,18 @@ class Folder(Case):
 
     def test_a_planted_result_file_is_no_event_and_never_blocks(self):
         self.read()
-        for _ in self.plant("posted.json"):
+        for _ in self.plant("reply.json"):
             self.in_time(self.w.watch_files)
             self.assertEqual(self.read()["events"], [])
-        self.assertNotIn("secret", str(self.item()["feed"]))
 
-    def test_a_result_file_too_big_or_nested_too_deep_reads_as_nothing(self):
-        for i, text in enumerate(("[" * 500_000, '{"posted": [' + " " * folder.JSON_MAX + "]}")):
-            (self.d / "posted.json").write_text(text)
-            os.utime(self.d / "posted.json", (i + 1, i + 1))
-            self.w.watch_files()
-            self.assertEqual([e["posted"] for e in self.read()["events"]], [[]])
+    def test_a_result_file_too_big_or_nested_too_deep_shows_nothing(self):
+        for text in ("[" * 500_000, '[{"pr": 1, "body": "' + " " * folder.JSON_MAX + '"}]'):
+            (self.d / "replies.json").write_text(text)
+            out = self.run_("card.put", key="w1", body="b", session="S1", replies=True, buttons=["Post all"])
+            self.assertFalse(out["ok"])
+            self.assertFalse(self.item().get("card"))
 
     def test_half_a_character_in_a_result_file_reads_as_a_question_mark(self):
-        (self.d / "posted.json").write_text('[{"what": "a \\ud800 reply", "url": "https://x.test/1"}]')
-        self.w.watch_files()
-        self.assertIn("[a ? reply](https://x.test/1)", self.item()["feed"][-1]["text"])
         (self.d / "replies.json").write_text('[{"pr": 1, "body": "Thanks \\udc00"}]')
         self.assertTrue(self.run_("card.put", key="w1", body="b", session="S1", replies=True, buttons=["Post all"])["ok"])
         self.assertEqual(self.item()["card"]["replies"][0]["body"], "Thanks ?")

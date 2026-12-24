@@ -8,6 +8,8 @@ class Draft:
         self.reply, self.question, self.sent = "", "", False
         self.old = []  # words for a card that is gone
         self.fields = {}  # name -> words for what a row sends
+        self.ticks = None  # which of a label's cards the answer is for
+        self.gave = {}  # an answer to a label -> its words, for an Undo
         self.clear()
 
     def clear(self):
@@ -31,6 +33,14 @@ class Draft:
             self.old += [x for x in (*self.other.values(), *self.edits.values()) if x.strip()]
         self.clear()
         self.card, self.sent = form["card"], False
+
+    def tick(self, ids):
+        """A label's cards as they are now. All are ticked as it opens; a new or changed one was not read, so it is not."""
+        first = self.ticks is None
+        self.ticks = {x: first if first else self.ticks.get(x, False) for x in ids}
+
+    def ticked(self, do):
+        return [c for c in do["cards"] if self.ticks is None or self.ticks.get(f"{c[0]} {c[1]} {c[2]}")]
 
     def pick(self, do):
         q, label = do["q"], do["label"]
@@ -68,6 +78,11 @@ class Draft:
         return {"method": "answer", "card": form["card"], **({"button": button} if button else {}),
                 **({"answers": got} if (got := {k: a for k, a in answers.items() if a["picks"] or a.get("other")}) else {}),
                 **({"replies": replies} if replies else {}), **({"text": self.reply} if self.reply.strip() else {})}
+
+    def count(self, form):
+        """How many of the card's questions have an answer, as the page counts them."""
+        qs = form["questions"]
+        return f"{sum(bool(self.picks.get(q['id']) or q['id'] in self.on) for q in qs)} of {len(qs)} answered" if qs else ""
 
     def said(self, form, sent):
         """The same in rows, to read before it goes."""
@@ -117,6 +132,15 @@ def filled(view, draft):
                 text = f"{mark(do['q'] in d.on, do)} {text}" + (f": {one_line(d.other[do['q']])}" if d.other.get(do["q"]) else "")
             elif act == "skip":
                 text = f"{mark(do['i'] in d.skips, {'multi': True})} {text}"
+            elif act == "tick":
+                text = f"{mark(d.ticks is None or d.ticks.get(do['id']), {'multi': True})} {text}"
+            elif act == "send" and "button" not in do and (count := d.count(view["form"])):
+                r = {**r, "note": count}
+            elif act == "press":
+                n = len(d.ticked(do))
+                if not n:
+                    continue
+                text = f"[ {text} {n} ]"
             elif act == "set":
                 text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
             elif act == "field":

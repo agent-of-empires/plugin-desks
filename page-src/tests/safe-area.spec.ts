@@ -2,7 +2,7 @@
 // and the last lines of what scrolls clear of it. Chromium plays the inset: it shows what the page does with one, not
 // that an iPhone gives one (WebKit: Page::unobscuredSafeAreaInsets, one value for every document of a page).
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { loaded, menu, open, pageFrame, tap, type Opts } from "./harness";
+import { deskPage, loaded, open, pageFrame, tap, type Opts } from "./harness";
 import { keysOf, SIDEWAYS, UPRIGHT } from "./iphone";
 
 const INSET = { upright: 34, sideways: 21, tablet: 20 };
@@ -77,7 +77,7 @@ const boxes: [string, Opts, (f: FrameLocator) => Promise<Locator>][] = [
     "the instructions",
     {},
     async (f) => {
-      await (await menu(f)).getByRole("button", { name: "Instructions" }).click();
+      await (await deskPage(f)).getByRole("button", { name: "Instructions" }).click();
       return f.getByRole("article", { name: "Desk instructions" });
     },
   ],
@@ -97,9 +97,9 @@ for (const [what, o, find] of boxes)
     expect((await end()) - without).toBe(INSET.sideways);
   });
 
-test("sideways: a menu longer than the screen ends over the home indicator", async ({ page }) => {
+test("sideways: the desk page's buttons end over the home indicator", async ({ page }) => {
   const { frame } = await open(page, { ...SIDEWAYS, height: 260, touch: true });
-  expect((await both(page, await menu(frame), INSET.sideways)).more).toBe(INSET.sideways);
+  expect((await both(page, (await deskPage(frame)).getByRole("button", { name: "Pause" }), INSET.sideways)).more).toBe(INSET.sideways);
 });
 
 test("a tablet: the boxes end over the home indicator, not a gap and an inset", async ({ page }) => {

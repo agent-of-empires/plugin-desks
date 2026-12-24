@@ -409,7 +409,7 @@ export const ORCH_STATES: Record<string, Orch> = {
   thinking: { status: "thinking", session: "orch-2", gen: 2, genStarted: "2026-12-10T11:00:00Z", turns: 8, at: "2026-12-10T13:59:00Z", queued: true },
   blocked: {
     status: "blocked", reason: "create failed twice", session: null, gen: 2, blocked: true,
-    failure: { code: "create_failed", reason: "aoe add exited 1: no such profile", hint: "check the desk's profile setting" },
+    failure: { code: "create_failed", reason: "The desk's aoe profile does not exist.", hint: "run aoe profile list on the computer that runs aoe to see the ones there are" },
   },
 };
 
@@ -437,7 +437,7 @@ export function deskPayload(focus: string | null = null, rev = 1, orch: keyof ty
     items: keys.map((k) => summary(FULL[k])),
     focus: f ? structuredClone(f) : null,
     omitted: 0,
-    ctx: { rev, paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, notify: false, msgs: {}, msgAt: {} },
+    ctx: { rev, paused: null, noProjects: null, setup: false, maintainer: "alice", folds: {}, notify: false, every: null, everyAll: 0, msgs: {}, msgAt: {} },
     orch: ORCH_STATES[orch],
     sessions: [
       { id: "sess-w1", title: "w1 Ship the theme fix", key: "w1", role: "work", state: "idle", since: "2026-12-10T12:00:00Z" },

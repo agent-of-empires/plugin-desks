@@ -153,20 +153,14 @@ class View(Shown):
         self.put("item.end", key=self.key, **{"as": "dropped", "why": "Not needed."})
         self.assertIn("Dropped", texts(self.view(desk="build", key=self.key)["sections"])[1])
 
-    def test_a_proposed_change_to_the_instructions_shows_with_its_diff(self):
-        self.w.propose_rules(self.w.instructions() + "\nNever force push.", "No force pushes.")
-        row = {"text": view.PROPOSED, "style": "warn", "open": {"desk": "build", "key": "instructions"}}
-        self.assertIn(row, self.view()["sections"][0]["rows"])
-        before = copy.deepcopy(self.w.store.data)
-        out = self.view(desk="build", key="instructions")
-        self.assertEqual(out["page"], "/plugins/agent-of-empires.desks/desks?link=build.instructions")
-        self.assertEqual(texts(out["sections"])[2], view.PROPOSED)
-        self.assertIn({"text": "+Never force push.", "style": "add"}, out["sections"][2]["rows"])
-        self.assertTrue(texts(out["sections"])[4].startswith("No force pushes. A desk command sent it"))
-        self.assertEqual(self.w.store.data, before)
-        self.w.store.data["proposed"] = None
-        self.assertNotIn(row, self.view()["sections"][0]["rows"])
-        self.assertNotIn(view.PROPOSED, texts(self.view(desk="build", key="instructions")["sections"]))
+    def test_a_change_to_the_instructions_is_a_card_that_shows_it(self):
+        key = self.put("instructions.put", text=self.w.instructions() + "\nNever force push.", why="No force pushes.")["key"]
+        self.assertEqual(self.view()["head"], "2 need you")
+        out = self.view(desk="build", key=key)["sections"]
+        (change,) = [s for s in out if s.get("title") == "Change"]
+        self.assertIn({"text": "+Never force push.", "style": "add"}, change["rows"])
+        self.assertIn("No force pushes.", texts(out))
+        self.assertLess({"[ Approve ]", "[ Discard ]"}, {*texts(out, "Your answer")})
 
     def test_what_its_session_asks_shows_on_its_row_and_its_card(self):
         self.w.store.items[self.key]["asks"] = {"text": "QUESTION: which base?", "session": "S1", "at": "2026-12-18T12:00:00Z"}

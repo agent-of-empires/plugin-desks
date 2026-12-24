@@ -63,7 +63,7 @@ test("a card with no session has no Session button", async ({ page }) => {
   await expect((await loaded(frame)).getByRole("button", { name: "Open session" })).toHaveCount(0);
 });
 
-test("no This card switch: the orchestrator covers the desk, and the card's bar is full", async ({ page }) => {
+test("no This card switch: the orchestrator covers the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
   await expect(main.locator("[data-about-switch]")).toBeHidden();

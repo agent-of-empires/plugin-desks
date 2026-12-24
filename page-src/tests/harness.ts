@@ -21,7 +21,7 @@ export const SHOTS = here("../../screenshots");
 
 // The host's headers for a page (plugin-api.md "Pages"): sandboxed, inline script and style only.
 const PAGE_CSP =
-  "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:";
+  "sandbox allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:";
 
 export const INSTRUCTIONS_TEXT = [
   "How the desk works for me.",
@@ -49,13 +49,7 @@ export type Opts = {
   extra?: Record<string, unknown>;
   /** the desk the page is opened on, as a link to it does; null: none, so the overview; default "build" */
   desk?: string | null;
-  /** aoe draws the page's tabs in its own header */
-  headerTabs?: boolean;
-  /** aoe has the bridge's `request` */
-  workerRequests?: boolean;
-  /** aoe lets a page play data: and blob: video */
-  inlineMedia?: boolean;
-  /** aoe lets the page load https images */
+  /** aoe lets the page load https images; default: as the manifest asks */
   webImages?: boolean;
   /** every desk there is; default DESK_META */
   meta?: { id: string; title: string; icon: string; own?: boolean }[];
@@ -103,7 +97,12 @@ export const DRAFT: DeskDraft = {
   setup: ["1. Which repositories does the desk release? acme/widgets and acme/docs were named.\n2. How often, and on which day?\n3. Who tags, you or the session?", "- the repositories and their release branches\n- the rhythm\n- who tags"],
 };
 
+const WEB_IMAGES = /^web_images = true$/m.test(readFileSync(here("../../aoe-plugin.toml"), "utf8"));
+
 export async function open(page: Page, o: Opts = {}) {
+  const webImages = o.webImages ?? WEB_IMAGES;
+  // what a click opens beside the desk
+  await page.context().route(/^(?!http:\/\/desk\.test\/(host|desk)\.html)https?:/, (r) => r.fulfill({ contentType: "text/html", body: "" }));
   const errors: string[] = [];
   page.on("console", (m) => {
     if (m.type() === "error" || m.type() === "warning") errors.push(`${m.type()}: ${m.text()}`);
@@ -113,7 +112,7 @@ export async function open(page: Page, o: Opts = {}) {
   await page.route("http://desk.test/desk.html", (r) =>
     r.fulfill({
       contentType: "text/html",
-      headers: { "content-security-policy": (o.webImages ? PAGE_CSP.replace("img-src", "img-src https:") : PAGE_CSP) + (o.inlineMedia ? "; media-src data: blob:" : ""), "cache-control": "no-store" },
+      headers: { "content-security-policy": (webImages ? PAGE_CSP.replace("img-src", "img-src https:") : PAGE_CSP), "cache-control": "no-store" },
       body: (o.oldAoe ? String : served)(readFileSync(here("../../page/desk.html"), "utf8")),
     }),
   );
@@ -133,7 +132,7 @@ export async function open(page: Page, o: Opts = {}) {
     ...data,
     instructions: { text: INSTRUCTIONS_TEXT, default: "", custom: true },
     theme: THEMES[o.theme || "dark"],
-    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, headerTabs: !!o.headerTabs, workerRequests: !!o.workerRequests, inlineMedia: !!o.inlineMedia, webImages: !!o.webImages },
+    ctx: { pluginId: PLUGIN, link, readOnly: !!o.readOnly, webImages },
     review: { payload: reviewPayload(), full: structuredClone(REVIEW_FULL) },
     desks: { meta, on: o.on ?? ["build", "review"], held: o.held, ...o.desks },
     ...(o.extra || {}),
@@ -148,12 +147,16 @@ export async function open(page: Page, o: Opts = {}) {
   return { frame, errors };
 }
 
-/** Every action the page sent with the bridge, as sent. */
+/** Every action the page sent with the bridge, as sent, but for draft.open: each page that opens sends it, and it changes no desk. */
 export const sentActions = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method));
+  page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method && a.method !== "draft.open"));
 
-/** Every worker call the page made with the bridge's `request`. */
-export const requests = (page: Page) => page.evaluate(() => (window as unknown as { __requests: { name: string; id: string; at: number }[] }).__requests);
+type Request = { name: string; desk: string; id: string; at: number };
+const everyRequest = (page: Page) => page.evaluate(() => (window as unknown as { __requests: object[] }).__requests);
+/** Every worker call the page made with the bridge's `request`, but for the files attached and the kept drafts. */
+export const requests = async (page: Page) => (await everyRequest(page)).filter((r) => !("upload" in r || "drafts" in r)) as Request[];
+/** Every slice of an attached file. */
+export const uploads = async (page: Page) => (await everyRequest(page)).filter((r) => "upload" in r) as { upload: string; at: number }[];
 
 /** What the page sent with the action bridge call, by method, for one desk (by default the
  *  build desk), without the desk param. */
@@ -167,26 +170,26 @@ export const actions = async (page: Page, method: string, desk = "build") =>
       return rest;
     });
 
-type Opened = { openSession?: string; newTab?: boolean };
-/** The sessions the page asked for: in its place or the split pane, or in a browser tab. */
-export const opened = (page: Page, tab = false) =>
-  page.evaluate(
-    (tab) =>
-      (window as unknown as { __actions: Opened[] }).__actions
-        .filter((a) => a.openSession && !!a.newTab === tab)
-        .map((a) => a.openSession),
-    tab,
-  );
+/** The sessions the page opened: in its place or the split pane, or in a browser tab. */
+export const opened = async (page: Page, tab = false) =>
+  tab
+    ? page.context().pages().map((p) => /\/session\/(.+)$/.exec(p.url())?.[1]).filter((id) => id !== undefined)
+    : page.evaluate(() =>
+        (window as unknown as { __actions: { openSession?: string }[] }).__actions.filter((a) => a.openSession).map((a) => a.openSession),
+      );
 
-/** The open desk's menu, under its status at the top of the cards. */
-export async function menu(frame: FrameLocator) {
+/** The desks' tabs, which aoe draws in its own header. */
+export const deskTabs = (page: Page) => page.getByRole("tablist", { name: "Desks" });
+
+/** The open desk's own page, from its status at the top of the cards. */
+export async function deskPage(frame: FrameLocator) {
   await frame.getByRole("button", { name: /^Desk status/ }).click();
-  return frame.getByRole("dialog", { name: "Desk status" });
+  return frame.getByRole("main", { name: "This desk" });
 }
 
-/** The way from an open ask box, or the phone's sheet, to the orchestrator's session. */
-export const toSession = (scope: FrameLocator | Locator) =>
-  scope.locator("[data-ask-desk], [data-sheet]").getByRole("button", { name: /^Open (session|orchestrator)$/ });
+/** The way to the orchestrator's session, on the desk's page. */
+export const toSession = (frame: FrameLocator) =>
+  frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
 
 /** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
 export async function tap(page: Page, on: Locator) {

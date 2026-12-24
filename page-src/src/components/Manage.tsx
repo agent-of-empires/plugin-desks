@@ -8,7 +8,8 @@ import { useSpeech } from "../speech";
 import type { ManageBody, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { useUnsent } from "../useUnsent";
-import { Designs, EditDesk, NewDesk } from "./Designs";
+import { Designs, NewDesk } from "./Designs";
+import { Every } from "./Every";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -40,8 +41,7 @@ function left([cards, sessions]: [number, number]) {
 }
 
 function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
-  const [ask, setAsk] = useState<"remove" | "edit" | null>(null);
-  const toggle = (what: "remove" | "edit") => setAsk(ask === what ? null : what);
+  const [ask, setAsk] = useState(false);
   const inert = d.ro || !d.s.connected || !!d.s.busy[MANAGE];
   return (
     <li data-desk={r.id}>
@@ -53,18 +53,12 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
           <Button small disabled={d.ro} aria-label={`Open the ${r.title}`} onClick={() => d.openDesk(r.id)}>
             Open
           </Button>
-          {r.own && (
-            <Button small disabled={inert} aria-label={`Edit the ${r.title}`} aria-expanded={ask === "edit"} onClick={() => toggle("edit")}>
-              Edit
-            </Button>
-          )}
-          <Button small disabled={inert} aria-label={`Remove the ${r.title}`} aria-expanded={ask === "remove"} onClick={() => toggle("remove")}>
+          <Button small disabled={inert} aria-label={`Remove the ${r.title}`} aria-expanded={ask} onClick={() => setAsk(!ask)}>
             Remove
           </Button>
         </span>
       </div>
-      {ask === "edit" && <EditDesk d={d} id={r.id} title={r.title} close={() => setAsk(null)} />}
-      {ask === "remove" && (
+      {ask && (
         <div data-confirm className="grid gap-2 px-3 pb-3">
           <p className="m-0 max-w-prose">
             Remove the {r.title}? Its orchestrator session is archived. Its cards, instructions and history are kept, and you can bring
@@ -74,7 +68,7 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
             <Button small main tone="stop" disabled={inert} onClick={() => void d.changeDesks("desk.remove", {}, r.id)}>
               Remove
             </Button>
-            <Button small onClick={() => setAsk(null)}>
+            <Button small onClick={() => setAsk(false)}>
               Cancel
             </Button>
           </div>
@@ -240,31 +234,33 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
               <Msg className="wrap-anywhere">{msg}</Msg>
             </div>
           )}
-          {all.wait ? (
-            <Note>{all.wait}</Note>
-          ) : (
-            <>
-              {designs && (
-                <Section title="Being designed">
-                  <Designs d={d} all={all} className={LIST} />
-                </Section>
-              )}
-              {!!desks?.total && (
-                <Section title="Your desks">
-                  <ul className={LIST}>
-                    {arr(desks?.rows).map((r) => (
-                      <DeskLine key={r.id} d={d} r={r} all={all} />
-                    ))}
-                  </ul>
-                  <Pager d={d} list={desks} />
-                </Section>
-              )}
-              <Section title={first ? "Desks to start with" : "Add a desk"}>
-                <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
-              </Section>
-              {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
-            </>
+          {designs && (
+            <Section title="Being designed">
+              <Designs d={d} all={all} className={LIST} />
+            </Section>
           )}
+          {!!desks?.total && (
+            <Section title="Your desks">
+              <ul className={LIST}>
+                {arr(desks?.rows).map((r) => (
+                  <DeskLine key={r.id} d={d} r={r} all={all} />
+                ))}
+              </ul>
+              <Pager d={d} list={desks} />
+            </Section>
+          )}
+          {!!desks?.total && all.every !== undefined && (
+            <Section title="Notifications">
+              <div className="flex items-center justify-between gap-4">
+                <span>When they come, on every desk without a time of its own. Cards are on the page at once.</span>
+                <Every d={d} desk={MANAGE} value={all.every} />
+              </div>
+            </Section>
+          )}
+          <Section title={first ? "Desks to start with" : "Add a desk"}>
+            <Add key={first ? "first" : "more"} d={d} all={all} first={first} />
+          </Section>
+          {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
         </div>
       )}
     </main>

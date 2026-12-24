@@ -1,29 +1,40 @@
-// A text field that can be spoken into, drawn as aoe's own Compose sheet draws it: the microphone in the field's
-// corner, and while it listens a row in the field with Cancel, the waveform, the time and Stop.
+// A text field that can be spoken into: the microphone in its corner, and while it listens a strip kept free, where aoe
+// draws the row of its own message boxes (Cancel, the waveform, the time, Stop, and the arrow that sends).
 import clsx from "clsx";
-import { LoaderCircle, Mic, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type Ref } from "react";
-import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, replaced, retrySpeech, startSpeech, stopSpeech, useSpeech } from "../speech";
-import { speakIn } from "../sheet";
+import { Mic } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type KeyboardEvent, type Ref } from "react";
+import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
+import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
+import { useAny } from "../useAttached";
 import { useUnsent } from "../useUnsent";
-import { Button, FIELD } from "./ui";
+import { AttachButton, AttachLine, DropBox, IN_BOX, Tiles } from "./Attach";
+import { FIELD_FRAME, FIELD_TEXT } from "./ui";
 
 type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   /** names the field among those that can be spoken into */
   field: string;
   /** takes its new text, typed or spoken */
   put: (text: string) => void;
+  /** sends the field's text alone; without it the field is part of a longer form, and aoe's row has no arrow */
+  onSend?: () => void;
   /** words the speech server should expect */
   hints?: string[];
   /** false: no microphone here */
   spoken?: boolean;
   boxRef?: Ref<HTMLTextAreaElement>;
   wrap?: string;
+  /** the box takes files: they and the button for them are in it */
+  attach?: Attach;
+  /** a box of one line, with the buttons at its ends until it has files or more lines; its hint stays on that line, or the first
+   *  letter would make the box lower and move the card */
+  inline?: boolean;
 };
 
-export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, className, onKeyDown, placeholder, ...rest }: Props) {
+export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, className, onKeyDown, placeholder, ...rest }: Props) {
   const speech = useSpeech(field);
-  const { busy, run, state, taken, problem } = speech;
+  const any = useAny(attach);
+  const [many, setMany] = useState(false);
+  const { busy, run, row, state, taken } = speech;
   const { value } = rest;
   const offered = speech.offered && spoken;
   const root = useRef<HTMLDivElement>(null);
@@ -35,7 +46,14 @@ export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, cl
     if (!touched.current) el.setSelectionRange(el.value.length, el.value.length);
     touched.current = true;
   };
-  useUnsent(busy || !!problem?.retry);
+  const sender = useRef(onSend);
+  useLayoutEffect(() => {
+    sender.current = onSend;
+    if (onSend) senders.set(area(), sender);
+    else senders.delete(area());
+    if (attach) attaches.set(area(), attach);
+  });
+  useUnsent(row);
   useEffect(() => () => leaveSpeech(field), [field]);
   useEffect(() => {
     // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler
@@ -51,10 +69,10 @@ export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, cl
     addEventListener("focus", back, { once: true });
     return () => removeEventListener("focus", back);
   }, [state]);
-  // the row makes the field taller, which can put Stop below the edge
+  // the strip makes the field taller, which can put Stop below the edge
   useLayoutEffect(() => {
-    if (busy) root.current!.scrollIntoView?.({ block: "nearest" });
-  }, [busy]);
+    if (row) root.current!.scrollIntoView?.({ block: "nearest" });
+  }, [row]);
   const press = () => {
     const el = area();
     const coarse = matchMedia("(pointer: coarse)").matches;
@@ -62,23 +80,40 @@ export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, cl
     if (field !== "sheet" && coarse) return speakIn(el, hints);
     toEnd(el);
     if (!coarse) focusField(el);
-    startSpeech(field, boxOf(el, put), hints);
+    startSpeech(field, boxOf(el, put), hints, senderOf(el));
   };
-  return (
-    <div
-      ref={root}
-      data-recording={busy || undefined}
-      className={clsx("relative scroll-mb-3", wrap)}
-      onFocus={() => (inside.current = true)}
-      onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
-      }}
-      onKeyDown={(e) => {
-        if (!busy || e.key !== "Escape") return;
-        e.stopPropagation();
-        cancelSpeech(field);
-      }}
-    >
+  const sheet = field === "sheet";
+  // one line has the buttons at its ends; with files or more lines the text has the width, and the buttons a row of their own
+  const line = inline && !any && !many;
+  const at = AT[line ? "line" : sheet ? "sheet" : "tall"];
+  // back to one line only once it is empty: with the whole width the same text can fit on one
+  useLayoutEffect(() => {
+    const look = () => {
+      const el = area();
+      if (!value) setMany(false);
+      else if (line && !row && el.scrollHeight > parseFloat(getComputedStyle(el).minHeight) + 1) setMany(true);
+    };
+    look();
+    addEventListener("resize", look);
+    return () => removeEventListener("resize", look);
+  }, [value, line, row]);
+  const around = {
+    ref: root,
+    "data-recording": busy || undefined,
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: (e: FocusEvent<HTMLDivElement>) => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
+    },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (!busy || e.key !== "Escape") return;
+      e.stopPropagation();
+      cancelSpeech(field);
+    },
+  };
+  const text = (
+    <>
       <textarea
         ref={boxRef}
         {...rest}
@@ -88,58 +123,100 @@ export function SpokenField({ field, put, hints, spoken = true, boxRef, wrap, cl
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD, className, offered && !busy && "pr-11 tap:pr-13", busy && "min-h-26! resize-none! pb-11! text-transparent! caret-transparent! tap:min-h-30! tap:pb-14!")}
+        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
       {run && <Spoken {...run} />}
-      {offered && (
-        // a press leaves the focus, and so a phone's keyboard, where it was
-        <div
-          data-mic-row
-          onMouseDown={(e) => e.preventDefault()}
-          className={clsx("absolute right-1.5 bottom-1.5 flex items-center gap-2 tap:right-1 tap:bottom-1", busy && "left-1.5 tap:left-1")}
-        >
-          <span role="status" className="sr-only">
-            {state === "recording" ? "Listening" : state === "opening" ? "Opening the microphone" : state === "finishing" ? "Finishing the text" : ""}
-          </span>
-          {!run ? (
-            <button type="button" data-mic aria-label="Dictate" title="Dictate" disabled={taken || rest.disabled} onClick={press} className={QUIET}>
-              <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
-            </button>
-          ) : (
-            <>
-              <button type="button" aria-label="Cancel dictation" title="Cancel" onClick={() => cancelSpeech(field)} className={QUIET}>
-                <X className="size-4 tap:size-5" aria-hidden />
-              </button>
-              {run.silent ? (
-                <span role="alert" className="min-w-0 flex-1 text-xs leading-tight text-status-warning">
-                  No sound yet. Is the right microphone on?
-                </span>
-              ) : (
-                <Waveform levels={run.levels} still={state !== "recording"} />
-              )}
-              {state === "recording" ? (
-                <>
-                  <Elapsed />
-                  <button type="button" aria-label="Stop dictating" title="Stop" onClick={stopSpeech} className={clsx(ROUND, "bg-status-error/15 text-status-error-text")}>
-                    <Square className="size-3 fill-current tap:size-3.5" aria-hidden />
-                  </button>
-                </>
-              ) : (
-                <span className={ROUND}>
-                  <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
-                </span>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {row && <Row />}
+    </>
+  );
+  const mic = offered && !row && (
+    // a press leaves the focus, and so a phone's keyboard, where it was
+    <button
+      type="button"
+      data-mic
+      aria-label="Dictate"
+      title="Dictate"
+      disabled={taken || rest.disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={press}
+      className={clsx(IN_BOX, at.mic)}
+    >
+      <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
+    </button>
+  );
+  const box = (
+    <div
+      {...around}
+      // beside the buttons is still the box: a press there goes to the text, and never shuts a phone's keyboard
+      onMouseDown={(e) => {
+        const on = e.target as Element; // which can be in a picture that is open over the page
+        if (!e.currentTarget.contains(on) || on.closest("textarea, button, li")) return;
+        e.preventDefault();
+        if (sheet || !matchMedia("(pointer: coarse)").matches) area().focus({ preventScroll: true });
+      }}
+      className={clsx("grid min-w-0 scroll-mb-3 cursor-text has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent-500", FIELD_FRAME, at.box, !attach && wrap)}
+    >
+      <div className={clsx("relative min-h-0 min-w-0", at.text)}>{text}</div>
+      {attach && <Tiles attach={attach} small={sheet} className={clsx("mx-3 mt-1 mb-1", at.files)} />}
+      {attach && !row && <AttachButton attach={attach} disabled={rest.disabled} className={at.add} />}
+      {mic}
     </div>
+  );
+  if (!attach) return box;
+  return (
+    <DropBox attach={attach} className={wrap}>
+      {box}
+      {!sheet && <AttachLine attach={attach} className="mt-1.5" />}
+    </DropBox>
   );
 }
 
-const ROUND =
-  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full tap:size-11 focus-visible:outline-2 focus-visible:outline-accent-500";
-const QUIET = clsx(ROUND, "text-text-secondary hover:bg-surface-700/50 hover:text-text-primary disabled:cursor-default disabled:opacity-45");
+/** Where the parts of a box are. The button that attaches is always at the lower left, the microphone at
+ *  the lower right, and the files over them. A phone on its side has height for one row only. */
+const AT = {
+  line: {
+    box: "grid-cols-[auto_minmax(0,1fr)_auto] items-end",
+    text: "col-start-2",
+    files: "",
+    add: "col-start-1 row-start-1 m-0.5 tap:m-px",
+    mic: "col-start-3 row-start-1 m-0.5 tap:m-px",
+  },
+  tall: {
+    box: "grid-cols-[auto_minmax(0,1fr)_auto]",
+    text: "col-span-3",
+    files: "col-span-3",
+    add: "col-start-1 row-start-3 m-0.5 tap:m-px",
+    mic: "col-start-3 row-start-3 m-0.5 tap:m-px",
+  },
+  sheet: {
+    box: "h-full grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto_auto] low:grid-cols-[auto_auto_minmax(0,1fr)_auto] low:grid-rows-1 low:items-end",
+    text: "col-span-3 low:col-span-1 low:col-start-3 low:h-full",
+    files: "col-span-3 low:col-span-1 low:col-start-2 low:row-start-1 low:flex-nowrap",
+    add: "col-start-1 row-start-3 m-px low:row-start-1",
+    mic: "col-start-3 row-start-3 m-px low:col-start-4 low:row-start-1",
+  },
+};
+
+/** The room for aoe's row. While something lies over it, or it is scrolled away, aoe draws the row under the page. */
+function Row() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let told = "";
+    const look = () => {
+      frame = requestAnimationFrame(look);
+      const { x, y, width, height } = ref.current!.getBoundingClientRect();
+      const seen = [x + 1, x + width - 1].every((at) => document.elementFromPoint(at, y + height / 2) === ref.current);
+      const strip = seen ? { x, y, width, height } : null;
+      const now = JSON.stringify(strip);
+      if (now !== told) placeSpeech(strip);
+      told = now;
+    };
+    look();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return <div ref={ref} data-row className="absolute inset-x-1.5 bottom-1.5 h-8 tap:inset-x-1 tap:bottom-1 tap:h-11" />;
+}
 
 /** Lies over the box in the same type and shows its text, which a text box can't shade: words that may still change are
  *  lighter. The box keeps the text and the focus, with its own letters transparent, and
@@ -157,7 +234,7 @@ function Spoken({ before, draft, after, settled, text }: { before: string; draft
       ref={ref}
       aria-hidden
       data-spoken
-      className="pointer-events-none absolute inset-px bottom-11 overflow-hidden px-3 pt-2 text-sm wrap-break-word whitespace-pre-wrap text-text-primary tap:bottom-14 tap:text-base"
+      className="pointer-events-none absolute inset-x-0 top-0 bottom-11 overflow-hidden px-3 pt-2 text-sm wrap-break-word whitespace-pre-wrap text-text-primary tap:bottom-14 tap:text-base"
     >
       {draft ? before : text}
       {[...draft.matchAll(/\S+\s*/g)].map(({ 0: word, index }, i) => (
@@ -170,84 +247,12 @@ function Spoken({ before, draft, after, settled, text }: { before: string; draft
   );
 }
 
-function Elapsed() {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const started = Date.now();
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 250);
-    return () => clearInterval(timer);
-  }, []);
-  return (
-    <span aria-hidden data-elapsed className="shrink-0 text-xs text-text-secondary tabular-nums">
-      {`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
-    </span>
-  );
-}
-
-/** aoe sends a level about every 85 ms; each is one bar. */
-const BAR_MS = 85;
-const STEP = 5;
-const BAR = 2.5;
-
-/** The loudness of the last seconds, newest on the right. Silence is a row of dots. */
-function Waveform({ levels, still }: { levels: readonly number[]; still: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current!;
-    const paint = canvas.getContext("2d");
-    if (!paint) return;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = 0;
-    let bars = 0;
-    let since = 0;
-    const draw = (now: number) => {
-      frame = requestAnimationFrame(draw);
-      if (levels.length !== bars) {
-        // without motion it moves on twice a second instead of gliding
-        if (calm && levels.length - bars < 500 / BAR_MS) return;
-        bars = levels.length;
-        since = now;
-      }
-      const { clientWidth: width, clientHeight: height } = canvas;
-      const scale = devicePixelRatio;
-      if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale);
-      if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale);
-      paint.setTransform(scale, 0, 0, scale, 0, 0);
-      paint.clearRect(0, 0, width, height);
-      paint.fillStyle = getComputedStyle(canvas).color;
-      const glide = calm ? 0 : Math.min(1, (now - since) / BAR_MS) * STEP;
-      for (let i = 0; i * STEP < width + STEP; i++) {
-        const level = levels[bars - 1 - i] ?? 0;
-        const tall = Math.max(BAR, level * height);
-        paint.globalAlpha = level ? 1 : 0.4;
-        paint.beginPath();
-        paint.roundRect(width - i * STEP - glide, (height - tall) / 2, BAR, tall, BAR / 2);
-        paint.fill();
-      }
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [levels]);
-  return (
-    <span aria-hidden className={clsx("relative h-7 min-w-0 flex-1 text-text-primary transition-opacity", still && "opacity-40")}>
-      {/* out of the flow: its pixel width must not push the row wider */}
-      <canvas ref={ref} className="absolute inset-0 size-full" />
-    </span>
-  );
-}
-
-/** What went wrong with the field's recording. */
+/** Why aoe did not start a recording for the field. */
 export function SpokenProblem({ field }: { field: string }) {
-  const { problem } = useSpeech(field);
-  if (!problem) return null;
-  return (
-    <p role="alert" className="m-0 flex flex-wrap items-center gap-2 text-xs text-status-error-text">
-      {problem.text}
-      {problem.retry && (
-        <Button small onClick={retrySpeech}>
-          Try again
-        </Button>
-      )}
+  const { refused } = useSpeech(field);
+  return refused ? (
+    <p role="alert" className="m-0 text-xs text-status-error-text">
+      {refused}
     </p>
-  );
+  ) : null;
 }
