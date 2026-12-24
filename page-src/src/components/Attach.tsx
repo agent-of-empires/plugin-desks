@@ -65,9 +65,9 @@ export function DropBox({ attach, className, children }: { attach: Attach; class
   );
 }
 
-/** A round button in a text box. */
+/** A round button in a text box: a soft circle, smaller than what takes the tap. */
 export const IN_BOX =
-  "inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:size-11";
+  "relative isolate inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-full text-text-secondary outline-none before:absolute before:inset-0.5 before:-z-1 before:rounded-full before:bg-surface-700 enabled:hover:before:bg-surface-600 hover:text-text-primary focus-visible:before:outline-2 focus-visible:before:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:size-11 tap:before:inset-1";
 
 export function AttachButton({ attach, disabled, className }: { attach: Attach; disabled?: boolean; className?: string }) {
   const input = useRef<HTMLInputElement>(null);
@@ -88,7 +88,7 @@ export function AttachButton({ attach, disabled, className }: { attach: Attach; 
         }}
         className={IN_BOX}
       >
-        <AttachIcon className="size-5 tap:size-6" strokeWidth={1.75} aria-hidden />
+        <AttachIcon className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
       </button>
       <input
         ref={input}
