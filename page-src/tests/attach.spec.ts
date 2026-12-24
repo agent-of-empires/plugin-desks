@@ -295,6 +295,16 @@ test("what was sent shows its files in the updates, and a picture opens", async 
   await shot(page, "attach-sent-390");
   await tap(page, line.getByRole("button", { name: "View shot.png" }));
   await expect(frame.getByRole("dialog", { name: "shot.png" }).locator("[data-media-big]")).toBeVisible();
+  // newer updates put a line with a log alone in its place
+  await page.evaluate((log) => {
+    const h = (window as never as { __HARNESS: { full: typeof FULL; payload: { ctx: { rev: number }; focus: object } } }).__HARNESS;
+    const at = h.full.w1.feed!.findIndex((e) => e.files);
+    h.full.w1.feed!.splice(at + 1, 0, ...["46", "47", "48"].map((m) => ({ at: `2026-12-10T13:${m}:00Z`, by: "you" as const, text: "And this?", ask: true, files: [{ ...log, id: m.repeat(16) }] })));
+    h.payload.focus = structuredClone(h.full.w1);
+    h.payload.ctx.rev++;
+  }, files[1]);
+  await expect(line.last()).toContainText("And this?");
+  await expect(frame.getByRole("dialog")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
