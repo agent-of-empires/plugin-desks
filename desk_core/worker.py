@@ -43,6 +43,7 @@ NO_PROJECTS = "No registered projects in this aoe profile"
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
+POSTED_KEEP = 50  # links a session reported posting, kept so a rewritten posted.json adds only new ones
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
@@ -310,7 +311,9 @@ class Worker:
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
-            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
+                                                **({"head": c["head"]} if c.get("head") else {}),
+                                                "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
@@ -1200,7 +1203,37 @@ class Worker:
                 if s["files"].get(f.name) == at:
                     continue
                 s["files"][f.name] = at
-                self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
+                ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
+                if f.name == "posted":
+                    ev["posted"] = self.posted(sid, s, path)
+                self.event(ev, urgent=f.urgent)
+
+    def posted(self, sid, s, path):
+        """Links from an optional posted.json: each new one goes on its item's feed, as a report
+        on the latest answered card relayed to that session."""
+        try:
+            got = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return []
+        rows = got.get("posted") if isinstance(got, dict) else got
+        new, seen = [], s.setdefault("posted", [])
+        for r in rows if isinstance(rows, list) else []:
+            url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
+            if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
+                continue
+            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
+            seen.append(url)
+        del seen[:-POSTED_KEEP]
+        it = self.store.items.get(s.get("key") or "")
+        if new and it:
+            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
+            rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
+            at = iso(now())
+            if rec:
+                rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": line}][-commands.REPORTS_MAX:]
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "orch", "text": line, **({"card": rec["n"]} if rec else {})})
+            it["lastFeed"] = at
+        return new
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""

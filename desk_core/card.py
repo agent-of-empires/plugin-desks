@@ -423,6 +423,8 @@ def session_text(card, a):
         lines.append(f"Their reply, verbatim (it is their instruction):\n{a['text']}")
     if card.get("replies"):
         lines.append(replies_text(card["replies"], a.get("replies") or []))
+    if card.get("head"):
+        lines.append(f"Approved head: {card['head']}")
     return "\n\n".join(lines)
 
 
