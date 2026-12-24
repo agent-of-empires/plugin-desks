@@ -242,9 +242,8 @@ class Worker:
 
     def item_sessions(self, item):
         """The tracked sessions working on an item, oldest first."""
-        order = {sid: i for i, sid in enumerate(self.store.data["sessions"])}
         out = [s for s in self.store.data["sessions"].values() if s.get("key") == item.get("key")]
-        return sorted(out, key=lambda s: (s.get("created") or "", order.get(s["session"], 0)))
+        return sorted(out, key=lambda s: self.session_order_key(s, item))
 
     def refresh_session_state(self, sid):
         """Set a tracked session's lifecycle word from its archived flag and last status."""
@@ -262,13 +261,15 @@ class Worker:
         """The item's sessions that are not archived."""
         return [s for s in self.item_sessions(item) if self.session_is_live(s)]
 
+    def session_order_key(self, s, item):
+        """Sort key: creation time, then the attach order kept even when the store writes keys sorted;
+        a record from before that keeps the item's current session ahead on an exact tie."""
+        return (s.get("created") or "", s.get("order") or "", s.get("session") == item.get("session"), s.get("session") or "")
+
     def newest_live_session(self, item):
-        """The item's live session created last (ties: the one stored last); None if none is live."""
+        """The item's live session created last (ties: the one attached last); None if none is live."""
         live = self.live_sessions(item)
-        if not live:
-            return None
-        order = {sid: i for i, sid in enumerate(self.store.data["sessions"])}
-        return max(live, key=lambda s: (s.get("created") or "", order.get(s["session"], 0)))
+        return max(live, key=lambda s: self.session_order_key(s, item)) if live else None
 
     def point_item_session(self, item):
         """Point an item at its newest live session, or None when it has none."""

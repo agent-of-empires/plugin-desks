@@ -132,6 +132,30 @@ class SessionState(Case):
         self.assertEqual([(r["id"], bool(r.get("archived"))) for r in rows], [("S2", False), ("S1", True)])
         self.assertNotIn("archived", rows[0])
 
+    def test_context_shows_sessions_for_an_item_with_no_details(self):
+        self.started()
+        it = self.item()
+        for k in ("about", "origin", "originUrl", "now"):
+            it.pop(k, None)
+        ctx = state.full(it, self.w.store.data["sessions"], DESK)["context"]
+        self.assertEqual([r["id"] for r in ctx["sessions"]], ["S1"])
+        self.w.on_lifecycle({"session_id": "S1", "kind": "archived", "at": "t"})
+        ctx = state.full(it, self.w.store.data["sessions"], DESK)["context"]
+        self.assertEqual([(r["id"], r.get("archived")) for r in ctx["sessions"]], [("S1", True)])
+
+    def test_equal_created_sessions_keep_their_attach_order(self):
+        key = self.work_item()
+        it = self.item(key)
+        it["session"] = "S2"
+        self.w.store.data["sessions"].update({
+            "S1": {"session": "S1", "key": key, "role": "work", "created": "2026-12-14T08:00:00Z",
+                   "order": "2026-12-14T08:00:00.200Z", "state": "running", "lastStatus": "Running"},
+            "S2": {"session": "S2", "key": key, "role": "work", "created": "2026-12-14T08:00:00Z",
+                   "order": "2026-12-14T08:00:00.100Z", "state": "running", "lastStatus": "Running"},
+        })
+        self.w.reconcile_sessions()
+        self.assertEqual(it["session"], "S1")
+
     def test_context_keeps_live_sessions_when_archived_ones_outnumber_them(self):
         key = self.work_item()
         it = self.item(key)

@@ -170,11 +170,11 @@ def recent(rows, n=3):
 
 def context(it, sessions=None):
     """The item's context for the top of its card: about, origin (and its link), now, and the
-    aoe status of each of its sessions. None for an item that has none."""
-    ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
-    if not ctx:
-        return None
+    aoe status of each of its sessions. None for an item that has none of either."""
     rows = session_rows(it, sessions)
+    ctx = {k: it[k] for k in ("about", "origin", "originUrl", "now") if it.get(k)}
+    if not ctx and not rows:
+        return None
     if rows:
         ctx["sessions"] = recent(rows)
     return ctx

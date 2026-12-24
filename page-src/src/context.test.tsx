@@ -122,6 +122,26 @@ describe("the item's context", () => {
     }
   });
 
+  it("keeps the context when only session rows are there", async () => {
+    const was = FULL.w8;
+    FULL.w8 = {
+      ...structuredClone(was),
+      feed: [],
+      context: { sessions: [{ id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true }] },
+    };
+    try {
+      const store = createDeskStore(fakeBridge(deskPayload(null, 1, "idle", ["w8"])), 60_000);
+      render(<App store={store} />);
+      await userEvent.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w8")!);
+      const main = within(screen.getByRole("main", { name: "Card" }));
+      expect((await main.findByRole("region", { name: "Context" })).textContent).toContain(
+        "Work session sess-old: Stopped · archived",
+      );
+    } finally {
+      FULL.w8 = was;
+    }
+  });
+
   it("an item from before has no context block", async () => {
     const { main } = await openCard("w5");
     expect(main.queryByRole("region", { name: "Context" })).toBeNull();
