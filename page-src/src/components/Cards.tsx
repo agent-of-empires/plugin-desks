@@ -3,7 +3,8 @@
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
 import {
   age,
@@ -19,6 +20,7 @@ import {
   choose,
   CUT_MSG,
   cutAtLine,
+  deskTitle,
   draftKey,
   dueText,
   ELSE,
@@ -51,7 +53,7 @@ import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../t
 import { useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
+import { isPhone, useBeside, useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -126,7 +128,7 @@ function Facts({ d, s, c, context }: { d: Desk; s: Item; c: Item; context: boole
       )}
       {stage && <span data-stage className={clsx(DOT, "font-medium text-text-primary")}>{stage}</span>}
       {word && word !== stage && <span data-state={s.state || "open"} className={DOT}>{word}</span>}
-      {waits && <span data-waits-for className={DOT}>waits {age(waits)}</span>}
+      {waits && <span data-waits-for className={DOT}>{deskTitle(d.s.payload)} asked · waiting {age(waits)}</span>}
       {context && (
         <button
           type="button"
@@ -217,7 +219,10 @@ function CardText({ d, k, text }: { d: Desk; k: string; text: string }) {
       const text = el.parentElement!; // with Show all, where it stands already
       const end = pane.querySelector("[data-answer-end]") || text;
       const rest = end.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + pane.scrollTop - text.offsetHeight;
-      const room = Math.max(pane.clientHeight - rest - 16 /* the card's lower edge */, pane.clientHeight * TEXT_SHARE);
+      // on a desktop the bar is at the pane's foot, under that end; else the card's lower edge is
+      const bar = pane.querySelector<HTMLElement>("[data-answer-bar]");
+      const under = bar && !isPhone() ? bar.offsetHeight : 16;
+      const room = Math.max(pane.clientHeight - rest - under, pane.clientHeight * TEXT_SHARE);
       setMost(inner.offsetHeight - room <= NOT_WORTH ? null : Math.floor(room - SHOW_ALL));
     };
     measure();
@@ -250,28 +255,32 @@ function CardText({ d, k, text }: { d: Desk; k: string; text: string }) {
   );
 }
 
-/** One question of a card's form: its header, its text, an answer per option (one, or any
+/** One question of a card's form: its number, its text, an answer per option (one, or any
  *  for a multi question), and Other in the maintainer's own words. Real radios and checkboxes,
  *  so Tab, the arrow keys and Space work as anywhere. */
-function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boolean }) {
+function FormQ({ d, k, q, n, off }: { d: Desk; k: string; q: FormQuestion; n: number; off: boolean }) {
+  const own = useRef<HTMLInputElement>(null);
   const a = answerOf(d.s.forms, k, q.id);
   const multi = !!q.multi;
   const set = (label: string | null, on: boolean) =>
     d.dispatch({ type: "form", key: k, qid: q.id, value: choose(a, multi, label, on) });
+  /** Its field opens with it and takes the focus; on a touch screen that is the text sheet, which takes the click. */
+  const other = (on: boolean) => {
+    flushSync(() => set(null, on));
+    if (on && own.current?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))) own.current.focus();
+  };
   const name = `${k}:${q.id}`;
   const type = multi ? "checkbox" : "radio";
   const box = (on: boolean) =>
     clsx(
       "rounded-lg border transition-colors",
-      on ? "border-accent-500/70 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
+      on ? "border-brand-500 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
     );
   const input = "mt-0.5 size-4 flex-none accent-brand-500 tap:size-5";
   return (
     <fieldset data-question={q.id} disabled={off} className="m-0 min-w-0 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm text-text-primary">
-        <span data-header className="mr-2 inline-block rounded bg-surface-800 px-1.5 py-0.5 align-[1px] text-2xs font-medium text-text-secondary">
-          {q.header}
-        </span>
+        <span data-number className="mr-1.5 font-medium text-text-secondary tabular-nums">{n}.</span>
         <span className="font-medium">{q.text}</span>
         {multi && <span className="ml-1.5 text-note text-text-secondary">Pick any</span>}
       </legend>
@@ -298,23 +307,22 @@ function FormQ({ d, k, q, off }: { d: Desk; k: string; q: FormQuestion; off: boo
         })}
         <div data-option="Other" className={clsx(box(!!a.otherOn), "px-3 py-1.5 tap:py-2")}>
           <label className="flex min-h-6 cursor-pointer items-start gap-2.5 tap:min-h-9">
-            <input type={type} name={name} checked={!!a.otherOn} onChange={(e) => set(null, e.target.checked)} className={input} />
+            <input type={type} name={name} checked={!!a.otherOn} onChange={(e) => other(e.target.checked)} className={input} />
             <span className="text-sm font-medium text-text-primary">Other</span>
           </label>
-          <input
-            type="text"
-            value={a.other}
-            aria-label={`${q.header}: your own answer`}
-            placeholder="Your own answer"
-            data-ask={q.text}
-            data-other={q.id}
-            onChange={(e) => {
-              const text = e.target.value;
-              const next = text.trim() ? choose(a, multi, null, true) : a;
-              d.dispatch({ type: "form", key: k, qid: q.id, value: { ...next, other: text } });
-            }}
-            className="mt-1.5 block h-8 w-full rounded-lg border border-surface-700 bg-surface-900 px-2.5 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:text-base"
-          />
+          {a.otherOn && (
+            <input
+              ref={own}
+              type="text"
+              value={a.other}
+              aria-label={`${q.header}: your own answer`}
+              placeholder="Your own answer"
+              data-ask={q.text}
+              data-other={q.id}
+              onChange={(e) => d.dispatch({ type: "form", key: k, qid: q.id, value: { ...a, other: e.target.value } })}
+              className="mt-1.5 block h-8 w-full rounded-lg border border-surface-700 bg-surface-900 px-2.5 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:text-base"
+            />
+          )}
           {a.otherOn && <TooLong text={a.other} className="mt-1" />}
         </div>
       </div>
@@ -661,7 +669,7 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
 }
 
 /** The height of a reply's text over its files: they and the buttons stay in sight in a bar that may not grow. */
-const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-9rem),10rem)]";
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]";
 
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
@@ -673,18 +681,11 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const qs = arr(c.card?.questions);
   const off = !!st.busy[k] || ro || !st.connected;
   const only = !qs.length && !buttonsOf(c).length;
-  const phone = usePhone();
   const speech = useSpeech(field);
   const attach = { files: d.files, box: replyBox(st.desk, dk) };
   const { any } = useAttached(d.files, attach.box);
   const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
-  const busy = speech.busy;
-  // in a low window the recording came into sight inside the bar: back to the buttons after it
-  useEffect(() => {
-    if (busy) return () => document.querySelector("[data-answer-bar]")?.scrollTo?.({ top: 0 });
-  }, [busy]);
-  // beside the buttons on a desktop, under them where that is too narrow
-  const line = phone ? "short:basis-full" : "order-3 basis-full";
+  const line = "max-w-[46rem] short:basis-full";
   return (
     // no box of its own: the bar is held at the edge of the whole card
     <section aria-label="Your answer" data-ask className="contents">
@@ -692,8 +693,8 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
         {arr(c.card?.replies).length > 0 && <Replies d={d} c={c} off={off} blocked={"msg" in replyEdits(c, st.edits)} />}
         {qs.length > 0 && (
           <div data-form className="grid gap-5">
-            {qs.map((q) => (
-              <FormQ key={q.id} d={d} k={dk} q={q} off={off} />
+            {qs.map((q, i) => (
+              <FormQ key={q.id} d={d} k={dk} q={q} n={i + 1} off={off} />
             ))}
           </div>
         )}
@@ -717,11 +718,11 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           onSend={qs.length ? undefined : () => void d.answer(k)}
           value={reply}
           rows={only ? 2 : 1}
-          placeholder={only ? "Write your reply" : "Reply in your own words (optional)"}
+          placeholder={only ? "Write your reply" : qs.length ? "Add a note (optional)" : "Reply in your own words (optional)"}
           aria-label={`Reply on ${refOf(c)}`}
           data-reply={k}
           disabled={ro}
-          wrap={phone ? "min-w-0 short:flex-1" : "order-2 max-w-[46rem] min-w-64 flex-1"}
+          wrap="max-w-[46rem] min-w-0 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
           className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : "max-h-40", !speech.busy && !only && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
@@ -731,17 +732,21 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
             <TooLong text={reply} />
           </div>
         )}
-        <LeftOver d={d} c={c} off={off || busy} className={line} />
+        <LeftOver d={d} c={c} off={off || speech.busy} className={line} />
         <Actions d={d} c={c} />
       </AnswerBar>
     </section>
   );
 }
 
+/** What App.tsx takes for the filled button. */
+const SUBMIT_KEYS = /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
+
 /** Submit, the named buttons (and, once a reply is typed, a button that sends it alone), or Send.
  *  Ctrl+Enter presses the filled button (App.tsx). */
 function Actions({ d, c }: { d: Desk; c: Item }) {
   const { s: st, ro } = d;
+  const phone = usePhone();
   const k = c.key;
   const reply = st.drafts[draftKey(c)] || "";
   const qs = arr(c.card?.questions);
@@ -753,14 +758,16 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   const arming = useArming(d, k);
   const quiet = !off && arming ? "quiet" : false;
   const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits, list.map((f) => f.id));
-  const left = qs.length ? unanswered(c, st.forms) : [];
-  const next = qs.find((q) => q.header === left[0]);
+  const left = unanswered(c, st.forms);
+  const next = left[0];
+  const count = `${qs.length - left.length} of ${qs.length} answered`;
+  const keys = useHover();
   const edits = replyEdits(c, st.edits);
   const repliesOk = !("msg" in edits);
   const row = useRef<HTMLDivElement>(null);
   /** To the first question without an answer. The answer itself goes only from Submit, which stays where it is. */
   const toNext = () => {
-    const q = [...row.current!.closest("[data-ask]")!.querySelectorAll<HTMLElement>("[data-question]")].find((x) => x.dataset.question === next!.id)!;
+    const q = [...row.current!.closest("[data-ask]")!.querySelectorAll<HTMLElement>("[data-question]")].find((x) => x.dataset.question === next.id)!;
     q.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     q.querySelector("input")!.focus({ preventScroll: true });
   };
@@ -781,9 +788,9 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   );
   return (
     <>
-      <div ref={row} data-actions className="order-1 flex min-h-9.5 flex-wrap items-center gap-2 phone:order-none short:max-w-[70%]">
+      <div ref={row} data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 short:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
         {qs.length > 0
-          ? btn("Submit", true, "submit", undefined, ok)
+          ? btn("Submit answers", true, "submit", undefined, ok)
           : bs.length
             ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk && !tooMany(reply)))
             : btn("Send", true, "submit", undefined, ok)}
@@ -796,15 +803,16 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
         {qs.length > 0 && !off && (
           // on a phone Submit keeps its half of the row, whatever is left to answer
           <span data-form-left className="flex min-w-0 text-note text-text-secondary phone:order-first phone:flex-1 phone:basis-[40%] phone:justify-center">
-            {next && !reply.trim() ? (
-              <Button onClick={toNext} className="min-w-0 shrink! phone:h-auto! phone:min-h-11 phone:w-full phone:whitespace-normal!">
-                {qs.length > 1 ? `Next: ${next.header} (${left.length} left)` : `Pick: ${next.header}`}
+            {next ? (
+              <Button onClick={toNext} title="Go to the next question" className="min-w-0 shrink! tabular-nums phone:h-auto! phone:min-h-11 phone:w-full phone:whitespace-normal!">
+                {count}
               </Button>
             ) : (
-              <span className="self-center">{next ? (qs.length > 1 ? `${left.length} not answered` : "Not answered") : qs.length > 1 ? `All ${qs.length} answered` : "Answered"}</span>
+              <span className="self-center tabular-nums">{count}</span>
             )}
           </span>
         )}
+        {qs.length > 0 && keys && !phone && <kbd data-keys aria-hidden className="ml-auto font-sans text-xs text-text-secondary stack:hidden">{SUBMIT_KEYS}</kbd>}
       </div>
       {/* the pressed button shows it; a line here would move the bar */}
       <p role="status" data-click-status className="sr-only">
@@ -823,7 +831,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   const said = saidWhere(a);
   return (
     <AnswerBar>
-      <section aria-label="Your answer" data-sent className="min-w-0 flex-1 rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
+      <section aria-label="Your answer" data-sent className="max-w-[46rem] min-w-0 flex-1 rounded-lg border border-surface-700 bg-surface-850 px-3 py-2.5 text-note">
         {/* what was said gives way, never Undo under it */}
         <div className="max-h-[clamp(1.25rem,var(--bar-most,100vh)-6.5rem,8rem)] overflow-y-auto overscroll-contain">
           {!a ? (
@@ -1116,7 +1124,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={left} className="scroll-box min-h-0 flex-1 px-5 [scrollbar-gutter:stable]">
-            <div className="flex flex-col pb-4 *:max-w-[46rem] *:data-answer-bar:max-w-none">
+            <div className="flex min-h-full flex-col pb-4 *:max-w-[46rem] has-data-answer-bar:pb-0 *:data-answer-bar:max-w-none">
               <Notes d={d} s={s} c={c} />
               {/* a place that is always there: the cut text watches what stands over it */}
               <div>{F && !beside && context && <Context d={d} c={F} className={OPENED} />}</div>

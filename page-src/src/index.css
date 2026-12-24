@@ -192,7 +192,7 @@ html {
 /* A card scrolls under its answer's bar (components/AnswerBar.tsx): what gets the focus, or is scrolled to, comes to
    stand clear of it. Not by the box's own padding, which a caret in the bar would scroll the card by. */
 .scroll-box :is(a, button, input, textarea, summary, fieldset):not([data-answer-bar] *) {
-  scroll-margin-block: var(--bar-over, 0px) var(--bar-under, 0px);
+  scroll-margin-bottom: var(--bar-under, 0px);
 }
 
 body {

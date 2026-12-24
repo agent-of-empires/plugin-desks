@@ -38,7 +38,7 @@ for (const size of SIZES)
       const main = await loaded(frame);
       const ask = main.getByRole("region", { name: "Your answer" });
       await expect(ask.locator("[data-question=q1] [data-option]")).toHaveText([/^Push now/, /^Not yet/, /^Other/]);
-      await expect(ask.getByRole("textbox", { name: /Reply on/ })).toHaveAttribute("placeholder", "Reply in your own words (optional)");
+      await expect(ask.getByRole("textbox", { name: /Reply on/ })).toHaveAttribute("placeholder", "Add a note (optional)");
       const submit = main.locator("[data-actions]").getByRole("button", { name: "Submit" });
       await expect(submit).toBeDisabled();
       await ask.locator('[data-question=q1] [data-option="Push now"]').click();

@@ -78,6 +78,7 @@ test("phone: a swipe goes from All through the desks and back, and aoe opens not
 test("phone: from an open card a swipe goes on to the next desk, and what was typed there stays", async ({ page }) => {
   const { frame, errors } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
+  await main.locator('[data-option="Other"] label input').first().check();
   const answer = main.getByPlaceholder("Your own answer").first();
   await answer.fill("half a thought");
   const title = main.getByRole("heading", { level: 3 });
