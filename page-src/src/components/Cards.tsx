@@ -722,7 +722,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           aria-label={`Reply on ${refOf(c)}`}
           data-reply={k}
           disabled={ro}
-          wrap="max-w-[46rem] min-w-0 short:flex-1"
+          wrap="max-w-[46rem] min-w-0 short:min-w-56 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
           className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : "max-h-40", !speech.busy && !only && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
@@ -788,7 +788,7 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   );
   return (
     <>
-      <div ref={row} data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 short:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
+      <div ref={row} data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 short:landscape:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
         {qs.length > 0
           ? btn("Submit answers", true, "submit", undefined, ok)
           : bs.length
