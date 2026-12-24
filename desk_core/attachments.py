@@ -321,7 +321,7 @@ class Attachments:
         out = {}
         for box, d in self._drafts.items():
             if now - d["at"] < DRAFT_DAYS * DAY:
-                files = [{**f, **({k: m[k] for k in ("type", "size") if k in m} if (m := self.meta(f["id"])) else {"gone": True})} for f in d["files"]]
+                files = [{**f, **({"size": m.get("bytes", m["size"]), **({"type": m["type"]} if "type" in m else {})} if (m := self.meta(f["id"])) else {"gone": True})} for f in d["files"]]
                 out[box] = {**d, "files": files}
         return out
 

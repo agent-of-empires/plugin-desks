@@ -289,6 +289,8 @@ class AttachmentsTest(Case):
         kept = (self.root / "uploads" / f"{fid}.part").read_bytes()
         self.assertNotIn(GPS, kept)
         self.assertEqual(kept, JPEG[:2] + JPEG[2 + 10 + len(GPS):])
+        self.act("draft.set", box="ask build", text="", files=[{"id": fid, "name": "photo.jpg"}])
+        self.assertEqual(self.attach(drafts=True)["drafts"]["ask build"]["files"][0]["size"], len(kept))  # as it is served
         note = struct.pack(">I", len(GPS)) + b"eXIf" + GPS + b"\0\0\0\0"
         self.assertEqual(attachments.bare(png()[:33] + note + png()[33:], "image/png"), png())
 
