@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* give the text in a message box its full width ([#192](https://github.com/agent-of-empires/plugin-desks/issues/192)) ([fa766ab](https://github.com/agent-of-empires/plugin-desks/commit/fa766abdeee6722434310ecbaace43132176b13b))
+
 ## [0.20.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.1...v0.20.0) (2026-12-24)
 
 
