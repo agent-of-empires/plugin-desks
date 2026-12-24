@@ -14,9 +14,16 @@ const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true }
 
 const labelled = (key: string): Item => ({ ...FULL[key], card: { ...FULL[key].card!, labels: ["docs"] } as Item["card"] });
 
+/** Picks Other in each question of the card, which opens its field. */
+const ownFields = async (frame: FrameLocator) => {
+  const main = await loaded(frame);
+  for (const other of await main.locator('[data-option="Other"] label input').all()) await other.check();
+  return main;
+};
+
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
-  { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: loaded },
+  { on: "a card's questions", fields: [/: your own answer$/, /^Reply on/], opts: { link: "w1" }, to: ownFields },
   {
     on: "a new desk's form", fields: ["Name", "What it does for you"],
     opts: { desk: "manage", desks: { starters: STARTERS } },
@@ -147,7 +154,7 @@ for (const reads of ["at focus", "after a frame"] as const)
     test(`typing an answer on an iPhone moves nothing (iOS reads the place ${reads}, aoe's lock ${lock ? "on" : "off"})`, async ({ page }) => {
       await iphone(page, { reads, lock });
       const { frame } = await open(page, { ...PHONE, link: "w1" });
-      const other = (await loaded(frame)).getByLabel("Checks: your own answer");
+      const other = (await loaded(frame)).locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" });
       await other.evaluate((e) => e.scrollIntoView({ block: "end" }));
       await tap(page, other);
       const { opened, typing, pans } = await typed(page, "Lint.");
@@ -162,7 +169,8 @@ test("a multi question: the sheet has its words, Enter puts the answer in, and O
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const q = (await loaded(frame)).locator('[data-question="q3"]');
   await tap(page, q.getByRole("checkbox", { name: "lint" }));
-  await tap(page, q.getByLabel("Checks: your own answer"));
+  await expect(q.getByLabel("Checks: your own answer")).toHaveCount(0);
+  await tap(page, q.getByRole("checkbox", { name: "Other" }));
   await expect(sheet(frame).getByText("Which checks should run first?")).toBeVisible();
   await page.keyboard.type("the new one");
   await page.keyboard.press("Enter");
@@ -236,7 +244,7 @@ for (const [what, size, act] of [
 ] as const)
   test(`${what} types in the field itself, and moves nothing`, async ({ page }) => {
     const { frame } = await open(page, { ...size, link: "w1" });
-    const field = (await loaded(frame)).getByLabel(/: your own answer$/).last();
+    const field = (await ownFields(frame)).getByLabel(/: your own answer$/).last();
     await field.evaluate((e) => e.scrollIntoView({ block: "end" }));
     const before = await field.boundingBox();
     await act(page, field);

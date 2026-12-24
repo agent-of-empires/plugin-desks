@@ -211,9 +211,9 @@ is in a link, which it then follows, or an icon or badge: under 48 pixels high o
 how long the card has waited. What led to it, the *Context*, is in the column beside the card, or with no room for one opens from
 that line. The bar under the card has its place among the others, *Ask about this card* and *Open session*.
 
-**Answering on the page.** The buttons and the reply box stay in view while the card scrolls: in a bar at the top of the
-card, or on a phone under what they answer and at the lower edge while that is further down. With questions, *Next* goes
-to the first one without an answer; only *Submit* sends. A card's text is cut, with *Show all*, only where it does not fit.
+**Answering on the page.** The reply box and the buttons under it stay in view while the card scrolls, in a bar at its lower
+edge. Questions are numbered, and the bar counts them: *1 of 2 answered*, which goes to the first one without an answer when
+pressed. Only *Submit answers* sends, once every question has an answer, or with a note alone when none of the options fit. A card's text is cut, with *Show all*, only where it does not fit.
 
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
 two seconds first, as *Sending* in the list. Meanwhile the bar under the card says what you answered, with
@@ -293,7 +293,7 @@ the side under the pointer.
 **Labels** are at the top of the list. In one, `Enter` ticks a card, or opens it on the line under it.
 
 **Answer a card.** `Enter` marks an option, or opens a field for *Other*, for your reply and for a drafted text you want to change; *Skip*
-leaves a draft out. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
+leaves a draft out. Beside *Send the answer* stands how many questions have one. Then choose one of the card's buttons or *Send*: what will go shows in the last lines, and `y` sends it. For two
 seconds the orchestrator does not hear of it, and `u` takes it back with no confirm; until the orchestrator has read it,
 the card has *Undo*.
 
