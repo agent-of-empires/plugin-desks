@@ -74,6 +74,12 @@ name = "desks.media"
 timeout_ms = 10000
 max_bytes = 3145728
 
+# and what the maintainer attaches there, a slice a call (desk_core/attachments.py); it needs a pass from a signed-in page
+[[provider_calls]]
+name = "desks.attach"
+timeout_ms = 10000
+max_bytes = 3145728
+
 # what the terminal program shows (desk_core/view.py); it changes nothing
 [[provider_calls]]
 name = "desks.view"

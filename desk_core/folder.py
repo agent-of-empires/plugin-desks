@@ -19,14 +19,14 @@ class TooLarge(OSError):
 
 
 @contextlib.contextmanager
-def opened(folder, parts, make=False):
-    """The directory `parts` below the folder, as a descriptor."""
+def opened(folder, parts, make=False, mode=0o777):
+    """The directory `parts` below the folder, as a descriptor; `mode` of one it makes."""
     fd = os.open(folder, DIR)
     try:
         for p in parts:
             if make:
                 with contextlib.suppress(FileExistsError):
-                    os.mkdir(p, dir_fd=fd)
+                    os.mkdir(p, mode, dir_fd=fd)
             below = os.open(p, DIR | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = below
@@ -110,13 +110,13 @@ def read_json(folder, rel):
         raise ValueError("nested too deep") from None
 
 
-def write(folder, rel, data):
-    """The file whole, in place of whatever has its name; the directories above it are made."""
+def write(folder, rel, data, private=False):
+    """The file whole, in place of whatever has its name; the directories above it are made. private: for its owner only."""
     dirs, name = split(rel)
     os.makedirs(folder, exist_ok=True)
-    with opened(folder, dirs, make=True) as d:
+    with opened(folder, dirs, make=True, mode=0o700 if private else 0o777) as d:
         tmp = f".{name}.{secrets.token_hex(8)}"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666, dir_fd=d)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600 if private else 0o666, dir_fd=d)
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
@@ -125,3 +125,10 @@ def write(folder, rel, data):
             with contextlib.suppress(OSError):
                 os.unlink(tmp, dir_fd=d)
             raise
+
+
+def remove(folder, rel):
+    """The file is gone, if it was there."""
+    dirs, name = split(rel)
+    with contextlib.suppress(OSError), opened(folder, dirs) as d:
+        os.unlink(name, dir_fd=d)

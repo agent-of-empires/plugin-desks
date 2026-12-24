@@ -728,28 +728,36 @@ describe("the card", () => {
     expect(m.getByRole("complementary", { name: "About the item" }).contains(ctx)).toBe(true);
     expect(m.getByRole("heading", { level: 3 }).textContent).toBe(FULL.w1.title);
     const facts = document.querySelector("[data-facts]")!;
-    expect([...facts.children].map((x) => x.textContent)).toEqual(["Issue #74", "Build", expect.stringMatching(/^waits \d+/)]);
+    expect([...facts.children].map((x) => x.textContent)).toEqual(["Issue #74", "Build", expect.stringMatching(/^Build desk asked · waiting \d+/)]);
     const q1 = m.getByText((_, el) => el?.getAttribute("data-question") === "q1");
     expect([...q1.querySelectorAll("[data-option]")].map((x) => x.getAttribute("data-option"))).toEqual(["Push now", "Not yet", "Other"]);
     expect(within(q1).getByText("Recommended")).toBeTruthy();
     const reply = within(ask).getByRole("textbox", { name: /Reply on/ }) as HTMLTextAreaElement;
-    expect(reply.placeholder).toBe("Reply in your own words (optional)");
-    expect(actionButtons().map((b) => [b.textContent, b.dataset.primary])).toEqual([["Submit", "true"], ["Next: Push (3 left)", undefined]]);
+    expect(reply.placeholder).toBe("Add a note (optional)");
+    expect(actionButtons().map((b) => [b.textContent, b.dataset.primary])).toEqual([["Submit answers", "true"], ["0 of 3 answered", undefined]]);
   });
 
   it("Submit waits for every question, then sends each answer as `answer`", async () => {
     const t = await openCard("w1");
-    const submit = main().getByRole("button", { name: "Submit" }) as HTMLButtonElement;
+    const submit = main().getByRole("button", { name: "Submit answers" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
-    expect(main().getByRole("button", { name: "Next: Push (3 left)" })).toBeTruthy();
+    expect(main().getByRole("button", { name: "0 of 3 answered" })).toBeTruthy();
     await t.user.click(option("q1", "Push now"));
     await t.user.click(option("q3", "e2e"));
     await t.user.click(option("q3", "lint"));
     expect(submit.disabled).toBe(true);
-    expect(main().getByRole("button", { name: "Next: Who (1 left)" })).toBeTruthy();
-    // an Other with words is an answer
-    await t.user.type(main().getByRole("textbox", { name: "Who: your own answer" }), "Me");
-    expect(option("q2", "Other").checked).toBe(true);
+    expect(main().getByRole("button", { name: "2 of 3 answered" })).toBeTruthy();
+    // Other opens its field, which has the focus; with words it is an answer, and they stay while another option is picked
+    const own = () => main().queryByRole("textbox", { name: "Who: your own answer" });
+    expect(own()).toBeNull();
+    await t.user.click(option("q2", "Other"));
+    expect(document.activeElement).toBe(own());
+    expect(submit.disabled).toBe(true);
+    await t.user.keyboard("Me");
+    await t.user.click(option("q2", "You"));
+    expect(own()).toBeNull();
+    await t.user.click(option("q2", "Other"));
+    expect(main().getByText("3 of 3 answered")).toBeTruthy();
     expect(submit.disabled).toBe(false);
     await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Thanks");
     await t.user.click(submit);
@@ -762,7 +770,7 @@ describe("the card", () => {
     const t = await openCard("w1");
     await t.user.click(option("q1", "Not yet"));
     await t.user.type(main().getByRole("textbox", { name: /Reply on/ }), "Wait for the demo");
-    await t.user.click(main().getByRole("button", { name: "Submit" }));
+    await t.user.click(main().getByRole("button", { name: "Submit answers" }));
     expect(sent(t.calls, "answer")).toEqual([{ key: "w1", card: 2, answers: { q1: { picks: ["Not yet"] } }, text: "Wait for the demo" }]);
   });
 
@@ -1263,7 +1271,7 @@ describe("Split view", () => {
     const need = p.items!.filter((it) => it.group === "need").map((it) => it.key);
     const at = need.indexOf("w2");
     const { at: since } = t.store.get().waiting.find((c) => c.key === "w2")!;
-    expect(main().getByText(`waits ${age(since)}`)).toBeTruthy();
+    expect(main().getByText(`Build desk asked · waiting ${age(since)}`)).toBeTruthy();
     expect(within(row("w2")).getByTitle("How long it waits").textContent).toBe(age(since));
     const place = main().getByText((_, el) => el?.hasAttribute("data-place") ?? false);
     expect(place.textContent).toBe(`${at + 1} of ${need.length}`);

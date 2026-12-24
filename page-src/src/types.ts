@@ -95,6 +95,7 @@ export interface Answer {
   replies?: ReplyEdit[];
   /** a drafted review as they left it: "review text edited; comment 2 skipped" */
   review?: string;
+  files?: FileRef[];
   /** given in the terminal view, not on the page */
   from?: "terminal";
 }
@@ -106,6 +107,7 @@ export interface FeedEntry {
   text: string;
   /** the maintainer's own words when they are long: `text` is how they begin, and this is all of them */
   more?: PicRef;
+  files?: FileRef[];
   /** the card a report is about */
   card?: number;
   /** a question the maintainer asked on the page */
@@ -125,7 +127,9 @@ export interface HistoryRecord {
   buttons?: CardButton[];
   /** how many drafted replies it showed */
   replies?: number;
-  answer?: { at?: string; button?: string; summary?: string; text?: string; more?: PicRef; others?: { header: string; text: string; more?: PicRef }[]; review?: string; from?: "terminal" };
+  /** `label`: the one whose press gave it, for several cards at once */
+  answer?: { at?: string; button?: string; label?: string; summary?: string; text?: string; more?: PicRef; files?: FileRef[];
+  others?: { header: string; text: string; more?: PicRef }[]; review?: string; from?: "terminal" };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;
   reports?: { at: string; text: string }[];
@@ -225,6 +229,11 @@ export interface PicRef {
   id: string;
   type: string;
   size: number;
+}
+
+/** A file the maintainer attached to a question or an answer. */
+export interface FileRef extends PicRef {
+  name: string;
 }
 
 export interface MediaItem {

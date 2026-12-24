@@ -25,6 +25,8 @@ import {
   type DeskState,
   type GroupName,
 } from "./model";
+import { askBox, createDrafts, replyBox } from "./drafts";
+import { createFiles, type Draft, type Files, type Reply } from "./files";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
 import type { Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
@@ -35,6 +37,8 @@ import { isPhone, isWide, watchWide } from "./usePhone";
 export const POLL_MS = 3000;
 /** How long a page waits before it asks again for a desk the worker does not send it. */
 export const ASK_MS = 10_000;
+/** How long the first look at a desk waits for the drafts kept of it. */
+const DRAFTS_MS = 3000;
 /** How long a page waits before it asks a second and last time for its new version. */
 export const RELOAD_RETRY_MS = 10_000;
 export const NOT_PUBLISHED =
@@ -55,6 +59,8 @@ export interface DeskStore {
   changeDesks(method: string, params: Record<string, unknown>, desk?: string): Promise<boolean>;
   /** the cards' large pictures */
   pictures: Pictures;
+  /** what is attached to each box and not sent */
+  files: Files;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
@@ -251,7 +257,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   let refusedAt = 0;
   const syncVersion = () => {
     if (!state.ctx.pageUpdated) reloads = 0;
-    else if (reloads < 2 && Date.now() - refusedAt >= RELOAD_RETRY_MS && !writing() && !unsent(state)) {
+    else if (reloads < 2 && Date.now() - refusedAt >= RELOAD_RETRY_MS && !writing() && !unsent(state) && !files.busy()) {
       reloads++;
       refusedAt = Infinity; // until it is refused
       // nothing can be typed that the new page would not have
@@ -280,20 +286,37 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     asked.delete(of);
   };
 
+  /** A question went out with its box's files. Its refusal can be here already: then they are in the box again, as its words are. */
+  const askedWith = (box: string, attached: string[], id: string, text: string) => {
+    files.sent(box, attached);
+    dispatch({ type: "typed", desk: id, text, sent: true });
+    const t = state.typed[id];
+    if (t && !t.sent && t.text === text) files.back(box);
+  };
+
   const dispatch = (a: Action) => {
     const next = reducer(state, a);
     if (next === state) return;
+    // a question the desk refused is in its box again, with its files
+    const back = Object.keys(state.typed).filter((id) => state.typed[id].sent && next.typed[id] && !next.typed[id].sent && next.typed[id].text === state.typed[id].text);
     state = next;
+    for (const id of back) files.back(askBox(id));
     for (const fn of subs) fn();
     syncDesk();
     syncFocus();
     syncPane();
     syncTabs();
+    drafts.changed();
   };
 
+  let shown = false;
   const poll = async () => {
     try {
+      const kept = drafts.load();
       const body = await bridge.call("plugins.uiState");
+      // the boxes open with what was typed before: put in later, it would land in the middle of new words
+      if (!shown) await Promise.race([kept, new Promise((r) => setTimeout(r, DRAFTS_MS))]);
+      shown = true;
       const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
       const frame = (await unpacked(entry)) as Frame | undefined;
       pictures.take((frame?.bodies?.[state.desk] as Payload | undefined)?.media);
@@ -322,13 +345,60 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
+  // What is not sent yet is this page's alone: aoe marks an action as the signed-in dashboard's, but not a request, so
+  // the page tells the worker a pass in the one and shows it in the other. A worker that started anew is told again.
+  const pass = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let shownPass: Promise<unknown> | undefined;
+  const unsentCall = async <T extends { locked?: boolean }>(name: string, params: object): Promise<T> => {
+    for (let last = false; ; last = true) {
+      const telling = (shownPass ??= act("draft.open", { pass }));
+      try {
+        await telling;
+      } catch (e) {
+        shownPass = undefined;
+        throw e;
+      }
+      const r = await bridge.call<T>("request", { name, params: { ...params, pass } });
+      if (!r?.locked || last) return r;
+      if (shownPass === telling) shownPass = undefined;
+    }
+  };
+
   const pictures = createPictures({
-    slice: (desk, id, at) => bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }),
+    async slice(desk, id, at) {
+      const q = { desk, id, at };
+      const got = await bridge.call<Piece>("request", { name: "desks.media", params: q });
+      if (!got?.gone) return got;
+      const mine = await unsentCall<Piece & { locked?: boolean }>("desks.media", q);
+      return mine?.locked ? got : mine;
+    },
     media: (desk, key) => bridge.call<Media>("request", { name: "desks.media", params: { desk, key } }),
     desk: () => state.desk,
     read: poll,
     can: () => state.connected && !!state.desks && !isReadOnly(state),
   });
+
+  const files = createFiles({
+    call: (params) => unsentCall<Reply>("desks.attach", params),
+    picture: (ref, ask) => {
+      if (ask) pictures.read(ref);
+      return pictures.get(ref)?.url;
+    },
+    keep: () => drafts.flush(),
+  });
+  const drafts = createDrafts({
+    get: () => state,
+    dispatch,
+    files,
+    ask: () => state.connected && !isReadOnly(state),
+    save: (p) => act("draft.set", p as Record<string, unknown>),
+    load: () => unsentCall<{ drafts?: Record<string, Draft>; locked?: boolean }>("desks.attach", { drafts: true }),
+    can: () => state.connected && !!state.desks && !isReadOnly(state),
+  });
+  files.subscribe(() => drafts.changed());
+  pictures.subscribe(files.look);
+  /** The box's files as a message names them. */
+  const idsOf = (box: string) => files.list(box).map((f) => f.id);
 
   // a click's effect arrives in a push the page has to read: after one, read quickly until it
   // settles, then back to the slow poll
@@ -401,6 +471,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     dispatch,
     poll,
     pictures,
+    files,
     start() {
       let stopped = false;
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -421,7 +492,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         }
       });
       const seen = () => {
-        if (!document.hidden) void poll();
+        if (document.hidden) drafts.flush();
+        else void poll();
       };
       document.addEventListener("visibilitychange", seen);
       const stopWide = watchWide((wide) => dispatch({ type: "wide", wide }));
@@ -470,7 +542,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const it = fullOf(state, key);
       if (!it || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button, state.edits);
+      const box = replyBox(state.desk, draftKey(it));
+      if (files.waits(box)) return;
+      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button, state.edits, idsOf(box));
       if ("msg" in r) {
         dispatch({ type: "msg", key, text: r.msg });
         return;
@@ -485,15 +559,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     },
     async ask(key, card, text) {
       const k = `ask:${key}`;
-      if (!summary(key) || isReadOnly(state)) return false;
+      const box = askBox(askKey(state.desk, key));
+      const attached = idsOf(box);
+      if (!summary(key) || isReadOnly(state) || files.waits(box) || !(text || attached.length)) return false;
       const typed = { type: "typed", desk: askKey(state.desk, key), text } as const;
       const desk = state.desk;
       dispatch(typed);
       dispatch({ type: "msg", key: k, text: null });
       dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk });
       try {
-        await question({ key, ...(card ? { card } : {}), text });
-        dispatch({ ...typed, sent: true });
+        await question({ key, ...(card ? { card } : {}), text, ...(attached.length ? { files: attached } : {}) });
+        askedWith(box, attached, typed.desk, text);
         return true;
       } catch (e) {
         dispatch({ type: "msg", key: k, text: "Could not send that: " + errText(e) });
@@ -507,13 +583,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const on = state.desk;
       const [k, done] = [`askdesk:${desk}`, `asked:${desk}`];
       const said = (key: string, text: string | null) => dispatch({ type: "msg", key, text, desk: on });
-      if (state.busy[k] || isReadOnly(state)) return false;
+      const box = askBox(desk);
+      const attached = idsOf(box);
+      if (state.busy[k] || isReadOnly(state) || files.waits(box) || !(text || attached.length)) return false;
       dispatch({ type: "typed", desk, text });
       said(k, null);
       dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk: on });
       try {
-        await question({ text }, desk);
-        dispatch({ type: "typed", desk, text, sent: true });
+        await question({ text, ...(attached.length ? { files: attached } : {}) }, desk);
+        askedWith(box, attached, desk, text);
         said(done, "Sent");
         setTimeout(() => said(done, null), 10_000);
         return true;

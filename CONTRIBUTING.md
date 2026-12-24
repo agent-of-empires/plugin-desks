@@ -18,7 +18,8 @@ and leave to the starter instructions what they already say.
 Runs the page on a real aoe, first with the Build desk on and the Review desk off: checks the off desk's page and commands, then takes one issue from a message
 in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
 its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
-orchestrator through a prompt, a removal, a refused folder and a restart. Last it speaks into a
+orchestrator through a prompt, a removal, a refused folder and a restart. It sends a question with a picture and a log
+after a reload, and finds both in the orchestrator's folder and the session's. Last it speaks into a
 card's reply, with a tone as the microphone and a stand-in Speech server. Every check of an answer is on
 what would have reached GitHub, or the orchestrator.
 

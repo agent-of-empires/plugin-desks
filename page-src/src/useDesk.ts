@@ -20,6 +20,7 @@ export function useDesk(store: DeskStore) {
     ro: isReadOnly(s),
     dispatch: store.dispatch,
     pictures: store.pictures,
+    files: store.files,
     full: (key: string): Item | null => fullItem(s, key),
     openDesk: store.openDesk,
     listDesks: store.listDesks,

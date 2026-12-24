@@ -1,5 +1,5 @@
-// Where a card's text and its answer stand: the text whole where it fits; the buttons at the top on a desktop, in one
-// place for every card, and on a phone under what they answer, never out of sight; and no click that lands on something
+// Where a card's text and its answer stand: the text whole where it fits; the buttons at the foot, on a desktop in one
+// place for every card, never out of sight; and no click that lands on something
 // else than it was meant for.
 import { expect, test, type Page } from "@playwright/test";
 import { kindsData } from "../harness/cardKinds";
@@ -24,7 +24,7 @@ test("desktop: the buttons are in one place for every card and stay while it scr
   const main = await loaded(frame);
   const first = main.locator("[data-actions] button").first();
   const places = [];
-  for (const [key, label] of [["short", "Merge"], ["long", "Approve plan"], ["three", "Submit"]]) {
+  for (const [key, label] of [["short", "Merge"], ["long", "Approve plan"], ["three", "Submit answers"]]) {
     await frame.locator(`nav [data-key="${key}"]`).click();
     await expect(first).toHaveText(label);
     const { x, y } = (await first.boundingBox())!;
@@ -34,6 +34,10 @@ test("desktop: the buttons are in one place for every card and stay while it scr
   expect(places[2]).toEqual(places[0]);
   await main.locator('[data-option="Other"]').last().scrollIntoViewIfNeeded();
   expect((await first.boundingBox())!.y).toBe(places[0][1]);
+  const [note, ways] = [(await main.locator("[data-reply]").boundingBox())!, (await frame.getByRole("button", { name: "Ask about this card" }).boundingBox())!];
+  expect(note.y + note.height).toBeLessThanOrEqual(places[0][1]);
+  expect(ways.y - places[0][1]).toBeLessThan(80);
+  expect(await lastLineClear(page)).toBeGreaterThanOrEqual(0);
 
   await frame.locator('nav [data-key="long"]').click();
   await expect(first).toHaveText("Approve plan");
@@ -61,7 +65,7 @@ test("desktop: a double click answers one card once, and neither its Undo nor th
   expect(await actions(page, "undo")).toEqual([]);
 });
 
-test("phone: three questions; Next goes to each, Submit stays in its place and sends once", async ({ page }) => {
+test("phone: three questions; the count goes to each that is open, Submit stays in its place and sends once", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "three", data: kindsData(), extra: { hold: 60_000 } });
   const main = await loaded(frame);
   const submit = main.getByRole("button", { name: "Submit" });
@@ -69,15 +73,15 @@ test("phone: three questions; Next goes to each, Submit stays in its place and s
   await expect(submit).toBeDisabled();
   await page.waitForTimeout(500);
   const at = await submit.boundingBox();
-  for (const [next, pick] of [["Push", "Push now"], ["Who", "The session"], ["Checks", "lint"]]) {
-    await tap(page, main.getByRole("button", { name: new RegExp(`^Next: ${next}`) }));
+  for (const [n, pick] of ["Push now", "The session", "lint"].entries()) {
+    await tap(page, main.getByRole("button", { name: `${n} of 3 answered` }));
     await expect(main.locator(`[data-option="${pick}"]`)).toBeInViewport({ ratio: 1 });
     await page.waitForTimeout(600);
-    if (next === "Who") await shot(page, "phone-question");
+    if (n === 1) await shot(page, "phone-question");
     await tap(page, main.locator(`[data-option="${pick}"]`));
     expect((await submit.boundingBox())!.x).toBe(at!.x);
   }
-  await expect(main.getByText("All 3 answered")).toBeVisible();
+  await expect(main.getByText("3 of 3 answered")).toBeVisible();
   await expect(submit).toBeEnabled();
   await page.waitForTimeout(500);
   await shot(page, "phone-answered");
@@ -123,19 +127,22 @@ test("phone, keyboard open: the reply is written in the sheet over the keys, and
   await shot(page, "reply-written");
 });
 
-test("desktop: typing a reply leaves the card where it was scrolled to, and Next brings a question clear of the bar", async ({ page }) => {
+test("desktop: typing a reply leaves the card where it was scrolled to, and the count brings a question clear of the bar", async ({ page }) => {
   const { frame } = await open(page, { width: 360, height: 700, touch: false, link: "three", data: kindsData() });
   const main = await loaded(frame);
   const pane = main.locator(".scroll-box");
   await main.locator('[data-option="Push now"] input').check();
-  await main.getByRole("button", { name: /^Next: Who/ }).click();
+  await main.getByRole("button", { name: "1 of 3 answered" }).click();
   const legend = main.locator('[data-question="q2"] legend');
   await expect(main.locator('[data-question="q2"] input').first()).toBeFocused();
-  const under = async () => (await legend.boundingBox())!.y - (await main.locator("[data-answer-bar]").evaluate((e) => e.getBoundingClientRect().bottom));
-  await expect.poll(under).toBeGreaterThanOrEqual(0);
+  const over = async () => (await main.locator("[data-answer-bar]").boundingBox())!.y - (await legend.evaluate((e) => e.getBoundingClientRect().bottom));
+  await expect.poll(over).toBeGreaterThanOrEqual(0);
+  await expect(legend).toBeInViewport({ ratio: 1 });
   // the bar leaves the card more than half of a low window
   const [bar, room] = await pane.evaluate((e) => [e.querySelector<HTMLElement>("[data-answer-bar]")!.offsetHeight, e.clientHeight]);
   expect(bar).toBeLessThan(room / 2);
+  // in a font with wide letters the hint is longer than the box
+  await pageFrame(page).addStyleTag({ content: "textarea { letter-spacing: 1px }" });
   const top = await pane.evaluate((e) => (e.scrollTop = 150));
   await main.getByRole("textbox", { name: /^Reply on/ }).pressSequentially("Yes.");
   expect(await pane.evaluate((e) => e.scrollTop)).toBe(top);

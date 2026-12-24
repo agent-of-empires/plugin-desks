@@ -499,7 +499,7 @@ describe("an answer's params", () => {
     expect(choose(choose(none, false, "a", true), false, "b", true).picks).toEqual(["b"]);
     expect(choose(choose(none, true, "a", true), true, "b", true).picks).toEqual(["a", "b"]);
     expect(choose({ picks: ["a"], other: "" }, false, null, true)).toEqual({ picks: [], other: "", otherOn: true });
-    expect(unanswered(FULL.w1, forms("w1", 2, { q1: { picks: [], other: " ", otherOn: true } }))).toEqual(["Push", "Who", "Checks"]);
+    expect(unanswered(FULL.w1, forms("w1", 2, { q1: { picks: [], other: " ", otherOn: true } })).map((q) => q.header)).toEqual(["Push", "Who", "Checks"]);
   });
 });
 

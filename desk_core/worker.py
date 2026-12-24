@@ -22,7 +22,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import card as cards
+from . import attachments, card as cards
 from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
@@ -57,7 +57,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -201,6 +201,7 @@ class Worker:
         self.last_refresh = 0.0
         self.last_sync = 0.0
         self.msgs = {}
+        self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
@@ -289,20 +290,32 @@ class Worker:
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
         go into the card's session when it names one (relay), and its feed shows it."""
         c, a = it["card"], it["answer"]
+        whole = a
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies", "review", "label") if a.get(k)},
                **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
+        files, where = a.get("files") or [], {}
+        if files:
+            try:
+                self.host.attachments.claim(self, it, files)
+                out.update(attachments.for_event(self, it, files))
+                where = out.get("filesInSessions") or {}
+            except OSError as e:
+                a, files = {k: v for k, v in a.items() if k != "files"}, []
+                out["filesLost"] = f"could not be kept ({e}); ask for them again"
+        if not a.get("label"):  # a press on a label sends nothing of the card's own reply
+            self.host.attachments.sent(f"reply {self.desk.id} {it['key']}@{a['n']}")
         sid = c.get("session")
         if sid and sid not in self.store.data["sessions"]:
             out.update({"session": sid, "relay": "the session is gone: nothing was sent to it"})
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
-            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
-                                              "text": cards.session_text(c, a)})
+            about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
-        line = f"{line}\n\n{words}" if line and words else line or f"Reply: {words}"
-        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"]})
+        line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
+        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
         it["lastFeed"] = iso(now())
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
@@ -494,6 +507,8 @@ class Worker:
 
     def save(self):
         self.store.save()
+        if not self.store.closed:
+            self.host.attachments.saved(self)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
@@ -860,6 +875,8 @@ class Worker:
         (state.folded), else None. The page never names a file."""
         if words := self.words(fid):
             return len(words), words[at:at + n]
+        if got := attachments.file_part(self, fid, at, n):
+            return got
         f = self.picture_file(fid)
         with contextlib.suppress(OSError):
             return f and folders.part(self.media_dir, f, at, n)
@@ -918,9 +935,11 @@ class Worker:
             return "Not approved: this page is from before an update. Reload it, read the change, then approve."
         if press and it["card"].get("rules"):
             return "A change to the instructions is answered on its own card, which shows it."
-        a, why = cards.answer_of(it["card"], params)
-        if why:
-            return why
+        # one press on several cards takes no files
+        files, why = ([], None) if press else self.host.attachments.named(self, params.get("files"))
+        a, wrong = cards.answer_of(it["card"], params, files)
+        if wrong or why:
+            return why or wrong
         it["answer"] = {"n": it["card"]["n"], "at": iso_ms(at), **a, **(press or {}),  # to the ms: Undo names the answer by it
                         **({"from": TERMINAL} if params["origin"] == TERMINAL else {}),
                         "holdUntil": iso_ms(at + timedelta(seconds=HOLD_SECONDS))}
@@ -952,23 +971,38 @@ class Worker:
             self.msg(f"ask:{key}", not_signed_in(params, "Questions go"))
         elif not it:
             self.msg(f"ask:{key}", "That item is gone.")
-        elif not text:
+        elif not text and not params.get("files"):
             self.msg(f"ask:{key}", "Write the question first.")
         elif why := cards.too_long(text, "your question"):
             self.msg(f"ask:{key}", why)
         elif n is not None and n != (it.get("card") or {}).get("n") and not any(h.get("n") == n for h in it.get("history") or []):
             self.msg(f"ask:{key}", "Nothing sent: the card changed since you opened it; read it again.")
+        elif (sent := self.asked_with(params, it))[1]:
+            self.msg(f"ask:{key}", sent[1])
         else:
-            self.take_question(params)
+            files, about = sent[0], attachments.for_event(self, it, sent[0])
+            self.take_question(params, f"ask {self.desk.id} {key}")
             at = iso(now())
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text, "ask": True, **({"card": n} if n else {})})
+            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
+                                                 **({"card": n} if n else {}), **({"files": files} if files else {})})
             it["lastFeed"] = at
-            self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text,
+            self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text, **about,
                         "reply": ASK_REPLY}, urgent=True)
         self.save()
         self.push()
 
-    def take_question(self, params):
+    def asked_with(self, params, it):
+        """(the question's files, now the item's, why not)"""
+        files, why = self.host.attachments.named(self, params.get("files"))
+        try:
+            if files:
+                self.host.attachments.claim(self, it, files)
+        except OSError as e:
+            why = f"Nothing sent: the files could not be kept ({e})."
+        return files, why
+
+    def take_question(self, params, box):
+        self.host.attachments.sent(box)
         if params.get("id"):
             self.questions_taken.append(params["id"])
 
@@ -979,20 +1013,27 @@ class Worker:
             self.msg("ask:", not_signed_in(params, "Questions go"))
         elif self.setting_up():
             self.msg("ask:", "The desk is not set up yet: its orchestrator asks you first, in its session.")
-        elif not text:
+        elif not text and not params.get("files"):
             self.msg("ask:", "Write the question first.")
         elif why := cards.too_long(text, "your question"):
             self.msg("ask:", why)
+        elif why := self.host.attachments.named(self, params.get("files"))[1]:
+            self.msg("ask:", why)
         else:
-            self.take_question(params)
-            it = commands.new_item(self, {"title": clip(" ".join(text.split()), ASK_TITLE), "about": clip(text, commands.CONTEXT_MAX["about"]),
+            named = text or attachments.words(self.host.attachments.named(self, params.get("files"))[0])
+            it = commands.new_item(self, {"title": clip(" ".join(named.split()), ASK_TITLE), "about": clip(named, commands.CONTEXT_MAX["about"]),
                                           "origin": "You asked " + ("in the terminal" if params["origin"] == TERMINAL else "on the Desks page"),
                                           "stage": ASKED})
-            at = iso(now())
-            it.update({"feed": [{"at": at, "by": "you", "text": text, "ask": True, "of": "desk"}], "lastFeed": at})
-            self.store.items[it["key"]] = it
-            self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, "reply": ASK_DESK_REPLY},
-                       urgent=True)
+            files, why = self.asked_with(params, it)
+            if why:
+                self.msg("ask:", why)
+            else:
+                self.take_question(params, f"ask {self.desk.id}")
+                at = iso(now())
+                it.update({"feed": [{"at": at, "by": "you", "text": named, "ask": True, "of": "desk", **({"files": files} if files else {})}], "lastFeed": at})
+                self.store.items[it["key"]] = it
+                self.event({"type": "question", "key": it["key"], "title": it["title"], "text": text, **attachments.for_event(self, it, files),
+                            "reply": ASK_DESK_REPLY}, urgent=True)
         self.save()
         self.push()
 
@@ -1498,6 +1539,7 @@ class Worker:
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
         media.drop(self.media_dir, key)
+        attachments.forget(self, key)
 
     # sessions ------------------------------------------------------------------------------
     def session_lines(self):

@@ -143,7 +143,7 @@ class Answer(unittest.TestCase):
         for text in ("One", "Two", "e2e", "Unit"):
             self.click(text)
         shown = "\n".join(self.draw())
-        for x in ("( ) One", "(•) Two", "[x] Unit", "[x] e2e", "( ) Other", "[ ] Else"):
+        for x in ("( ) One", "(•) Two", "[x] Unit", "[x] e2e", "( ) Other", "[ ] Else", "2 of 2 answered"):
             self.assertIn(x, shown)
         self.click("Else")
         self.type("by hand")
@@ -171,7 +171,9 @@ class Answer(unittest.TestCase):
         self.assertIn("(•) Other: Three", shown)
         self.assertIn("( ) One", shown)
         self.assertIn("( ) Other: Three", "\n".join(self.click("( ) One")))  # the words stay
-        self.assertIn("( ) One", "\n".join(self.click("(•) One")))
+        shown = "\n".join(self.click("(•) One"))
+        self.assertIn("( ) One", shown)
+        self.assertIn("0 of 2 answered", shown)
         self.click("Other")
         self.type("\x15")
         self.assertIn("( ) Other ", "\n".join(self.type("\x1b")))

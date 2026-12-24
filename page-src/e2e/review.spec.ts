@@ -196,7 +196,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
     reviewAgent({});
   }
   const { frame, errors } = await onCard(page, 14);
-  await replyBox(frame).fill(REPLY);
+  await expect(replyBox(frame), "kept over Undo and a reload").toHaveValue(REPLY);
   expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
   const it = await done(key, "posted with the reply");
   expect(readAnswers(key), "only the answer that was not taken back").toHaveLength(1);
@@ -295,7 +295,7 @@ test("fork CI: the held runs on one card, picked as many as wanted; only the pic
   await expect(main(frame).getByRole("checkbox", { name: /#32 run 7002/ })).toBeVisible();
   await run31.check();
   await shot(page, "review-5-fork-ci");
-  expect(await clickAndTimePending(page, "Submit", { double: true })).toBeLessThan(PENDING_MS);
+  expect(await clickAndTimePending(page, "Submit answers", { double: true })).toBeLessThan(PENDING_MS);
   await done(key, "the picked run approved");
   expect(writes().filter((w) => w.path.includes("/actions/runs/")).map((w) => w.path)).toEqual(["repos/acme/widgets/actions/runs/7001/approve"]);
   expect(readAnswers(key)[0].answers[0].picks).toEqual(["#31 run 7001"]);
