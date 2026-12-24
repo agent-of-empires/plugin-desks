@@ -26,9 +26,10 @@ export function DropBox({ attach, className, children }: { attach: Attach; class
   const [over, setOver] = useState(false);
   const { files, box } = attach;
   useEffect(() => {
-    for (const on of ["dragover", "drop"] as const) addEventListener(on, missed);
+    const mine = (e: DragEvent) => missed(e); // its own: another box that goes takes only its own away
+    for (const on of ["dragover", "drop"] as const) addEventListener(on, mine);
     return () => {
-      for (const on of ["dragover", "drop"] as const) removeEventListener(on, missed);
+      for (const on of ["dragover", "drop"] as const) removeEventListener(on, mine);
     };
   }, []);
   return (

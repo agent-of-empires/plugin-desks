@@ -223,18 +223,18 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   const main = await loaded(frame);
   const reply = main.getByRole("textbox", { name: /^Reply on / });
   const file = await picture(page, "image.png", 40, 30);
-  const give = (on: "paste" | "drop" | "dragover", text = "") =>
+  const give = (on: "paste" | "drop" | "dragover", text = "", to = "textarea[data-reply]") =>
     pageFrame(page).evaluate(
-      ({ on, b, text }) => {
+      ({ on, b, text, to }) => {
         const data = new DataTransfer();
         data.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], "image.png", { type: "image/png" }));
         if (text) data.setData("text/plain", text);
-        const el = document.querySelector("textarea[data-reply]")!;
+        const el = document.querySelector(to)!;
         const e = on === "paste" ? new ClipboardEvent(on, { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent(on, { dataTransfer: data, bubbles: true, cancelable: true });
         el.dispatchEvent(e);
         return e.defaultPrevented;
       },
-      { on, b: file.buffer.toString("base64"), text },
+      { on, b: file.buffer.toString("base64"), text, to },
     );
   const tiles = card(frame).locator("[data-tile=ready]");
   expect(await give("paste", "a table's text")).toBe(false); // the browser pastes the text
@@ -246,6 +246,13 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   await give("drop");
   await expect(tiles).toHaveCount(2);
   await expect(main.locator("[data-over]")).toHaveCount(0);
+  // beside a box it opens nothing, also after another box was opened and closed
+  const ask = main.getByRole("button", { name: "Ask about this card" });
+  await ask.click();
+  await main.locator("[data-ask-about]").getByRole("button", { name: "Cancel" }).click();
+  await expect(main.locator("[data-ask-about]")).toHaveCount(0);
+  expect(await give("drop", "", "body")).toBe(true);
+  await expect(tiles).toHaveCount(2);
   const x = main.getByRole("button", { name: "Remove image.png" });
   await x.first().focus();
   await page.keyboard.press("Enter");
