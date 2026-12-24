@@ -1,10 +1,10 @@
 // One page for every desk: a link opens it on its desk, a desk that is
-// off says so with Turn on, and Turn off is in the menu under the desk's status. SCREENSHOTS=1 writes pictures
+// off says so with Turn on, and Turn off is on the desk's page. SCREENSHOTS=1 writes pictures
 // to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { REVIEW_FULL, RM, RP } from "../harness/fixtures";
-import { actions, loaded, open, pageFrame, sentActions, SHOTS } from "./harness";
+import { actions, deskPage, loaded, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const FITS = () => document.documentElement.scrollWidth <= window.innerWidth;
@@ -55,12 +55,11 @@ test("phone: a desk that is off fits the screen", async ({ page }) => {
 });
 
 for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", ...PHONE }]) {
-  test(`${size.name}: Turn off is in the menu under the status and asks first`, async ({ page }) => {
+  test(`${size.name}: Turn off is on the desk's page and asks first`, async ({ page }) => {
     const { frame, errors } = await open(page, { width: size.width, height: size.height });
     await expect(frame.getByRole("button", { name: "Turn off" })).toHaveCount(0);
-    await frame.getByRole("button", { name: /Desk status/ }).click();
-    const dlg = frame.getByRole("dialog", { name: "Desk status" });
-    await shot(page, `desk-status-${size.width}`);
+    const dlg = await deskPage(frame);
+    await shot(page, `desk-page-${size.width}`);
     await dlg.getByRole("button", { name: "Turn off" }).click();
     await expect(dlg).toContainText("Turn the Build desk off?");
     expect(await actions(page, "desk.set")).toEqual([]);
@@ -89,8 +88,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
 
 test("a refused Turn off says why, and the desk stays on", async ({ page }) => {
   const { frame } = await open(page, { extra: { setRefused: "Refused: only from a signed-in dashboard click." } });
-  await frame.getByRole("button", { name: /Desk status/ }).click();
-  const dlg = frame.getByRole("dialog", { name: "Desk status" });
+  const dlg = await deskPage(frame);
   await dlg.getByRole("button", { name: "Turn off" }).click();
   await dlg.getByRole("button", { name: "Turn off" }).click();
   await expect(dlg).toContainText("Refused: only from a signed-in dashboard click.");

@@ -1,9 +1,9 @@
 // A card with three pictures and a video, as the worker sends them: small previews and ids in the payload, the
-// large forms as files the harness hands out in pieces.
+// large forms as files the harness hands out in slices.
 import { deflateSync } from "node:zlib";
 import type { Media } from "../src/types";
 
-/** A PNG of w by h with some noise, so that it takes several pieces. */
+/** A PNG of w by h with some noise, so that it takes several slices. */
 function png(w: number, h: number, hue: number, noisy = true) {
   const crc = (b: Buffer) => {
     let c = ~0;

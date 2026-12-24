@@ -1,7 +1,7 @@
 // A message to the desks: one quiet button on All, its sheet with the desks to pick, what became of the last message, and
 // a send that failed. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
-import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { DESK_META, open, pageFrame, sentActions, SHOTS, tap } from "./harness";
 
 const META = [...DESK_META, { id: "docs", title: "Docs desk", icon: "book-open" }, { id: "releases", title: "Release desk", icon: "rocket" }];
@@ -159,10 +159,10 @@ test("Ctrl+Enter in the open sheet never answers the card beside it", async ({ p
 });
 
 test("a message can be dictated: it goes out once the words are final, and Escape ends only the recording", async ({ page }) => {
-  const { frame, errors } = await open(page, { ...DESKTOP, ...DESKS, extra: { speech: { levels: [0.5] } } });
+  const { frame, errors } = await open(page, { ...DESKTOP, ...DESKS, extra: { speech: {} } });
   const heard = (state: string, text: string) =>
     page.evaluate(([s, t]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, {}), [state, text] as const);
-  const stop = sheet(frame).getByRole("button", { name: "Stop dictating" });
+  const stop = page.getByRole("button", { name: "Stop dictating" });
   await button(frame).click();
   await box(frame).fill("Away.");
   await sheet(frame).getByRole("button", { name: "Dictate" }).click();
@@ -181,6 +181,34 @@ test("a message can be dictated: it goes out once the words are final, and Escap
   await expect.poll(async () => (await sent(page)).map((a) => a.text)).toEqual(["Away. Back Monday."]);
   expect(errors).toEqual([]);
 });
+
+for (const size of SIZES)
+  test(`${size.name}: a message spoken for some desks waits when another one is on before the last words`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...DESKS, extra: { speech: {} } });
+    const heard = (state: string, text: string) =>
+      page.evaluate(([s, t]) => (window as unknown as { __heard: (...a: unknown[]) => void }).__heard(s, t, {}), [state, text] as const);
+    const go = (l: Locator) => (size.touch ? tap(page, l) : l.press("Enter"));
+    const say = async (words: string, meanwhile?: () => Promise<void>) => {
+      const arrow = page.getByRole("button", { name: "Stop and send" });
+      await go(sheet(frame).getByRole("button", { name: "Dictate" }));
+      await expect(arrow).toBeVisible();
+      await heard("recording", words);
+      await go(arrow);
+      await meanwhile?.();
+      await heard("done", words);
+    };
+    await go(button(frame));
+    await say("Away.", async () => {
+      await change(page, { on: ["build", "review", "docs", "releases"] });
+      await expect(desk(frame, "Release desk")).toBeChecked();
+    });
+    await expect(box(frame)).toHaveValue("Away.");
+    await expect(send(frame, "4 desks")).toBeEnabled();
+    expect(await sent(page)).toEqual([]);
+    await say("Back Monday.");
+    await expect.poll(async () => (await sent(page)).map((a) => [a.text, (a.desks as string[]).length])).toEqual([["Away. Back Monday.", 4]]);
+    expect(errors).toEqual([]);
+  });
 
 test("what is typed stays while the sheet is closed, a desk turned off meanwhile is not sent to, and a read-only page has no sheet", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...DESKS });

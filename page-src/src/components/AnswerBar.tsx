@@ -5,8 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { AGAIN_MS } from "../model";
 import { usePhone } from "../usePhone";
 
-/** The second press of a double click or double tap, when another button has come to that spot meanwhile: Undo where the
- *  answer was sent, or the next card's button. */
+/** The second press of a double click or double tap, when another button has come to that spot meanwhile. */
 const NEAR = 24;
 let last: { at: number; x: number; y: number; on: Element | null } | undefined;
 function again(e: MouseEvent) {
@@ -18,18 +17,10 @@ function again(e: MouseEvent) {
 }
 
 /** Goes into the scrolled card itself (a flex column), after what it answers: Tab then comes to it last. */
-export function AnswerBar({ children, show }: {
-  children: ReactNode;
-  /** comes into sight when it appears, wherever the card is scrolled to */
-  show?: boolean;
-}) {
+export function AnswerBar({ children }: { children: ReactNode }) {
   const phone = usePhone();
   const bar = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const shown = useRef(show);
-  useEffect(() => {
-    if (shown.current) bar.current!.scrollIntoView?.({ block: "nearest" });
-  }, []);
   useEffect(() => {
     const el = bar.current;
     const pane = el?.closest<HTMLElement>(".scroll-box");

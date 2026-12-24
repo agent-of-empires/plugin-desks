@@ -1,4 +1,4 @@
-// End to end on a real aoe: the Review desk is off by the setting an older version saved and its page
+// End to end on a real aoe: the Review desk is off and its page
 // says so; on the Build desk new work typed in the orchestrator's session becomes a merged PR, and a
 // question to the desk gets its answer on a card. The fake
 // orchestrator (scripts/e2e/fake_claude.py) writes each card, carries out each answer with gh and
@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expect, test, type FrameLocator } from "@playwright/test";
-import { definition, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
+import { definition, deskTabs, hostSessions, openDesk, PLUGIN, rigSh, shot, STATE, store, tellOrchestrator, toCards, until, viewing, writes } from "./rig";
 
 const KEY = "w1";
 const ASKED = "w2";
@@ -29,7 +29,7 @@ const press = async (frame: FrameLocator, name: string) => {
 /** The card numbered n is open on the item. */
 const card = (n: number, what: string) => until(KEY, (it) => it.state === "open" && it.card?.n === n, what);
 
-test("the Review desk, off by the setting an older version saved: its page says so and its commands refuse", async ({ page }) => {
+test("the Review desk, off: its page says so and its commands refuse", async ({ page }) => {
   const { frame, errors } = await openDesk(page, undefined, "review");
   const off = frame.getByRole("main", { name: "Desk off" });
   await expect(off).toContainText("The Review desk is off. Its data is kept.");
@@ -47,7 +47,7 @@ test("the Review desk, off by the setting an older version saved: its page says 
 test("new work from the session becomes a merged PR: Start, Approve plan, Open PR with a reply, Merge", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   // an install from before has both desks and is not asked to choose
-  const tabs = frame.getByRole("tablist", { name: "Desks" }).getByRole("tab");
+  const tabs = deskTabs(frame).getByRole("tab");
   await expect(tabs).toHaveText(["All", "Build desk", "Review desk"]);
   await expect(tabs.nth(2)).toHaveAccessibleName("Review desk, Off");
 
@@ -79,35 +79,31 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // the ask box puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
-  // a browser tab, and the desk stays where it is; aoe 1.29.0 has a button that turns the pane on first
-  const toggle = page.getByRole("button", { name: "Split view" });
-  const toggled = (await toggle.count()) > 0;
-  if (toggled) await toggle.click();
-  const ask = frame.getByRole("button", { name: "Ask the Build orchestrator" });
-  const session = frame.locator("[data-ask-desk]").getByRole("button", { name: "Open session" });
-  await ask.click();
+  // the desk's page puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
+  // a browser tab, and the desk stays where it is
+  const desk = frame.getByRole("button", { name: /^Desk status/ });
+  const session = frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
+  await desk.click();
   await session.click();
   const pane = page.getByTestId("plugin-page-split-title");
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
-  await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
+  await desk.click(); // back to the card
   const popup = page.waitForEvent("popup");
   await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Open session" }).filter({ visible: true }).click();
   const tab = await popup;
   await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
   await tab.close();
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
   await expect(pane).toHaveText("Build orchestrator");
   await openItem(frame);
   await shot(page, "desktop-2-split");
   await page.getByRole("button", { name: "Close session" }).click();
   // All has the same card open, by itself
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
   await expect(frame.getByRole("navigation", { name: "What waits" }).locator("[aria-current]")).toHaveAttribute("data-key", `build:${KEY}`);
   await expect(frame.getByRole("main", { name: "Card" }).locator("article")).toBeVisible();
   await openItem(frame);
-  if (toggled) await toggle.click();
 
   // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
@@ -135,17 +131,15 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(merging.pr).toBe(101);
   await openItem(frame);
   await viewing(KEY);
-  if (toggled) await toggle.click();
-  await ask.click();
+  await desk.click();
   await session.click();
-  await frame.locator("[data-ask-desk]").getByRole("button", { name: "Cancel" }).click();
+  await desk.click();
   const about = (name: string) => frame.getByRole("main", { name: "Card" }).getByText(name, { exact: true }).click();
   await about("Anything else");
   await viewing(undefined);
   await about("This card");
   await viewing(KEY);
   await page.getByRole("button", { name: "Close session" }).click();
-  if (toggled) await toggle.click();
   tellOrchestrator("This one: Squash it, please.");
   await until(KEY, (it) => (it.feed || []).some((f) => f.by === "orch" && f.text.startsWith("Noted: Squash")), "the reply on its feed");
   await expect(frame.getByRole("main", { name: "Card" })).toContainText("Noted: Squash it, please.");
@@ -165,17 +159,18 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   const ended = (await toCards(frame)).getByRole("region", { name: "Done" });
   await ended.getByRole("button", { name: /Done/ }).first().click();
   await expect(ended).toContainText("Fix #7");
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
   await expect(frame.getByRole("navigation", { name: "What waits" })).toContainText("Nothing needs you");
   await shot(page, "desktop-5-done");
   expect(errors).toEqual([]);
 });
 
-test("a question from All is an item at once, and its answer a card; Got it on aoe's homepage ends it", async ({ page }) => {
+test("a question from All is an item at once, and its answer a card; aoe's homepage leads to it, and Got it ends it", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   const sessions = hostSessions().length;
-  await frame.getByRole("tab", { name: /^All desks/ }).click();
+  await deskTabs(frame).getByRole("tab", { name: /^All desks/ }).click();
   const box = frame.getByRole("region", { name: "Build desk" });
+  await frame.owner().focus(); // the clicked tab, in aoe's header, has the keys
   await frame.locator("body").press("1");
   await expect(box.getByRole("textbox")).toBeFocused();
   await page.keyboard.type(QUESTION);
@@ -194,18 +189,14 @@ test("a question from All is an item at once, and its answer a card; Got it on a
   await expect(card.locator("[data-waits]")).toHaveCount(0);
   await shot(page, "ask-2-answer-card");
 
-  // answered on aoe's homepage: paused, the answer waits there, so that Undo is there for as long as the test needs
+  // aoe's homepage has a row for the desk, which opens it
   await page.goto(new URL(page.url()).origin);
-  const home = page.getByTestId("plugin-home-panes");
-  await home.getByRole("button", { name: "Pause all" }).or(home.getByRole("button", { name: "Pause", exact: true })).click();
-  await home.getByRole("button", { name: "Got it" }).click();
-  await expect(home).toContainText("Sent: Got it");
-  await shot(page, "ask-3-homepage-sent");
-  await home.getByRole("button", { name: "Undo" }).click();
-  await expect(home.getByRole("button", { name: "Got it" })).toBeVisible();
-  expect(store().items[ASKED]).toMatchObject({ state: "open", answer: null });
-  await home.getByRole("button", { name: "Got it" }).click();
-  await home.getByRole("button", { name: /^Resume/ }).click();
+  const row = page.getByTestId("plugin-home-panes").getByRole("link", { name: /Build desk/ });
+  await expect(row).toContainText(/needs? you/);
+  await shot(page, "ask-3-homepage");
+  await row.click();
+  await frame.getByRole("navigation", { name: "Cards" }).locator(`[data-key="${ASKED}"]`).click();
+  await card.getByRole("button", { name: "Got it" }).click();
   const done = await until(ASKED, (x) => x.state === "done", "the question done");
   expect(done.history?.map((h) => h.answer?.button)).toEqual(["Got it"]);
   expect(errors).toEqual([]);

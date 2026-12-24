@@ -1,7 +1,9 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { ImagesCtx, LinksCtx, goesTo, webUrl } from "../links";
+import { ImagesCtx, goesTo, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
+import type { MediaItem } from "../types";
+import { Viewer } from "./Viewer";
 import { WebLink } from "./WebLink";
 
 /** Where a body's folds keep their open state: d.s.open, under the card's id. */
@@ -41,33 +43,71 @@ const textOf = (n: Node | undefined): string =>
 const hasImage = (n: Node | undefined): boolean => n?.tagName === "img" || !!n?.children?.some(hasImage);
 
 const InLinkCtx = createContext(false);
+/** Opens a picture of the text in the viewer. */
+const OpenCtx = createContext<(img: HTMLImageElement) => void>(() => {});
 
-/** An image of a body, or its text where it can't load. A broken one links to its address, unless it is in a link. */
+/** An icon or a badge has nothing more to show: under this many pixels high or wide, as large as the text asks for it. */
+const ICON_PX = 48;
+function isIcon({ naturalWidth: w, naturalHeight: h }: HTMLImageElement, width: unknown, height: unknown) {
+  const shrunk = Math.min(1, (Number(width) || w) / w, (Number(height) || h) / h);
+  return !(Math.min(w, h) * shrunk >= ICON_PX);
+}
+
+/** An image of a body, or its text where it can't load. A broken one links to its address, unless it is in a link.
+ *  Outside a link it opens in the viewer, unless it is an icon. */
 function WebImage({ src, alt, title, width, height }: { src?: string; alt?: string; title?: string; width?: number | string; height?: number | string }) {
   const allowed = useContext(ImagesCtx);
   const inLink = useContext(InLinkCtx);
+  const open = useContext(OpenCtx);
   const [broken, setBroken] = useState(false);
+  const [icon, setIcon] = useState<boolean | null>(null); // known once it is there
   const text = `[${alt || "image"}]`;
   if (!allowed) return <span title={src}>{text}</span>;
   if (!broken && webUrl(src)?.protocol === "https:")
     return (
-      <img src={src} alt={alt || "image"} title={title} width={width} height={height} loading="lazy" referrerPolicy="no-referrer" draggable={false} onError={() => setBroken(true)} />
+      <img
+        src={src}
+        alt={alt || "image"}
+        title={title}
+        width={width}
+        height={height}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onError={() => setBroken(true)}
+        onLoad={(e) => setIcon(isIcon(e.currentTarget, width, height))}
+        data-picture={inLink || icon ? undefined : ""}
+        {...(!inLink && icon === false && {
+          role: "button",
+          tabIndex: 0,
+          "aria-haspopup": "dialog",
+          "aria-label": `${alt || "image"}: view full size`,
+          onClick: (e) => {
+            e.preventDefault(); // in a fold's summary it would turn the fold too
+            open(e.currentTarget);
+          },
+          onKeyDown: (e) => {
+            if ((e.key !== "Enter" && e.key !== " ") || e.ctrlKey || e.metaKey || e.altKey) return;
+            e.preventDefault();
+            if (!e.repeat) open(e.currentTarget);
+          },
+        } satisfies ComponentProps<"img">)}
+      />
     );
   return inLink ? text : <Anchor href={src} text={text}>{text}</Anchor>;
 }
 
-/** A web link opens through the dashboard; any other, and each one in a dashboard that can't open it, is inert text
- *  with its address as the tooltip: a click on it would navigate the frame, which the dashboard then removes.
+/** A web link opens in a new tab; any other is inert text with its address as the tooltip: a click on it would navigate
+ *  the frame, which the dashboard then removes.
  *  An image can show any text, so its link always has the address, and before it: after a tall one it is out of sight. */
 function Anchor({ href, text, image, children }: { href?: string; text: string; image?: boolean; children: ReactNode }) {
-  const open = useContext(LinksCtx);
   const to = webUrl(href);
   const above = useContext(ImagesCtx) && image;
   const real = to && goesTo(above ? "" : text, to);
   return (
     <InLinkCtx value>
       {above && real && <span className="md-real">({real}) </span>}
-      {to && open ? (
+      {to ? (
         <WebLink url={to.href} className="md-link">
           {children}
         </WebLink>
@@ -113,15 +153,39 @@ const COMPONENTS: Components = {
     ),
 };
 
+/** What the viewer needs only for a card's attached media. */
+const NO_MEDIA = { pics: { get: () => null, retry: () => {} }, readOnly: false, playing: false, setPlaying: () => {}, original: false, setZoomed: () => {} };
+
 /** A body as GitHub will render it: GFM, single newlines as breaks, and the HTML SCHEMA allows. */
 export function Markdown({ text, folds }: { text: string; folds?: Folds }) {
+  const box = useRef<HTMLDivElement>(null);
+  const from = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState<{ items: MediaItem[]; at: number } | null>(null);
+  const open = (img: HTMLImageElement) => {
+    const all = [...box.current!.querySelectorAll<HTMLImageElement>("img[data-picture]")];
+    from.current = img;
+    setShown({ items: all.map((x) => ({ kind: "image", web: x.src, caption: x.alt })), at: all.indexOf(img) });
+  };
   return (
     <FoldsCtx.Provider value={folds}>
-      <div className="draft-md">
-        <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={COMPONENTS}>
-          {text}
-        </ReactMarkdown>
-      </div>
+      <OpenCtx value={open}>
+        <div ref={box} className="draft-md">
+          <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={COMPONENTS}>
+            {text}
+          </ReactMarkdown>
+        </div>
+      </OpenCtx>
+      {shown && (
+        <Viewer
+          {...shown}
+          {...NO_MEDIA}
+          go={(at) => setShown({ ...shown, at })}
+          close={() => {
+            setShown(null);
+            from.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </FoldsCtx.Provider>
   );
 }

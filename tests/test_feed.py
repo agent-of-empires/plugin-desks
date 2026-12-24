@@ -4,7 +4,7 @@ import io
 import json
 from unittest import mock
 
-from desk_core import changes, commands, state
+from desk_core import commands, state
 from desk_core.commands import FEED_MAX
 from desk_core.config import Config
 from desk_core.store import Store
@@ -70,12 +70,6 @@ class Feed(Case):
         full = state.build(data, latest=lines, recent=["w1"])
         tight = state.build(data, latest=lines, recent=["w1"], limit=state.size(full) - 1)
         self.assertEqual((list(tight["details"]), "latest" in tight), (["w1"], False))  # a card's details come first
-
-    def test_the_change_note_for_a_running_orchestrator(self):
-        note = changes.since(7, "review")[0]
-        self.assertIn("no message box", note["text"])
-        self.assertIn('"viewing"', note["text"])
-
 
 class Viewing(Case):
     """<prefix>.state "viewing": the stored focus, when it is an item."""
@@ -198,7 +192,7 @@ class Questions(Case):
 
         def rest(x):
             size, b = self.w.picture_part(x["more"]["id"], 0, 1 << 20)
-            self.assertEqual((size, b), (x["more"]["size"], self.w.picture(x["more"]["id"])))
+            self.assertEqual((size, len(b)), (x["more"]["size"], x["more"]["size"]))
             return b.decode()
         p = build(self.w.store.data, "w1")
         self.assertEqual((len(p["items"]), p["focus"]["card"].get("cut"), len(p["focus"]["feed"])), (1, None, 30))
@@ -211,7 +205,7 @@ class Questions(Case):
         self.assertIn(f"1 {long[2:]}\n\n2 {long[2:]}", self.item()["feed"][-1]["text"])
         a = build(self.w.store.data, "w1")["focus"]["history"][-1]["answer"]
         self.assertEqual((rest(a), rest(a["others"][0])), (f"2 {long[2:]}", f"1 {long[2:]}"))
-        self.assertIsNone(self.w.picture("words0"))
+        self.assertIsNone(self.w.picture_part("words0", 0, 1 << 20))
 
     def test_an_answer_too_long_is_refused_whole_and_never_cut(self):
         self.run_("card.put", title="Add a thing", body="Which one?", questions=[ask("Pick", "Which?", "a", "b")], **CONTEXT)

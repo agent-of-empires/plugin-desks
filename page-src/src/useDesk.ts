@@ -29,11 +29,15 @@ export function useDesk(store: DeskStore) {
     undoGiven: store.undoGiven,
     ask: store.ask,
     askDesk: store.askDesk,
+    openLabel: store.openLabel,
+    answerLabel: store.answerLabel,
+    undoLabel: store.undoLabel,
     messageDesks: store.messageDesks,
     openSession: store.openSession,
     setPaused: store.setPaused,
     setNotify: store.setNotify,
     setOrchSettings: store.setOrchSettings,
+    setEvery: store.setEvery,
     setOn: store.setOn,
     renameDesk: store.renameDesk,
     retryOrch: store.retryOrch,
@@ -41,7 +45,6 @@ export function useDesk(store: DeskStore) {
     setLayout: store.setLayout,
     showVersion: store.showVersion,
     restoreInstructions: store.restoreInstructions,
-    decideProposal: store.decideProposal,
   };
 }
 

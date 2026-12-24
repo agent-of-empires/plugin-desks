@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { writing } from "./useUnsent";
 
 // The page's three layouts. index.css has the same queries as the `phone` and `stack` variants
 // (usePhone.test.ts compares them); neither matches on a frame 720px wide or more with a mouse,
@@ -13,7 +14,7 @@ export const STACK = "(width < 720px) and (height >= 600px) and (pointer: fine)"
 
 const media = (q: string) => (typeof matchMedia === "function" ? matchMedia(q) : null);
 
-function useMedia(q: string) {
+function useMedia(q: string, now = () => !!media(q)?.matches) {
   return useSyncExternalStore(
     (cb) => {
       const m = media(q);
@@ -21,11 +22,21 @@ function useMedia(q: string) {
       m.addEventListener("change", cb);
       return () => m.removeEventListener("change", cb);
     },
-    () => !!media(q)?.matches,
+    now,
   );
 }
 
-export const isPhone = () => !!media(PHONE)?.matches;
+let phone = false;
+let width = 0;
+let held = false;
+/** Whether the layout is the phone's. A keyboard makes a wide touch screen's frame as low as a phone's on its side: from
+ *  a text field on the layout stays, or the field would go with it, until the frame is higher or has another width. */
+export const isPhone = () => {
+  const now = !!media(PHONE)?.matches;
+  held = now && !phone && innerWidth === width && (held || writing()) && !!media("(pointer: coarse)")?.matches;
+  if (!held) [phone, width] = [now, innerWidth];
+  return phone;
+};
 /** Neither of the two: the list beside the card. */
 export const isWide = () => !isPhone() && !media(STACK)?.matches;
 /** Calls back when the frame turns wide or no longer is; returns the stop function. */
@@ -37,7 +48,7 @@ export function watchWide(cb: (wide: boolean) => void) {
     for (const m of all) m?.removeEventListener("change", tell);
   };
 }
-export const usePhone = () => useMedia(PHONE);
+export const usePhone = () => useMedia(PHONE, isPhone);
 export const useStacked = () => useMedia(STACK);
 /** Whether the page is that narrow because a session is open beside it. */
 export const useBeside = (d: { s: { pane: { session?: string | null } } }) => useStacked() && !!d.s.pane.session;

@@ -4,7 +4,6 @@ import unittest
 from desk_core.prline import TODO_MAX, shown
 from tests.helpers import REPO
 
-A, B = "a" * 40, "b" * 40
 ASKS = {"by": "carol", "state": "CHANGES_REQUESTED", "headMoved": False}
 
 
@@ -13,28 +12,24 @@ def text(by):
 
 
 class PrLine(unittest.TestCase):
-    def line(self, st, others=(), approved=None, author="alice"):
+    def line(self, st, others=(), author="alice"):
         own = f"{REPO}#12"
         it = {"key": "w1", "repo": REPO, "pr": 12, "author": author, "watch": {"pr": own, "state": "open", "mine": True, "ci": "success", "threads": [], **st},
-              "otherPrs": [{"repo": REPO, "pr": n} for n, _ in others], "watches": {f"{REPO}#{n}": {"pr": f"{REPO}#{n}", **x} for n, x in others},
-              "approvals": {own: {"method": "squash", "card": 1, **approved}} if approved else {}}
+              "otherPrs": [{"repo": REPO, "pr": n} for n, _ in others], "watches": {f"{REPO}#{n}": {"pr": f"{REPO}#{n}", **x} for n, x in others}}
         return shown(it)
 
     def test_it_says_what_needs_doing_and_by_whom(self):
-        ready = {"head": A, "merge": "clean"}
-        for st, approved, want in (
-                ({}, None, ": open"), ({"ci": "pending"}, None, ": open · CI running"), ({"state": "merged"}, None, ": merged"),
-                ({"conflict": True, "ci": "failure"}, None, " · The desk: resolve the conflict, fix CI"),
-                ({**text("carol"), "moves": [ASKS]}, None, " · The desk: answer carol"),
-                ({"moves": [ASKS]}, None, " · The desk: make the changes carol asked for"),
-                ({"askAgain": ["dana"]}, None, " · The desk: ask dana to look again"),
-                ({"requested": ["dana", "eve"]}, None, " · dana and eve: review"),
-                ({"mine": False, "ci": "failure", "moves": [{**ASKS, "by": "njb", "you": True}]}, None, " · alice: fix CI, make the changes you asked for"),
-                ({"mine": False, "moves": [{**ASKS, "by": "njb", "you": True, "headMoved": True}]}, None, " · The desk: look again"),
-                (ready, {"head": A}, " · The desk: merge"), ({**ready, "head": B}, {"head": A}, " · The desk: decide on the new commit"),
-                ({**ready, "merge": "blocked"}, {"head": A}, " · waits for a review or a branch rule")):
+        for st, want in (
+                ({}, ": open"), ({"ci": "pending"}, ": open · CI running"), ({"state": "merged"}, ": merged"),
+                ({"conflict": True, "ci": "failure"}, " · The desk: resolve the conflict, fix CI"),
+                ({**text("carol"), "moves": [ASKS]}, " · The desk: answer carol"),
+                ({"moves": [ASKS]}, " · The desk: make the changes carol asked for"),
+                ({"askAgain": ["dana"]}, " · The desk: ask dana to look again"),
+                ({"requested": ["dana", "eve"]}, " · dana and eve: review"),
+                ({"mine": False, "ci": "failure", "moves": [{**ASKS, "by": "njb", "you": True}]}, " · alice: fix CI, make the changes you asked for"),
+                ({"mine": False, "moves": [{**ASKS, "by": "njb", "you": True, "headMoved": True}]}, " · The desk: look again")):
             with self.subTest(want):
-                self.assertEqual(self.line(st, approved=approved)["todo"], "PR #12" + want)
+                self.assertEqual(self.line(st)["todo"], "PR #12" + want)
 
     def test_several_prs_stay_short_and_the_whole_is_behind_a_tap(self):
         x = self.line({**text("carol"), "moves": [ASKS], "askAgain": ["dana"]},

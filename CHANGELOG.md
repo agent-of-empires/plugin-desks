@@ -1,5 +1,77 @@
 # Changelog
 
+## [0.19.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.0...v0.19.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* approve new desk instructions only on a page that shows the change ([#184](https://github.com/agent-of-empires/plugin-desks/issues/184)) ([cf7a871](https://github.com/agent-of-empires/plugin-desks/commit/cf7a8710494d185cc55c68ace81e91ed318b8c49))
+* keep and show none of what aoe printed of a failed create ([#185](https://github.com/agent-of-empires/plugin-desks/issues/185)) ([a62d988](https://github.com/agent-of-empires/plugin-desks/commit/a62d98846fb2d9fb51d5dc5ec970c352e07153b4))
+
+
+### Performance
+
+* **desks:** page the state reply, slim ended items and compact desk.json ([#140](https://github.com/agent-of-empires/plugin-desks/issues/140)) ([e84f33f](https://github.com/agent-of-empires/plugin-desks/commit/e84f33fb31136a277e25b4e1771060bbb2cf7b65))
+
+## [0.19.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.18.0...v0.19.0) (2026-12-23)
+
+
+### Features
+
+* a change to the desk instructions is a card ([#176](https://github.com/agent-of-empires/plugin-desks/issues/176)) ([8bbda63](https://github.com/agent-of-empires/plugin-desks/commit/8bbda63ad7dbc4df17b0c4392da12ed4acbac57f))
+* give the desks a row of their own in aoe's terminal interface ([#178](https://github.com/agent-of-empires/plugin-desks/issues/178)) ([51f1822](https://github.com/agent-of-empires/plugin-desks/commit/51f1822a7623b06f75dd52315a2a076e1f57663e))
+
+## [0.18.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.1...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* batch the notifications about cards ([#173](https://github.com/agent-of-empires/plugin-desks/issues/173)) ([3743374](https://github.com/agent-of-empires/plugin-desks/commit/3743374256a66343172340f8704ecbfc5f45b798))
+* **brief:** ask less, and hand long work to sessions ([#170](https://github.com/agent-of-empires/plugin-desks/issues/170)) ([d617f2d](https://github.com/agent-of-empires/plugin-desks/commit/d617f2d10000c55c89d5cc0847553ccf5b2524e2))
+* labels on cards, and one answer to the cards of a label ([#172](https://github.com/agent-of-empires/plugin-desks/issues/172)) ([fffbcf7](https://github.com/agent-of-empires/plugin-desks/commit/fffbcf7d8e9a223f4990e0eb42b7252894fa33b4))
+
+
+### Bug Fixes
+
+* **page:** keep the box you type in when the keyboard opens on a wide foldable ([#174](https://github.com/agent-of-empires/plugin-desks/issues/174)) ([cac5d24](https://github.com/agent-of-empires/plugin-desks/commit/cac5d241745c851460b92950a607258b3eaa0eb8))
+
+## [0.17.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.0...v0.17.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **page:** open a picture in a card's text full screen ([#167](https://github.com/agent-of-empires/plugin-desks/issues/167)) ([1fa2cff](https://github.com/agent-of-empires/plugin-desks/commit/1fa2cfff1a5089943a108c44f37eabf443e31f48))
+
+## [0.17.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### Features
+
+* **page:** give each desk a page of its own ([#164](https://github.com/agent-of-empires/plugin-desks/issues/164)) ([73cc5c4](https://github.com/agent-of-empires/plugin-desks/commit/73cc5c4ba2199fb5894f4f45fff21386a88f0562))
+
+## [0.16.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **page:** swipe between desks on the phone ([#162](https://github.com/agent-of-empires/plugin-desks/issues/162)) ([58680cc](https://github.com/agent-of-empires/plugin-desks/commit/58680cc6a6e3db755f7f300af4218c39bb89b579))
+
+## [0.15.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.14.0...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **page:** a card starts with its title, and Undo has a row of its own ([#159](https://github.com/agent-of-empires/plugin-desks/issues/159)) ([73d0fdf](https://github.com/agent-of-empires/plugin-desks/commit/73d0fdf06c81aab017e61ff9f3586f51ff58925a))
+* **page:** give the last card the same Undo banner ([#154](https://github.com/agent-of-empires/plugin-desks/issues/154)) ([b28395e](https://github.com/agent-of-empires/plugin-desks/commit/b28395e8f9d3796355f60ae06b088604c4cb81e9))
+* **page:** send what you dictate with one press, in aoe's own row ([#156](https://github.com/agent-of-empires/plugin-desks/issues/156)) ([00403a8](https://github.com/agent-of-empires/plugin-desks/commit/00403a84f6531041bf1320e119dbce272fc3791c))
+* **page:** show the next card on All, and the work only when nothing waits ([#147](https://github.com/agent-of-empires/plugin-desks/issues/147)) ([d724412](https://github.com/agent-of-empires/plugin-desks/commit/d72441216402b7d39fe46f71e99c4e3f49f2e155))
+
+
+### Bug Fixes
+
+* answer a card whose session is gone, and show pictures without one ([#146](https://github.com/agent-of-empires/plugin-desks/issues/146)) ([3f87352](https://github.com/agent-of-empires/plugin-desks/commit/3f87352cbfc2ddab4f6ee5c610bb2e045481381f))
+* **page:** keep the keyboard's place when a card folds the list ([#160](https://github.com/agent-of-empires/plugin-desks/issues/160)) ([7795ea3](https://github.com/agent-of-empires/plugin-desks/commit/7795ea396e7e2ffd97800a51200a98f1b8f1b2ee))
+
 ## [0.14.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 

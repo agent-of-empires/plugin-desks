@@ -16,11 +16,11 @@ class Items(Case):
         self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo")), ("w1", "researching", "active", None))
         out = self.run_("item.put", key="w1", stage="waiting on CI", link="https://example.com/run/9", note="run 9")
         self.assertTrue(out["ok"], out)
-        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on CI", "https://example.com/run/9"))
+        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on ci", "https://example.com/run/9"))
         self.w.focus({"key": "w1"})
         page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
         (row,) = page["items"]
-        self.assertEqual(row["stage"], "waiting on CI")  # shown as set; no stage list checks it
+        self.assertEqual(row["stage"], "waiting on ci")  # shown as kept, in lower case; no stage list checks it
         self.assertIn("title", self.run_("item.put")["error"])
         self.assertIn("40", self.run_("item.put", key="w1", stage="x" * 41)["error"])
         self.assertIn("repo", self.run_("item.put", title="t", repo="nope")["error"])
@@ -102,7 +102,7 @@ class Adopt(Case):
         self.assertTrue(out["ok"], out)
         folder = str(self.w.aoe_dir / "artifacts" / "A1")
         self.assertEqual((out["key"], out["tool"], out["role"], out["folder"]), ("w1", "mytool", "job", folder))
-        self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies", "posted")})
+        self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies")})
         self.assertTrue(out["send"].startswith("aoe -p other send A1 "), out["send"])
         self.assertIn("question.json, result.json", out["send"])
         s = self.w.store.data["sessions"]["A1"]
@@ -143,19 +143,6 @@ class Adopt(Case):
         st = self.run_("state")
         self.assertEqual(st["sessionsCounted"], 12)
         self.assertNotIn("sessionCap", st)
-
-    def test_state_lists_the_sessions_by_tool(self):
-        self.started(tool="claude")
-        self.adopt(key="w1")
-        self.adopt(sid="A2", title="other job")
-        self.w.session_status("A1", "Running")
-        self.w.session_status("A2", "Idle")
-        by = self.run_("state")["byTool"]
-        self.assertEqual({t: (v["running"], v["total"]) for t, v in by.items()}, {"claude": (0, 1), "mytool": (1, 2)})
-        a1 = next(x for x in by["mytool"]["sessions"] if x["id"] == "A1")
-        self.assertEqual((a1["key"], a1["profile"], a1["status"]), ("w1", "other", "Running"))
-        self.assertTrue(a1["since"])
-
 
 class Briefs(Case):
     """Each plan has a brief of its own, and an attach gives the session that plan's job."""

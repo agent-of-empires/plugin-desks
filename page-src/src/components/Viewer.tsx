@@ -1,10 +1,11 @@
-// The card's pictures over the whole frame: one at a time, the next and the one before, and zoom; a video has the
+// The card's pictures, attached or in its text, over the whole frame: one at a time, the next and the one before, and zoom; a video has the
 // browser's own controls, and one shown as a moving picture play and pause. Its Back or close button, Escape, a swipe down and a click beside the picture close it. Not the
 // browser's Back: a step back in the frame's history fires its load event, which aoe takes for a reload
 // of the page, and closes it.
 import clsx from "clsx";
 import { ArrowLeft, ChevronLeft, ChevronRight, LoaderCircle, Pause, Play, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { nameOf, previewOf } from "../gallery";
 import type { Pictures } from "../pictures";
 import type { MediaItem } from "../types";
@@ -27,7 +28,7 @@ function Tool({ className, ...rest }: ComponentProps<"button">) {
 export function Viewer(o: {
   items: MediaItem[];
   at: number;
-  pics: Pictures;
+  pics: Pick<Pictures, "get" | "retry">;
   readOnly: boolean;
   playing: boolean;
   setPlaying: (on: boolean) => void;
@@ -76,7 +77,8 @@ export function Viewer(o: {
     return () => removeEventListener("keydown", key, true);
   }, []);
 
-  return (
+  // out of the card: a cut text fades and clips what is in it
+  return createPortal(
     <div
       ref={box}
       role="dialog"
@@ -85,10 +87,12 @@ export function Viewer(o: {
       tabIndex={-1}
       data-media-full
       data-aoe-gesture="off"
+      onFocus={(e) => e.stopPropagation()} // a cut text would open for it
       className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none"
     >
       <Shown key={at} m={m} step={step} {...o} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -131,15 +135,15 @@ function Shown({
   const more = !!orig && !!url;
   const ref = more ? m.orig : sharp;
   const pic = more ? orig : pics.get(sharp);
-  const broken = !!pic?.url && bad.includes(pic.url);
   const still = video ? pics.get(m.still)?.url : undefined;
-  const src = film ? "" : url || still || previewOf(m);
+  const src = film ? "" : url || still || good(previewOf(m));
+  const broken = m.web ? !src : !!pic?.url && bad.includes(pic.url);
   // the original's size, so nothing jumps when the sharp one takes the preview's place
   const [loaded, setLoaded] = useState<Size | null>(null);
   const shape = loaded || { w: 16, h: 10 };
   // a phone's photo or recording can be kept on its side and turned when it is shown: w and h are then the kept ones
   const turned = !!loaded && m.w && m.h && m.w !== m.h && loaded.w !== loaded.h && m.w > m.h !== loaded.w > loaded.h;
-  const natural = m.w && m.h ? (turned ? { w: m.h, h: m.w } : { w: m.w, h: m.h }) : { w: 1600, h: (1600 * shape.h) / shape.w };
+  const natural = m.w && m.h ? (turned ? { w: m.h, h: m.w } : { w: m.w, h: m.h }) : m.web && loaded ? loaded : { w: 1600, h: (1600 * shape.h) / shape.w };
   const { ref: stage, on, view, pic: size, zoom, toggle, max } = usePanZoom(natural, { close, go: step });
   const closer = view.z > 1.01;
   useEffect(() => {
@@ -211,11 +215,12 @@ function Shown({
             <img
               src={src}
               alt={nameOf(m)}
+              referrerPolicy="no-referrer"
               draggable={false}
               data-media-big
               data-sharp={url ? "" : undefined}
               onLoad={(e) => setLoaded({ w: e.currentTarget.naturalWidth || 16, h: e.currentTarget.naturalHeight || 10 })}
-              onError={() => url && setBad((l) => [...l, url])}
+              onError={() => setBad((l) => [...l, src])}
               style={{
                 width: size.w,
                 height: size.h,

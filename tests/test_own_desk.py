@@ -19,7 +19,7 @@ class Own(Desks):
         self.w = self.host.workers["release"]
 
     def define(self, **change):
-        desk = replace(DESK, id="release", title="Release desk", prefix="desk", icon="rocket", convert=None,
+        desk = replace(DESK, id="release", title="Release desk", prefix="desk", icon="rocket",
                        rules='- Show the notes with {P}.card.put {{"key", "body"}} before anything is tagged.')
         (self.root / "release").mkdir(parents=True, exist_ok=True)
         definition.save(self.root, "release", definition.full(replace(desk, **change), True, self.host.templates))

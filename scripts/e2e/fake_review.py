@@ -14,8 +14,7 @@ it, with "session" set so the answer reaches the session. One with inline commen
 "review" instead, each part to edit or skip. It stands in for the review session
 too. The desk relays each answer and does not say who posts. This fake chooses, on a verdict
 button, to re-check the PR's head, post the review itself with gh api (its text following the
-reply) and write posted.json, whose link the desk reports on the card's record; the orchestrator
-ends the item on that file. On Change it
+reply), report its link on the card's record and end the item. On Change it
 the session redrafts its result.json, the next card. The orchestrator itself merges with gh pr
 merge, approves the picked runs and posts the issue's reply, after the same re-check; each ends
 its item, whose session is then purged.
@@ -112,8 +111,6 @@ def handle(out):
             desk("review.item.update", {"key": ev["key"], "card": ev["card"], "text": f"Your answer did not reach the session: {ev['why']}"})
         elif ev.get("type") == "session_file" and ev.get("file") == "result":
             reviewed(ev)
-        elif ev.get("type") == "session_file" and ev.get("file") == "posted" and ev.get("posted"):
-            posted(ev)
     for a in out.get("answers") or []:
         record("answer", a)
         carry(a)
@@ -223,6 +220,8 @@ def reviewed(ev):
 
 # ---- answers: re-check, carry out with gh, report ---------------------------------------
 def carry(a):
+    if a.get("instructions"):
+        return  # the desk put them in use
     key, n = a["key"], a["card"]
     m = mine()
     it = m["items"].get(key) or {}
@@ -253,7 +252,7 @@ def report_end(key, n, text, why):
 
 def session_posts(key, n, it, what, note, a):
     """This fake, standing in for the review session: re-check the head the card showed, post the
-    review as approved with the reply, and write posted.json. The relay did not tell it to."""
+    review as approved with the reply, and end the item. The relay did not tell it to."""
     with open(it["result"]) as f:
         res = json.load(f)
     folder = os.path.dirname(it["result"])
@@ -272,15 +271,8 @@ def session_posts(key, n, it, what, note, a):
         desk("review.item.update", {"key": key, "card": n, "text": "GitHub refused the session's review; nothing posted."})
         return
     adj = ", adjusted to your reply" if note else ""
-    write_json(os.path.join(folder, "posted.json"), {"posted": [{"what": f"PR #{it['pr']} {what.lower()} review{adj}", "url": out["html_url"]}]})
-
-
-def posted(ev):
-    """The session posted what the answer approved (the desk put its link on the card's record):
-    the item is done."""
-    it = mine()["items"].get(ev.get("key") or "")
-    if it and it.get("session") == ev.get("session"):
-        report_end(ev["key"], None, None, "Posted " + "; ".join(x["what"] for x in ev["posted"]))
+    did = f"PR #{it['pr']} {what.lower()} review{adj}"
+    report_end(key, n, f"Posted: [{did}]({out['html_url']})", f"Posted {did}")
 
 
 def redraft(m, key, n, it, note, a):

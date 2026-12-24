@@ -1,6 +1,6 @@
-// Dictation through aoe (plugin-api.md "Dictation"): aoe records, and the page gets the text and how loud it is.
-// One recording at a time, into the field whose microphone was pressed; components/SpokenField.tsx draws it there.
-import { useSyncExternalStore } from "react";
+// Dictation through aoe (plugin-api.md "Dictation"): aoe records and draws its row; the page gets the text.
+// One recording at a time, into the field whose microphone was pressed; components/SpokenField.tsx keeps room for the row.
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { errText, type Bridge } from "./bridge";
 
@@ -10,10 +10,11 @@ interface Push {
   state: State;
   text: string;
   settled: number;
-  silent?: boolean;
-  message?: string;
-  retry?: boolean;
+  /** with "done": the row's arrow ended it */
+  send?: boolean;
 }
+/** Where aoe draws its row; null: not in sight. */
+export type Strip = { x: number; y: number; width: number; height: number } | null;
 
 /** The field the words go into. */
 export interface Box {
@@ -59,9 +60,8 @@ interface Run {
   draft: string;
   settled: number;
   after: string;
-  /** one bar of the waveform each, newest last; read on every frame, so it is no state */
-  levels: number[];
-  silent?: boolean;
+  /** sends the field's text as it is by then */
+  send?: () => void;
   /** what the field had, for Cancel, and where the cursor was */
   original: { text: string; start: number; end: number };
   /** what it has now, so an edit meanwhile can be taken back */
@@ -69,8 +69,8 @@ interface Run {
   /** aoe's number for it, once it has answered */
   id?: number;
   numbered: Promise<number>;
-  message?: string;
-  retry?: boolean;
+  /** why aoe refused to start; what fails later its row says */
+  refused?: string;
 }
 
 let bridge: Bridge | null = null;
@@ -90,42 +90,45 @@ function heard(p: Push) {
   if (!r || r.id !== p.id) return void (early = p);
   // changed meanwhile, as when it was sent: the words go to the cursor instead of undoing that
   if (r.box.read().text !== r.text) r = { ...r, ...around(r.box) };
-  const { state, message, retry, settled, silent } = p;
+  const { state, settled } = p;
+  // Try again: Cancel then undoes this try only
+  if (r.state === "failed" && runs({ ...r, state })) {
+    const at = r.before.length + r.draft.length;
+    r = { ...r, original: { text: r.text, start: at, end: at } };
+  }
   // as a text box keeps it, or its text would look changed
   const said = p.text.replace(/\r\n?/g, "\n");
   const words = state === "cancelled" ? r.original.text : said ? r.before + said + r.after : r.text;
   const over = state === "done" || state === "cancelled";
   // first, so that the text written below is not taken for an edit
-  set({ run: over ? null : { ...r, state, message, retry, text: words, draft: said, settled, silent } });
+  set({ run: over ? null : { ...r, state, text: words, draft: said, settled } });
   if (words === r.text && runs({ ...r, state })) return;
   const { start, end } = r.original;
   if (state === "cancelled" || !said) r.box.write(words, start, end);
   else r.box.write(words, r.before.length + said.length);
+  if (p.send && said) r.send?.();
 }
 
 export function connectSpeech(b: Bridge) {
   bridge = b;
   return b.subscribe((event, data) => {
     if (event === "speech") heard(data as Push);
-    if (event === "speechLevel") {
-      const { id, level } = data as { id: number; level: number };
-      if (runs(now.run) && now.run.id === id) now.run.levels.push(level);
-    }
     if (event === "context") set({ offered: !!(data as { speech?: boolean }).speech });
   });
 }
 
 /** At once where the number is known, so that a Cancel goes out before the next Start. */
-function call(r: Run, method: string) {
-  const go = (id: number) => bridge!.call(method, { id });
+function call(r: Run, method: string, more = {}) {
+  const go = (id: number) => bridge!.call(method, { id, ...more });
   (r.id === undefined ? r.numbered.then(go) : go(r.id)).catch(() => {});
 }
 
-/** Call it inside the tap: an iPhone records only from one. */
-export function startSpeech(field: string, box: Box, hints: string[] = []) {
+/** Call it inside the tap: an iPhone records only from one. With `send` aoe's row has its arrow. */
+export function startSpeech(field: string, box: Box, hints: string[] = [], send?: () => void) {
   if (!bridge || runs(now.run)) return;
   early = null;
-  const numbered = bridge.call<{ id: number }>("speech.start", { hints }).then(({ id }) => id);
+  if (now.run) call(now.run, "speech.cancel");
+  const numbered = bridge.call<{ id: number }>("speech.start", { hints, send: !!send }).then(({ id }) => id);
   set({
     run: {
       field,
@@ -134,7 +137,7 @@ export function startSpeech(field: string, box: Box, hints: string[] = []) {
       state: "opening",
       draft: "",
       settled: 0,
-      levels: [],
+      send,
       ...around(box),
     },
   });
@@ -147,19 +150,13 @@ export function startSpeech(field: string, box: Box, hints: string[] = []) {
     },
     (e) => {
       const r = mine();
-      if (r) set({ run: { ...r, state: "failed", message: errText(e) } });
+      if (r) set({ run: { ...r, state: "failed", refused: errText(e) } });
     },
   );
 }
 export const stopSpeech = () => now.run && call(now.run, "speech.stop");
-export function retrySpeech() {
-  const r = now.run;
-  if (!r) return;
-  // Cancel then undoes this try only, not what was edited since the first
-  set({ run: { ...r, ...(r.draft ? { original: { text: r.text, start: r.before.length + r.draft.length, end: r.before.length + r.draft.length } } : around(r.box)) } });
-  r.box.focus();
-  call(r, "speech.retry");
-}
+/** Tells aoe where the field keeps room for its row. */
+export const placeSpeech = (strip: Strip) => now.run && call(now.run, "speech.place", { strip });
 
 /** Ends the field's recording, and aoe forgets its sound. The words so far stay. */
 export function leaveSpeech(field: string) {
@@ -175,17 +172,12 @@ export function cancelSpeech(field: string) {
   if (r?.field === field && runs(r) && r.box.read().text === r.text) r.box.write(r.original.text, r.original.start, r.original.end);
 }
 
-/** The field's text after an edit. While words come it is taken back; after a failure Try again follows it, and goes
- *  once words that were heard are changed or gone. */
+/** The field's text after an edit. While words come it is taken back; after a failure it ends Try again. */
 export function edited(field: string, text: string) {
   const r = now.run;
   if (r?.field !== field || text === r.text) return text;
   if (runs(r)) return r.text;
-  const { before, draft, after } = r;
-  if (draft && text.startsWith(before + draft)) set({ run: { ...r, text, after: text.slice(before.length + draft.length) } });
-  else if (draft && text.endsWith(draft + after)) set({ run: { ...r, text, before: text.slice(0, text.length - draft.length - after.length) } });
-  else if (!draft && r.retry) set({ run: { ...r, text } });
-  else leaveSpeech(field);
+  leaveSpeech(field);
   return text;
 }
 /** The field got another text without an edit, as when it was sent: a failed recording has no place in it. */
@@ -214,6 +206,19 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
+/** `send` for a field whose words go to `what`, a card or some desks: once that is another than when aoe's arrow was
+ *  pressed, the text waits in the field instead. */
+export function useSendTo(what: string, send: () => void) {
+  const { run } = useSyncExternalStore(subscribe, () => now);
+  const was = useRef(what);
+  useLayoutEffect(() => {
+    if (run && run.state !== "finishing") was.current = what;
+  });
+  return () => {
+    if (was.current === what) send();
+  };
+}
+
 export function useSpeech(field: string) {
   const { offered, run } = useSyncExternalStore(subscribe, () => now);
   const mine = run?.field === field ? run : null;
@@ -225,6 +230,8 @@ export function useSpeech(field: string) {
     busy: runs(mine),
     /** Another field has the microphone. */
     taken: runs(run) && !mine,
-    problem: mine?.state === "failed" ? { text: mine.message || "That did not work.", retry: !!mine.retry } : null,
+    /** aoe draws its row in the field: it records, or says what went wrong. */
+    row: !!mine && !mine.refused,
+    refused: mine?.refused,
   };
 }

@@ -10,6 +10,8 @@ class Draft:
         self.fields = {}  # name -> words for what a row sends, changed from the row's value
         self.fieldBase = None  # the saved overrides the field drafts started from
         self.baseFields = set()  # the fields covered by fieldBase
+        self.ticks = None  # which of a label's cards the answer is for
+        self.gave = {}  # an answer to a label -> its words, for an Undo
         self.clear()
 
     def clear(self):
@@ -33,6 +35,14 @@ class Draft:
             self.old += [x for x in (*self.other.values(), *self.edits.values()) if x.strip()]
         self.clear()
         self.card, self.sent = form["card"], False
+
+    def tick(self, ids):
+        """A label's cards as they are now. All are ticked as it opens; a new or changed one was not read, so it is not."""
+        first = self.ticks is None
+        self.ticks = {x: first if first else self.ticks.get(x, False) for x in ids}
+
+    def ticked(self, do):
+        return [c for c in do["cards"] if self.ticks is None or self.ticks.get(f"{c[0]} {c[1]} {c[2]}")]
 
     def pick(self, do):
         q, label = do["q"], do["label"]
@@ -119,6 +129,13 @@ def filled(view, draft):
                 text = f"{mark(do['q'] in d.on, do)} {text}" + (f": {one_line(d.other[do['q']])}" if d.other.get(do["q"]) else "")
             elif act == "skip":
                 text = f"{mark(do['i'] in d.skips, {'multi': True})} {text}"
+            elif act == "tick":
+                text = f"{mark(d.ticks is None or d.ticks.get(do['id']), {'multi': True})} {text}"
+            elif act == "press":
+                n = len(d.ticked(do))
+                if not n:
+                    continue
+                text = f"[ {text} {n} ]"
             elif act == "set":
                 text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
             elif act == "field":

@@ -5,6 +5,7 @@ import {
   ALL,
   askedAbout,
   askedText,
+  besideDesk,
   replyGroups,
   saidOf,
   updatesOf,
@@ -19,7 +20,6 @@ import {
   draftKey,
   dueText,
   entries,
-  fitTabs,
   fullOf,
   groups,
   headerTabs,
@@ -221,6 +221,16 @@ describe("one page, several desks", () => {
     expect([after(busy(19_000)), after(busy(0))]).toEqual([true, false]);
   });
 
+  it("the words of an answer to a label hold an update until it is read, and an Undo never overwrites newer ones", () => {
+    const frame = (x: DeskState, press: unknown) => reducer(x, { type: "entry", body: { v: 1, press }, err: "", now: 0 } as Action);
+    const gave = reducer(initialState, { type: "gave", by: "g1", label: "docs", text: "Go", all: true });
+    const out = frame(gave, { by: "g1", label: "docs", left: 2, said: { by: "g1", n: 2 } });
+    expect([unsent(out), unsent(frame(out, { left: 0, said: { by: "g1", n: 2 } }))]).toEqual([true, false]);
+    const undone = { left: 0, said: { by: "g1", back: 2 } };
+    expect(frame(out, undone).said).toEqual({ docs: "Go" });
+    expect(frame(reducer(out, { type: "said", label: "docs", text: "Wait" }), undone).said).toEqual({ docs: "Wait" });
+  });
+
   it("a question the desk refuses stays, also once its word for it is gone, and a newer one is never overwritten", () => {
     const s = entry(onBuild, shows("build"));
     const ask = (text: string, sent?: boolean): Action => ({ type: "typed", desk: "build w1", text, sent });
@@ -265,9 +275,6 @@ describe("one page, several desks", () => {
     const f = shows("review") as Frame;
     s = entry(s, { ...f, bodies: { review: f.bodies!.review } });
     expect([s.desk, s.payload?.desk?.id, s.bodies.build]).toEqual(["build", "build", undefined]);
-    // a piece of a picture has the room of the desks no page shows: they stay as they came
-    s = entry(s, { ...f, bodies: { build: f.bodies!.build }, piece: { id: "a1" } });
-    expect(Object.keys(s.bodies).sort()).toEqual(["build", "review"]);
     s = entry(s, { ...f, bodies: { build: f.bodies!.build } });
     expect(Object.keys(s.bodies)).toEqual(["build"]);
     const p = deskPayload();
@@ -332,22 +339,6 @@ describe("one page, several desks", () => {
     s = entry(s, undefined);
     expect(s.err).toBe("none");
     expect(s.payload).not.toBeNull();
-  });
-});
-
-describe("the tabs a bar takes", () => {
-  const full = [100, 110, 120, 130];
-  const small = [50, 50, 50, 50];
-  const fit = (room: number, at = 0) => fitTabs(full, small, at, room, 40, 4);
-  it("all names, then icons but the open one, then as many as fit beside +N, the open one always", () => {
-    expect(fit(472)).toEqual({ names: true, shown: [0, 1, 2, 3] });
-    expect(fit(471)).toEqual({ names: false, shown: [0, 1, 2, 3] });
-    expect(fit(262)).toEqual({ names: false, shown: [0, 1, 2, 3] });
-    expect(fit(261)).toEqual({ names: false, shown: [0, 1, 2] });
-    expect(fit(261, 3)).toEqual({ names: false, shown: [0, 3] });
-    expect(fit(60, 3)).toEqual({ names: false, shown: [3] });
-    expect(fit(150, -1)).toEqual({ names: false, shown: [0, 1] });
-    expect(fit(0)).toEqual({ names: true, shown: [0, 1, 2, 3] }); // not laid out yet
   });
 });
 
@@ -726,7 +717,7 @@ describe("what waits, over every desk", () => {
     const later = (...k: string[]) => hold(answered(bodies(), "build", ...k), 2000, ...k);
     const open = (fromAll: boolean, key: string) => press(reducer(reducer(initialState, frame(bodies())), { type: "card", desk: "build", key, fromAll }), key);
     let s = reducer(open(false, b), frame(later(b)));
-    expect([s.desk, s.cur, s.linger, s.armed]).toEqual(["build", c, undefined, { key: c, at: 5000, ms: 400 }]);
+    expect([s.desk, s.cur, s.armed]).toEqual(["build", c, { key: c, at: 5000, ms: 400 }]);
     expect(reducer(open(true, b), frame(later(b)))).toMatchObject({ desk: "review", cur: openOnes(reviewPayload())[0] });
 
     // a second answer: each has its own time, the newest first, and on its own card neither is offered twice
@@ -759,21 +750,37 @@ describe("what waits, over every desk", () => {
     return { last, others, rest, s: entry(s, hold(rest(last), 2000, last)) };
   };
 
-  it("the last card stays with its Undo until the hold ends, then All opens; one that came since is its next", () => {
+  it("after the last card the overview opens at once, with its Undo until the hold ends, and takes no second press", () => {
     const { last, others, rest, s } = lastOne();
-    expect([s.cur, s.linger, undoable(s, 5500)]).toEqual([last, { desk: "build", key: last, end: 7000 }, []]);
+    expect([s.desk, selOf(s).key, s.armed]).toEqual([ALL, HOME, { key: HOME, at: 5000, ms: 400 }]);
+    expect(undoable(s, 5500)).toMatchObject([{ desk: "build", key: last, what: `You answered #${FULL[last].num}: Approve` }]);
+    expect(undoable(s, 7000)).toEqual([]);
     // a later push, its hold shorter by then, keeps the end the first one gave, also after that end
     expect(entry(s, hold(rest(last), 1500, last), 6000).holds[`build ${last}`].end).toBe(7000);
     expect(entry(s, hold(rest(last), 1500, last), 7100).holds[`build ${last}`].end).toBe(7000);
-    expect(reducer(s, { type: "onward", now: 6999 }).cur).toBe(last);
-    expect(reducer(s, { type: "onward", now: 7000 })).toMatchObject({ desk: ALL, linger: undefined });
+    // a card that comes meanwhile opens on a wide frame, and has the Undo over it
     const came = hold(rest(last), 1500, last);
     Object.assign(came.build.items!.find((x) => x.key === others[0])!, { state: "open", group: "need" });
-    const more = entry(s, came, 5500);
-    expect([more.cur, reducer(more, { type: "go", to: "next" }).cur, reducer(more, { type: "onward", now: 7000 }).cur]).toEqual([last, others[0], others[0]]);
-    // taken back: the card stays open where it is
-    const undone = entry(reducer(s, { type: "busy", key: last, busy: { state: "answered", at: 6400, action: "undo" } }), rest(), 6500);
-    expect(reducer(undone, { type: "onward", now: 7000 })).toMatchObject({ cur: last, linger: undefined });
+    const wide = entry({ ...s, wide: true }, came, 5500);
+    expect([wide.cur, undoable(wide, 5600).map((x) => x.key)]).toEqual([others[0], [last]]);
+    // and on its desk's tab it is the open one, as on any desk
+    expect(selOf(reducer(entry(s, came, 5500), { type: "desk", id: "build" })).key).toBe(others[0]);
+  });
+
+  it("one desk: after the last card its list, with the Undo", () => {
+    const [last, ...others] = openOnes(deskPayload());
+    const only = (...k: string[]) => ({ build: answered(bodies(), "build", ...others, ...k).build });
+    const s = press(reducer(entry(initialState, only()), { type: "card", desk: "build", key: last }), last);
+    const b = only(last);
+    Object.assign(b.build.items!.find((x) => x.key === last)!, { holdMs: 2000 });
+    const x = entry(s, b);
+    expect([x.desk, selOf(x).key, x.view, undoable(x, 5500).map((u) => u.key)]).toEqual(["build", HOME, "list", [last]]);
+  });
+
+  it("the words of the last answer still count as unsent on the overview", () => {
+    const { last, rest } = lastOne();
+    const s = reducer(reducer(entry(initialState, rest()), { type: "card", desk: "build", key: last }), { type: "draft", key: draftKey(FULL[last]), text: "After lunch" });
+    expect(unsent(entry(press(s, last), hold(rest(last), 2000, last)), 60_000)).toBe(true);
   });
 
   it("a hold counts from when its desk's body came, also one no page showed, and anew for another answer", () => {
@@ -790,12 +797,13 @@ describe("what waits, over every desk", () => {
     expect(entry(s, bodies(), 6000).holds).toEqual({});
   });
 
-  it("once Undo is pressed the card stays, so that a refusal shows", () => {
+  it("Undo from the overview opens the card, and a refusal shows on it", () => {
     const { last, rest, s: was } = lastOne();
-    let s = reducer(was, { type: "busy", key: last, busy: { state: "answered", at: 6900, action: "undo" } });
+    let s = reducer(was, { type: "card", desk: "build", key: last, fromAll: true });
+    s = reducer(s, { type: "busy", key: last, busy: { state: "answered", at: 6900, action: "undo" } });
     s = reducer(reducer(s, { type: "busy", key: last, busy: null }), { type: "msg", key: last, text: "Could not send that" });
-    s = entry(reducer(s, { type: "onward", now: 7000 }), rest(last), 7200);
-    expect([selOf(s).key, s.msgs[last]]).toEqual([last, "Could not send that"]);
+    s = entry(s, rest(last), 7200);
+    expect([s.desk, selOf(s).key, s.msgs[last]]).toEqual(["build", last, "Could not send that"]);
   });
 
   it("an answer refused, an Undo, and a card left meanwhile move nothing", () => {
@@ -950,6 +958,11 @@ describe("the page's tabs", () => {
       ],
     });
     expect(headerTabs(on(MANAGE, list(two))).selected).toBe(ALL);
+  });
+
+  it("a swipe goes from All through the desks in the header's order, and stops at both ends", () => {
+    const beside = (desk: string) => ([-1, 1] as const).map((by) => besideDesk(on(desk, list(two)), by));
+    expect([ALL, "build", "docs", "gone"].map(beside)).toEqual([[undefined, "build"], [ALL, "docs"], ["build", undefined], [undefined, undefined]]);
   });
 
   it("one desk is a heading, and none leaves aoe's title", () => {

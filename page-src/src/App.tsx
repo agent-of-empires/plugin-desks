@@ -1,60 +1,58 @@
 // The page as an app shell filling the frame: the desks as tabs (in aoe's own header where it draws them),
-// then the overview of them all, or a desk: its card list and the shown card side by side, each scrolling in its own
+// then the overview of them all, or a desk: its card list and the shown card, or the desk's own page, side by side, each scrolling in its own
 // box. On a wide frame the overview shows a card itself, beside what waits. In a narrow frame on a desktop
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ArrowLeft, ChevronLeft, ChevronRight, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { AskSaid } from "./components/AskDesk";
 import { CardView } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
+import { DeskPage } from "./components/DeskPage";
 import { HomeView } from "./components/Home";
+import { GroupView } from "./components/Labels";
 import { InstructionsView } from "./components/Instructions";
-import { SettingsView } from "./components/Settings";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
-import { TabBar } from "./components/Tabs";
 import { TextSheet } from "./components/TextSheet";
-import { openSheet, type Question } from "./sheet";
+import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
-import { ImagesCtx, LinksCtx } from "./links";
-import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, refOf, THIS_CARD, titleOf, turnsOf } from "./model";
+import { ImagesCtx } from "./links";
+import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, titleOf } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
-import { UndoBanner } from "./components/UndoBanner";
-import { useAsk } from "./useAsk";
+import { UndoRow, UndoStatus } from "./components/UndoBanner";
+import { useAnswered } from "./components/timing";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
- *  card or anything else, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
+ *  card, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
 function CardBar({ d }: { d: Desk }) {
-  const q = turnsOf(d.s);
+  const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
-  const orch = d.s.payload?.orch?.session;
-  const desk = useAsk(d, d.s.desk, "card");
+  const desk = askOf(d.s, d.s.desk);
   const it = d.sel.entry?.item;
   const session = it?.session && !it.sessionGone && d.s.pane.session !== it.session ? it.session : undefined;
   // a failed open is said over the bar, in full: beside the button it would crowd the bar
-  const err = [session, orch].map((id) => id && d.s.msgs[`open:${id}`]).find(Boolean);
-  const questions: Question[] = [];
-  if (it && orch && !d.ro)
-    questions.push({
-      about: THIS_CARD,
-      asks: `Ask the orchestrator about ${refOf(it)} ${titleOf(it)}. It answers under the card${it.card ? "; the card stays open" : ""}.`,
+  const err = session && d.s.msgs[`open:${session}`];
+  const ask = () =>
+    it &&
+    openSheet({
+      title: desk.title,
+      asks: `Ask the ${desk.name} about ${refOf(it)} ${titleOf(it)}`,
       done: "Send",
       value: askedText(d.s, it.key),
-      box: { placeholder: "Your question" },
+      box: { placeholder: `Your question about ${refOf(it)}` },
       sends: true,
       put: (text) => {
         if (text.trim()) void d.ask(it.key, askedAbout(d.full(it.key) || it), text.trim());
         return true;
       },
     });
-  if (desk.question) questions.push(desk.question);
   const back = d.s.fromAll ? "Back to all desks" : "Back to the cards";
   const step = (by: 1 | -1, label: string, Icon: LucideIcon) => (
     <Button small onClick={() => d.dispatch({ type: "step", by })} disabled={!q[at + by]} aria-label={label}>
@@ -63,39 +61,38 @@ function CardBar({ d }: { d: Desk }) {
   );
   const tight = "min-w-11 @max-[24rem]:px-2!";
   return (
-    <div data-card-bar className="@container hidden flex-none border-t border-surface-700 pb-(--safe-bottom) phone:block">
+    <div data-card-bar className="@container flex-none border-t border-surface-700 pb-(--safe-bottom)">
       {err && (
         <p role="alert" className="m-0 px-3 pt-1.5 text-xs text-status-error-text">
           {err}
         </p>
       )}
-      <div className="flex items-center gap-1 px-2 py-1.5 *:[button]:flex-none @min-[24rem]:gap-1.5">
-        <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
-          <ArrowLeft size={15} aria-hidden />
-          <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
-        </Button>
-        {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
-        <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
-          <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
-        </span>
-        {questions.length > 0 && (
-          <Button small aria-label={`Ask the ${desk.name}`} onClick={() => openSheet(...questions)} className={tight}>
-            Ask
-          </Button>
-        )}
-        {!desk.asks && desk.act && (
-          <Button small aria-label="Open orchestrator" title="Open orchestrator" onClick={desk.act}>
-            <SquareTerminal size={15} aria-hidden />
-          </Button>
-        )}
-        {session && (
-          // a phone has no room for tabs: it opens in place of the page
-          <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
-            Session
-          </Button>
-        )}
-        {at >= 0 && step(-1, "Previous card", ChevronLeft)}
-        {at >= 0 && step(1, "Next card", ChevronRight)}
+      <div className="px-2 py-1.5">
+        <UndoRow d={d}>
+          <div className="flex items-center gap-1 *:[button]:flex-none @min-[24rem]:gap-1.5">
+            <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
+              <ArrowLeft size={15} aria-hidden />
+              <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
+            </Button>
+            {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
+            <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
+              <span>{at >= 0 ? `${at + 1} of ${q.length}` : ""}</span>
+            </span>
+            {it && !d.ro && (
+              <Button small aria-label={`Ask the ${desk.name}`} onClick={ask} className={tight}>
+                Ask
+              </Button>
+            )}
+            {session && (
+              // a phone has no room for tabs: it opens in place of the page
+              <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
+                Session
+              </Button>
+            )}
+            {at >= 0 && step(-1, "Previous card", ChevronLeft)}
+            {at >= 0 && step(1, "Next card", ChevronRight)}
+          </div>
+        </UndoRow>
       </div>
     </div>
   );
@@ -103,6 +100,7 @@ function CardBar({ d }: { d: Desk }) {
 
 function Detail({ d, className }: { d: Desk; className?: string }) {
   const e = d.sel.entry;
+  const phone = usePhone();
   if (d.s.payload && d.sel.key === HOME)
     return <HomeView d={d} />;
   let body;
@@ -123,7 +121,7 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
       )}
     >
       {body}
-      <CardBar d={d} />
+      {phone && <CardBar d={d} />}
     </main>
   );
 }
@@ -135,13 +133,6 @@ export default function App({ store }: { store: DeskStore }) {
   const { s } = d;
   const p = s.payload;
   const dispatch = useRef(d.dispatch);
-  // the last card, just answered, stays until its answer's hold ends
-  const until = s.linger?.end;
-  useEffect(() => {
-    // a timer can fire a moment early, and nothing would ask again
-    const t = until !== undefined && setTimeout(() => dispatch.current({ type: "onward", now: Math.max(until, Date.now()) }), Math.max(0, until - Date.now()));
-    return () => clearTimeout(t || undefined);
-  }, [until]);
   // up and down (and left and right) move through the list, except while typing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -153,7 +144,8 @@ export default function App({ store }: { store: DeskStore }) {
       // u, or Ctrl/Cmd+Z outside a text field, takes back the answer the card shows, or the last one given
       const undoKey = e.key === "u" ? !e.metaKey && !e.ctrlKey : e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
       if (undoKey && !e.altKey && !t?.matches?.("textarea,input,select,[contenteditable]")) {
-        const b = (document.querySelector<HTMLButtonElement>("main [data-undo]") ?? document.querySelector<HTMLButtonElement>("[data-given] [data-undo]"));
+        // the open card's own comes first
+        const b = document.querySelector<HTMLButtonElement>("main [data-undo]") ?? document.querySelector<HTMLButtonElement>("[data-undo]");
         if (b && !b.disabled && !behind) {
           e.preventDefault();
           if (!e.repeat) b.click();
@@ -184,15 +176,13 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
-      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL) {
+      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
         if (isPhone() || e.repeat || t?.matches?.("textarea,input,select") || e.metaKey || e.ctrlKey || e.altKey) return;
         const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
         if (!id) return;
-        const { asks, orch } = askOf(store.get(), id);
-        if (!asks && !orch) return;
+        if (!askOf(store.get(), id).asks) return;
         e.preventDefault();
-        if (asks) dispatch.current({ type: "asking", at: { desk: id, at: "list" } });
-        else store.openSession(orch!);
+        dispatch.current({ type: "asking", at: { desk: id, at: "list" } });
         return;
       }
       if (
@@ -218,7 +208,7 @@ export default function App({ store }: { store: DeskStore }) {
           : e.key === "ArrowDown" || e.key === "ArrowRight"
             ? "next"
             : null;
-      if (!to) return;
+      if (!to || store.get().page !== "desk") return;
       e.preventDefault();
       dispatch.current({ type: "go", to });
     };
@@ -229,8 +219,9 @@ export default function App({ store }: { store: DeskStore }) {
   // a desk that is off says so and can be turned on; what needs the maintainer is the banner under the
   // tabs, and what passes by itself a badge beside the status (components/Warnings.tsx)
   const { desk, view, page } = s;
+  const about = page === "about";
   const all = inAll(s);
-  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge);
+  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge && !(about && w.key.startsWith("stopped:"))); // its page says it itself
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && view === "card" && d.sel.key === HOME;
@@ -238,62 +229,69 @@ export default function App({ store }: { store: DeskStore }) {
     if (noCard) d.dispatch({ type: "view", view: "list" });
   }, [noCard, d]);
   const retryMsg = s.msgs.retry || p?.ctx?.msgs?.retry;
+  const group = s.group?.shown && page === "desk" && <GroupView key={s.group.label} d={d} className={PHONE_SHEET} />;
   const title = desk === ALL || all ? "All desks" : desk === MANAGE ? "Manage desks" : p ? deskTitle(p) : s.off?.title || deskRow(s)?.title || "Desk";
   const card = view === "card";
+  const arming = useAnswered(d, HOME);
+  // a card on the page has the row for Undo in the bar under it
+  const bar = page === "desk" && !s.off && !group && (phone ? card && !noCard : !!d.sel.entry);
   // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
   const news = (
     <>
-      <WarningBanner warnings={warnings} footer={retryMsg ? <Msg>{retryMsg}</Msg> : null} />
+      <WarningBanner warnings={warnings} footer={retryMsg && !about ? <Msg>{retryMsg}</Msg> : null} />
       {[desk, ...(all ? arr(s.desks?.rows).map((r) => r.id).filter((id) => id !== desk) : [])].map((id) => (
         <AskSaid key={id} d={d} desk={id} className="flex-none px-4 pb-1.5" />
       ))}
     </>
   );
   return (
-    <LinksCtx value={s.ctx.webLinks ? "browser" : s.links ? store.openUrl : null}>
-      <ImagesCtx value={!!s.ctx.webImages}>
+    <ImagesCtx value={!!s.ctx.webImages}>
       <div className="flex h-full flex-col overflow-hidden bg-page text-sm text-text-primary">
         <h1 className="sr-only">{title}</h1>
         {/* the page moved on by itself: said, since focus does not follow */}
         <p role="status" className="sr-only">
           {s.armed && s.armed.key === d.sel.entry?.key ? `Next card: ${titleOf(d.sel.entry.item)}` : ""}
         </p>
-        {s.ctx.headerTabs ? <div className="h-2 flex-none" /> : <TabBar d={d} />}
-        <UndoBanner d={d} />
+        <div className="h-2 flex-none" />
+        <UndoStatus d={d} />
         {!all && news}
-        <div id="desk" className="flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0">
+        <div id="desk" className={clsx("flex min-h-0 flex-1 gap-2 px-2 pb-[max(0.5rem,var(--safe-bottom))] stack:flex-col phone:px-0 phone:pb-0", arming && "pointer-events-none")}>
           {!desk ? (
             <Note className="p-3">Loading…</Note>
           ) : all || (desk === ALL && s.wide) ? (
             <AllDesks d={d}>
-              {all && (
+              {group || all && (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   <div className="-mx-2 flex-none">{news}</div>
                   <Detail d={d} />
                 </div>
               )}
             </AllDesks>
+          ) : group && (phone || desk === ALL) ? (
+            group
           ) : desk === ALL ? (
             <Overview d={d} />
           ) : desk === MANAGE ? (
             <Manage d={d} className={PHONE_SHEET} />
           ) : s.off ? (
-            <DeskOff d={d} className={PHONE_SHEET} />
+            <DeskOff key={desk} d={d} className={PHONE_SHEET} />
           ) : page === "instructions" ? (
             <InstructionsView d={d} className={PHONE_SHEET} />
-          ) : page === "settings" && p ? (
-            <SettingsView key={desk} d={d} p={p} className={PHONE_SHEET} />
           ) : (
             <>
-              <ListColumn d={d} cardOpen={card} />
+              {!(about && phone) && <ListColumn d={d} cardOpen={card} />}
               {/* a box not on the screen can't be scrolled to where it was left */}
-              {(card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
+              {about && p ? <DeskPage key={desk} d={d} /> : group || (card || !phone) && <Detail d={d} className={PHONE_SHEET} />}
             </>
           )}
         </div>
+        {!bar && (
+          <div className="flex-none px-2 pb-[max(0.5rem,var(--safe-bottom))] empty:hidden phone:pt-1.5">
+            <UndoRow d={d} />
+          </div>
+        )}
       </div>
       <TextSheet />
     </ImagesCtx>
-    </LinksCtx>
   );
 }

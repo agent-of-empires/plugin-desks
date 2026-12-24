@@ -4,6 +4,7 @@ import math
 import os
 import queue
 import re
+import secrets
 import select
 import signal
 import sys
@@ -109,9 +110,11 @@ class App:
                 self.undoable = None
             form = card.get("form")
             self.draft({"desk": want[0], "key": want[1]}).see(form)
+            if "cards" in card:
+                self.draft({"desk": want[0], "key": want[1]}).tick(card["cards"])
             box = self.box
             if isinstance(box, Confirm) and box.params["method"] == "answer" and (box.do["desk"], box.do["key"]) == want \
-                    and (form or {}).get("card") != box.params["card"]:
+                    and (form or {}).get("card") != box.params.get("card"):
                 self.box, self.note = None, "Not sent: the card has changed. Read it again."
 
     def draft(self, do):
@@ -124,7 +127,12 @@ class App:
     def unsent(self):
         """Whose words an update of the program would lose: an answer counts while its card waits."""
         cards = {(x["desk"], x["key"]) for x in self.waiting()}
-        return [key or desk for (desk, key), d in self.drafts.items() if d.question.strip() or d.fields or (desk, key) in cards and d.unsent()]
+        cards |= {(x["desk"], x["key"]) for s in (self.list or {}).get("sections") or [] for r in s["rows"] if (x := r.get("open") or {}).get("desk") == "all"}
+        cards |= {self.open} if (self.cards.get(self.open) or {}).get("cards") else set()
+        # a field draft counts while it has words, and a cleared override too: blanking one is a change
+        return [key or desk for (desk, key), d in self.drafts.items()
+                if d.question.strip() or (d.fields and (d.fieldBase is not None or any(map(str.strip, d.fields.values()))))
+                or (desk, key) in cards and d.unsent()]
 
     def sent(self, do, params, error, lost=False, note=""):
         """What became of it."""
@@ -138,6 +146,11 @@ class App:
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
             self.note = f"Sent. {clean(do.get('hint'))}"
+        elif params["method"] == "answer" and "cards" in params:
+            draft.gave[params["by"]] = params.get("text", "")
+            if not note and draft.reply == params.get("text"):  # a note names cards it did not reach: the words stay for them
+                draft.reply = ""
+            self.note = note or f"Sent to {len(params['cards'])}."
         elif params["method"] == "answer":
             draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
         elif do["act"] == "do":
@@ -151,7 +164,9 @@ class App:
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()
         else:
-            draft.sent, self.note = False, "Taken back."
+            words = draft.gave.pop(params.get("at"), "")
+            draft.reply = draft.reply if draft.reply.strip() else words or draft.reply
+            draft.sent, self.note = False, note or "Taken back."
             self.undoable = None
 
     def draw(self, cols, rows):
@@ -368,6 +383,7 @@ class App:
         if self.open != (do["desk"], do["key"]):
             self.open = (do["desk"], do["key"])
             self.right = Pane(REACH)
+            self.draft(do).ticks = None
 
     def typed(self, got):
         """What one read brought; whether it can change the screen. A move of the mouse is no key: `y` counts beside it."""
@@ -553,6 +569,9 @@ class App:
     def confirm(self, do):
         draft, form = self.draft(do), (self.cards.get((do["desk"], do.get("key"))) or {}).get("form")
         to = {k: do[k] for k in ("desk", "key") if k in do}
+        if do["act"] == "reply" and do["desk"] == "all":  # sent from the field: as the button for the reply alone
+            do = next((x for s in (self.cards.get((do["desk"], do["key"])) or {}).get("sections") or [] for r in s["rows"]
+                       if (x := r.get("open") or {}).get("act") == "press" and "button" not in x), do)
         if do["act"] == "undo":
             self.box = Confirm(do, [{"text": "The orchestrator has not read it. You can change it and send it again."}],
                                {"method": "undo", **to, "at": do["at"]}, self.clock())
@@ -571,6 +590,18 @@ class App:
             if draft.fields and draft.fieldBase is not None:
                 params["base"] = dict(draft.fieldBase)
             self.box = Confirm(do, say, params, self.clock())
+        elif do["act"] == "press":
+            on, words = draft.ticked(do), draft.reply.strip()
+            if not words and "button" not in do:
+                self.note = "Write your reply first."
+                return
+            if not on:
+                self.note = "Tick a card first."
+                return
+            params = {"method": "answer", **to, "label": do["key"].removeprefix("label."), "by": secrets.token_hex(8), "cards": [c[:3] for c in on],
+                      **({"button": do["button"]} if "button" in do else {}), **({"text": draft.reply} if words else {})}
+            self.box = Confirm({**do, "title": f"Send this answer to {len(on)}? {do.get('button', 'Your reply')}"},
+                               [*({"text": c[3]} for c in on), *([{"text": "Your words:", "style": "dim"}, *rows(draft.reply)] if words else [])], params, self.clock())
         elif form:
             do = {**do, "title": do.get("send") or do["title"]}
             params = {**draft.answer(form, do.get("button")), **to}
@@ -592,6 +623,9 @@ class App:
             act = "reply"
         if act == "pick":
             draft.pick(do)
+        elif act == "tick":
+            if draft.ticks is not None:  # None: the cards are still being read
+                draft.ticks[do["id"]] = not draft.ticks.get(do["id"])
         elif act == "skip":
             draft.skips ^= {do["i"]}
         elif act == "unedit":
@@ -601,7 +635,7 @@ class App:
                 draft.fields.pop(do["name"], None)
             else:
                 draft.fields[do["name"]] = do["value"]
-        elif act in ("send", "undo", "do"):
+        elif act in ("send", "undo", "do", "press"):
             self.confirm(do)
         else:
             text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""),
@@ -618,7 +652,7 @@ class App:
     def looked(self):
         """The orchestrator hears which card is open when the maintainer speaks of "this": the page's focus."""
         desk, key = self.open or ("", "")
-        on = self.reading and key and key not in PLACES and desk != "manage" and not key.startswith("instructions.")
+        on = self.reading and key and key not in PLACES and desk not in ("manage", "all") and not key.startswith("instructions.")
         now = (desk, key) if on else None
         if now != self.told:
             for gone in [self.told] if self.told and (not now or now[0] != self.told[0]) else []:

@@ -2,14 +2,14 @@
 (screenshots, a recording), each with its caption. The desk copies them into its store when the card
 is written, so they outlive the session, and deletes them with the item.
 
-A page's state is at most 64 KiB, and an older aoe lets a page show images and no video. So each
+A page's state is at most 64 KiB, and some browsers play no H.264. So each
 file is kept in up to five forms, beside its copy:
 - small: a preview of at most PREVIEW_MAX bytes, in the card's payload itself;
 - full: the picture, sharp enough to read a desktop screenshot's text;
 - still and film: a frame of a video, and the video itself, with its sound;
-- play: the video as a silent animated image, for an aoe that plays none.
-The payload names all but the first by an id ("ref"), and the page asks for them: by the worker request where aoe
-has it, with the copy itself ("orig") to zoom into, else in pieces (pieces.py).
+- play: the video as a silent animated image, for a browser that plays no MP4.
+The payload names all but the first by an id ("ref"), and the page asks for them with the worker request
+`desks.media`, and for the copy itself ("orig") to zoom into.
 ffmpeg makes them; macOS sips can make a still picture's; with neither, a picture goes as it is when
 it is at most PLAY_MAX, and a video is a plain sentence."""
 import base64

@@ -2,8 +2,8 @@
 import { mediaName, posterOf, shownImage } from "./model";
 import type { MediaItem, PicRef } from "./types";
 
-/** The small preview the entry brought. */
-export const previewOf = (m: MediaItem) => (m.kind === "video" ? posterOf(m) : shownImage(m) ? m.src! : "");
+/** The small preview the entry brought, or a text's own picture. */
+export const previewOf = (m: MediaItem) => m.web || (m.kind === "video" ? posterOf(m) : shownImage(m) ? m.src! : "");
 export const visual = (m: MediaItem) => m.kind !== "file" && !!(previewOf(m) || m.full || m.film || m.play || m.still);
 export const nameOf = (m: MediaItem) => m.caption || mediaName(m);
 

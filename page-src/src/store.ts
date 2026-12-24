@@ -1,6 +1,6 @@
 // The desk as an external store: bridge pushes, polling, the focus action and answers all go
 // through dispatch, so side effects follow state changes without React effects.
-import { errText, type Bridge, type BridgeError } from "./bridge";
+import { errText, type Bridge } from "./bridge";
 import {
   answerParams,
   arr,
@@ -17,15 +17,17 @@ import {
   pauseOf,
   reducer,
   selOf,
+  ticked,
   tooMany,
   unsent,
+  wordsFor,
   type Action,
   type DeskState,
   type GroupName,
 } from "./model";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, Payload, Piece } from "./types";
+import type { Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -63,13 +65,17 @@ export interface DeskStore {
   ask(key: string, card: number | undefined, text: string): Promise<boolean>;
   /** a question to the desk's orchestrator about no card */
   askDesk(desk: string, text: string): Promise<boolean>;
+  /** show the cards of a label */
+  openLabel(label: string): void;
+  /** one answer to the ticked cards of the open label: a button's label, or none for the reply alone */
+  answerLabel(button?: string): Promise<void>;
+  /** take back what is unread of the last answer to a label's cards */
+  undoLabel(): Promise<void>;
   /** the message to the desks, as typed, to these */
   messageDesks(desks: string[]): Promise<void>;
   /** open a session: in the split pane where aoe has one, else in place of the page; with
    *  `newTab` in a browser tab of its own (from a click, or the browser blocks it) */
   openSession(id: string, newTab?: boolean): void;
-  /** open a web address in a new tab, from the click itself; false when the dashboard refused */
-  openUrl(url: string): Promise<boolean>;
   /** open or close a card list section, and keep it so per desk */
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
@@ -78,8 +84,6 @@ export interface DeskStore {
   /** History: show this version's diff (null: none); `before`: and the text it replaced */
   showVersion(id: number | null, before?: boolean): void;
   restoreInstructions(id: number): Promise<void>;
-  /** Approve or discard the change to the instructions that waits, by its id. */
-  decideProposal(id: string, approve: boolean): Promise<void>;
   /** Pause a desk, by default the open one (no orchestrator turns, no new sessions), or resume it. */
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
@@ -87,6 +91,8 @@ export interface DeskStore {
   /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears.
    *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. */
   setOrchSettings(changes: { agent?: string; model?: string }, base?: { agent?: string; model?: string }): Promise<void>;
+  /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
+  setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
   setOn(on: boolean): Promise<void>;
   /** another name for a desk; why not, or "" */
@@ -132,7 +138,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     const sel = selOf(state);
     const ins = state.page === "instructions";
     if (!ins) before = false; // the view opens on the text in use
-    const k = ins ? INSTRUCTIONS : state.page === "settings" ? "" : sel.entry ? sel.key : "";
+    // on the desk's own page no card is open
+    const k = ins ? INSTRUCTIONS : sel.entry && state.page === "desk" && !state.group?.shown ? sel.key : "";
     // a phone has no switch: it always means the open card
     const aside = !!k && state.aside === k && !isPhone();
     const id = aside ? `${k} aside` : k;
@@ -227,15 +234,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     }
   };
 
-  // aoe's header draws the tabs where it can; one that refuses them leaves them to the page
+  // aoe's header draws the tabs
   let tabsSent = "";
   const syncTabs = () => {
-    if (!state.ctx.headerTabs || !state.desks) return;
+    if (!state.desks) return;
     const tabs = headerTabs(state);
     const now = JSON.stringify(tabs);
     if (now === tabsSent) return;
     tabsSent = now;
-    bridge.call("header.tabs", tabs).catch(() => dispatch({ type: "context", ctx: { headerTabs: false } }));
+    bridge.call("header.tabs", tabs).catch(() => {});
   };
 
   // After an update of the plugin the page loads its new version, once nothing is half written. Asked only after a
@@ -284,30 +291,42 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     syncTabs();
   };
 
-  // `quiet`: read for a picture's next piece, many a second: the desk itself only when it changed, and never
-  // an older one than a poll beside it brought
-  let seen = 0;
-  const poll = async (quiet = false) => {
+  const poll = async () => {
     try {
       const body = await bridge.call("plugins.uiState");
       const entry = pageEntries(body, state.ctx.pluginId)[state.ctx.pageId || PAGE_ID];
       const frame = (await unpacked(entry)) as Frame | undefined;
-      pictures.take(frame?.piece, (frame?.bodies?.[state.desk] as Payload | undefined)?.media);
-      if (quiet && (frame?.rev || 0) <= seen) return;
-      seen = frame?.rev || 0;
+      pictures.take((frame?.bodies?.[state.desk] as Payload | undefined)?.media);
       dispatch({ type: "entry", body: frame, err: entry ? "" : NOT_PUBLISHED, now: Date.now() });
+      void readLabel();
       syncVersion();
     } catch (e) {
       dispatch({ type: "error", err: `Couldn't read the desk: ${errText(e)}` });
     }
   };
 
+  // the open label's cards: many, so no part of what every page gets
+  let reads = 0;
+  let read = 0; // the newest one that came: a slow one still counts while later ones are on their way
+  const readLabel = async () => {
+    const label = state.group?.label;
+    if (!label || isReadOnly(state)) return;
+    const n = ++reads;
+    try {
+      const { rows } = await bridge.call<{ rows?: LabelCard[] }>("request", { name: "desks.media", params: { label } });
+      if (n < read) return;
+      read = n;
+      dispatch({ type: "labelled", label, rows: arr(rows) });
+    } catch (e) {
+      if (n > read && state.group?.label === label && !state.group.rows) dispatch({ type: "group", is: { why: "Couldn't read the cards: " + errText(e) } });
+    }
+  };
+
   const pictures = createPictures({
-    act,
-    slice: (desk, id, at) =>
-      state.ctx.workerRequests ? bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }) : null,
+    slice: (desk, id, at) => bridge.call<Piece>("request", { name: "desks.media", params: { desk, id, at } }),
+    media: (desk, key) => bridge.call<Media>("request", { name: "desks.media", params: { desk, key } }),
     desk: () => state.desk,
-    read: () => poll(true),
+    read: poll,
     can: () => state.connected && !!state.desks && !isReadOnly(state),
   });
 
@@ -350,7 +369,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
 
   const openSession = (id: string, newTab?: boolean) => {
-    if (newTab && state.ctx.webLinks) {
+    if (newTab) {
       // Safari blocks a tab that aoe opens for the page.
       window.open(`/session/${encodeURIComponent(id)}`, "_blank", "noopener");
       return;
@@ -358,7 +377,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     // the failure shows beside the button that was clicked (OpenSession), for a while
     const key = `open:${id}`;
     dispatch({ type: "msg", key, text: null });
-    bridge.call("openSession", newTab ? { id, newTab } : { id }).catch((e) => {
+    bridge.call("openSession", { id }).catch((e) => {
       const why = errText(e).replace(/\.$/, "");
       dispatch({ type: "msg", key, text: `Couldn't open it: ${why}.` });
       setTimeout(() => {
@@ -410,10 +429,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         () => {
           if (stopped) return;
           dispatch({ type: "connected" });
-          // no address: a dashboard that has openUrl refuses the params, an older one the method
-          bridge.call("openUrl", {}).catch((e: BridgeError) => {
-            if (e?.code === "invalid_params") dispatch({ type: "links" });
-          });
           poll();
           timer = setInterval(() => poll(), pollMs);
         },
@@ -434,16 +449,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     async changeDesks(method, params, desk) {
       const key = MANAGE;
       if (state.busy[key] || isReadOnly(state)) return false;
+      const on = state.desk; // another may be shown by the time it is answered
+      const done = () => dispatch({ type: "busy", key, busy: null, desk: on });
       dispatch({ type: "msg", key, text: null });
       dispatch({ type: "busy", key, busy: { at: Date.now(), action: method } });
       try {
         const by = token();
         await act(method, { ...params, by }, desk);
         await follow(key, () => state.asked !== by || !state.busy[key], 15_000);
-        return state.asked !== by;
+        if (state.led === by) return true;
+        done();
+        return false;
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        done();
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk: on });
         return false;
       }
     },
@@ -461,7 +480,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     undo,
     async undoGiven(desk, key) {
       if (isReadOnly(state)) return;
-      dispatch({ type: "card", desk, key, fromAll: state.fromAll });
+      dispatch({ type: "card", desk, key, fromAll: state.fromAll || state.desk === ALL });
       await undo(key);
     },
     async ask(key, card, text) {
@@ -503,6 +522,40 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return false;
       } finally {
         dispatch({ type: "busy", key: k, busy: null, desk: on });
+      }
+    },
+    openLabel(label) {
+      dispatch({ type: "label", label });
+      void readLabel();
+    },
+    async answerLabel(button) {
+      const { group: g } = state;
+      const text = wordsFor(state, g?.label).trim();
+      const cards = ticked(state, button).map((c) => [c.desk, c.key, c.n]);
+      if (!g || g.out || !cards.length || (!button && !text) || tooMany(text) || isReadOnly(state)) return;
+      const { label } = g;
+      const by = `${me}.g${++asks}`;
+      const took = () => state.press?.said.by === by;
+      const why = (why: string) => state.group?.out === by && dispatch({ type: "group", is: { out: "", why } });
+      dispatch({ type: "group", is: { out: by, why: "" } });
+      try {
+        await act("answer", { label, cards, by, ...(button ? { button } : {}), ...(text ? { text } : {}) }, ALL);
+        await follow(by, took, 15_000);
+        why(took() ? "" : "The desks have not answered yet. Look at the cards before you send it again.");
+        // a note names cards it did not reach: the words stay for them
+        if (text && took() && state.press?.said.n) dispatch({ type: "gave", by, label, text, all: !state.press.said.note });
+      } catch (e) {
+        why("Could not send that: " + errText(e));
+      }
+    },
+    async undoLabel() {
+      const by = state.press?.by;
+      if (!by || isReadOnly(state)) return;
+      try {
+        await act("undo", { at: by }, ALL);
+        await follow(`undo ${by}`, () => state.press?.by !== by, 15_000);
+      } catch (e) {
+        dispatch({ type: "group", is: { why: "Could not send that: " + errText(e) } });
       }
     },
     async messageDesks(desks) {
@@ -599,6 +652,17 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
     },
+    async setEvery(every, desk) {
+      dispatch({ type: "msg", key: MANAGE, text: null });
+      const now = () => state.bodies[desk] as (ManageBody & { ctx?: Payload["ctx"] }) | undefined;
+      try {
+        await act("notify.every", { every }, desk);
+        // a refusal shows as soon as it is there, and the choice in use a little later
+        await follow(`every:${desk}:${every}`, () => (desk === MANAGE ? now()?.every : now()?.ctx?.every) === every, 3000);
+      } catch (e) {
+        dispatch({ type: "msg", key: MANAGE, text: "Could not send that: " + errText(e) });
+      }
+    },
     async renameDesk(desk, name) {
       const by = `${me}.n${++asks}`;
       const said = () => state.desks?.named?.[by];
@@ -642,19 +706,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "busy", key, busy: null, desk });
       setTimeout(() => poll(), 300);
     },
-    async decideProposal(id, approve) {
-      const key = INSTRUCTIONS;
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now() } });
-      try {
-        await act(approve ? "instructions.approve" : "instructions.discard", { id });
-      } catch (e) {
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-      }
-      dispatch({ type: "busy", key, busy: null });
-      setTimeout(() => poll(), 300);
-    },
     setFold(group, folded) {
       dispatch({ type: "fold", group, folded });
       if (isReadOnly(state)) return;
@@ -673,11 +724,5 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       else save();
     },
     openSession,
-    // { opened: false }: the browser blocked the tab, and the dashboard shows a toast to click instead
-    openUrl: (url) =>
-      bridge.call("openUrl", { url }).then(
-        () => true,
-        () => false,
-      ),
   };
 }

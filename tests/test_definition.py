@@ -6,10 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from desk_core import convert, definition
+from desk_core import definition
 from desk_core.definition import Bad
 from desks import registry
-from desks.review import convert as review_convert
 
 DESKS = registry()
 
@@ -32,16 +31,14 @@ class Files(unittest.TestCase):
                 definition.save(self.root, did, definition.full(desk, True, DESKS))
                 read, saved = definition.load(self.root, did, DESKS)
                 self.assertIsNot(read, desk)
-                self.assertEqual(read, desk)  # every field, the conversion among them
-                self.assertEqual((saved["version"], saved["enabled"], saved["convert"]), (1, True, did))
-        self.assertIs(definition.load(self.root, "build", DESKS)[0].convert, convert.store)
-        self.assertIs(definition.load(self.root, "review", DESKS)[0].convert, review_convert.store)
+                self.assertEqual(read, desk)
+                self.assertEqual((saved["version"], saved["enabled"]), (1, True))
 
-    def test_a_desk_that_is_no_starter_loads_with_the_shared_prefix_and_no_conversion(self):
-        release = {**definition.full(DESKS["build"], True, DESKS), "id": "release", "prefix": "desk", "convert": None}
+    def test_a_desk_that_is_no_starter_loads_with_the_shared_prefix(self):
+        release = {**definition.full(DESKS["build"], True, DESKS), "id": "release", "prefix": "desk", "convert": None}  # as versions until 0.14 wrote it
         definition.save(self.root, "release", release)
         desk, _ = definition.load(self.root, "release", DESKS)
-        self.assertEqual((desk.id, desk.prefix, desk.convert), ("release", "desk", None))
+        self.assertEqual((desk.id, desk.prefix), ("release", "desk"))
 
     def test_none_is_no_definition_and_a_damaged_file_stays_as_it_is(self):
         self.assertIsNone(definition.load(self.root, "build", DESKS))
@@ -96,8 +93,8 @@ class Refused(unittest.TestCase):
                 (["title"], "x" * 41, "41 characters, more than 40"), (["title"], "a\nb", "not one line"),
                 (["orchTitle"], "--yes", "not one line"), (["group"], " ", "not a text"),
                 (["icon"], "Hammer!", "a lucide icon's name"), (["issuesUrl"], "javascript:x", "an https link"),
-                (["itemPrefix"], "ww", "one lower case letter"), (["convert"], "eval", '"convert" is "eval", not "build", "review" or null'),
-                (["convert"], ["build"], '"convert" is ["build"]'), (["rules"], "x" * 12001, "more than 12000"),
+                (["itemPrefix"], "ww", "one lower case letter"),
+                (["rules"], "x" * 12001, "more than 12000"),
                 (["setup"], "Questions only.", 'no line "---"'), (["stages"], [], "not a list of 1 to 12"),
                 (["stages", 1, "id"], "working", '"stages" has "working" twice'), (["stages", 0, "group"], "later", 'not "waiting" or "queued"'), (["stages", 0], "idea", '"stages[0]" is "idea", not an object'),
                 (["roles", 0, "name"], "spy", 'not "work" or "review"'), (["roles", 1, "name"], "work", '"roles" has "work" twice'),

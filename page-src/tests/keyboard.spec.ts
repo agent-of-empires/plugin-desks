@@ -3,29 +3,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { DESK_META, DRAFT, drafts, loaded, menu, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
+import { FULL, payloadFor } from "../harness/fixtures";
+import type { Item } from "../src/types";
+import { DESK_META, deskPage, DRAFT, drafts, loaded, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
-const MENU = {
-  v: 1,
-  items: [],
-  focus: null,
-  orch: { status: "idle" },
-  sessions: [],
-  ctx: {
-    rev: 1,
-    orchSession: {
-      own: {},
-      global: { agent: "claude", model: "" },
-      now: { agent: "claude", model: "" },
-      target: { agent: "claude", model: "" },
-    },
-  },
-  desk: { id: "build", title: "Build desk" },
-};
+const labelled = (key: string): Item => ({ ...FULL[key], card: { ...FULL[key].card!, labels: ["docs"] } as Item["card"] });
 
 /** Every place in the source with a text field, by its label, and where the page shows it. */
 const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame: FrameLocator) => Promise<unknown> }[] = [
@@ -37,31 +23,38 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   },
   {
     on: "a change to a desk", fields: [/^What should change/],
-    opts: { desk: "manage", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },
-    to: (frame) => frame.getByRole("button", { name: "Edit the Release desk" }).click(),
+    opts: { desk: "releases", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },
+    to: async (frame) => (await deskPage(frame)).getByRole("button", { name: /^Change this desk/ }).click(),
   },
   {
     on: "a designer's draft", fields: [/^Ask for a change/],
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
   },
   {
-    on: "a desk's settings",
+    on: "the desk's page: its orchestrator agent and model",
     fields: ["Orchestrator agent", "Orchestrator model"],
-    opts: { data: { payload: MENU as never, full: {} } },
+    opts: {},
     to: async (frame) => {
-      await (await menu(frame)).getByRole("button", { name: "Settings" }).click();
+      await frame.getByRole("button", { name: /^Desk status/ }).click();
     },
   },
   {
-    on: "another name for a desk", fields: [/^Another name/], opts: {},
+    on: "another name for a desk", fields: [/^Another name/], opts: { desks: { renameRefused: "Another desk has that name." } },
     to: async (frame) => {
-      await (await menu(frame)).getByRole("button", { name: "Rename" }).click();
-      await frame.locator("[data-sheet]").getByRole("button", { name: "Cancel" }).click();
+      await (await deskPage(frame)).getByRole("button", { name: /^Name/ }).click();
+      await frame.locator("[data-sheet]").getByRole("textbox").fill("Workshop");
+      await frame.locator("[data-sheet]").getByRole("button", { name: "Save" }).click();
+      await frame.getByText("Another desk has that name.").waitFor();
     },
   },
   {
     on: "a message to the desks", fields: ["Your message to the desks"], opts: { desk: null },
     to: (frame) => frame.getByRole("button", { name: "Message desks" }).click(),
+  },
+  {
+    on: "a label's cards", fields: ["Reply to the ticked cards"],
+    opts: { desk: null, data: { payload: payloadFor("desk"), full: { ...FULL, w1: labelled("w1"), w2: labelled("w2") } } },
+    to: (frame) => frame.locator("[data-label=docs]").click(),
   },
 ];
 
@@ -207,6 +200,38 @@ test("a frame that gets shorter for the keyboard keeps the sheet whole", async (
   expect(b.y + b.height).toBeLessThanOrEqual(500);
   expect(b.height).toBeGreaterThan(300);
 });
+
+for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] as [string, Opts][])
+  test(`a wide foldable on its side, ${on}: the keyboard leaves the box that is typed in, and its text`, async ({ page }) => {
+    const OPEN = { width: 951, height: 620 }; // an iPhone Duo's, unfolded
+    const keyboard = async (up: boolean) => {
+      await page.setViewportSize({ ...OPEN, height: up ? 330 : OPEN.height });
+      await pageFrame(page).waitForFunction((low) => innerHeight < 500 === low, up);
+      await drawn(page);
+    };
+    const { frame, errors } = await open(page, { ...OPEN, touch: true, ...opts });
+    const main = await loaded(frame);
+    await tap(page, main.getByRole("button", { name: /^Ask about/ }));
+    const ask = main.getByRole("textbox", { name: /^Your question about/ });
+    await expect(ask).toBeFocused();
+    await keyboard(true);
+    await expect(ask).toBeFocused();
+    await page.keyboard.type("Why now?");
+    await expect(ask).toHaveValue("Why now?");
+    await expect(ask).toBeInViewport({ ratio: 1 });
+    await tap(page, main.getByRole("button", { name: "Cancel" }));
+    await keyboard(false);
+
+    const reply = main.getByRole("textbox", { name: /^Reply on/ });
+    await tap(page, reply);
+    await keyboard(true);
+    await page.keyboard.type("Looks good.");
+    await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+    await expect(sheet(frame)).toHaveCount(0);
+    await keyboard(false);
+    await expect(reply).toHaveValue("Looks good.");
+    expect(errors).toEqual([]);
+  });
 
 for (const [what, size, act] of [
   ["a click on a desktop", { width: 1440, height: 420 }, (_: Page, on: Locator) => on.click()],

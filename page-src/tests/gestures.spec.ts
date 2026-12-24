@@ -1,7 +1,7 @@
 // aoe's script in the page: it forwards touches, so that a swipe opens aoe's session drawer, and aoe's own shortcuts.
 import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { card, loaded, open, pageFrame, THEMES } from "./harness";
+import { card, deskPage, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
@@ -9,16 +9,18 @@ type Hint = { method: string; phase?: string; x?: number; roomLeft?: boolean; ro
 const hints = (page: Page, method: string) =>
   page.evaluate((m) => (window as unknown as { __hints: Hint[] }).__hints.filter((h) => h.method === m), method);
 
-/** One finger across the middle of `on`, or from there where `on` is narrower, `by` px sideways. Returns the touches the page sent of it. */
-async function swipe(page: Page, on: Locator, by: number) {
+/** One finger across the middle of `on`, or from there where `on` is narrower, `by` px sideways, `then` to other places from
+ *  its start. Returns the touches the page sent of it. */
+async function swipe(page: Page, on: Locator, by: number, ...then: number[]) {
   await page.evaluate(() => ((window as unknown as { __hints: Hint[] }).__hints.length = 0));
   const box = (await on.boundingBox())!;
-  const x = box.x + box.width / 2 - (box.width > by ? by / 2 : 0), y = box.y + box.height / 2;
+  const x = box.x + box.width / 2 - (box.width > Math.abs(by) ? by / 2 : 0), y = box.y + box.height / 2;
   const cdp: CDPSession = await page.context().newCDPSession(page);
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", at?: number) =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x: at, y }] });
   await touch("touchStart", x);
   for (let i = 1; i <= 5; i++) await touch("touchMove", x + (by * i) / 5);
+  for (const to of then) await touch("touchMove", x + to);
   await touch("touchEnd");
   // a later hint on the same channel: what the swipe had to say is there by then
   await pageFrame(page).evaluate(() => {
@@ -43,18 +45,96 @@ const WIDE_BODY = [
   "| " + Array.from({ length: 9 }, () => "some words here").join(" | ") + " |",
 ].join("\n");
 
-for (const on of ["All", "the list", "a card"])
-  test(`phone: a swipe to the right on ${on} goes to aoe`, async ({ page }) => {
-    const { frame, errors } = await open(page, { ...PHONE, ...(on === "All" ? { desk: null } : on === "a card" ? { link: "w1" } : {}) });
-    const where = on === "a card" ? (await loaded(frame)).getByRole("heading", { level: 3 }) : frame.locator("[data-key]").nth(2);
-    const sent = await swipe(page, where, 220);
+const onTab = (page: Page, name: RegExp) => expect(deskTabs(page).getByRole("tab", { selected: true })).toHaveAccessibleName(name);
+const LEFT = -220, RIGHT = 220;
+
+for (const one of [false, true])
+  test(`phone: a swipe to the right on ${one ? "the only desk" : "All"} goes to aoe`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...PHONE, ...(one ? { meta: [{ id: "build", title: "Build desk", icon: "hammer" }], on: ["build"] } : { desk: null }) });
+    const sent = await swipe(page, frame.locator("[data-key]").nth(2), RIGHT);
     expect(sent[0]).toMatchObject({ phase: "start", roomLeft: false, roomRight: false });
     expect(sent.at(-1)!.phase).toBe("end");
     expect(sent.at(-1)!.x! - sent[0].x!).toBeGreaterThan(150);
     expect(errors).toEqual([]);
   });
 
-test("phone: a swipe in code or a table that can still move says so", async ({ page }) => {
+test("phone: a swipe goes from All through the desks and back, and aoe opens nothing", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...PHONE, desk: null });
+  const row = frame.locator("[data-key]").first();
+  // aoe hears of the finger, but not that it goes to the left
+  expect((await swipe(page, row, LEFT)).map((h) => h.phase)).not.toContain("move");
+  await onTab(page, /^Build desk/);
+  expect(await swipe(page, row, LEFT)).toEqual([]);
+  await onTab(page, /^Review desk/);
+  expect(await swipe(page, row, LEFT)).toEqual([]);
+  await onTab(page, /^Review desk/); // the last one
+  expect(await swipe(page, row, RIGHT)).toEqual([]);
+  await onTab(page, /^Build desk/);
+  expect(await swipe(page, row, RIGHT)).toEqual([]);
+  await onTab(page, /^All desks/);
+  expect(errors).toEqual([]);
+});
+
+test("phone: from an open card a swipe goes on to the next desk, and what was typed there stays", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...PHONE, link: "w1" });
+  const main = await loaded(frame);
+  const answer = main.getByPlaceholder("Your own answer").first();
+  await answer.fill("half a thought");
+  const title = main.getByRole("heading", { level: 3 });
+  await swipe(page, title, LEFT);
+  await onTab(page, /^Review desk/);
+  await expect(main).toBeHidden(); // the list, as from the desk's icon
+  await swipe(page, frame.locator("[data-key]").first(), RIGHT);
+  await onTab(page, /^Build desk/);
+  await frame.locator('nav [data-key="w1"]').click();
+  await expect(answer).toHaveValue("half a thought");
+  expect(errors).toEqual([]);
+});
+
+test("phone: a finger that goes left on All and back opens the desk only", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, desk: null });
+  // the strip over the desk stays when the desk changes, so it goes on hearing of the finger
+  const sent = await swipe(page, frame.locator("#root > div > div").first(), -120, 60, 120);
+  expect(sent.map((h) => h.phase)).not.toContain("move");
+  await onTab(page, /^Build desk/);
+});
+
+test("phone: on Manage desks a swipe is aoe's, and what is picked there stays", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, desk: "manage" });
+  const main = frame.getByRole("main", { name: "Manage desks" });
+  expect((await swipe(page, main, LEFT)).map((h) => h.phase)).toContain("move");
+  await expect(main).toBeVisible();
+});
+
+test("phone: on the desk's own page a swipe goes to the next desk; an open sheet stays, with what is typed", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, touch: true });
+  const desk = await deskPage(frame);
+  await desk.getByRole("button", { name: /^Name/ }).click();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await sheet.getByRole("textbox").fill("Half a na");
+  expect(await swipe(page, sheet, LEFT)).toEqual([]);
+  await expect(sheet.getByRole("textbox")).toHaveValue("Half a na");
+  await onTab(page, /^Build desk/);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  expect(await swipe(page, desk, LEFT)).toEqual([]);
+  await onTab(page, /^Review desk/);
+  // and back: the desk's cards, as a tap on its tab
+  await swipe(page, frame.getByRole("navigation", { name: "Cards" }), -LEFT);
+  await onTab(page, /^Build desk/);
+  await expect(desk).toHaveCount(0);
+});
+
+test("phone: an open Ask box stays under a swipe", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, touch: true });
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const box = frame.locator("[data-sheet]").getByRole("textbox");
+  await box.fill("What waits?");
+  expect(await swipe(page, frame.locator("[data-sheet]").getByRole("dialog"), LEFT)).toEqual([]);
+  await expect(box).toHaveValue("What waits?");
+  await onTab(page, /^Build desk/);
+});
+
+test("phone: code or a table that can still move scrolls, and the desk stays", async ({ page }) => {
   const full = structuredClone(FULL);
   full.w1.card!.body = WIDE_BODY;
   const { frame } = await open(page, { ...PHONE, link: "w1", data: { payload: payloadFor("desk"), full } });
@@ -62,9 +142,11 @@ test("phone: a swipe in code or a table that can still move says so", async ({ p
   for (const what of [".draft-md pre", ".draft-md .md-table"]) {
     const box = main.locator(what).first();
     await box.scrollIntoViewIfNeeded();
-    expect((await swipe(page, box, 60))[0], what).toMatchObject({ phase: "start", roomLeft: true, roomRight: false });
-    await box.evaluate((e) => (e.scrollLeft = 80));
-    expect((await swipe(page, box, 60))[0], what).toMatchObject({ phase: "start", roomRight: true });
+    expect(await swipe(page, box, -150), what).toEqual([]);
+    await expect.poll(() => box.evaluate((e) => e.scrollLeft), what).toBeGreaterThan(50);
+    await swipe(page, box, 150);
+    await expect(main).toBeVisible();
+    await onTab(page, /^Build desk/);
   }
 });
 
@@ -117,10 +199,10 @@ test("aoe gets its shortcuts, and no key the page or a text field takes", async 
   await expect.poll(async () => (await hints(page, "input.focus")).at(-1)?.keyboard).toBe(true);
   await page.keyboard.type("nas?D [");
   await expect(box).toHaveValue("nas?D [");
-  // the menu under the desk's status closes on Escape by itself
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  // the ask box beside the desk's status closes on Escape by itself
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
   await page.keyboard.press("Escape");
-  await expect(frame.getByRole("dialog", { name: "Desk status" })).toBeHidden();
+  await expect(frame.getByRole("dialog", { name: "Ask the Build orchestrator" })).toBeHidden();
   const title = main.getByRole("heading", { level: 3 });
   const first = await title.textContent();
   await page.keyboard.press("ArrowDown");

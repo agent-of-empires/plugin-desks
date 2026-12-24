@@ -15,7 +15,7 @@ from .card import WORDS_MAX, too_long
 from .config import ORCH_SETTINGS, Config, aoe_app_dir, aoe_bin, aoe_profile, orch_settings
 from .desk import SHARED, setup_parts
 from .fields import shown
-from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip
+from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
@@ -66,6 +66,9 @@ What the maintainer asked for, in their words:
 ASK_EDIT = """\
 This is a change to a desk they have, the {title}. current.json is what it is now. It keeps its items, history and instructions: the setup questions are asked only if it is not set up yet. Keep what they did not ask to change. What should change, in their words:
 {note}"""
+
+
+RESTARTED = "The plugin restarted while its session was made."
 
 
 class No(ValueError):
@@ -123,6 +126,10 @@ def kept(x):
     return x
 
 
+def create_words(why, hint):
+    return f"{why} {hint[0].upper()}{hint[1:]}."
+
+
 class Designer:
     def __init__(self, host):
         self.host = host
@@ -148,7 +155,14 @@ class Designer:
             return set_aside(self.path, f"{type(e).__name__}: {e}")
         for x in self.designs:
             if x["state"] == "starting":
-                self.failed(x, "The plugin restarted while its session was made.")
+                self.failed(x, RESTARTED)
+        # one that never had a session failed as its create did, and before create_error that was a line aoe printed
+        old = [x for x in self.designs if x["state"] == "failed" and not x.get("session")
+               and x.get("why") not in {RESTARTED, *(create_words(*e) for e in create_errors())}]
+        for x in old:
+            x["why"] = create_words(*create_error("", ""))
+        if old:
+            self.save()
 
     def save(self):
         try:
@@ -255,8 +269,7 @@ class Designer:
             elif here and code != 0 and tries > 1 and "different title" in f"{err}{out}":
                 self.add(x, tries - 1)
             elif here and (code != 0 or not m):
-                said = [ln.strip() for ln in f"{out or ''}\n{err or ''}".splitlines() if ln.strip()]
-                self.failed(x, clip(said[-1] if said else f"aoe add exited {code}", 300))
+                self.failed(x, create_words(*create_error(out, err)))
             elif here:
                 self.brief(x, m[1])
             self.save()
@@ -445,7 +458,7 @@ class Designer:
         name = re.sub(r"\s+desk$", "", title, flags=re.I)
         data = {"version": definition.VERSION, "enabled": True, "id": did, "prefix": SHARED,
                 "orchTitle": f"{name[:definition.LABEL_MAX - 13].rstrip()} orchestrator", "group": title,
-                "issuesUrl": next(iter(host.templates.values())).issues_url, "itemPrefix": prefix, "convert": None,
+                "issuesUrl": next(iter(host.templates.values())).issues_url, "itemPrefix": prefix,
                 **{k: draft[k] for k in DRAFT}}
         definition.desk_of(data, did, host.templates)
         return did, data

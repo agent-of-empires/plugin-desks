@@ -73,6 +73,8 @@ export interface Card {
   buttons?: CardButton[];
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
+  /** a proposed change to the desk instructions, as a diff from the text in use */
+  diff?: string;
   /** the PR got new commits after the card was written */
   outdated?: boolean;
   /** how many pictures and videos it shows */
@@ -232,6 +234,8 @@ export interface MediaItem {
   link?: string;
   /** data: URL of the image's small preview */
   src?: string;
+  /** https address of a picture in a text: the page's own, never from the worker */
+  web?: string;
   /** data: URL of a small frame of a video */
   poster?: string;
   /** the original's size in pixels */
@@ -260,20 +264,13 @@ export interface Media {
   items: MediaItem[];
 }
 
-/** What the worker added to the page entry for a page that asked: bytes of a file, or a card's media. */
+/** Bytes of a file, as the reply to the page's request. */
 export interface Piece {
-  id?: string;
   at?: number;
   size?: number;
   b?: string;
   /** no open card shows that file any more */
   gone?: boolean;
-  /** the page that asked for `items`, and their desk and card */
-  page?: string;
-  desk?: string;
-  key?: string;
-  n?: number | null;
-  items?: MediaItem[];
 }
 
 export interface GithubQuota {
@@ -373,20 +370,15 @@ export interface PayloadCtx {
     now: { agent: string; model: string } | null;
     target: { agent: string; model: string };
   };
+  /** minutes between two batches of them, 0 right away; null: as all desks (`everyAll`) */
+  every?: number | null;
+  everyAll?: number;
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */
   loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
-  /** a change to the instructions a desk command sent, not in use until the maintainer approves it */
-  proposed?: Proposal;
-}
-
-export interface Proposal {
-  id: string;
-  at: string;
-  why: string;
 }
 
 /** What a desk's tab and its row on the overview say. */
@@ -445,6 +437,29 @@ export interface WaitingCard {
   ask?: string;
 }
 
+/** A card of a label, as the worker gives it when the label is open. */
+export interface LabelCard extends WaitingCard {
+  /** its card's number */
+  n: number;
+  buttons: string[];
+  /** the button it recommends */
+  rec?: string;
+}
+
+/** The newest answer to several cards of a label with some of it unread; without one, only `said`. */
+export interface Press {
+  by?: string;
+  label?: string;
+  /** the button's words */
+  what?: string;
+  /** cards whose answer no orchestrator has read yet */
+  left: number;
+  /** how long the orchestrators still wait for it */
+  ms?: number;
+  /** the last press or Undo: how many cards it answered or took back, and which it did not reach or could not take back */
+  said: { by: string; n?: number; back?: number; note?: string };
+}
+
 /** An item in progress, in a line of its desk's box on the overview. */
 export interface ProgressRow {
   key: string;
@@ -482,6 +497,9 @@ export interface Frame {
   desks?: DeskList;
   /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
   waiting?: WaitingCard[];
+  /** the labels that more than one waiting card has */
+  labels?: { name: string; n: number }[];
+  press?: Press;
   /** what is in progress on the desks of the list */
   progress?: Record<string, DeskProgress>;
   /** the desks the open pages show, the last one opened first */
@@ -490,9 +508,8 @@ export interface Frame {
   acks?: Record<string, string>;
   /** by desk (and "manage", Manage desks): those shown, and the others while they fit */
   bodies?: Record<string, Payload | DeskOffBody | ManageBody>;
-  /** counts what the worker sent; a piece on its own does not */
+  /** counts what the worker sent */
   rev?: number;
-  piece?: Piece;
 }
 
 export interface Payload {
@@ -525,8 +542,6 @@ export interface Instructions {
   version?: { id: number; diff: string; before?: boolean } | null;
   /** `text` is the one the open version replaced, not the one in use */
   shows?: "before";
-  /** the change waiting for approval, as a diff from the text in use; `cut`: too long to show whole, so it can't be approved */
-  proposed?: Proposal & { diff: string; cut?: boolean };
 }
 
 export interface RulesVersion {
@@ -547,14 +562,6 @@ export interface Context {
   link: string | null;
   /** another version of this page is installed, and `reload` loads it */
   pageUpdated?: boolean;
-  /** aoe draws the page's tabs in its own header (`header.tabs`) */
-  headerTabs?: boolean;
-  /** aoe has the bridge's `request`, with which the page calls its worker and gets the reply */
-  workerRequests?: boolean;
-  /** aoe lets the page play data: and blob: video */
-  inlineMedia?: boolean;
-  /** aoe lets a link of the page open its tab by itself */
-  webLinks?: boolean;
   /** aoe lets the page load `https:` images */
   webImages?: boolean;
 }
@@ -614,6 +621,8 @@ export interface DraftBody {
 export interface ManageBody {
   v?: number;
   manage: true;
+  /** minutes between two batches of notifications, for the desks without their own; 0 right away */
+  every?: number;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */
@@ -629,8 +638,6 @@ export interface ManageBody {
   design?: DraftBody;
   /** how many more there are than fit */
   moreDesigns?: number;
-  /** nothing can be chosen yet, and why */
-  wait?: string;
   /** why the last click did nothing, and when */
   msg?: string;
   msgAt?: number;
