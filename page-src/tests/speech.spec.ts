@@ -104,6 +104,7 @@ for (const { how, act } of [
     await main.getByRole("button", { name: "Ask about this card" }).click();
     const box = main.getByRole("textbox", { name: /^Your question about / });
     await box.fill("Why?");
+    await page.keyboard.press("Tab"); // Attach files
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     const stop = page.getByRole("button", { name: "Stop dictating" });
@@ -164,7 +165,7 @@ test("desktop, by mouse: in a draft come back to, the words go to its end; Escap
   await heard(page, "done", "and new");
   await expect(question).toHaveValue("Old and new");
   await page.keyboard.press("Escape");
-  await reply.click({ position: { x: 14, y: 16 } });
+  await reply.click({ position: { x: 7, y: 16 } });
   expect(await reply.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(3);
   expect(errors).toEqual([]);
 });
@@ -221,6 +222,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   const main = await loaded(frame);
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.getByRole("textbox", { name: /^Your question about / }).fill("Why?");
+  await page.keyboard.press("Tab"); // Attach files
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Stop dictating" }).focus();
@@ -235,7 +237,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.getByRole("textbox", { name: /^Your question about / }).evaluate((e: HTMLElement) => e.blur());
   await page.keyboard.press("Control+Enter");
-  await main.getByRole("radio", { name: "This card" }).focus();
+  await main.getByRole("button", { name: "Cancel" }).focus();
   await page.keyboard.press("Control+Enter");
   expect(await actions(page, "answer")).toEqual([]);
   // the card's own answer still goes
@@ -246,7 +248,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
 
 test("phone with a keyboard: in a one-line field's sheet, Enter on a button presses it and is not Done", async ({ page }) => {
   const { frame } = await open(page, { ...UPRIGHT, link: "w1", extra: { strip: true, speech: {} } });
-  await tap(page, (await loaded(frame)).getByLabel("Checks: your own answer"));
+  await tap(page, (await loaded(frame)).locator('[data-question="q3"]').getByRole("checkbox", { name: "Other" }));
   const sheet = frame.locator("[data-sheet]").getByRole("dialog");
   await sheet.getByRole("button", { name: "Dictate" }).press("Enter");
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
@@ -309,6 +311,32 @@ test("desktop: the arrow of aoe's row sends the reply alone once the final text 
   expect(errors).toEqual([]);
 });
 
+test("phone: the arrow of a reply waits for its file: the sheet stays, and says so", async ({ page }) => {
+  const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {}, attachHeld: true } });
+  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  const arrow = async (words: string) => {
+    await tap(page, sheet.getByRole("button", { name: "Dictate" }));
+    await heard(page, "recording", words);
+    await tap(page, page.getByRole("button", { name: "Stop and send" }));
+    await heard(page, "done", words);
+  };
+  await sheet.locator('input[type="file"]').setInputFiles({ name: "build.log", mimeType: "text/plain", buffer: Buffer.from("step 3 failed") });
+  await page.waitForFunction(() => "__letGo" in window);
+  await arrow("Look at this.");
+  await expect(sheet.getByRole("textbox")).toHaveValue("Look at this.");
+  await expect(sheet.locator("[data-attach-line]")).toContainText("Send waits for it.");
+  await page.evaluate(() => {
+    const w = window as never as { __HARNESS: { attachHeld: boolean }; __letGo: () => void };
+    w.__HARNESS.attachHeld = false;
+    w.__letGo();
+  });
+  await expect(sheet.locator("[data-tile=ready]")).toHaveCount(1);
+  await arrow("Thanks.");
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => actions(page, "answer")).toMatchObject([{ text: "Look at this. Thanks.", files: [expect.any(String)] }]);
+});
+
 test("phone: the arrow sends the reply straight from the text sheet, and a question too", async ({ page }) => {
   const { frame, errors } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {} } });
   const main = await loaded(frame);
@@ -344,10 +372,11 @@ test("desktop: aoe's row lies on the strip in the box as it grows, and at the bo
     return !!a && !!b && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width)) < 1;
   };
   await expect.poll(same).toBe(true);
-  const first = (await row.boundingBox())!.y;
+  const height = async () => (await main.locator("[data-reply]").boundingBox())!.height;
+  const first = await height();
   await heard(page, "recording", "run the tests ".repeat(30));
   await expect.poll(same).toBe(true);
-  expect((await row.boundingBox())!.y).toBeGreaterThan(first);
+  expect(await height()).toBeGreaterThan(first);
   await frame.locator("body").evaluate((b) => b.insertAdjacentHTML("beforeend", '<div id="over" style="position:fixed;inset:0;z-index:99"></div>'));
   await expect(row).toHaveAttribute("data-on", "page");
   await frame.locator("#over").evaluate((e) => e.remove());

@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
-import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS, toSession } from "./harness";
+import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -129,7 +129,7 @@ test("desktop: a desk to set up and one that stopped wait with no card: their co
 });
 
 for (const size of [...NARROW, ...WIDE])
-  test(`${size.name}: each desk is asked in one click, with a way to its session, and stays on All`, async ({ page }) => {
+  test(`${size.name}: each desk is asked in one click, and All stays`, async ({ page }) => {
     const wide = size.width >= 720;
     const { frame, errors } = await open(page, { ...size, ...(wide ? calm(5) : desks(5)), desk: null });
     // nine wait: on a narrow frame the desks start folded
@@ -143,10 +143,8 @@ for (const size of [...NARROW, ...WIDE])
       await expect(frame.getByRole("textbox")).toBeFocused();
       expect(await fits(page)).toBe(true);
       if (name === "Review") await shot(page, `all-ask-${size.name}`);
-      await toSession(frame).click();
+      await frame.getByRole("button", { name: "Cancel" }).click();
     }
-    await expect.poll(() => opened(page)).toEqual(["orch-2", "orch-review", "orch-docs"]);
-    expect(await opened(page, true)).toEqual([]);
     expect(await sentActions(page)).toEqual([]);
     expect(await fits(page)).toBe(true);
     await title(frame, "All desks");
@@ -286,8 +284,7 @@ test("aoe's split view beside the page: the card goes on in the narrow frame, an
   await frame.locator('[data-key="build:w2"]').click();
   const main = await loaded(frame);
   await main.getByRole("textbox").last().fill("half a thought");
-  await main.getByRole("button", { name: "Ask about this card" }).click();
-  await main.locator("[data-ask-about]").getByRole("button", { name: "Open orchestrator" }).click();
+  await page.evaluate(() => (window as unknown as { __select: (id: string) => void }).__select("orch-2"));
   await expect(frame.getByRole("button", { name: "All cards" })).toBeVisible(); // the desk's list, in a line
   await title(frame, "Build desk");
   await expect(card(frame).getByRole("textbox").last()).toHaveValue("half a thought");
@@ -358,9 +355,7 @@ test("phone: the bar under the card goes over every desk, and back to where the 
   await bar.getByRole("button", { name: "Previous card" }).click();
   await title(frame, "Review desk");
   await bar.getByRole("button", { name: "Ask the Review orchestrator" }).click();
-  await frame.locator("[data-sheet]").getByText("Anything else").click();
-  await toSession(frame).click();
-  await expect.poll(() => opened(page)).toHaveLength(1);
+  await frame.locator("[data-sheet]").getByRole("button", { name: "Cancel" }).click();
   await bar.getByRole("button", { name: "Back to all desks" }).click();
   await title(frame, "All desks");
   // from the desk's own list, back leads there
@@ -393,36 +388,25 @@ test("phone: a folded box counts every late item, also those it has no row for",
   await expect(all(frame).getByRole("region", { name: "Release desk" })).toContainText("4 late · 4 under way");
 });
 
-test("phone, two cards wait: a box per desk with three of its jobs and its actions; Pause asks, with Cancel under the finger", async ({ page }) => {
+test("phone, two cards wait: a box per desk with three of its jobs, and Ask in its line", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
   const box = all(frame).getByRole("region", { name: "Release desk" });
   await expect(box.locator("[data-way]")).toHaveCount(3);
   await expect(box.locator("[data-more-way]")).toHaveText("+2 more");
   await expect(box.locator("[data-done]")).toHaveText("Done today: Plan");
+  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask"]);
   for (const b of await all(frame).getByRole("button").all()) {
     const at = (await b.boundingBox())!;
     expect(Math.min(at.width, at.height), await b.innerText()).toBeGreaterThanOrEqual(44);
   }
   await shot(page, "all-two-390");
-  const pause = box.getByRole("button", { name: "Pause the Release desk" });
-  const at = (await pause.boundingBox())!;
-  await pause.click();
-  await shot(page, "all-pause-390");
-  const cancel = (await box.getByRole("button", { name: "Cancel" }).boundingBox())!;
-  expect(cancel.x).toBeLessThan(at.x);
-  expect(cancel.x + cancel.width).toBeGreaterThanOrEqual(at.x + at.width - 1);
-  await box.getByRole("button", { name: "Pause desk" }).click();
-  await box.getByRole("button", { name: "Resume the Release desk" }).click();
-  await expect(pause).toBeVisible();
-  expect(await actions(page, "desk.pause", "releases")).toEqual([{ paused: true }, { paused: false }]);
-  await title(frame, "All desks");
   expect(errors).toEqual([]);
 });
 
 test("narrow, many cards wait: every card shows over the folded desks, and a key asks one", async ({ page }) => {
   const { frame } = await open(page, { ...NARROW[1], desk: null });
   await expect(needs(frame)).toHaveCount(7);
-  await expect(all(frame).locator("[data-actions], [data-way]")).toHaveCount(0);
+  await expect(all(frame).locator("[data-way]")).toHaveCount(0);
   await all(frame).getByRole("heading", { level: 2 }).click(); // a key reaches the frame that was clicked
   await page.keyboard.press("2");
   await page.keyboard.type("What waits?");
@@ -456,8 +440,7 @@ for (const size of [NARROW[0], WIDE[1]])
     await expect(deskTabs(page).getByRole("tab")).toHaveText(["Build desk"]);
     await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
     await shot(page, `one-desk-${size.width}`);
-    await frame.getByRole("button", { name: /^Desk status/ }).click();
-    await frame.getByRole("button", { name: "Manage desks" }).click();
+    await (await deskPage(frame)).getByRole("button", { name: /^Manage desks/ }).click();
     await title(frame, "Manage desks");
     await frame.getByRole("main", { name: "Manage desks" }).getByRole("button", { name: "Build desk", exact: true }).click();
     await title(frame, "Build desk");
@@ -486,7 +469,7 @@ test.describe("tabs in aoe's own header", () => {
     await expect(frame.locator('[data-key="w1"][aria-current]')).toBeVisible();
     expect((await sent(page)).at(-1)!.selected).toBe("build");
     await header(page).first().click();
-    await frame.getByRole("button", { name: "Add or manage desks" }).click();
+    await frame.getByRole("button", { name: "Manage desks" }).click();
     await title(frame, "Manage desks");
     expect((await sent(page)).at(-1)!.selected).toBe("all");
     await header(page).first().click(); // the way back

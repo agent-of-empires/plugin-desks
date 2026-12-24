@@ -8,6 +8,7 @@ import { age, arr, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneR
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
+import { Labels } from "./Labels";
 import { SetUp } from "./SetUp";
 import { DeskHead } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
@@ -137,7 +138,8 @@ function Items({ d }: { d: Desk }) {
   const phone = usePhone();
   const p = s.payload;
   if (!p) return <Note className="px-2 py-2">Loading…</Note>;
-  const home = sel.key === HOME;
+  const about = s.page === "about";
+  const home = sel.key === HOME && !about;
   const h = homeOf(p);
   const subs = subgroups(p);
   const waits = new Map(s.waiting.filter((c) => c.desk === s.desk).map((c) => [c.key, c.at]));
@@ -182,6 +184,7 @@ function Items({ d }: { d: Desk }) {
           </span>
         </button>
       )}
+      {!manyDesks(s) && <Labels d={d} className="mx-1 mb-3" />}
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
@@ -197,7 +200,7 @@ function Items({ d }: { d: Desk }) {
                 key={e.key}
                 d={d}
                 e={e}
-                sel={!phone && e.key === sel.key}
+                sel={!phone && !about && e.key === sel.key}
                 at={!phone && name === "need" ? waits.get(e.key) : undefined}
                 live={!phone && name === "wait" ? works.has(e.key) : undefined}
                 bare={bare}

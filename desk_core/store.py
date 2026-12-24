@@ -43,15 +43,16 @@ def empty():
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
-        "proposed": None,  # {id, at, why, text}: a change instructions.put sent, until the page approves or discards it
         "notify": False,  # whether the maintainer wants a notification for each new card
+        "every": None,    # minutes between two batches of them (times.EVERY); None: as all desks
+        "batch": [],      # what waits for the next batch (phone.py): {kind, key, n, at, every, text?}
         "listFolds": {},
         "listLayout": {},  # the card list's width and hidden state, as the page last left them
     }
 
 
-def write_json(path, data):
-    write_text(path, json.dumps(data, indent=1, sort_keys=True))
+def write_json(path, data, compact=False):
+    write_text(path, json.dumps(data, separators=(",", ":"), sort_keys=True) if compact else json.dumps(data, indent=1, sort_keys=True))
 
 
 def write_text(path, text):
@@ -134,11 +135,15 @@ class Store:
         if self.closed:
             return
         from .rules import HISTORY_MAX as RULES_MAX
+        from .state import ENDED
+        from .watch import slim
         del self.data["rulesHistory"][:-RULES_MAX]  # the last versions only: each holds the full text
         for it in self.data["items"].values():
             if isinstance(it.get("history"), list):
                 del it["history"][:-HISTORY_MAX]
-        write_json(self.path, self.data)
+            if it.get("state") in ENDED:
+                slim(it)
+        write_json(self.path, self.data, compact=True)
 
     @property
     def items(self):

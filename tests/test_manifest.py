@@ -18,7 +18,7 @@ M = tomllib.loads((ROOT / "aoe-plugin.toml").read_text())
 TOP = {"id", "name", "version", "api_version", "description", "aoe_version", "capabilities", "command_groups",
        "screenshots", "suggestions", "setting_defaults", "agent_integrations", "provider_calls", "commands",
        "keybinds", "settings", "ui", "status", "themes", "runtime", "hooks", "icon", "icon_asset"}
-UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "web_images", "lazy"}
+UI_KEYS = {"slot", "id", "title", "icon", "entry", "deep_link", "placement", "split_view", "web_images", "terminal", "lazy"}
 
 
 def documented_capabilities():
@@ -93,11 +93,12 @@ class Manifest(unittest.TestCase):
         prefixes = "|".join(d.prefix for d in registry().values())
         # the page's own, for the pictures: one slice in base64 fits, and a worker that hangs is given up soon
         from desk_core.host import SLICE
-        (page, look, act, *commands) = M["provider_calls"]
+        (page, files, look, act, *commands) = M["provider_calls"]
         self.assertEqual(look, {"name": "desks.view", "timeout_ms": 10000})
         self.assertEqual(act, {"name": "desks.act", "timeout_ms": 15000})
         self.assertEqual(page, {"name": "desks.media", "timeout_ms": 10000, "max_bytes": 3 * 1024 * 1024})
         self.assertLess(SLICE * 4 / 3 + 200, page["max_bytes"])
+        self.assertEqual(files, {**page, "name": "desks.attach"})
         for c in commands:
             self.assertRegex(c["name"], rf"^(desk|{prefixes})\.[a-z_.]+$")
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
@@ -130,7 +131,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(page, {"slot": "page", "id": "desks", "title": "Desks", "icon": "layout-grid", "entry": "page/desk.html",
                                 "deep_link": True, "placement": "sidebar",  # desktop sidebar; api_version >= 41
                                 "split_view": True,  # the orchestrator's pane; api_version >= 43
-                                "web_images": True})  # the https images of a card's text; api_version >= 64
+                                "web_images": True,  # the https images of a card's text; api_version >= 64
+                                "terminal": [".aoe-build/bin/desk-terminal"]})  # its row in the terminal; api_version >= 61
         self.assertTrue((ROOT / page["entry"]).is_file())
 
     def test_worker_publishes_to_the_declared_slots(self):

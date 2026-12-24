@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
-import { actions, card, loaded, menu, open, opened, toSession } from "./harness";
+import { actions, card, deskPage, loaded, open, opened, toSession } from "./harness";
 
 const shot = (page: Page, name: string) =>
   process.env.SCREENSHOTS ? page.screenshot({ path: `../screenshots/${name}.png` }) : undefined;
@@ -120,7 +120,7 @@ test("set up: the orchestrator's session opens from the home", async ({ page }) 
 
 test("Pause and Resume", async ({ page }) => {
   const { frame } = await open(page);
-  const bar = (await menu(frame)).getByRole("toolbar", { name: "Desk controls" });
+  const bar = await deskPage(frame);
   await bar.getByRole("button", { name: "Pause", exact: true }).click();
   // busy until the push shows it paused
   await expect(bar.getByRole("button", { name: "Resume", exact: true })).not.toHaveAttribute("aria-busy", "true");
@@ -131,35 +131,37 @@ test("Pause and Resume", async ({ page }) => {
 
 test("the status details, and the orchestrator's session", async ({ page }) => {
   const { frame } = await open(page, { payload: "thinking" });
-  await frame.getByRole("button", { name: /Desk status: Orchestrator thinking/ }).click();
-  await expect(frame.getByRole("dialog", { name: "Desk status" })).toContainText("Session 2");
-  await page.keyboard.press("Escape");
-  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const status = frame.getByRole("button", { name: /Desk status: Orchestrator thinking/ });
+  await status.click();
+  await expect(frame.getByRole("main", { name: "This desk" })).toContainText("2, started");
+  await expect(frame.locator("nav [aria-current]")).toHaveCount(0); // one thing is open
+  await status.click(); // and back to the card
+  await expect(card(frame)).toBeVisible();
+  await status.click();
   await toSession(frame).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
-test("warnings: Retry on a stopped orchestrator in the banner, the rest behind a badge", async ({ page }) => {
+test("warnings: Retry on a stopped orchestrator in the banner, the rest on the desk's page", async ({ page }) => {
   const { frame } = await open(page, { payload: "warnings" });
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w.getByRole("listitem").first()).toContainText("Orchestrator stopped: create_failed");
   await expect(w.getByRole("listitem")).toHaveCount(1);
   await frame.getByRole("button", { name: "2 disks low · Quota low. Details" }).click();
-  const details = frame.getByRole("dialog", { name: "Warning details" });
+  const details = frame.getByRole("main", { name: "This desk" });
+  await expect(w).toHaveCount(0); // the reason and Retry are on the page, once
   await expect(details).toContainText("Disk low: 12 GB free, no new sessions");
   await expect(details).toContainText("GitHub quota low");
-  await page.keyboard.press("Escape");
-  await expect(details).toHaveCount(0);
-  await w.getByRole("button", { name: "Retry" }).click();
+  await details.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => actions(page, "orch.retry")).toEqual([{}]);
-  await expect(w.getByText(/Orchestrator stopped/)).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
-test("a phone on its side: warning details longer than the screen scroll to their last line", async ({ page }) => {
+test("a phone on its side: a desk's page longer than the screen scrolls to its last line", async ({ page }) => {
   const { frame } = await open(page, { payload: "warnings", width: 844, height: 390, touch: true });
   await frame.locator("[data-warning-badge]").click();
-  const details = frame.getByRole("dialog", { name: "Warning details" });
-  const last = details.locator("p").last();
+  const details = frame.getByRole("main", { name: "This desk" });
+  const last = details.getByRole("button", { name: "Turn off" });
   await expect(last).not.toBeInViewport({ ratio: 1 });
   await details.hover();
   await page.mouse.wheel(0, 2000); // as a person does: a script can scroll what is only clipped
@@ -205,8 +207,7 @@ test("Instructions: the text, History with a version's change, Restore", async (
   await expect(view.getByText("Restored. The orchestrator reads them in its next turn.")).toBeVisible();
   await view.getByRole("button", { name: "Change with the orchestrator" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
-  // back to the cards
-  await frame.getByRole("button", { name: "Back to the cards" }).click();
+  await frame.getByRole("button", { name: "Back to this desk" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
 });
 
@@ -217,8 +218,8 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
       extra: { rules: RULES_VERSIONS, instructions: { text: RULES_NOW, default: "", custom: true } },
     });
     await expect(frame.getByRole("region", { name: "Warnings" })).toHaveCount(0);
-    if (size.name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
-    await (await menu(frame)).getByRole("button", { name: "Instructions" }).click();
+    if (size.name === "phone") await card(frame).getByRole("button", { name: "Back to the cards" }).click();
+    await (await deskPage(frame)).getByRole("button", { name: "Instructions" }).click();
     const view = frame.getByRole("main", { name: "Instructions" });
     await shot(page, `instructions-${size.name}`);
     const open_ = view.getByRole("button", { name: "History" });
@@ -269,12 +270,12 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
     expect(errors).toEqual([]);
   });
 
-test("warnings: the orchestrator stalled on a usage limit, with Open session", async ({ page }) => {
+test("warnings: the orchestrator stalled on a usage limit, with Open orchestrator", async ({ page }) => {
   const payload = payloadFor("desk");
   payload.orch = { ...payload.orch, stall: { kind: "quota", line: "You can't use your Claude subscription with this tool right now.", at: "2026-12-10T13:59:00Z" } };
   const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w).toContainText("Orchestrator stalled on a usage or billing limit");
-  await w.getByRole("button", { name: "Open session" }).click();
+  await w.getByRole("button", { name: "Open orchestrator" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });

@@ -16,27 +16,31 @@ marks it, or asks for the words (`title`, `hint`, `max`), and sends it after a c
   edit, skip {i}             a drafted text; `part` on its rows is the same i, so that the program shows the changed one
   send {button?}             the answer with all of that, or a button of the card
   undo {}                    takes the answer back
+  tick {id}                  a card of a label; all are ticked as it opens, and one that comes later is not
+  press {button?, cards}     the answer to the ticked ones of `cards` [[desk, key, card number, title]]: a row that says how many
   ask {card?}                a question about the item, or with no key to the desk
   field {name}               words for a `do` beside it
   set {name, value}          the same, one to choose
   do {method, params?, fields?, say}   anything else: `fields` {what goes: the name of its field}, `say` what the confirm shows
 
-`form` is what the open card takes: {card: its number, questions: [{id, header, labels}], drafts: [{i, name, body}]}."""
+`cards` has the ids of a label's cards. `form` is what the open card takes: {card: its number, questions: [{id, header, labels}], drafts: [{i, name, body}]}."""
 import re
+from collections import Counter
 
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
+from .labels import cards as count
 from .state import asks_note, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
-from .places import DESK, INSTRUCTIONS, MANAGE, PROPOSED, STATES, age, session, when
+from .places import DESK, INSTRUCTIONS, MANAGE, STATES, age, session, when
 from .worker import DESIGN_ACTIONS
 
+ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.approve",
-           "instructions.discard", "instructions.restore"}
-ACTS = AT_WORK | {"desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.restore"}
+ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
          "stopped": "Its orchestrator stopped: your question waits until you retry it.",
@@ -52,6 +56,11 @@ def view(host, params):
     key = p.get("key") if isinstance(p.get("key"), str) else ""
     if p.get("key") is None:
         sections = listed(host, p.get("order") == "time")
+    elif p.get("desk") == ALL and key.startswith(LABEL):
+        rows = host.labels.groups().get(key[len(LABEL):], [])
+        press = host.labels.public(key[len(LABEL):])
+        sections = label(key, rows, press)
+        more = {"cards": [mark(r) for r in rows], **({"hold": {"at": press["by"], "ms": press["ms"]}} if press and "ms" in press else {})}
     elif p.get("desk") == MANAGE:
         page = f"{slots.PAGE}?link={MANAGE}"
         sections = places.design(host, key.removeprefix("design.")) if key.startswith("design.") else places.manage(host)
@@ -108,8 +117,6 @@ def listed(host, by_time=False):
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
             rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
-            if w.store.data.get("proposed"):
-                rows.append({"text": PROPOSED, "style": "warn", "open": {"desk": did, "key": INSTRUCTIONS}})
             which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             mine = grouped(w, waits)
             if by_time:
@@ -121,16 +128,55 @@ def listed(host, by_time=False):
                     groups[g] += [{**r, "text": which + r["text"]} for r in mine[g]]
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
                     "note": STATES.get(row.get("state")) or slots.need_text(row.get("need", 0))})
+    out[:0] = labelled(host)
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
     out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
-    orch = [r for w in host.workers.values() for r in orchestrator(host, w)]
+    orch = []
+    for w in host.workers.values():
+        orch += [ask] if (ask := asking(host, w)) else []
+        if sid := w.store.data["orch"]["session"]:
+            orch.append({"text": f"Open the {w.desk.orch_title}", "open": session(w, sid)})
     if orch:
         out.append({"title": "Orchestrators", "rows": orch})
     drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
     return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+
+
+def mark(r):
+    return f"{r['desk']} {r['key']} {r['n']}"
+
+
+def labelled(host):
+    """The labels that more than one card has, and the one just answered."""
+    rows = {x["name"]: str(x["n"]) for x in host.labels.counts()}
+    p = host.labels.public()
+    if p and p["left"]:
+        rows[p["label"]] = " · ".join(x for x in (f"{p['left']} sent, not read yet", rows.get(p["label"])) if x)
+    return [{"title": "Labels", "note": "open one to answer it at once", "rows": [
+        {"text": name, "note": n, "open": {"desk": ALL, "key": LABEL + name}} for name, n in rows.items()]}] if rows else []
+
+
+def label(key, rows, press):
+    """The cards of a label, each to tick or open, and one answer for the ticked ones."""
+    to = {"desk": ALL, "key": key}
+    out = [{"rows": [{"text": key[len(LABEL):], "style": "title"}, {"text": f"{count(len(rows))}. A button answers the ticked cards that have it.", "style": "dim"}]}]
+    for r in rows:
+        there = " / ".join(r["buttons"]) or "takes your words, or open it"
+        out[0]["rows"] += [{"text": named(r), "open": {"act": "tick", **to, "id": mark(r)}},
+                           {"text": " · ".join(x for x in (r.get("ask"), there) if x), "indent": 4, "open": {"desk": r["desk"], "key": r["key"]}}]
+    has = Counter(b for r in rows for b in r["buttons"])  # by how many cards have it; a card has the one it recommends first
+    sends = [{"text": b or "Send the reply alone", "open": {"act": "press", **to, **({"button": b} if b else {}), "cards": [
+        [r["desk"], r["key"], r["n"], named(r)] for r in rows if not b or b in r["buttons"]]}} for b in [*(b for b, _ in has.most_common()), None]]
+    if rows:
+        out.append({"title": "Your answer", "rows": [
+            {"text": "Your reply", "open": {"act": "reply", **to, "title": "Your reply", "max": WORDS_MAX, "hint": "In your own words, to each ticked card."}}, *sends]})
+    if press and press["left"]:
+        out.append({"rows": [{"text": f"You answered: {press['what']}. {count(press['left'])} not read yet.", "style": "head"},
+                             {"text": "[ Undo ]", "open": {"act": "undo", **to, "at": press["by"], "title": f"Take back the answer to {count(press['left'])}?"}}]})
+    return out
 
 
 def grouped(w, waits):
@@ -194,21 +240,18 @@ def loose(workers):
 
 
 def one_desk(host, w):
-    """The desk alone: what waits on it, its groups and its orchestrator."""
+    """The desk alone: what waits on it, its groups, and to ask its orchestrator."""
     waits = {(r["desk"], r["key"]): r for r in host.waiting(whole=True)}
     groups = grouped(w, waits)
-    rows = [{"text": PROPOSED, "style": "warn", "open": {"desk": w.desk.id, "key": INSTRUCTIONS}}] if w.store.data.get("proposed") else []
-    return [{"title": "Needs you", "rows": [*rows, *groups["need"]]}, *folded([w], groups), *loose([w]), {"title": "Orchestrator", "rows": [*orchestrator(host, w)]}]
+    return [{"title": "Needs you", "rows": groups["need"]}, *folded([w], groups), *loose([w]), *([{"title": "Orchestrator", "rows": [ask]}] if (ask := asking(host, w)) else [])]
 
 
-def orchestrator(host, w):
-    """A desk's orchestrator: to ask, once the desk is set up, and its session."""
-    sid, title = w.store.data["orch"]["session"], w.desk.orch_title
+def asking(host, w):
+    """To ask a desk's orchestrator, once the desk is set up."""
+    title = w.desk.orch_title
     if not w.setting_up():
-        yield {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
+        return {"text": f"Ask the {title}", "open": {"act": "ask", "desk": w.desk.id, "title": f"Ask the {title}", "max": WORDS_MAX, "hint": " ".join(
             ["The answer comes back as a card on this desk.", *filter(None, [WAITS.get(host.desk_row(w.desk.id).get("state"))])])}}
-    if sid:
-        yield {"text": f"{title}: open its session", "open": session(w, sid)}
 
 
 # one card ------------------------------------------------------------------------------------
@@ -276,6 +319,9 @@ def ask(w, it, c, page):
     """What the card says and asks, its drafted replies, what can be answered and its pictures."""
     first = [{"text": "The PR has new commits since this card.", "style": "warn"}] if c.get("outdated") else []
     out = [{"rows": [*first, *text_rows(c.get("body"))]}]
+    if c.get("diff"):
+        out.append({"title": "Change", "rows": [*places.diff_rows(c["diff"]), {"text": "Not in use until you approve it. Any agent on this "
+                    "machine can propose a change: approve only one you want.", "style": "dim"}]})
     answer = it.get("answer")
     given = {a["id"]: a for a in (answer or {}).get("answers") or []}
 

@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* give the text in a message box its full width ([#192](https://github.com/agent-of-empires/plugin-desks/issues/192)) ([fa766ab](https://github.com/agent-of-empires/plugin-desks/commit/fa766abdeee6722434310ecbaace43132176b13b))
+
+## [0.20.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.1...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* answer a question card at its foot, with numbered questions and a count ([#190](https://github.com/agent-of-empires/plugin-desks/issues/190)) ([b7033b8](https://github.com/agent-of-empires/plugin-desks/commit/b7033b83f59d1959c0ec643079a3910cb84a2918))
+* attach files to a question or a reply ([#188](https://github.com/agent-of-empires/plugin-desks/issues/188)) ([fde0867](https://github.com/agent-of-empires/plugin-desks/commit/fde08676b762e6230dd0b81f926d504a198761cb))
+* put the plus and the microphone in soft circles ([#191](https://github.com/agent-of-empires/plugin-desks/issues/191)) ([bc02ecd](https://github.com/agent-of-empires/plugin-desks/commit/bc02ecd63ee443488c22cc105a0b04197dbe9990))
+
+## [0.19.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.0...v0.19.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* approve new desk instructions only on a page that shows the change ([#184](https://github.com/agent-of-empires/plugin-desks/issues/184)) ([cf7a871](https://github.com/agent-of-empires/plugin-desks/commit/cf7a8710494d185cc55c68ace81e91ed318b8c49))
+* keep and show none of what aoe printed of a failed create ([#185](https://github.com/agent-of-empires/plugin-desks/issues/185)) ([a62d988](https://github.com/agent-of-empires/plugin-desks/commit/a62d98846fb2d9fb51d5dc5ec970c352e07153b4))
+
+
+### Performance
+
+* **desks:** page the state reply, slim ended items and compact desk.json ([#140](https://github.com/agent-of-empires/plugin-desks/issues/140)) ([e84f33f](https://github.com/agent-of-empires/plugin-desks/commit/e84f33fb31136a277e25b4e1771060bbb2cf7b65))
+
+## [0.19.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.18.0...v0.19.0) (2026-12-23)
+
+
+### Features
+
+* a change to the desk instructions is a card ([#176](https://github.com/agent-of-empires/plugin-desks/issues/176)) ([8bbda63](https://github.com/agent-of-empires/plugin-desks/commit/8bbda63ad7dbc4df17b0c4392da12ed4acbac57f))
+* give the desks a row of their own in aoe's terminal interface ([#178](https://github.com/agent-of-empires/plugin-desks/issues/178)) ([51f1822](https://github.com/agent-of-empires/plugin-desks/commit/51f1822a7623b06f75dd52315a2a076e1f57663e))
+
+## [0.18.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.1...v0.18.0) (2026-12-23)
+
+
+### Features
+
+* batch the notifications about cards ([#173](https://github.com/agent-of-empires/plugin-desks/issues/173)) ([3743374](https://github.com/agent-of-empires/plugin-desks/commit/3743374256a66343172340f8704ecbfc5f45b798))
+* **brief:** ask less, and hand long work to sessions ([#170](https://github.com/agent-of-empires/plugin-desks/issues/170)) ([d617f2d](https://github.com/agent-of-empires/plugin-desks/commit/d617f2d10000c55c89d5cc0847553ccf5b2524e2))
+* labels on cards, and one answer to the cards of a label ([#172](https://github.com/agent-of-empires/plugin-desks/issues/172)) ([fffbcf7](https://github.com/agent-of-empires/plugin-desks/commit/fffbcf7d8e9a223f4990e0eb42b7252894fa33b4))
+
+
+### Bug Fixes
+
+* **page:** keep the box you type in when the keyboard opens on a wide foldable ([#174](https://github.com/agent-of-empires/plugin-desks/issues/174)) ([cac5d24](https://github.com/agent-of-empires/plugin-desks/commit/cac5d241745c851460b92950a607258b3eaa0eb8))
+
+## [0.17.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.17.0...v0.17.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **page:** open a picture in a card's text full screen ([#167](https://github.com/agent-of-empires/plugin-desks/issues/167)) ([1fa2cff](https://github.com/agent-of-empires/plugin-desks/commit/1fa2cfff1a5089943a108c44f37eabf443e31f48))
+
+## [0.17.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### Features
+
+* **page:** give each desk a page of its own ([#164](https://github.com/agent-of-empires/plugin-desks/issues/164)) ([73cc5c4](https://github.com/agent-of-empires/plugin-desks/commit/73cc5c4ba2199fb5894f4f45fff21386a88f0562))
+
 ## [0.16.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 

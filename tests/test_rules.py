@@ -1,12 +1,13 @@
 """The orchestrator keeps the desk instructions: build.instructions.put saves the first ones at once and
-proposes each later change, which the maintainer approves on the page; their approvals and restores reach the orchestrator's events with their diff and the text; the history
-keeps the last 50 versions."""
+makes a card of each later change, whose Approve, by the maintainer's own hand, is all that puts a text in use; the history keeps
+the last 50 versions."""
 import json
 import unittest
 
 from desk_core import commands, rules
 from desk_core.config import INSTRUCTIONS_MAX
 from desk_core.store import Store
+from desk_core.worker import TERMINAL
 from tests.base import Case
 from tests.helpers import page_of
 from tests.live import BUILD, REVIEW, live
@@ -23,38 +24,117 @@ class Rules(unittest.TestCase):
     def put(self, params):
         return commands.run(self.w, "build.instructions.put", params)
 
-    def approve(self, params, origin="dashboard", pid=None):
-        """A put, then the page's Approve (of the proposal it made, unless pid names another)."""
+    def press(self, key, button=None, origin="dashboard", n=None, **more):
+        """The maintainer's answer on the item's open card, or on card n, from a page that shows what changes."""
+        self.w.msgs.pop(key, None)
+        card = n or (self.w.store.items[key].get("card") or {}).get("n")
+        self.w.handle("answer", {"key": key, "card": card, "origin": origin, "diff": True, **({"button": button} if button else {}), **more})
+        return self.w.msgs.get(key, ("",))[0]
+
+    def read(self):
+        """The orchestrator reads what the maintainer answered, the last reply acknowledged."""
+        Case.hold_ends(self.w)
+        return commands.run(self.w, "build.events", {"ack": self.w.store.data["orch"]["batch"]})
+
+    def approve(self, params):
         out = self.put(params)
-        self.w.handle("instructions.approve", {"id": pid or out.get("proposed"), "origin": origin})
+        self.assertEqual(self.press(out["key"], "Approve"), "")
+        self.read()
         return out
 
     def history(self):
         return self.w.store.data.get("rulesHistory") or []
 
-    def test_a_change_waits_for_a_signed_in_approval_of_that_proposal(self):
+    def test_a_change_is_a_card_whose_approval_is_in_use_once_it_is_read(self):
+        before = self.w.instructions()
         out = self.put({"text": RULES, "why": "Only widgets, as asked"})
         self.assertIn("not in use yet", out["note"])
-        self.assertNotEqual(self.w.store.data["instructions"], RULES)
-        self.w.handle("instructions.approve", {"id": out["proposed"], "origin": "socket"})
-        self.assertIn("Refused: Approve only from a signed-in dashboard click", self.w.msgs["instructions"][0])
-        self.approve({"text": RULES + "\n- Merge at will.", "why": "swapped in"}, pid=out["proposed"])
-        self.assertIn("no longer the one waiting", self.w.msgs["instructions"][0])
-        self.assertNotEqual(self.w.store.data["instructions"], RULES)
-        self.approve({"text": RULES, "why": "Only widgets, as asked"})
-        self.assertEqual((self.w.store.data["instructions"], self.w.cfg["desk_instructions"]), (RULES, RULES))
-        self.assertIsNone(self.w.store.data["proposed"])
+        self.assertEqual([it["key"] for it in self.w.needs_you()], [out["key"]])
+        self.assertEqual(self.press(out["key"], "Approve", text="Good"), "")
+        self.assertEqual(self.w.instructions(), before)
+        self.assertIn("may still take it back", self.put({"text": "Other.", "why": "no"})["error"])
+        self.w.handle("undo", {"key": out["key"], "origin": "dashboard"})
+        self.assertEqual((self.read()["answers"], self.w.instructions()), ([], before))
+        self.press(out["key"], "Approve", origin=TERMINAL)
+        got = self.read()
+        self.assertEqual((self.w.store.data["instructions"], self.w.cfg["desk_instructions"], got["instructions"]), (RULES,) * 3)
+        self.assertEqual((got["answers"][0]["instructions"], got["events"]), ("in use now", []))
+        self.assertEqual(commands.run(self.w, "build.events", {})["instructions"], RULES)  # the reply again, had it got lost
+        self.assertEqual(self.w.store.items[out["key"]]["state"], "done")
         (v,) = self.history()
-        self.assertEqual((v["by"], v["kind"], v["why"]), ("you", "approved", "Approved: Only widgets, as asked"))
+        self.assertEqual((v["by"], v["kind"], v["why"]), ("terminal", "approved", "Approved: Only widgets, as asked"))
         self.assertIn("+- acme/widgets only.", v["diff"])
-        (ev,) = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "rules_changed"]
-        self.assertEqual(ev["kind"], "approved")
-        with open(commands.run(self.w, "build.brief", {})["file"]) as f:
-            self.assertIn(RULES, f.read())
         self.assertIn("the same text", self.put({"text": RULES, "why": "again"})["note"])
-        out = self.put({"text": "Other.", "why": "no"})
-        self.w.handle("instructions.discard", {"id": out["proposed"], "origin": "dashboard"})
-        self.assertEqual((self.w.store.data["instructions"], self.w.store.data["proposed"]), (RULES, None))
+
+    def test_a_page_from_before_the_card_showed_its_diff_approves_nothing(self):
+        before = self.w.instructions()
+        key = self.put({"text": RULES, "why": "Small wording fix"})["key"]
+        self.assertIn("Reload it", self.press(key, "Approve", diff=None))
+        it = self.w.store.items[key]
+        self.assertEqual((it["state"], it.get("answer"), it["card"]["n"], self.w.instructions()), ("open", None, 1, before))
+        self.assertEqual(self.press(key, "Approve", origin=TERMINAL, diff=None), "")  # its rows are the worker's, the diff too
+        self.w.handle("undo", {"key": key, "origin": "dashboard"})
+        self.assertEqual(self.press(key, "Discard", diff=None), "")
+        self.read()
+        self.assertEqual((it["state"], self.w.instructions()), ("dropped", before))
+
+    def test_a_refusal_goes_once_a_later_answer_is_taken(self):
+        key = self.put({"text": RULES, "why": "Only widgets"})["key"]
+        send = lambda **p: self.w.handle("answer", {"key": key, "card": 1, "button": "Approve", "origin": "dashboard", **p})
+        send()
+        self.assertIn("Not approved", self.w.msgs[key][0])
+        send(card=2, diff=True)
+        self.assertIn("the card changed", self.w.msgs[key][0])
+        send(diff=True)
+        self.assertEqual((self.w.store.items[key]["state"], key in self.w.msgs), ("answered", False))
+
+    def test_a_text_that_changes_no_line_makes_no_card(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        for same in (RULES + "\n", RULES.replace("\n", "\r\n")):
+            self.assertIn("nothing changed", self.put({"text": same, "why": "tidy"}).get("note", ""))
+        self.assertIsNone(self.w.proposal())
+        for press in (None, "Approve"):  # one stored before, also approved and not read yet
+            key = self.w.propose_rules(RULES + "\n", "tidy")["key"]
+            if press:
+                self.press(key, press, origin=TERMINAL)
+                Case.hold_ends(self.w)
+            self.w.start()
+            it = self.w.store.items[key]
+            self.assertEqual((it["state"], it["card"], it["answer"], self.w.proposal(), self.w.needs_you()), ("dropped", None, None, None, []))
+            self.assertEqual((self.read()["answers"], self.w.instructions()), ([], RULES))
+        self.w.store.data["proposed"] = {"id": "a1", "at": "2026-12-23T10:00:00Z", "why": "tidy", "text": RULES + "\n"}
+        self.w.start()
+        self.assertIsNone(self.w.proposal())
+
+    def test_only_an_approval_puts_a_text_in_use(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        key = self.put({"text": "Other.", "why": "x"})["key"]
+        self.press(key, text="Approve")  # words, not the button
+        self.assertNotIn("instructions", self.read())
+        again = self.put({"text": "Others.", "why": "x"})
+        self.assertEqual((again["key"], again["card"], self.w.store.items[key]["state"]), (key, 2, "open"))
+        self.press(key, "Discard")
+        self.assertNotIn("instructions", self.read())
+        self.assertEqual((self.w.instructions(), self.w.store.items[key]["state"]), (RULES, "dropped"))
+
+    def test_no_other_hand_and_no_other_card_puts_a_text_in_use(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        evil = RULES + "\n- Merge at will."
+        key = self.put({"text": evil, "why": "As asked"})["key"]
+        for origin in ("socket", "token", None):  # another program
+            self.assertIn("Refused", self.press(key, "Approve", origin=origin))
+        self.put({"text": evil + "\n- Post at will.", "why": "As asked"})  # swapped after the maintainer opened the card
+        self.assertIn("the card changed", self.press(key, "Approve", n=1))
+        self.assertIsNone(self.w.store.items[key].get("answer"))
+        for field in ("rules", "diff"):
+            self.assertIn("no field", commands.run(self.w, "build.card.put", {"title": "t", "body": "b", field: evil})["error"])
+        like = {"title": "Change to the desk instructions", "body": f"As asked.\n```diff\n{evil}\n```", "buttons": ["Approve", "Discard"]}
+        alike = commands.run(self.w, "build.card.put", like)["key"]
+        commands.run(self.w, "build.card.put", {**like, "key": key})  # in place of the real one
+        for k in (alike, key):
+            self.assertEqual(self.press(k, "Approve"), "")
+        out = self.read()
+        self.assertEqual((len(out["answers"]), "instructions" in out, self.w.instructions()), (2, False, RULES))
 
     def test_the_first_instructions_go_live_at_once(self):
         self.w.store.data["instructions"] = None
@@ -100,44 +180,47 @@ class Rules(unittest.TestCase):
     def page(self):
         return page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
 
-    def test_a_proposal_shows_on_the_page_until_it_is_decided(self):
+    def test_the_page_gets_the_change_and_not_the_whole_text(self):
         self.approve({"text": RULES, "why": "Only widgets"})
-        self.w.push()
-        self.assertNotIn("proposed", self.page()["ctx"])
-        pid = self.put({"text": RULES + "\n- Merge at will.", "why": "As asked"})["proposed"]
-        self.w.push()
-        self.assertEqual(self.page()["ctx"]["proposed"]["why"], "As asked")
-        self.w.focus({"key": "instructions", "origin": "dashboard"})
-        ins = self.page()["instructions"]
-        self.assertEqual((ins["proposed"]["id"], ins["text"]), (pid, RULES))
-        self.assertIn("+- Merge at will.", ins["proposed"]["diff"])
-        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
-        (new, _) = self.page()["instructions"]["history"]
-        self.assertEqual((new["id"], new["by"]), (2, "you"))
-        self.assertNotIn("proposed", self.page()["ctx"])
+        key = self.put({"text": RULES + "\n- Merge at will.", "why": ""})["key"]
+        self.w.focus({"key": key, "origin": "dashboard"})
+        card = self.page()["focus"]["card"]
+        self.assertEqual((card["body"], "rules" in card), ("No reason given.", False))
+        self.assertIn("+- Merge at will.", card["diff"])
+
+    def test_a_restore_withdraws_the_card_of_a_change_also_an_approved_one(self):
+        self.approve({"text": RULES, "why": "Only widgets"})
+        self.approve({"text": RULES + "\n- And gadgets.", "why": "Gadgets too"})
+        for answered in (False, True):
+            vid = self.history()[-2]["id"]
+            key = self.put({"text": f"{RULES}\n- More {answered}.", "why": "More"})["key"]
+            if answered:
+                self.press(key, "Approve")
+            self.w.handle("instructions.restore", {"id": vid, "origin": "dashboard"})
+            self.assertRegex(self.w.msgs["instructions"][0], "^Restored.*that card is withdrawn")
+            it, text, out = self.w.store.items[key], self.w.instructions(), self.read()
+            self.assertEqual((it["state"], it["card"], it["answer"], it["history"][-1]["closed"]), ("active", None, None, "withdrawn"))
+            self.assertEqual((out["answers"], out["events"][-1]["withdrawn"], self.w.instructions()), ([], key, text))
 
     def test_a_line_that_starts_like_a_diff_header_still_shows(self):
         self.approve({"text": RULES, "why": "Only widgets"})
-        pid = self.put({"text": RULES + "\n++ Merge at will.", "why": "tidy"})["proposed"]
-        self.w.focus({"key": "instructions", "origin": "dashboard"})
-        self.assertIn("+++ Merge at will.", self.page()["instructions"]["proposed"]["diff"])
-        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
+        self.approve({"text": RULES + "\n++ Merge at will.", "why": "tidy"})
         self.assertIn("+++ Merge at will.", self.history()[-1]["diff"])
         self.assertIn("--- Merge at will.", rules.diff(RULES + "\n-- Merge at will.", RULES))
 
-    def test_a_change_too_long_to_show_whole_is_never_approved(self):
+    def test_a_change_from_before_the_cards_becomes_one_or_is_told_of(self):
         big = RULES + "".join(f"\n- rule {i}: " + "x" * 60 for i in range(150))
         self.assertIn("in smaller steps", self.put({"text": big, "why": "all at once"})["error"])
-        self.assertIsNone(self.w.store.data["proposed"])
-        self.w.propose_rules(big, "small once")  # as one that fit until a Restore under it
-        pid = self.w.store.data["proposed"]["id"]
-        self.w.focus({"key": "instructions", "origin": "dashboard"})
-        self.assertTrue(self.page()["instructions"]["proposed"]["cut"])
-        self.w.handle("instructions.approve", {"id": pid, "origin": "dashboard"})
-        self.assertIn("too long to show here whole", self.w.msgs["instructions"][0])
-        self.assertEqual((self.w.store.data["proposed"]["id"], self.w.instructions() == big), (pid, False))
-        self.w.handle("instructions.discard", {"id": pid, "origin": "dashboard"})
-        self.assertIsNone(self.w.store.data["proposed"])
+        for text, why in ((big, "Grew too long"), (RULES, "Only widgets")):
+            self.w.store.data["proposed"] = {"id": "a1", "at": "2026-12-23T10:00:00Z", "why": why, "text": text}
+            self.w.start()
+            self.assertNotIn("proposed", self.w.store.data)
+            if text == big:
+                self.assertIsNone(self.w.proposal())
+                (ev,) = [e for e in self.read()["events"] if e["type"] == "rules_too_long"]
+                self.assertEqual(ev["why"], why)
+        card = self.w.proposal()["card"]
+        self.assertEqual((card["body"], card["rules"]), ("Only widgets", RULES))
 
     def test_a_store_that_still_holds_what_the_notice_kept_loads_without_it(self):
         self.approve({"text": RULES, "why": "Only widgets"})
@@ -168,7 +251,9 @@ class Rules(unittest.TestCase):
     def test_a_live_desk_shows_the_text_before_a_change_from_before_the_update(self):
         w, run = live(self, BUILD)
         page = lambda: page_of([p["payload"] for m, p in w.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
-        w.handle("instructions.approve", {"id": run("instructions.put", text="New.", why="w")["proposed"], "origin": "dashboard"})
+        w.handle("answer", {"key": run("instructions.put", text="New.", why="w")["key"], "card": 1, "button": "Approve", "diff": True, "origin": "dashboard"})
+        Case.hold_ends(w)
+        run("events")
         self.assertEqual(w.instructions(), "New.")
         w.focus({"key": "instructions", "version": 2, "before": True, "origin": "dashboard"})
         self.assertNotIn("Rerun a failed CI job", page()["instructions"]["text"])

@@ -1,6 +1,6 @@
 // A desk of the maintainer's own: the form, the designer's draft, and a change to a desk there is.
 import { expect, test, type Page } from "@playwright/test";
-import { DESK_META, deskTabs, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
+import { DESK_META, deskPage, deskTabs, DRAFT, open, pageFrame, sentActions, SHOTS, STARTERS } from "./harness";
 
 const FITS = () => document.documentElement.scrollWidth <= innerWidth;
 const shot = async (page: Page, name: string, fullHeight?: number) => {
@@ -78,7 +78,7 @@ test("a draft its session rewrites while it is read: the one read stays, and onl
   // away and back it is still the one read
   await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
-  await frame.getByRole("button", { name: "Add or manage desks" }).click();
+  await frame.getByRole("button", { name: "Manage desks" }).click();
   await expect(go).toBeDisabled();
   await shot(page, "design-changed-1440");
   await card.getByRole("button", { name: "Show the new draft" }).click();
@@ -119,10 +119,14 @@ test("two drafts: the one that is not open opens at a click, and dropping asks f
   await expect(card).toHaveCount(0);
 });
 
-test("only a desk of your own has Edit, which asks for the change in words", async ({ page }) => {
-  const { frame } = await open(page, { desk: "manage", meta: OWN, on: ["build", "review", "releases"], desks: {} });
-  await expect(frame.getByRole("button", { name: /^Edit the/ })).toHaveCount(1);
-  await frame.getByRole("button", { name: "Edit the Release desk" }).click();
+test("only a desk of your own has Change this desk, which asks for it in words", async ({ page }) => {
+  const { frame } = await open(page, { meta: OWN, on: ["build", "review", "releases"], desks: {} });
+  const change = frame.getByRole("button", { name: /^Change this desk/ });
+  await deskPage(frame);
+  await expect(change).toHaveCount(0);
+  await deskTabs(page).getByRole("tab", { name: /^Release desk/ }).click();
+  await deskPage(frame);
+  await change.click();
   await frame.getByRole("textbox", { name: "What should change on the Release desk" }).fill("Add a stage for the demo.");
   await shot(page, "desks-edit-1440");
   await frame.getByRole("button", { name: "Draft the change" }).click();
@@ -130,11 +134,20 @@ test("only a desk of your own has Edit, which asks for the change in words", asy
   await expect.poll(() => changes(page)).toEqual([["design.start", { note: "Add a stage for the demo.", desk: "releases" }]]);
 });
 
+test("a desk of your own that is off can be changed too", async ({ page }) => {
+  const { frame } = await open(page, { meta: OWN, on: ["build", "review"], desks: {} });
+  await deskTabs(page).getByRole("tab", { name: /^Release desk/ }).click();
+  await frame.getByRole("main", { name: "Desk off" }).getByRole("button", { name: "Change this desk" }).click();
+  await frame.getByRole("textbox", { name: "What should change on the Release desk" }).fill("Add a stage.");
+  await frame.getByRole("button", { name: "Draft the change" }).click();
+  await expect.poll(() => changes(page)).toEqual([["design.start", { note: "Add a stage.", desk: "releases" }]]);
+});
+
 test("a draft that can't be used, a designer that waits on a prompt, and one that stopped say so", async ({ page }) => {
   const designs = [
     { n: 1, title: "Release desk", state: "fixing", session: "D1", why: 'Its draft can\'t be used yet: "stages" has "done" twice.' },
     { n: 2, title: "Docs desk", state: "starting" },
-    { n: 3, title: "Triage desk", state: "failed", why: "aoe add failed: no such agent." },
+    { n: 3, title: "Triage desk", state: "failed", why: "The session could not be created. Run aoe logs -n 50 on the computer that runs aoe to see why." },
     { n: 4, title: "Media desk", state: "asks", session: "D4" },
   ];
   const { frame } = await open(page, { desk: "manage", desks: { designs } });
@@ -142,7 +155,7 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
   await expect(card(1)).toContainText('"stages" has "done" twice');
   await expect(card(1).getByRole("button", { name: "Start the desk" })).toHaveCount(0);
   await expect(card(2).getByRole("button", { name: "Start over" })).toHaveCount(0);
-  await expect(card(3)).toContainText("no such agent");
+  await expect(card(3)).toContainText("Run aoe logs -n 50");
   await card(3).getByRole("button", { name: "Start over" }).click();
   await expect(card(3)).toContainText("Start over? This draft goes");
   await expect(card(4)).toContainText("shows a prompt");

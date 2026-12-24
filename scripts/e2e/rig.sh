@@ -9,14 +9,14 @@
 #
 # E2E_RIG (default /tmp/bdesk-e2e) holds the isolated home and the state the fakes read and
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
-# AOE_BIN uses a local aoe binary; otherwise the AOE_VERSION release (default 1.29.0, the first with
-# the plugin API 43 the plugin needs) is downloaded once into e2e-artifacts/cache and checked against
-# its published sha256.
+# AOE_BIN uses a local aoe binary; otherwise the AOE_TAG release (default: the first nightly with the speech.input
+# the plugin needs) is downloaded once into e2e-artifacts/cache and checked against its published sha256.
+# aoe keeps its last seven nightlies: name the next release here as soon as there is one.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RIG=${E2E_RIG:-${TMPDIR:-/tmp}/bdesk-e2e}
 PORT=${E2E_PORT:-18480}
-AOE_VERSION=${AOE_VERSION:-1.29.0}
+AOE_TAG=${AOE_TAG:-nightly-20261223}
 STATE=$RIG/state
 PASSPHRASE=${E2E_PASSPHRASE:-desks-e2e-local}
 # aoe puts unix sockets at $XDG_CONFIG_HOME/agent-of-empires/acp-workers/<16 hex>.control.sock;
@@ -47,11 +47,14 @@ fetch_aoe() {
   if [ -n "${AOE_BIN:-}" ]; then echo "$AOE_BIN"; return; fi
   case $(uname -m) in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) echo "unsupported arch" >&2; exit 1 ;; esac
   cache="$ROOT/e2e-artifacts/cache"
-  bin="$cache/aoe-$AOE_VERSION-linux-$arch"
+  bin="$cache/aoe-$AOE_TAG-linux-$arch"
   if [ ! -x "$bin" ]; then
     mkdir -p "$cache/dl"
-    url="https://github.com/agent-of-empires/agent-of-empires/releases/download/v$AOE_VERSION/aoe-linux-$arch.tar.gz"
-    curl -fsSL "$url" -o "$cache/dl/aoe.tar.gz"
+    url="https://github.com/agent-of-empires/agent-of-empires/releases/download/$AOE_TAG/aoe-linux-$arch.tar.gz"
+    curl -fsSL "$url" -o "$cache/dl/aoe.tar.gz" || {
+      echo "no aoe $AOE_TAG to download: a nightly goes after seven newer ones, so name a later tag in scripts/e2e/rig.sh" >&2
+      exit 1
+    }
     want=$(curl -fsSL "$url.sha256" | cut -d' ' -f1)
     got=$(sha256sum "$cache/dl/aoe.tar.gz" | cut -d' ' -f1)
     [ "$want" = "$got" ] || { echo "aoe download: sha256 mismatch" >&2; exit 1; }
@@ -126,7 +129,7 @@ EOF
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
   # the worker requires before it posts (the token URL is a token holder, refused like a script)
   echo "$PASSPHRASE" > "$RIG/passphrase"
-  AOE_SERVE_PASSPHRASE="$PASSPHRASE" $(command -v setsid || echo nohup) aoe serve --port "$PORT" --auth passphrase > "$RIG/serve.log" 2>&1 < /dev/null &
+  AOE_SERVE_PASSPHRASE="$PASSPHRASE" $(command -v setsid || echo nohup) aoe serve --port "$PORT" --auth passphrase --no-open > "$RIG/serve.log" 2>&1 < /dev/null &
   i=0
   until aoe url >/dev/null 2>&1; do
     i=$((i + 1)); [ $i -lt 60 ] || { cat "$RIG/serve.log" >&2; echo "aoe serve did not come up" >&2; exit 1; }

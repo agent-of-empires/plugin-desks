@@ -1,7 +1,7 @@
 // aoe's script in the page: it forwards touches, so that a swipe opens aoe's session drawer, and aoe's own shortcuts.
 import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { card, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
+import { card, deskPage, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
@@ -78,6 +78,7 @@ test("phone: a swipe goes from All through the desks and back, and aoe opens not
 test("phone: from an open card a swipe goes on to the next desk, and what was typed there stays", async ({ page }) => {
   const { frame, errors } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
+  await main.locator('[data-option="Other"] label input').first().check();
   const answer = main.getByPlaceholder("Your own answer").first();
   await answer.fill("half a thought");
   const title = main.getByRole("heading", { level: 3 });
@@ -106,12 +107,31 @@ test("phone: on Manage desks a swipe is aoe's, and what is picked there stays", 
   await expect(main).toBeVisible();
 });
 
-test("phone: no swipe changes the desk under an open menu", async ({ page }) => {
-  const { frame } = await open(page, PHONE);
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const menu = frame.getByRole("dialog", { name: "Desk status" });
-  expect(await swipe(page, menu, LEFT)).toEqual([]);
-  await expect(menu).toBeVisible();
+test("phone: on the desk's own page a swipe goes to the next desk; an open sheet stays, with what is typed", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, touch: true });
+  const desk = await deskPage(frame);
+  await desk.getByRole("button", { name: /^Name/ }).click();
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await sheet.getByRole("textbox").fill("Half a na");
+  expect(await swipe(page, sheet, LEFT)).toEqual([]);
+  await expect(sheet.getByRole("textbox")).toHaveValue("Half a na");
+  await onTab(page, /^Build desk/);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  expect(await swipe(page, desk, LEFT)).toEqual([]);
+  await onTab(page, /^Review desk/);
+  // and back: the desk's cards, as a tap on its tab
+  await swipe(page, frame.getByRole("navigation", { name: "Cards" }), -LEFT);
+  await onTab(page, /^Build desk/);
+  await expect(desk).toHaveCount(0);
+});
+
+test("phone: an open Ask box stays under a swipe", async ({ page }) => {
+  const { frame } = await open(page, { ...PHONE, touch: true });
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const box = frame.locator("[data-sheet]").getByRole("textbox");
+  await box.fill("What waits?");
+  expect(await swipe(page, frame.locator("[data-sheet]").getByRole("dialog"), LEFT)).toEqual([]);
+  await expect(box).toHaveValue("What waits?");
   await onTab(page, /^Build desk/);
 });
 
@@ -180,10 +200,10 @@ test("aoe gets its shortcuts, and no key the page or a text field takes", async 
   await expect.poll(async () => (await hints(page, "input.focus")).at(-1)?.keyboard).toBe(true);
   await page.keyboard.type("nas?D [");
   await expect(box).toHaveValue("nas?D [");
-  // the menu under the desk's status closes on Escape by itself
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  // the ask box beside the desk's status closes on Escape by itself
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
   await page.keyboard.press("Escape");
-  await expect(frame.getByRole("dialog", { name: "Desk status" })).toBeHidden();
+  await expect(frame.getByRole("dialog", { name: "Ask the Build orchestrator" })).toBeHidden();
   const title = main.getByRole("heading", { level: 3 });
   const first = await title.textContent();
   await page.keyboard.press("ArrowDown");

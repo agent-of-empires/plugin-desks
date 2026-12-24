@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { RM, RP } from "../harness/fixtures";
-import { actions, card, deskTabs, loaded, menu, open, SHOTS } from "./harness";
+import { actions, card, deskPage, deskTabs, loaded, open, SHOTS } from "./harness";
 
 const META = [
   { id: "build", title: "Build desk", icon: "hammer" },
@@ -44,6 +44,7 @@ for (const size of SIZES)
   test(`${size.name}: a switch is there at once and each desk keeps its card, its place and the text not sent`, async ({ page }) => {
     const { frame } = await open(page, { ...size, link: "w1", extra: { openDelay: 3000, focusDelay: 3000 } });
     const main = await loaded(frame);
+    await main.locator('[data-option="Other"] label input').first().check();
     await main.getByPlaceholder("Your own answer").first().fill("half a thought");
     const box = main.locator(".scroll-box").first();
     await box.evaluate((el) => (el.scrollTop = 90));
@@ -77,7 +78,7 @@ test("another window on another desk changes nothing here", async ({ page }) => 
   await page.waitForTimeout(3300); // past a poll
   await title(frame, "Build desk");
   await expect(frame.getByText(/Another window/)).toHaveCount(0);
-  await (await menu(frame)).getByRole("button", { name: "Pause" }).click();
+  await (await deskPage(frame)).getByRole("button", { name: "Pause" }).click();
   await expect(frame.getByRole("button", { name: "Resume" })).toBeVisible(); // and it still follows its desk
 });
 
@@ -103,25 +104,15 @@ test("packed desks open as any other", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-for (const { name, ...size } of SIZES)
-  test(`${name}: the status's panel is all on the screen`, async ({ page }) => {
-    const { frame } = await open(page, { ...size, ...desks(2) });
-    await frame.getByRole("button", { name: /^Desk status/ }).click();
-    const box = (await frame.getByRole("dialog", { name: "Desk status" }).boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
-  });
-
 for (const { name, ...size } of [SIZES[0], SIZES[2]])
-  test(`${name}: the desk's menu is under its status, at the top of the cards`, async ({ page }) => {
+  test(`${name}: the desk's page, from its status at the top of the cards`, async ({ page }) => {
     const { frame } = await open(page, { ...size, ...desks(5) });
-    const panel = await menu(frame);
-    await expect(panel.getByRole("toolbar").getByRole("button")).toHaveText([
-      "Pause", "Instructions", "Rename", "Turn off",
-    ]);
-    await shot(page, `desk-menu-${size.width}`);
+    const panel = await deskPage(frame);
+    await expect(panel.getByRole("button")).toHaveText(["NameBuild desk", "Instructions", "Turn off", ...(size.width > 640 ? [] : ["Cards"]), "Pause", "Open orchestrator"]);
+    await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible({ visible: size.width > 640 }); // in the card's place, on a phone in the list's
+    await shot(page, `desk-page-tabs-${size.width}`);
     await panel.getByRole("button", { name: "Pause" }).click();
-    await expect(frame.getByRole("button", { name: /^Desk status: Paused/ })).toContainText("Paused");
+    await expect(panel.locator("[data-state]")).toContainText("Paused");
     await panel.getByRole("button", { name: "Instructions" }).click();
     await expect(frame.getByRole("main", { name: "Instructions" })).toBeVisible();
     await tabs(page).nth(1).click(); // back to the cards
@@ -133,10 +124,8 @@ for (const { name, ...size } of [SIZES[0], SIZES[2]])
     const meta = [...META, ...Array.from({ length: 30 }, (_, i) => ({ id: `d${i}`, title: `Desk ${i}`, icon: "tag" }))];
     const { frame, errors } = await open(page, { ...size, meta, on: ["build"] });
     const manage = frame.getByRole("button", { name: /manage desks/i });
-    const panel = await menu(frame);
-    await expect(panel.getByRole("button", { name: "Turn off" })).toBeVisible();
+    await expect((await deskPage(frame)).getByRole("button", { name: "Turn off" })).toBeVisible();
     await expect(manage).toHaveCount(0);
-    await page.keyboard.press("Escape");
     for (const back of [frame.getByRole("button", { name: "All desks", exact: true }), tabs(page).first()]) {
       await tabs(page).first().click();
       await manage.click();

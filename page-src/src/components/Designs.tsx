@@ -82,11 +82,11 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
   const cant = d.ro || !d.s.connected || !!d.s.busy[MANAGE] || speaking || !note || !!tooMany(note);
   const draft = async () => {
     if (cant || !(await d.changeDesks("design.start", { note }, id))) return;
-    type(d, key, "");
+    type(d, key, "", id); // the page may be on Manage desks by now
     close();
   };
   return (
-    <div data-edit className="grid gap-2 px-3 pb-3">
+    <div data-edit className="grid gap-2 pb-3">
       <SpokenField
         field={key}
         put={(text) => type(d, key, text)}
@@ -100,7 +100,7 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
       />
       <SpokenProblem field={key} />
       <TooLong text={note} />
-      <Note className="text-xs">The designer drafts the change and you approve it. Cards, instructions and history stay as they are.</Note>
+      <Note className="text-xs">Cards, instructions and history stay as they are.</Note>
       <div className="flex gap-2">
         <Button
           small
@@ -110,7 +110,13 @@ export function EditDesk({ d, id, title, close }: { d: Desk; id: string; title: 
         >
           Draft the change
         </Button>
-        <Button small onClick={close}>
+        <Button
+          small
+          onClick={() => {
+            type(d, key, "");
+            close();
+          }}
+        >
           Cancel
         </Button>
       </div>

@@ -315,7 +315,7 @@ def pages(get, st, name, path):
             n += 1
     except GhError:  # the pages read are not used, so the next poll must get them again
         for page in read:
-            st["etags"].pop(page, None)
+            (st.get("etags") or {}).pop(page, None)  # slim may have taken them from an ended item
         raise
     return rows
 
@@ -586,6 +586,19 @@ def findings(st):
     rows += [{**t, "id": f"c{t['id']}", "url": f"{st.get('url')}#discussion_r{t['id']}",
               "text": (said.get(str(t["id"])) or {}).get("text", "")} for t in st.get("threads") or []]
     return sorted(rows, key=lambda f: f["at"])
+
+
+SLIM = ("said", "etags")  # what only a live PR's next read needs and an ended item drops
+HEAVY = (*SLIM, "settled")  # what a concise read of an item leaves out as well
+
+
+def slim(it):
+    """An ended item keeps the read its PR line shows and drops the quoted comments and the conditional-request
+    tags (the text of a finding then shows empty). It keeps "settled": a poll in flight would add the findings
+    back as open."""
+    for st in (it.get("watch") or {}, *(it.get("watches") or {}).values()):
+        for k in SLIM:
+            st.pop(k, None)
 
 
 def settle(it, ids):

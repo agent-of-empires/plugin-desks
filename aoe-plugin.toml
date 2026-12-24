@@ -1,6 +1,6 @@
 id = "agent-of-empires.desks"
 name = "Desks"
-version = "0.16.0"
+version = "0.20.1"
 api_version = 74
 aoe_version = ">=1.30.0, <2.0.0"
 description = "Desks for GitHub work, each with its own orchestrator terminal session and a page where it asks you in plain words and you answer or tell it what you want. The Build desk takes your ideas and issues to merged pull requests through work sessions; the Review desk brings you the PRs and issues that need you, each with a review session's draft. The orchestrator carries out your answers with its own gh, git and aoe, as your desk instructions say."
@@ -45,8 +45,9 @@ command = [".aoe-build/bin/desks-worker"]
 command = ["python3", "scripts/write_worker_launcher.py"]
 platforms = ["linux", "macos"]
 
-# The desks in the terminal: a session with the tool "desks" runs desk_terminal/. aoe takes no plugin path in a
-# command, so the shell finds aoe's folder: on Linux, or on a Mac (the last one).
+# The desks in a session of their own, for the dashboard's terminal and for sessions made before the page had its
+# `terminal` below: the tool "desks" runs desk_terminal/. aoe takes no plugin path in a command, so the shell finds
+# aoe's folder: on Linux, or on a Mac (the last one).
 [[agent_integrations]]
 tool = "desks"
 display_name = "Desks"
@@ -70,6 +71,12 @@ regex = "(?m)^[1-9][0-9]* needs? you"
 # `request`): 2 MB of a card's picture a call.
 [[provider_calls]]
 name = "desks.media"
+timeout_ms = 10000
+max_bytes = 3145728
+
+# and what the maintainer attaches there, a slice a call (desk_core/attachments.py); it needs a pass from a signed-in page
+[[provider_calls]]
+name = "desks.attach"
 timeout_ms = 10000
 max_bytes = 3145728
 
@@ -246,7 +253,7 @@ timeout_ms = 10000
 # this file alone, so a desk made later can't have a row of its own: the desks are tabs on the page. The
 # page's state is capped at 64 KiB, which the desks that open pages show get first. split_view (api_version >= 43): the orchestrator's
 # session opens in a pane beside or below the desk. web_images (api_version >= 64): the https images of a card's text load,
-# in a release that aoe pins.
+# in a release that aoe pins. terminal (api_version >= 61): the row Desks above the sessions in aoe's terminal interface.
 [[ui]]
 slot = "page"
 id = "desks"
@@ -257,6 +264,7 @@ deep_link = true
 placement = "sidebar"
 split_view = true
 web_images = true
+terminal = [".aoe-build/bin/desk-terminal"]
 
 # The other way in besides the sidebar row: a section on the dashboard overview with a row per
 # desk that needs the maintainer (api_version >= 13). The home pane is not a page, so it has no placement.

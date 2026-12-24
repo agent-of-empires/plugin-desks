@@ -220,6 +220,8 @@ def reviewed(ev):
 
 # ---- answers: re-check, carry out with gh, report ---------------------------------------
 def carry(a):
+    if a.get("instructions"):
+        return  # the desk put them in use
     key, n = a["key"], a["card"]
     m = mine()
     it = m["items"].get(key) or {}

@@ -74,7 +74,7 @@ function bodyOf(m) {
 const ALL = "all", MANAGE = "manage";
 H.desks.removed = H.desks.removed || [];
 const manageBody = () => ({
-  v: 1, manage: true,
+  v: 1, manage: true, every: H.desks.every ?? 0,
   starters: (H.desks.starters || []).filter((x) => !H.desks.meta.some((m) => m.id === x.id)),
   counts: H.desks.counts || {},
   removed: H.desks.removed,
@@ -192,6 +192,41 @@ function waiting() {
 }
 // the desk an action is for (params.desk): its payload and full items
 let D = H;
+// the cards of each label, on every desk (desk_core/labels.py), cut down
+function labelled() {
+  const out = Object.create(null); // a label can be "constructor"
+  for (const c of waiting()) {
+    const { card } = deskOf(c.desk).full[c.key] || {};
+    for (const x of card?.labels || []) (out[x] ||= []).push({ ...c, n: card.n, buttons: (card.buttons || []).map((b) => b.label), rec: card.buttons?.find((b) => b.rec)?.label });
+  }
+  return out;
+}
+let press = H.press || null;
+const answersLeft = () => press.sent.filter(([desk, key, a]) => deskOf(desk).full[key].answer === a);
+function pressed(method, q) {
+  if (method === "undo") {
+    const left = answersLeft();
+    for (const [desk, key] of left) setItem(key, { state: "open", group: "need", answer: undefined, holdMs: undefined }, deskOf(desk));
+    const read = press.sent.length - left.length;
+    press = { sent: [], said: { by: q.at, back: left.length, note: read ? `Taken back: ${left.length} of ${press.sent.length} cards. The orchestrator had read ${read}.` : "" } };
+  } else {
+    const changed = q.cards.filter(([desk, key, n]) => deskOf(desk).full[key].card.n !== n);
+    const sent = q.cards.filter((c) => !changed.includes(c)).map(([desk, key, card]) => {
+      D = deskOf(desk);
+      answer({ ...q, key, card });
+      return [desk, key, D.full[key].answer];
+    });
+    press = { by: q.by, label: q.label, what: q.button || "Your reply", sent, until: Date.now() + (H.hold || 0),
+      said: { by: q.by, n: sent.length, note: changed.length ? `Sent to ${sent.length} of ${q.cards.length} cards. Not to ${deskOf(changed[0][0]).full[changed[0][1]].title}: Nothing sent: the card changed since you opened it; read it again.` : "" } };
+  }
+}
+function labelsOf() {
+  const labels = Object.entries(labelled()).map(([name, l]) => ({ name, n: l.length })).filter((x) => x.n > 1).sort((a, b) => b.n - a.n);
+  if (!press) return { labels };
+  const { sent: _, until, ...p } = press;
+  const [left, ms] = [answersLeft().length, until - Date.now()];
+  return { labels, press: { ...(left ? p : { said: p.said }), left, ...(left && ms > 0 ? { ms } : {}) } };
+}
 const deskOf = (id) =>
   id === "build" ? H : id === "review" ? H.review
     : (empty[id] ||= { payload: { v: 1, items: [], focus: null, status: {}, orch: { status: "idle", session: `orch-${id}` }, sessions: [], ctx: { rev: 1 }, desk: {} }, full: {} });
@@ -333,6 +368,7 @@ function answer(q) {
     else if (qs.length && !text && qs.some((x) => !has(x))) say(q.key, "Answer every question first.");
     else if (bs.length && (q.button || !text) && !bs.some((b) => b.label === q.button)) say(q.key, "Pick one of the card's buttons.");
     else if (!qs.length && !bs.length && !text) say(q.key, "Write your reply first.");
+    else if (c.diff && q.button === "Approve" && !q.diff) say(q.key, "Not approved: this page is from before an update. Reload it, read the change, then approve.");
     else {
       setItem(q.key, {
         state: "answered",
@@ -369,6 +405,30 @@ function undo(q) {
 }
 /** The bytes of a base64 text. */
 const sizeOf = (b) => (b.length * 3) / 4 - (b.endsWith("==") ? 2 : b.endsWith("=") ? 1 : 0);
+// desks.attach and draft.set, as desk_core/attachments.py answers them; kept across a reload, as the worker keeps them
+const keptIn = (name) => JSON.parse(sessionStorage.getItem(`harness-${name}`) || "{}");
+const keepIn = (name, x) => sessionStorage.setItem(`harness-${name}`, JSON.stringify(x));
+const passes = new Set();
+async function attach(id, q) {
+  if (!passes.has(q.pass)) return reply(id, { locked: true });
+  const up = keptIn("uploads");
+  if (q.drafts) {
+    const drafts = keptIn("drafts");
+    for (const d of Object.values(drafts)) d.files = d.files.map((f) => ({ ...f, ...(up[f.id]?.type ? { type: up[f.id].type, size: up[f.id].size } : {}) }));
+    return reply(id, { drafts });
+  }
+  if (H.attachHeld) await new Promise((r) => (window.__letGo = r)); // until the test calls it
+  if (H.attachLost) return reply(id, null, { code: "failed", message: "The network connection was lost." });
+  if (H.attachWhy) return reply(id, { why: H.attachWhy });
+  const f = (up[q.upload] ||= { name: q.name, size: q.size, got: 0, b: "" });
+  if (q.at === f.got) {
+    f.b = btoa(atob(f.b) + atob(q.b));
+    f.got += sizeOf(q.b);
+  }
+  if (f.got === f.size) f.type = f.b.startsWith("iVBOR") ? "image/png" : f.b.startsWith("/9j/") ? "image/jpeg" : f.b.startsWith("JVBER") ? "application/pdf" : "text/plain";
+  keepIn("uploads", up);
+  reply(id, { got: f.got, ...(f.type ? { type: f.type } : {}) });
+}
 function onRequest({ data: m }) {
   if (m && m.aoeBridge === 1 && /^input\./.test(m.method)) return void window.__hints.push({ method: m.method, ...m.params });
   if (!m || m.aoeBridge !== 1 || m.id === undefined || typeof m.method !== "string") return;
@@ -390,13 +450,19 @@ function onRequest({ data: m }) {
       if (Object.keys(bodies).length)
         entries.push({
           plugin_id: H.ctx.pluginId, slot: "page", id: "desks",
-          payload: frameOf({ v: 1, desks: list, waiting: waiting(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
+          payload: frameOf({ v: 1, desks: list, waiting: waiting(), ...labelsOf(), progress: progress(), aoe: { count: list.need, label: `${list.need} need you` }, viewed, acks: H.desks.acks || {}, bodies }),
         });
       return reply(m.id, { entries });
     }
     case "action": {
       if (H.ctx.readOnly) return reply(m.id, null, { code: "read_only", message: "read-only" });
       window.__actions.push(m.params);
+      if (m.params.method === "draft.open" && !H.notSignedIn) passes.add(m.params.params.pass);
+      if (m.params.method === "draft.set") {
+        const { box, text, files } = m.params.params;
+        const { [box]: _, ...rest } = keptIn("drafts");
+        keepIn("drafts", text || files.length ? { ...rest, [box]: { text, files } } : rest);
+      }
       if (m.params.method === "focus" && p) {
         const k = m.params.params.key;
         // the worker publishes the item in full (and its neighbours) on its next push;
@@ -424,8 +490,9 @@ function onRequest({ data: m }) {
         if (H.focusDelay) setTimeout(apply, H.focusDelay);
         else apply();
       }
-      if (m.params.method === "answer" && p) answer(m.params.params);
-      if (m.params.method === "undo" && p) undo(m.params.params);
+      if (m.params.params?.desk === ALL && ["answer", "undo"].includes(m.params.method)) pressed(m.params.method, m.params.params);
+      else if (m.params.method === "answer" && p) answer(m.params.params);
+      else if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
         p.ctx.rev += 1;
@@ -442,6 +509,12 @@ function onRequest({ data: m }) {
       if (m.params.method === "notify.set" && p) {
         p.ctx.notify = m.params.params.on;
         p.ctx.rev += 1;
+      }
+      if (m.params.method === "notify.every") {
+        const { desk, every } = m.params.params;
+        if (desk === MANAGE) H.desks.every = every;
+        else p.ctx.every = every;
+        if (p?.ctx) p.ctx.rev += 1;
       }
       if (m.params.method === "desk.list") H.desks.from = m.params.params.from;
       if (m.params.method === "desk.set") {
@@ -489,9 +562,12 @@ function onRequest({ data: m }) {
       // desks.media, as desk_core/host.py answers it
       const { name, params: q } = m.params;
       window.__requests.push({ name, ...q });
+      if (name === "desks.attach") return void attach(m.id, q);
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
+      if (q.label) return reply(m.id, { rows: labelled()[q.label] || [] });
       if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
-      const f = (H.files || {})[q.id];
+      if (!(H.files || {})[q.id] && q.pass && !passes.has(q.pass)) return reply(m.id, { locked: true });
+      const f = (H.files || {})[q.id] || (q.pass && (keptIn("uploads")[q.id] || {}).b);
       const n = H.sliceBytes || 2097150;
       const slice = f ? { at: q.at, size: sizeOf(f), b: f.slice((q.at / 3) * 4, ((q.at + n) / 3) * 4) } : { gone: true };
       setTimeout(() => reply(m.id, slice), H.sliceDelay || 0);

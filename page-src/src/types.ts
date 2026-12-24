@@ -73,6 +73,8 @@ export interface Card {
   buttons?: CardButton[];
   /** a review round's drafted replies, each editable or skippable */
   replies?: CardReply[];
+  /** a proposed change to the desk instructions, as a diff from the text in use */
+  diff?: string;
   /** the PR got new commits after the card was written */
   outdated?: boolean;
   /** how many pictures and videos it shows */
@@ -93,6 +95,7 @@ export interface Answer {
   replies?: ReplyEdit[];
   /** a drafted review as they left it: "review text edited; comment 2 skipped" */
   review?: string;
+  files?: FileRef[];
   /** given in the terminal view, not on the page */
   from?: "terminal";
 }
@@ -104,6 +107,7 @@ export interface FeedEntry {
   text: string;
   /** the maintainer's own words when they are long: `text` is how they begin, and this is all of them */
   more?: PicRef;
+  files?: FileRef[];
   /** the card a report is about */
   card?: number;
   /** a question the maintainer asked on the page */
@@ -123,7 +127,9 @@ export interface HistoryRecord {
   buttons?: CardButton[];
   /** how many drafted replies it showed */
   replies?: number;
-  answer?: { at?: string; button?: string; summary?: string; text?: string; more?: PicRef; others?: { header: string; text: string; more?: PicRef }[]; review?: string; from?: "terminal" };
+  /** `label`: the one whose press gave it, for several cards at once */
+  answer?: { at?: string; button?: string; label?: string; summary?: string; text?: string; more?: PicRef; files?: FileRef[];
+  others?: { header: string; text: string; more?: PicRef }[]; review?: string; from?: "terminal" };
   closed?: "answered" | "replaced" | "withdrawn" | "ended" | "set aside";
   closedAt?: string;
   reports?: { at: string; text: string }[];
@@ -228,6 +234,11 @@ export interface PicRef {
   size: number;
 }
 
+/** A file the maintainer attached to a question or an answer. */
+export interface FileRef extends PicRef {
+  name: string;
+}
+
 export interface MediaItem {
   kind: "image" | "video" | "file";
   name?: string;
@@ -235,6 +246,8 @@ export interface MediaItem {
   link?: string;
   /** data: URL of the image's small preview */
   src?: string;
+  /** https address of a picture in a text: the page's own, never from the worker */
+  web?: string;
   /** data: URL of a small frame of a video */
   poster?: string;
   /** the original's size in pixels */
@@ -361,20 +374,15 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** minutes between two batches of them, 0 right away; null: as all desks (`everyAll`) */
+  every?: number | null;
+  everyAll?: number;
   /** the last one went through an aoe that sends nothing to a phone */
   noPhone?: boolean;
   /** the maintainer's open PRs that no item names, the first of `n` */
   loose?: { n: number; rows: { repo: string; num: number; title: string }[] };
   msgs?: Record<string, string>;
   msgAt?: Record<string, number>;
-  /** a change to the instructions a desk command sent, not in use until the maintainer approves it */
-  proposed?: Proposal;
-}
-
-export interface Proposal {
-  id: string;
-  at: string;
-  why: string;
 }
 
 /** What a desk's tab and its row on the overview say. */
@@ -433,6 +441,29 @@ export interface WaitingCard {
   ask?: string;
 }
 
+/** A card of a label, as the worker gives it when the label is open. */
+export interface LabelCard extends WaitingCard {
+  /** its card's number */
+  n: number;
+  buttons: string[];
+  /** the button it recommends */
+  rec?: string;
+}
+
+/** The newest answer to several cards of a label with some of it unread; without one, only `said`. */
+export interface Press {
+  by?: string;
+  label?: string;
+  /** the button's words */
+  what?: string;
+  /** cards whose answer no orchestrator has read yet */
+  left: number;
+  /** how long the orchestrators still wait for it */
+  ms?: number;
+  /** the last press or Undo: how many cards it answered or took back, and which it did not reach or could not take back */
+  said: { by: string; n?: number; back?: number; note?: string };
+}
+
 /** An item in progress, in a line of its desk's box on the overview. */
 export interface ProgressRow {
   key: string;
@@ -470,6 +501,9 @@ export interface Frame {
   desks?: DeskList;
   /** what waits on every desk, the longest waiting first; all of it, or as much as fits */
   waiting?: WaitingCard[];
+  /** the labels that more than one waiting card has */
+  labels?: { name: string; n: number }[];
+  press?: Press;
   /** what is in progress on the desks of the list */
   progress?: Record<string, DeskProgress>;
   /** the desks the open pages show, the last one opened first */
@@ -512,8 +546,6 @@ export interface Instructions {
   version?: { id: number; diff: string; before?: boolean } | null;
   /** `text` is the one the open version replaced, not the one in use */
   shows?: "before";
-  /** the change waiting for approval, as a diff from the text in use; `cut`: too long to show whole, so it can't be approved */
-  proposed?: Proposal & { diff: string; cut?: boolean };
 }
 
 export interface RulesVersion {
@@ -593,6 +625,8 @@ export interface DraftBody {
 export interface ManageBody {
   v?: number;
   manage: true;
+  /** minutes between two batches of notifications, for the desks without their own; 0 right away */
+  every?: number;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */

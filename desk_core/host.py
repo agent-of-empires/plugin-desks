@@ -23,18 +23,21 @@ from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
 from .fields import shown
 from .gh import Gh
+from .labels import SHOWN as LABELS_SHOWN, Labels
 from .orchestrator import archive_argv
 from .phone import Phone
 from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
 from .store import data_dir
+from .attachments import Attachments
 from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
 
 TICK = float(os.environ.get("DESK_TICK", "30"))
 # in place of a desk's id, which no desk may have:
 ALL = "all"  # the overview: what waits on every desk, and the desks
+ON_LABEL = ("answer", "undo")  # on ALL: one press for the cards of a label (labels.py)
 MANAGE = "manage"  # where desks are chosen, added and removed
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
@@ -106,6 +109,8 @@ class Host:
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
         self.broadcast = Broadcast(self)
+        self.attachments = Attachments(self)
+        self.labels = Labels(self)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
         self.enabled = {}  # desk id -> on or off, as its definition says
@@ -180,9 +185,22 @@ class Host:
 
     def design(self, method, params):
         """A click on a desk being designed (designer.py)."""
-        if not by_hand(params):
-            return self.say(not_signed_in(params, "Design a desk"))
         n, go = params.get("n"), None
+        did = params.get("desk") if method == "design.start" and params.get("desk") in self.registry else None  # asked for on its own page
+        w = self.workers.get(did)
+        if w:
+            w.msgs.pop(MANAGE, None)
+        self.refused.pop(did, None)
+
+        def refuse(why):
+            if w:
+                w.msg(MANAGE, why)
+                w.push()
+            elif did:
+                self.refused[did] = {"msg": why, "msgAt": time.time()}
+            self.say(why)
+        if not by_hand(params):
+            return refuse(not_signed_in(params, "Design a desk"))
         try:
             if method == "design.start":
                 self.designer.edit(params.get("desk"), params.get("note"))
@@ -198,7 +216,7 @@ class Host:
             else:
                 getattr(self.designer, method[7:])(n)
         except (No, OSError) as e:
-            return self.say(f"Nothing done. {e}")
+            return refuse(f"Nothing done. {e}")
         self.said = {}
         self.show(go or MANAGE, params)
         self.apply()
@@ -524,6 +542,8 @@ class Host:
                 worker.orch.unwanted(*res, self.spawn)
 
     def route(self, method, params):
+        if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
+            return self.attachments.open(params)
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
@@ -531,6 +551,8 @@ class Host:
         name = method[len("provider."):]
         if name == "desks.media":
             return self.media_part(params)
+        if name == "desks.attach":
+            return self.attachments.request(params)
         if name == "desks.view":
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
@@ -575,7 +597,7 @@ class Host:
         method, did = p.get("method"), p.get("desk")
         if not (isinstance(method, str) and isinstance(did, str) and method in view.ACTS):
             return {"ok": False, "error": "Nothing sent: the desks do not know this. Restart the Desks session."}
-        if method in view.AT_WORK and did not in self.workers and not (method == "desk.pause" and did == "*"):
+        if method in view.AT_WORK and did not in self.workers and not (method == "desk.pause" and did == "*" or method in ON_LABEL and did == ALL):
             desk = self.registry.get(did)
             return {"ok": False, "error": off_reason(desk, self.held.get(did)) if desk else "Nothing sent: that desk is gone."}
         if method in ("desk.set", "desk.rename") and did not in self.registry:
@@ -593,6 +615,8 @@ class Host:
 
     def told(self, did):
         """What a page is told now of a click on the desk: each message, and its words."""
+        if did == ALL:
+            return [(self.labels.said, self.labels.said.get("note"))]
         w = self.workers.get(did)
         return [*((m, m[0]) for m in (w.msgs.values() if w else ())),
                 *((x, x.get("msg")) for x in (self.said, self.refused.get(did, {}), self.unnamed.get(did, {})))]
@@ -645,16 +669,24 @@ class Host:
 
     # a card's pictures ---------------------------------------------------------------------
     def media_part(self, params):
-        """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most, and for
-        a card {desk, key} its media, when another page's card is the one in focus."""
+        """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most (of a file
+        not sent yet, only with the {pass} of a signed-in page), and for
+        a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
+        if isinstance(q.get("label"), str):
+            with self.lock:
+                return {"rows": self.labels.groups().get(q["label"], [])}
         w = self.workers.get(did) if isinstance(did, str) else None
         if w and isinstance(key, str):
             with self.lock, as_desk(did):
                 return w.media_of(key)
         counts = isinstance(at, int) and not isinstance(at, bool) and at >= 0
-        got = w.picture_part(fid, at, SLICE) if w and isinstance(fid, str) and counts else None
+        got = w and w.picture_part(fid, at, SLICE) if isinstance(fid, str) and counts else None
+        if not got and "pass" in q and isinstance(fid, str) and counts:  # one that is not sent yet
+            if not self.attachments.may(q):
+                return {"locked": True}
+            got = self.attachments.part(fid, at, SLICE)
         if not got or not got[1]:
             return {"gone": True}
         return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
@@ -714,6 +746,7 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.attachments.sweep()
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
             self.push_home()
@@ -728,6 +761,8 @@ class Host:
             if w:
                 with as_desk(w.desk.id):
                     w.handle(method, params)
+        elif method == "notify.every":
+            self.phone.choose(params, None if by_hand(params) else not_signed_in(params, "Change the notifications"))
         elif method == "desk.set":
             self.set_enabled(params)
         elif method == "desk.rename":
@@ -742,6 +777,11 @@ class Host:
             self.restore_desk(params)
         elif method == "desks.message":
             self.message_desks(params)
+        elif method == "draft.open":
+            self.attachments.open(params)
+        elif method == "draft.set":
+            if by_hand(params):
+                self.attachments.keep(params)
         elif method == "desk.open":
             self.open_desk(params)
         elif method == "desk.list":
@@ -757,6 +797,9 @@ class Host:
 
     def page_action(self, method, params):
         did = params.get("desk")
+        if did == ALL and method in ON_LABEL:
+            self.labels.answer(params) if method == "answer" else self.labels.undo(params)
+            return self.push_page()
         if method == "desk.pause" and did == "*":
             self.each(lambda w: w.handle(method, {**params, "desk": w.desk.id}), method)
             return
@@ -780,6 +823,7 @@ class Host:
             (self.root / "compile-line.json").unlink()
         self.designing("load")
         self.broadcast.load()
+        self.phone.load()
         self.read_roster()
         self.apply()
 
@@ -860,6 +904,8 @@ class Host:
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
+                **({"labels": found} if (found := self.labels.counts()[:LABELS_SHOWN]) else {}),
+                **({"press": press} if (press := self.labels.public()) else {}),
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
     def progress(self, room, title, note):
@@ -921,7 +967,7 @@ class Host:
                 break
             fit.append(r)
         counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
-        body = {"v": 1, "manage": True,
+        body = {"v": 1, "manage": True, "every": self.phone.all,
                 "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},

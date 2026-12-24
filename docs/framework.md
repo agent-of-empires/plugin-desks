@@ -86,7 +86,7 @@ event (a session's question file) wake it at once, also while it is Running: aoe
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open session. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open orchestrator. Two
 failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
 brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
 removes in aoe, is replaced by a new one with the full brief and the memory. `orch.onHost` marks the session made with
@@ -188,6 +188,12 @@ PR whose head its `head` names (`card.headOf`), else the item's own.
   approval's own text is told as news and not kept.
 
 The first read takes a text as answered when the maintainer posted after it. `<prefix>.state` with a `key` lists them as `findings`.
+
+`<prefix>.state` takes three optional fields, and a call without them answers as it always did. `limit` (a whole number above 0) returns the
+next `limit` items of the same list, ordered as before; while items remain the reply has `more: {cursor, left}`, `cursor` being the position after the last
+item returned (its `updatedAt` and key, opaque to you), and `cursor` (with `limit`) continues after it in the same order, so an item updated between two
+pages is not skipped (it may come a second time); a cursor that is no position is refused. A page with a `cursor` holds only `items`, `more`, `viewing`, `paused` and `pending` (the rest of the desk is in the first page). With a `key`, `concise: true` cuts `feed`, `history` and
+`findings` to their last 3 entries and adds `capped: {feed?, history?, findings?}`, the totals of the lists it cut (absent when none was cut). It also leaves out the quoted comments, request tags and settled marks of the item's `watch`.
 A reviewer with nothing left open, who did not approve and was not asked again after the maintainer's last post or push, is told
 once as `not_asked_again` and stays in the PR's line. A request to a whole team does not count: not every gh login may see one.
 
@@ -219,14 +225,14 @@ not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
-(`orch.stall {kind, line, at}`), shown as a warning with Open session until it runs again.
+(`orch.stall {kind, line, at}`), shown as a warning with Open orchestrator until it runs again.
 
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
 Markdown and the page's HTML, at most 1200, 400 and 400 characters. Its stage is a free label of
-at most 40 characters; the desk's `stages` are only suggestions and the page's order.
+at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
@@ -253,7 +259,8 @@ others' comments the PR's watch read (300 characters each, `watch.said`); quotes
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
 and edits one after Edit. The
 verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
-it (`withdrawn`). A card is refused while an answer waits to be read. Cards are numbered per
+it (`withdrawn`). `labels` are up to 5 free labels of at most 40 characters, kept in lower case, with single spaces and once each
+(`desk_core.labels`); code attaches no meaning to them. A card is refused while an answer waits to be read. Cards are numbered per
 item.
 
 **Answers.** The page's `answer {key, card, button?, answers?, replies?, text?}`: with questions, every
@@ -292,6 +299,10 @@ item. What is cut or left out is in the reply's `warnings`.
 20,000 characters each (`WORDS_MAX` in `card.py`). A longer one is refused and stays in its box: nothing cuts it. The item and the event have
 the text whole. The page gets the first 600 characters, and `more: {id, type, size}` to ask for all of it as for a picture ("Pictures").
 
+`answer {desk: "all", label, by, cards: [[desk, key, card]], button?, text?}` is one press on cards that share a label: an ordinary answer on each,
+with the checks above, marked `label` and `by`. `undo {desk: "all", at: by}` takes back those not read yet. In `events` each such answer has its `label`, and `with`,
+the keys of the others of that press in the same reply, 20 at most.
+
 **Feeds.** The maintainer types to the orchestrator in its session; the page takes questions only.
 The page action `ask {key, card?, text}` (origin guard as `answer`) puts the question on
 the item's feed (`ask: true`) and gives the orchestrator an urgent `question` event `{key, title, card?, text, reply}`,
@@ -304,12 +315,26 @@ for it at stage `asked`, with the question as its title (cut to 80 characters), 
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
 `card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
-item exists). The card's *This card* / *Anything else* switch goes with it as `focus {key, aside}`:
+item exists). The *This card* / *Anything else* switch over a card beside a session goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+text, more?, files?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+
+**Attached files.** (`desk_core.attachments`) The page sends a file with the provider call `desks.attach {upload, name, size, at, b}`: `upload` is a
+random id of 32 hex digits, `b` a slice in base64. The reply is `{got}`, the bytes that are there, so a lost slice goes on from
+there; with `type` once the file is whole, `{gone}` when it has to start over, or `{why}`. The type comes from the first bytes (PNG, JPEG, PDF, or UTF-8 text) and a
+picture loses its metadata. aoe does not say who makes this call, so it has a `pass`: 64 random hex digits the page chose and
+sent in the action `draft.open {pass}`, which counts only with the origin `dashboard`. Without one the reply is `{locked}`; the worker keeps the last 50, in memory, and a page
+that gets `{locked}` opens again once. `desks.media` asks for the same `pass` for a file that is not sent yet. A program that runs as the user can read `uploads/` and `drafts.json`.
+Unsent files are capped at 50 MB and 20 together and go after a day, but for those of an answer not read yet, also on a desk that is off. A file counts when a signed-in `ask` or `answer` names it in `files: [upload]`, 4 at most. A question's
+files move at once, an answer's when the orchestrator reads it, so Undo keeps them back: to `attachments/<item>/<upload>.<ext>` in the orchestrator's folder. The event
+or answer has `files: [{path, name, type, bytes}]`, and `filesInSessions: {session: [path]}` for the copies in `files/` of the item's sessions'
+artifact folders (`filesNotInSessions: [session]`: those that could not take them); `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
+the card's record have `files: [{id, name, type, size}]`, which `desks.media` serves by that id.
+The page action `draft.set {box, text, files: [{id, name}], gone}` (signed-in, else ignored) keeps what a box holds, as its frame has no storage; `desks.attach
+{drafts: true}` gives them back. `box` is `ask <desk>`, `ask <desk> <key>` or `reply <desk> <key>@<card>`; sending clears it, and a reply to a card that was answered is not kept again. An answer given through a label sends none of it, so it stays.
 
 **A message to the desks.** (`desk_core.broadcast`) The page action `desks.message {text, desks, by}` gives the orchestrator of each desk in `desks`
 an urgent `broadcast` event `{id, text, reply}`, never dropped to make room; `reply` says that it changes no instructions and when to
@@ -322,17 +347,20 @@ went to and the last 20 tokens taken; the row of each has `told`: `read` once an
 session?, replies?, answer?: {at, button?, answers?, replies?, text?}, takenAt?, closed, closedAt,
 reports: [{at, text}]}` (the page gets a record's replies as their count, a drafted review as its answer's `review`), `closed` one of answered, replaced, withdrawn, ended, set aside.
 
-**The origin guard.** `answer`, `undo`, Pause, Restore, Approve, Discard, Retry, Turn on, Turn off and a message to the desks are
+**The origin guard.** `answer`, `undo`, Pause, Restore, Retry, Turn on, Turn off and a message to the desks are
 accepted only with the host-set origin `dashboard`: a signed-in browser session sent it, which is not proof
 that a person did. The desk commands carry no caller: any agent that reaches the daemon can run them.
 
 **A change to the instructions.** `instructions.put` saves the first instructions at once (the setup).
-After that it stores a proposal (`proposed: {id, at, why, text}`, one at a time, a later put replacing it):
-the page's banner and Instructions view show it as a diff from the text in use, and it takes effect only on
-`instructions.approve` with its `id` (a version `by: "you"`, `kind: "approved"`, and a `rules_changed`
-event); `instructions.discard` drops it (a `rules_discarded` event). Approve needs the whole diff on the page: a put whose
-diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one that grew past it (after a Restore) shows cut, with `cut: true` and
-no Approve, and the worker refuses its approval. History lists each version with who
+After that it makes a card (`Worker.propose_rules`) on an item with `rules: true`, one at a time, a later put replacing it. The
+card holds the full text (`rules`, which the page does not get) and its `diff` from the text in use; `card.put` takes neither
+field. When the orchestrator reads an answer with Approve (`take_answer`), the text of that card is saved (a version `by: "you"` or
+`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An Approve from a page
+counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
+never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one
+that changes no line (a last newline, say) changes nothing and makes no card; such a card in an older store is dropped at start. A Restore withdraws the card, as it was made from the text
+before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
+card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
 with `before: true` the text it replaced in place of the one in use (`instructions.shows` is `before`).
 
@@ -389,6 +417,7 @@ The page calls the provider call `desks.media {desk, id, at}` with the bridge's 
 from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a time, as the worker answers everything over
 one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
 plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
+`desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
@@ -417,7 +446,7 @@ address and when the text was on screen, also when a stranger's comment named it
 image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-*Open session* in the box that asks the orchestrator is the one `openSession` call that fills it, and picking cards never changes it.
+*Open orchestrator* on the desk's page is the one `openSession` call that fills it, and picking cards never changes it.
 From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
@@ -444,6 +473,13 @@ Stacked, the list can be hidden but not resized; on a phone neither control show
 `phone.py`, one for all the desks, which decides between a notification for the card and one that counts. An
 `item.update` that answers a question hands the answer to `phone.py` too: told at once, at most `ANSWERS` (2) in 10
 minutes, so with the cards' at most 8 the plugin stays under aoe's cap of 10.
+
+`notify.every {every}` with a desk's id sets its interval in minutes (`times.EVERY`; null: as all desks), kept as `every` in its store;
+with `desk: "manage"` it sets the one of all desks, in `notify.json` in the plugin's data folder. `ctx.every`, `ctx.everyAll` and `every` of
+the Manage desks body carry them. What waits is in the store's `batch`, `[{kind: card | late | answer, key, n, at, every, text?}]`, and leaves
+it before the notification goes, so a restart tells nothing twice; one that aoe refuses goes back. A desk is due when a row is
+older than the last mark (`phone.mark`, local time). A changed interval, and a pause for a late promise, set `at` anew. A batch takes the place of
+a notification that counts under the cap, so it goes up to 2 minutes later when one just went.
 
 ## What a desk declares
 
@@ -475,6 +511,7 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
+- `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, back?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo: `n` cards answered, or `back` taken back.
 - `progress: {<desk>: {rows?: [{key, title, stage?, note?, live?}], done?: {n, titles}}}` has the lines of the overview's boxes for
   the desks in `desks.rows`: what is in progress, `live` while a session of the item works, and what was finished today (the
   machine's day). Every desk's first item goes first, then each one's next; `way` less the rows is what was cut. It is at most
@@ -489,14 +526,14 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
 `desks`, `waiting` and `progress`, so it has no body and the page asks for none. A card opened from it on a wide frame shows beside what waits: the page then tells the
-worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, starters, counts, removed, designs?, design?, wait?, msg?}`,
+worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per
 desk that needs the maintainer (`slots.py`), a link to the desk.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, notify, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+noProjects, setup, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`
@@ -516,8 +553,8 @@ they change, and follows the event `tab {id}`.
 
 ### The terminal
 
-`desk_terminal/` is a program for aoe's terminal interface: the manifest's `[[agent_integrations]]` declares it as the agent `desks`, and
-the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
+`desk_terminal/` is a program for aoe's terminal interface: the page's `terminal` in the manifest gives it a row above the sessions,
+`[[agent_integrations]]` declares it as the agent `desks` too, and the build step writes its launcher, `.aoe-build/bin/desk-terminal`. It reads with the provider call `desks.view {desk?, key?}`
 every 3 seconds: the list across the desks, or one item whole, as `{ok, head, page, sections}` (`desk_core/view.py` has the
 shape). That call changes nothing, and not which card is open on the page. What the maintainer sends goes with `desks.act {method, desk, ...}`,
 answered with `{ok}` or `{ok: false, error}`, and `lost: true` when it failed on the way and may have been taken.
