@@ -32,9 +32,11 @@ export function createDrafts(o: {
     const s = o.get();
     const out = new Map<string, string>();
     for (const [id, t] of Object.entries(s.typed)) out.set(askBox(id), t.sent ? "" : t.text);
-    const mine = replyBox(s.desk, "");
-    for (const box of [...saved.keys(), ...o.files.boxes()]) if (box.startsWith("ask ") ? !out.has(box) : box.startsWith(mine)) out.set(box, "");
-    for (const [k, text] of Object.entries(s.drafts)) if (k.includes("@")) out.set(replyBox(s.desk, k), text);
+    // a desk that was left may still have words to save
+    const desks = Object.entries({ ...s.kept, [s.desk]: s });
+    const shown = (box: string) => desks.some(([desk]) => box.startsWith(replyBox(desk, "")));
+    for (const box of [...saved.keys(), ...o.files.boxes()]) if (box.startsWith("ask ") ? !out.has(box) : shown(box)) out.set(box, "");
+    for (const [desk, { drafts }] of desks) for (const [k, text] of Object.entries(drafts || {})) if (k.includes("@")) out.set(replyBox(desk, k), text);
     return out;
   };
   const later = (ms: number) => (timer ??= setTimeout(flush, ms));
@@ -89,7 +91,7 @@ export function createDrafts(o: {
     /** After every change: what is new goes out a little later. */
     changed() {
       const s = o.get();
-      const is = [s.typed, s.drafts, s.desk, s.payload, o.files.version(), o.can()];
+      const is = [s.typed, s.drafts, s.desk, s.kept, s.payload, o.files.version(), o.can()];
       if (is.every((x, i) => x === was[i])) return;
       was = is;
       if (left.size) restore();
