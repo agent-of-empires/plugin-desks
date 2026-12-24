@@ -291,6 +291,7 @@ class Worker:
         s = self.store.data["sessions"].get(sid)
         if s is None:
             return False
+        was = bool(s.get("archived"))
         if on:
             s["archived"] = True
         else:
@@ -301,6 +302,8 @@ class Worker:
             self.items_lose(sid, "session archived")
         else:
             self.point_item_session(item)
+        if was != on and item:
+            item["updatedAt"] = stamp()  # a cached context shows the archived label
         return changed
 
     def reconcile_sessions(self, stale=()):
@@ -308,14 +311,24 @@ class Worker:
         session on its newest live session. `stale`: sessions whose listing failed, so their
         stored archived flag stays."""
         for sid, s in self.store.data["sessions"].items():
+            was = bool(s.get("archived"))
             if sid not in stale:
                 if "archived" in self.parked.get(sid, []):
                     s["archived"] = True
                 elif self.parked_known:
                     s.pop("archived", None)
+            if bool(s.get("archived")) != was:
+                item = self.store.items.get(s.get("key") or "")
+                if item:
+                    item["updatedAt"] = stamp()  # a cached context shows the archived label
             self.refresh_session_state(sid)
         for it in self.store.items.values():
-            self.point_item_session(it)
+            sid = it.get("session")
+            s = self.store.data["sessions"].get(sid) if sid else None
+            if s and not self.session_is_live(s):
+                self.items_lose(sid, "session archived")
+            else:
+                self.point_item_session(it)
 
     # cards and their record -------------------------------------------------------------------
     def close_card(self, item, closed, answer=None):
@@ -659,7 +672,8 @@ class Worker:
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
-        self.reconcile_sessions()
+        if not self.parked_known:  # forget_gone_at_start already reconciled, with its stale listings kept
+            self.reconcile_sessions()
         if prop := self.store.data.pop("proposed", None):  # from before such a change was a card
             if rules.whole(rules.diff(self.instructions(), prop["text"])):
                 self.propose_rules(prop["text"], prop["why"])
@@ -1766,7 +1780,7 @@ class Worker:
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
         for sid in [sid for sid in data["trashed"] if sid not in in_trash]:
             if sid in live:
-                self.restored(sid)
+                self.restored(sid, archived="archived" in self.parked.get(sid, []))
             else:
                 del data["trashed"][sid]  # purged: it stops counting
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
@@ -1840,8 +1854,9 @@ class Worker:
             trash.pop(sid, None)
         self.items_lose(sid, how)
 
-    def restored(self, sid):
-        """A session back from aoe's trash: tracked as it was, and not one to purge."""
+    def restored(self, sid, archived=None):
+        """A session back from aoe's trash: tracked as it was, and not one to purge. `archived`: the
+        current listing's archived flag, when it comes from one."""
         t = self.store.data["trashed"].pop(sid, None)
         if t is None:
             return
@@ -1850,7 +1865,13 @@ class Worker:
             self.event({**ev, "why": "back from the trash and not tracked: attach it again if its work goes on"})
             return
         del t["at"]
-        self.store.data["sessions"][sid] = {**t, "restored": True}
+        rec = {**t, "restored": True}
+        if archived is not None:
+            if archived:
+                rec["archived"] = True
+            else:
+                rec.pop("archived", None)
+        self.store.data["sessions"][sid] = rec
         self.refresh_session_state(sid)
         it = self.store.items.get(t.get("key"))
         if it:

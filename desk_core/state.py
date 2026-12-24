@@ -135,6 +135,8 @@ def session_state(s):
     if s.get("archived"):
         return "archived"
     st = s.get("lastStatus")
+    if st is None and s.get("state") in ("running", "idle", "stopped"):
+        return s["state"]  # attach's first classification, until a poll observes a status
     if st in ("Idle", "Waiting"):
         return "idle"
     if st in ("Stopped", "Error"):
