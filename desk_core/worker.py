@@ -1733,6 +1733,7 @@ class Worker:
             return
         data, o = self.store.data, self.store.data["orch"]
         listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(data["sessions"])}
+        pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
             if s.get("trashed"):
@@ -1742,7 +1743,7 @@ class Worker:
             # sessions.list reads the disk, and aoe never stores a structured session's live status there:
             # only session.status.changed tells it
             if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
-                self.session_status(sid, s["status"], s)
+                pending.append((sid, s["status"], s))
             if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
             elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.host_status is None:
@@ -1750,6 +1751,8 @@ class Worker:
                 if st := self.acp_orch_status():
                     self.orch_status(st)
         self.forget_gone(sessions, listed_then)
+        for sid, status, row in pending:
+            self.session_status(sid, status, row)
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session

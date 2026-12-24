@@ -176,6 +176,35 @@ class SessionState(Case):
         self.assertEqual((s.get("archived"), s["state"]), (True, "archived"))
         self.assertIsNone(self.item()["session"])
 
+    def test_unarchived_session_reports_a_question_listed_in_the_same_sync(self):
+        self.started(profile="aoe")
+        self.w.sync_sessions()
+        self.aoe["aoe"][0]["state"] = "archived"
+        self.w.sync_sessions()
+        s = self.w.store.data["sessions"]["S1"]
+        self.assertEqual((s.get("archived"), s["lastStatus"]), (True, "Running"))
+        d = self.w.aoe_dir / "artifacts" / "S1"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "state").write_text("QUESTION: which base?\n")
+        self.aoe["aoe"][0]["state"] = "live"
+        self.aoe_status["S1"] = "waiting"
+        self.w.sync_sessions()
+        self.assertEqual((s.get("archived"), s["state"], s["lastStatus"]), (None, "idle", "Waiting"))
+        self.assertEqual(self.item()["asks"]["text"], "QUESTION: which base?")
+        ev = [e for e in self.w.store.data["orch"]["events"] if e["type"] == "session_status"][-1]
+        self.assertEqual(ev["untrusted"]["request"], "QUESTION: which base?")
+
+    def test_archived_session_does_not_report_a_question(self):
+        self.started()
+        d = self.w.aoe_dir / "artifacts" / "S1"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "state").write_text("QUESTION: which base?\n")
+        self.listed[0].update({"archived": True, "status": "Waiting"})
+        self.w.sync_sessions()
+        s = self.w.store.data["sessions"]["S1"]
+        self.assertEqual((s.get("archived"), s["lastStatus"]), (True, "Waiting"))
+        self.assertNotIn("asks", self.item())
+
     def test_attach_refuses_archived_row(self):
         key = self.work_item()
         plan = self.run_("session.plan", key=key, role="work", slug="add-a-thing")
