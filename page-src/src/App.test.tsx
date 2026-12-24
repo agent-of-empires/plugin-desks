@@ -465,7 +465,7 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.set")).toEqual([{ model: "fast", base: { agent: "pi" } }]);
   });
 
-  it("the orchestrator session editor requires an external change to be resolved before saving", async () => {
+  it("the orchestrator session editor keeps what you typed over an external change, and saves on the saved value it now sees", async () => {
     const data = deskPayload();
     data.ctx = {
       ...data.ctx,
@@ -493,10 +493,6 @@ describe("the desk", () => {
       },
     } as Payload["ctx"];
     await act(() => t.store.poll());
-    expect(m.getByRole("alert").textContent).toContain("changed elsewhere to new");
-    expect(save.disabled).toBe(true);
-    await t.user.click(m.getByRole("button", { name: "Keep mine" }));
-    expect(m.queryByRole("alert")).toBeNull();
     expect(agent.value).toBe("mine");
     expect(save.disabled).toBe(false);
     await t.user.click(save);
@@ -563,10 +559,8 @@ describe("the desk", () => {
       },
     } as Payload["ctx"];
     await act(() => t.store.poll());
-    expect(m.getByRole("alert").textContent).toContain("changed elsewhere to new");
     expect(m.queryByRole("button", { name: "Change the session" })).toBeNull();
     expect(sent(t.calls, "orch.set")).toEqual([]);
-    await t.user.click(m.getByRole("button", { name: "Keep mine" }));
     expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();
   });
 

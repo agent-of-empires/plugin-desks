@@ -143,85 +143,46 @@ type OrchDraft = {
   model: string;
   savedAgent: string;
   savedModel: string;
-  touchedAgent: boolean;
-  touchedModel: boolean;
-  conflictAgent: string | null;
-  conflictModel: string | null;
 };
 
 const ORCH_FIELD = `${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`;
 
 /** This desk's orchestrator agent and model; blank uses the global setting. A change reaches the running session at its
- *  next idle moment, and a change saved elsewhere must be resolved before the next save. */
+ *  next idle moment. A field you did not edit follows a change saved elsewhere; a save the worker finds outdated is
+ *  refused, and its reason shows under the fields. */
 function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const info = p.ctx!.orchSession!;
   const sent = d.s.busy.orch;
   const savedAgent = info.own.agent ?? "";
   const savedModel = info.own.model ?? "";
-  const [form, setForm] = useState<OrchDraft>(() => ({
-    agent: savedAgent,
-    model: savedModel,
-    savedAgent,
-    savedModel,
-    touchedAgent: false,
-    touchedModel: false,
-    conflictAgent: null,
-    conflictModel: null,
-  }));
+  const [form, setForm] = useState<OrchDraft>(() => ({ agent: savedAgent, model: savedModel, savedAgent, savedModel }));
   const [confirm, setConfirm] = useState(false);
 
   if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
     setConfirm(false);
-    setForm((f) => {
-      const next = { ...f, savedAgent, savedModel };
-      if (savedAgent !== f.savedAgent) {
-        if (!f.touchedAgent || f.agent.trim() === savedAgent) {
-          next.agent = savedAgent;
-          next.touchedAgent = false;
-          next.conflictAgent = null;
-        } else {
-          next.conflictAgent = savedAgent;
-        }
-      }
-      if (savedModel !== f.savedModel) {
-        if (!f.touchedModel || f.model.trim() === savedModel) {
-          next.model = savedModel;
-          next.touchedModel = false;
-          next.conflictModel = null;
-        } else {
-          next.conflictModel = savedModel;
-        }
-      }
-      return next;
-    });
+    setForm((f) => ({
+      ...f,
+      savedAgent,
+      savedModel,
+      // a field that still holds its old saved value follows the change; one you edited stays as typed
+      agent: savedAgent !== f.savedAgent && f.agent.trim() === f.savedAgent ? savedAgent : f.agent,
+      model: savedModel !== f.savedModel && f.model.trim() === f.savedModel ? savedModel : f.model,
+    }));
   }
 
   const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
   const off = d.ro || !d.s.connected || !!sent;
-  const conflict = form.conflictAgent !== null || form.conflictModel !== null;
   const changes: { agent?: string; model?: string } = {};
   if (form.agent.trim() !== savedAgent) changes.agent = form.agent.trim();
   if (form.model.trim() !== savedModel) changes.model = form.model.trim();
   const dirty = "agent" in changes || "model" in changes;
-  useUnsent(dirty || confirm || conflict);
+  useUnsent(dirty || confirm);
   const now = info.now ? `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}` : null;
   const targetInfo = info.target ?? info.now ?? { agent: "", model: "" };
   const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
-  const resolve = (fld: "agent" | "model", useSaved: boolean) => {
-    setConfirm(false);
-    setForm((f) =>
-      fld === "agent"
-        ? { ...f, agent: useSaved ? savedAgent : f.agent, touchedAgent: !useSaved, conflictAgent: null }
-        : { ...f, model: useSaved ? savedModel : f.model, touchedModel: !useSaved, conflictModel: null },
-    );
-  };
   const edit = (fld: "agent" | "model", value: string) => {
     setConfirm(false);
-    setForm((f) =>
-      fld === "agent"
-        ? { ...f, agent: value, touchedAgent: value.trim() !== savedAgent, conflictAgent: f.conflictAgent === null || value.trim() === savedAgent ? null : savedAgent }
-        : { ...f, model: value, touchedModel: value.trim() !== savedModel, conflictModel: f.conflictModel === null || value.trim() === savedModel ? null : savedModel },
-    );
+    setForm((f) => (fld === "agent" ? { ...f, agent: value } : { ...f, model: value }));
   };
   return (
     // Ctrl/Cmd+Enter in here is not for the open card's button
@@ -243,13 +204,6 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
           />
         }
       />
-      {form.conflictAgent !== null && (
-        <div data-orch-conflict="agent" role="alert" className="flex flex-wrap items-center gap-2 border-t border-surface-700/70 py-2 text-xs text-status-warning">
-          <span className="min-w-0 flex-1">The saved agent changed elsewhere to {form.conflictAgent || "blank"}. Resolve it before saving.</span>
-          <Button small onClick={() => resolve("agent", true)}>Use saved agent</Button>
-          <Button small onClick={() => resolve("agent", false)}>Keep mine</Button>
-        </div>
-      )}
       <Row
         label="Model"
         more="Blank uses the global model, or the agent's default when this desk sets an agent."
@@ -265,13 +219,6 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
           />
         }
       />
-      {form.conflictModel !== null && (
-        <div data-orch-conflict="model" role="alert" className="flex flex-wrap items-center gap-2 border-t border-surface-700/70 py-2 text-xs text-status-warning">
-          <span className="min-w-0 flex-1">The saved model changed elsewhere to {form.conflictModel || "blank"}. Resolve it before saving.</span>
-          <Button small onClick={() => resolve("model", true)}>Use saved model</Button>
-          <Button small onClick={() => resolve("model", false)}>Keep mine</Button>
-        </div>
-      )}
       <Row
         label={confirm ? "Change the orchestrator session?" : "Orchestrator session changes"}
         more={
@@ -285,7 +232,7 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
               <Button
                 small
                 main
-                disabled={off || conflict}
+                disabled={off}
                 onClick={() => {
                   setConfirm(false);
                   void d.setOrchSettings(changes, { agent: savedAgent, model: savedModel });
@@ -296,7 +243,7 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
               <Button small onClick={() => setConfirm(false)}>Cancel</Button>
             </span>
           ) : (
-            <Button small disabled={off || !dirty || conflict} onClick={() => setConfirm(true)}>
+            <Button small disabled={off || !dirty} onClick={() => setConfirm(true)}>
               Save orchestrator session
             </Button>
           )
