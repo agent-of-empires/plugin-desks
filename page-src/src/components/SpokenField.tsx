@@ -25,7 +25,8 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   wrap?: string;
   /** the box takes files: they and the button for them are in it */
   attach?: Attach;
-  /** a box of one line, with the buttons at its ends until it has files */
+  /** a box of one line, with the buttons at its ends until it has files; its hint stays on that line, or the first
+   *  letter would make the box lower and move the card */
   inline?: boolean;
 };
 
@@ -110,7 +111,7 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(frame ? `${FIELD_TEXT} bg-transparent outline-none` : FIELD, className, line && !row && "pl-1.5", !frame && offered && !row && "pr-11 tap:pr-13", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(frame ? `${FIELD_TEXT} bg-transparent outline-none` : FIELD, className, line && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", !frame && offered && !row && "pr-11 tap:pr-13", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
       {run && <Spoken {...run} framed={frame} />}
       {row && <Row />}
