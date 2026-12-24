@@ -459,6 +459,8 @@ export function Popover({
         return;
       }
       if (e.key === "Tab") {
+        // only trap Tab while focus is inside the panel; leave the image viewer and field sheets alone
+        if (!box?.contains(document.activeElement)) return;
         const all = inside();
         if (!all.length) {
           e.preventDefault();

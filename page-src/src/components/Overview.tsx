@@ -105,13 +105,15 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
   // the rest: cards past what fits the page's entry, and desks on another part of the list
   const rest = (desks?.need || 0) - waiting.length - asking.length - designs.length;
   const open = flat && inAll(d.s) ? selOf(d.s).key : "";
+  // whether the open card is one of the rendered rows; if not, the first row keeps a tab stop
+  const openRendered = !!open && waiting.some((c) => c.desk === d.s.desk && c.key === open);
   const name = (id: string) => of.get(id)?.title || id;
-  const card = (c: WaitingCard) => (
+  const card = (c: WaitingCard, i: number) => (
     <Line
       key={`${c.desk}:${c.key}`}
       flat={flat}
       here={!!open && c.desk === d.s.desk && c.key === open}
-      tabIndex={!flat || !open || (c.desk === d.s.desk && c.key === open) ? 0 : -1}
+      tabIndex={!flat || !open || (c.desk === d.s.desk && c.key === open) || (!openRendered && i === 0) ? 0 : -1}
       data-key={`${c.desk}:${c.key}`}
       disabled={isShut(d.s, c.desk)}
       onClick={() => d.dispatch({ type: "card", desk: c.desk, key: c.key, fromAll: true })}
