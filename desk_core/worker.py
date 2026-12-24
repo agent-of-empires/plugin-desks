@@ -297,8 +297,8 @@ class Worker:
         if files:
             try:
                 self.host.attachments.claim(self, it, files)
-                where = attachments.into_sessions(self, it, files)
-                out.update({"files": attachments.for_orchestrator(self, it, files), **({"filesInSessions": where} if where else {})})
+                out.update(attachments.for_event(self, it, files))
+                where = out.get("filesInSessions") or {}
             except OSError as e:
                 a, files = {k: v for k, v in a.items() if k != "files"}, []
                 out["filesLost"] = f"could not be kept ({e}); ask for them again"
@@ -309,8 +309,8 @@ class Worker:
             out.update({"session": sid, "relay": "the session is gone: nothing was sent to it"})
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
-            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"],
-                                              "text": "\n\n".join([cards.session_text(c, a), *([attachments.said(where[sid])] if where.get(sid) else [])])})
+            about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))

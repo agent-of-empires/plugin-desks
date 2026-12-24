@@ -337,6 +337,13 @@ class AttachmentsTest(Case):
         self.assertEqual(list(outside.iterdir()), [])
         (q,) = [e for e in self.released()["events"] if e["type"] == "question"]
         self.assertNotIn("filesInSessions", q)
+        self.assertEqual(q["filesNotInSessions"], ["s1"])
+        self.run_("card.put", key=key, body="Like this?", session="s1")
+        self.act("answer", key=key, card=self.w.store.items[key]["card"]["n"], text="", files=[self.upload()[0]])
+        (a,) = self.released()["answers"]
+        self.assertEqual((a["filesNotInSessions"], Path(a["files"][0]["path"]).is_file()), (["s1"], True))
+        (told,) = (self.w.session_dir("s1") / "answers").iterdir()
+        self.assertIn("The maintainer attached log.txt, but it did not reach this session", told.read_text())
 
     def test_what_is_typed_outlives_the_page_and_a_restart_until_it_is_sent(self):
         fid, _ = self.upload()

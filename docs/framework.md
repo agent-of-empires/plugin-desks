@@ -331,7 +331,7 @@ that gets `{locked}` opens again once. `desks.media` asks for the same `pass` fo
 Unsent files are capped at 50 MB and 20 together and go after a day, but for those of an answer not read yet, also on a desk that is off. A file counts when a signed-in `ask` or `answer` names it in `files: [upload]`, 4 at most. A question's
 files move at once, an answer's when the orchestrator reads it, so Undo keeps them back: to `attachments/<item>/<upload>.<ext>` in the orchestrator's folder. The event
 or answer has `files: [{path, name, type, bytes}]`, and `filesInSessions: {session: [path]}` for the copies in `files/` of the item's sessions'
-artifact folders; `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
+artifact folders (`filesNotInSessions: [session]`: those that could not take them); `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
 the card's record have `files: [{id, name, type, size}]`, which `desks.media` serves by that id.
 The page action `draft.set {box, text, files: [{id, name}], gone}` (signed-in, else ignored) keeps what a box holds, as its frame has no storage; `desks.attach
 {drafts: true}` gives them back. `box` is `ask <desk>`, `ask <desk> <key>` or `reply <desk> <key>@<card>`; sending clears it, and a reply to a card that was answered is not kept again. An answer given through a label sends none of it, so it stays.

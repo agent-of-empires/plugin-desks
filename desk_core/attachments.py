@@ -411,14 +411,21 @@ def into_sessions(w, it, files):
 
 
 def for_event(w, it, files):
-    """What a question's event says of its files."""
+    """What a question's event, or an answer, says of its files."""
     where = into_sessions(w, it, files)
-    return {**({"files": for_orchestrator(w, it, files)} if files else {}), **({"filesInSessions": where} if where else {})}
+    missed = [s["session"] for s in w.item_sessions(it) if s["session"] not in where] if files else []
+    return {**({"files": for_orchestrator(w, it, files)} if files else {}), **({"filesInSessions": where} if where else {}),
+            **({"filesNotInSessions": missed} if missed else {})}
 
 
 def said(paths):
     """The line that tells a session of its files."""
     return f"The maintainer attached: {', '.join(paths)}. {DATA}"
+
+
+def unsaid(files):
+    """The line that tells a session of files that it did not get."""
+    return f"The maintainer attached {', '.join(f['name'] for f in files)}, but it did not reach this session; the orchestrator was told."
 
 
 def words(files):
