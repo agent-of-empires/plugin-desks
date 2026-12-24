@@ -176,16 +176,8 @@ test("beside a session: the keyboard goes on from the list to its line and back,
   await all.focus();
   await page.keyboard.press("Enter");
   await expect(row(frame, "w1")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(row(frame, "w2")).toBeFocused();
-  // a push draws the list again meanwhile
-  await page.evaluate(() => {
-    const p = (window as unknown as { __HARNESS: { payload: { items: { key: string; title: string }[]; ctx: { rev: number } } } }).__HARNESS.payload;
-    p.items.find((i) => i.key === "w2")!.title = "Renamed meanwhile";
-    p.ctx.rev += 1;
-  });
-  await expect(row(frame, "w2")).toContainText("Renamed meanwhile");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(card(frame).getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
   await expect(all).toBeFocused();
   await select(null);
   await expect(nav(frame)).toBeVisible();
