@@ -197,7 +197,7 @@ function Items({ d }: { d: Desk }) {
                 key={e.key}
                 d={d}
                 e={e}
-                sel={!phone && e.key === sel.key}
+                sel={!phone && !about && e.key === sel.key}
                 tab={e.key === sel.key || (!home && !hasSel && e.key === firstKey)}
                 at={!phone && name === "need" ? waits.get(e.key) : undefined}
                 live={!phone && name === "wait" ? works.has(e.key) : undefined}

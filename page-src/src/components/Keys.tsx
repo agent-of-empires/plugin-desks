@@ -54,7 +54,6 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
       }
       e.stopPropagation();
       if (e.key === "Escape") {
-        e.preventDefault();
         onClose();
         return;
       }
