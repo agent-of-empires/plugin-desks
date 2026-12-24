@@ -351,6 +351,11 @@ class AttachmentsTest(Case):
         again = attachments.Attachments(self.host).drafts()["ask build"]
         self.assertEqual((again["text"], again["files"]), ("half a tho", [{"id": fid, "name": "log.txt", "type": "text/plain", "size": 6}]))
         self.assertEqual(stat.S_IMODE((self.root / "drafts.json").stat().st_mode), 0o600)
+        with mock.patch.object(attachments, "write_json", side_effect=OSError("disk full")):
+            self.act("draft.set", box="ask build w9", text="more", files=[])
+        self.host.attachments.sweep()  # the next tick
+        self.assertIn("ask build w9", json.loads((self.root / "drafts.json").read_text()))
+        self.act("draft.set", box="ask build w9", text="", files=[])
         self.act("ask", text="half a thought", files=[fid])
         self.assertEqual(json.loads((self.root / "drafts.json").read_text()), {})
         other, _ = self.upload()

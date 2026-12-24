@@ -127,6 +127,7 @@ class Attachments:
         self.drafts_file = Path(host.root) / "drafts.json"
         self.lock = threading.RLock()  # a slice does not wait for the desks' own
         self._drafts = None
+        self.unsaved = False  # the last write of the drafts failed: the next tick tries again
         self.passes = []
 
     # who may --------------------------------------------------------------------------------
@@ -254,6 +255,8 @@ class Attachments:
     def sweep(self):
         """Uploads nobody sent go after a day."""
         with self.lock:
+            if self.unsaved:
+                self.save()
             metas = self.metas()
             old = {fid for fid, m in metas.items() if time.time() - m["at"] > DAY}
             for fid in old - self.held() if old else ():
@@ -373,7 +376,9 @@ class Attachments:
         self._drafts = kept
         try:
             write_json(self.drafts_file, kept)
+            self.unsaved = False
         except OSError as e:
+            self.unsaved = True
             log(f"the unsent texts were not saved: {e}")
 
 
