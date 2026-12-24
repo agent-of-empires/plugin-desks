@@ -392,6 +392,7 @@ export function answerParams(
   reply: string,
   button?: string,
   edits: ReplyDrafts = {},
+  files: string[] = [],
 ): { params: Record<string, unknown> } | { msg: string } {
   const c = it.card;
   if (!c) return { msg: "There is no card to answer now." };
@@ -413,11 +414,12 @@ export function answerParams(
       out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
     }
     if (Object.keys(out).length) params.answers = out;
-  } else if (arr(c.buttons).length && (button || !text)) {
+  } else if (arr(c.buttons).length && (button || !(text || files.length))) {
     if (!arr(c.buttons).some((b) => b.label === button)) return { msg: "Pick one of the card's buttons." };
     params.button = button;
-  } else if (!text) return { msg: "Write your reply first." };
+  } else if (!text && !files.length) return { msg: "Write your reply first." };
   if (text) params.text = text;
+  if (files.length) params.files = files;
   if (arr(c.replies).length) {
     const r = replyEdits(it, edits);
     if ("msg" in r) return r;

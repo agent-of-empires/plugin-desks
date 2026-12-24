@@ -324,19 +324,20 @@ def replies_answer(card, got):
     return [out[i] for i in sorted(out)], None
 
 
-def answer_of(card, p):
+def answer_of(card, p, files=()):
     """The maintainer's answer as the card keeps it, or (None, why not) in their words. p: the
     page's {button?, answers?: {q1: {picks, other?}}, text?}. A reply in their own words is an
-    answer on its own; otherwise every question needs one, or a button is pressed."""
+    answer on its own, as are the files they attached to it where the card has no questions; otherwise every question
+    needs one, or a button is pressed."""
     text = str(p.get("text") or "").strip()
     if why := too_long(text, "your reply"):
         return None, why
-    out = {**({"text": text} if text else {})}
+    out = {**({"text": text} if text else {}), **({"files": list(files)} if files else {})}
     if card.get("buttons"):
         b = str(p.get("button") or "")
         if b and b not in {x["label"] for x in card["buttons"]}:
             return None, "Nothing sent: that button is not on the card; reload the page."
-        if not b and not text:
+        if not b and not text and not files:
             return None, "Press one of the card's buttons, or write a reply."
         if b:
             out["button"] = b
@@ -396,6 +397,8 @@ def summary(a):
     parts = picked(a)
     if a.get("text") and not parts:
         parts.append("Reply: " + " ".join(a["text"].split()))
+    if a.get("files") and not parts:
+        parts.append("Attached: " + ", ".join(f["name"] for f in a["files"]))
     s = "; ".join(parts)
     return s if len(s) <= SUMMARY_MAX else s[:SUMMARY_MAX - 1] + "…"
 

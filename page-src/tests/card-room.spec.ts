@@ -136,6 +136,8 @@ test("desktop: typing a reply leaves the card where it was scrolled to, and Next
   // the bar leaves the card more than half of a low window
   const [bar, room] = await pane.evaluate((e) => [e.querySelector<HTMLElement>("[data-answer-bar]")!.offsetHeight, e.clientHeight]);
   expect(bar).toBeLessThan(room / 2);
+  // in a font with wide letters the hint is longer than the box
+  await pageFrame(page).addStyleTag({ content: "textarea { letter-spacing: 1px }" });
   const top = await pane.evaluate((e) => (e.scrollTop = 150));
   await main.getByRole("textbox", { name: /^Reply on/ }).pressSequentially("Yes.");
   expect(await pane.evaluate((e) => e.scrollTop)).toBe(top);

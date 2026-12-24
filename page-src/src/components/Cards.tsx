@@ -62,7 +62,11 @@ import { useArming } from "./timing";
 import { UndoRow } from "./UndoBanner";
 import { Updates } from "./Updates";
 import { Words } from "./Words";
+import { askBox, replyBox } from "../drafts";
 import { openSheet } from "../sheet";
+import { FILES_MAX } from "../files";
+import { useAttached } from "../useAttached";
+import { SentFiles, Tiles } from "./Attach";
 import { useSendTo, useSpeech } from "../speech";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 
@@ -608,6 +612,57 @@ function Change({ text }: { text: string }) {
   );
 }
 
+/** What was typed and attached for a card before this one, which was replaced or answered through its label: never sent, and here
+ *  until it is used or removed. */
+function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; className?: string }) {
+  const { s: st, files } = d;
+  const dk = draftKey(c);
+  const to = replyBox(st.desk, dk);
+  const { list } = useAttached(files, to);
+  const mine = `${c.key}@`;
+  const answered = new Set(arr(c.history).filter((h) => h.closed === "answered" && !h.answer?.label).map((h) => `${mine}${h.n}`));
+  const old = [...new Set([...Object.keys(st.drafts), ...files.boxes().map((b) => b.slice(replyBox(st.desk, "").length))])];
+  return old
+    .filter((k) => k.startsWith(mine) && k !== dk && !answered.has(k) && (st.drafts[k]?.trim() || files.list(replyBox(st.desk, k)).length))
+    .map((k) => {
+      const text = st.drafts[k]?.trim();
+      const box = replyBox(st.desk, k);
+      return (
+        <div key={k} data-left-over={k} data-attach={box} className={clsx("grid max-w-[46rem] gap-1.5 rounded-lg border border-surface-700 p-2.5", className)}>
+          <p className="m-0 text-xs text-text-secondary">Not sent: you wrote this for the card before.</p>
+          {text && <p className="m-0 max-h-24 overflow-y-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
+          <Tiles attach={{ files, box }} />
+          <div className="flex gap-2">
+            <Button
+              small
+              disabled={off || (!text && list.length >= FILES_MAX)}
+              onClick={() => {
+                if (text) d.dispatch({ type: "draft", key: dk, text: [st.drafts[dk]?.trim(), text].filter(Boolean).join("\n\n") });
+                d.dispatch({ type: "draft", key: k, text: "" });
+                files.move(box, to);
+              }}
+            >
+              Use them
+            </Button>
+            <Button
+              small
+              disabled={off}
+              onClick={() => {
+                d.dispatch({ type: "draft", key: k, text: "" });
+                for (const f of files.list(box)) files.remove(box, f.id);
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        </div>
+      );
+    });
+}
+
+/** The height of a reply's text over its files: they and the buttons stay in sight in a bar that may not grow. */
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-9rem),10rem)]";
+
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const { s: st, ro } = d;
@@ -620,6 +675,8 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const only = !qs.length && !buttonsOf(c).length;
   const phone = usePhone();
   const speech = useSpeech(field);
+  const attach = { files: d.files, box: replyBox(st.desk, dk) };
+  const { any } = useAttached(d.files, attach.box);
   const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
   const busy = speech.busy;
   // in a low window the recording came into sight inside the bar: back to the buttons after it
@@ -652,6 +709,8 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           // another card in its place has a box of its own: what was said for this one never answers that one
           key={field}
           field={field}
+          attach={attach}
+          inline
           put={put}
           hints={[titleOf(c), c.repo || ""].filter(Boolean)}
           // "Send", or "Send reply only"; with questions it is one part of the answer
@@ -664,7 +723,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           disabled={ro}
           wrap={phone ? "min-w-0 short:flex-1" : "order-2 max-w-[46rem] min-w-64 flex-1"}
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
+          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : "max-h-40", !speech.busy && !only && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
@@ -672,6 +731,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
             <TooLong text={reply} />
           </div>
         )}
+        <LeftOver d={d} c={c} off={off || busy} className={line} />
         <Actions d={d} c={c} />
       </AnswerBar>
     </section>
@@ -688,10 +748,11 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   const bs = buttonsOf(c);
   const busy = st.busy[k];
   const speech = useSpeech(`draft:${draftKey(c)}`);
-  const off = !!busy || ro || !st.connected || speech.busy;
+  const { list, any, waits } = useAttached(d.files, replyBox(st.desk, draftKey(c)));
+  const off = !!busy || ro || !st.connected || speech.busy || waits;
   const arming = useArming(d, k);
   const quiet = !off && arming ? "quiet" : false;
-  const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits);
+  const ok = "params" in answerParams(c, st.forms, reply, undefined, st.edits, list.map((f) => f.id));
   const left = qs.length ? unanswered(c, st.forms) : [];
   const next = qs.find((q) => q.header === left[0]);
   const edits = replyEdits(c, st.edits);
@@ -726,7 +787,7 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
           : bs.length
             ? bs.map((b) => btn(b.label, !!b.rec, b.label, b.label, repliesOk && !tooMany(reply)))
             : btn("Send", true, "submit", undefined, ok)}
-        {bs.length > 0 && reply.trim() && btn("Send reply only", false, "submit", undefined, ok)}
+        {bs.length > 0 && (reply.trim() || any) && btn("Send reply only", false, "submit", undefined, ok)}
         {"msg" in edits && !off && (
           <p data-replies-left className="m-0 text-note text-text-secondary">
             {edits.msg}
@@ -812,6 +873,7 @@ function Sent({ d, s, c }: { d: Desk; s: Item; c: Item }) {
                   Your words: {a.text}
                 </Words>
               )}
+              <SentFiles d={d} files={a.files} />
             </>
           )}
         </div>
@@ -894,6 +956,7 @@ function Round({ d, k, h }: { d: Desk; k: string; h: HistoryRecord }) {
                 )}
               </div>
             )}
+            <SentFiles d={d} files={h.answer!.files} />
           </Labeled>
         )}
         {closed && (
@@ -1163,9 +1226,11 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
   const field = `ask:${c.key}`;
   const speech = useSpeech(field);
   const put = (text: string) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, c.key), text });
+  const attach = { files: d.files, box: askBox(askKey(d.s.desk, c.key)) };
+  const { any, waits } = useAttached(d.files, attach.box);
   const done = useCloseSent(close);
   const send = async () => {
-    if (text.trim() && !tooMany(text) && !sending && !speech.busy) done(await d.ask(c.key, n, text.trim()));
+    if ((text.trim() || any) && !waits && !tooMany(text) && !sending && !speech.busy) done(await d.ask(c.key, n, text.trim()));
   };
   const sendSpoken = useSendTo(String(n), () => void send());
   return (
@@ -1173,6 +1238,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
       <SpokenField
         field={field}
         put={put}
+        attach={attach}
         onSend={sendSpoken}
         hints={[titleOf(c), c.repo || ""].filter(Boolean)}
         autoFocus
@@ -1194,7 +1260,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
       <SpokenProblem field={field} />
       <TooLong text={text} />
       <span className="flex flex-wrap items-center gap-2">
-        <Button small main disabled={!text.trim() || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
+        <Button small main disabled={!(text.trim() || any) || waits || !!tooMany(text) || sending || speech.busy} onClick={() => void send()}>
           Send
         </Button>
         <Button small onClick={close}>

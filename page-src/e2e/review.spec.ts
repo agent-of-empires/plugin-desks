@@ -196,7 +196,7 @@ test("Undo: an answer the orchestrator has not read is taken back; answered agai
     reviewAgent({});
   }
   const { frame, errors } = await onCard(page, 14);
-  await replyBox(frame).fill(REPLY);
+  await expect(replyBox(frame), "kept over Undo and a reload").toHaveValue(REPLY);
   expect(await clickAndTimePending(page, "Approve")).toBeLessThan(PENDING_MS);
   const it = await done(key, "posted with the reply");
   expect(readAnswers(key), "only the answer that was not taken back").toHaveLength(1);

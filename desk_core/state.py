@@ -191,7 +191,7 @@ def record(h):
         out["replies"] = len(h["replies"])
     a = h.get("answer")
     if a:
-        out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "review", "from") if a.get(k)},
+        out["answer"] = {**{k: a[k] for k in ("at", "button", "text", "files", "review", "from", "label") if a.get(k)},
                          "summary": a.get("summary") or answer_line(a)}
         others = [x for x in a.get("answers") or [] if x.get("other")]
         if others and len("; ".join(picked(a))) > SUMMARY_MAX:  # cut in the summary

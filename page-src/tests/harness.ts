@@ -147,12 +147,16 @@ export async function open(page: Page, o: Opts = {}) {
   return { frame, errors };
 }
 
-/** Every action the page sent with the bridge, as sent. */
+/** Every action the page sent with the bridge, as sent, but for draft.open: each page that opens sends it, and it changes no desk. */
 export const sentActions = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method));
+  page.evaluate(() => (window as unknown as { __actions: { method?: string; params?: Record<string, unknown> }[] }).__actions.filter((a) => a.method && a.method !== "draft.open"));
 
-/** Every worker call the page made with the bridge's `request`. */
-export const requests = (page: Page) => page.evaluate(() => (window as unknown as { __requests: { name: string; desk: string; id: string; at: number }[] }).__requests);
+type Request = { name: string; desk: string; id: string; at: number };
+const everyRequest = (page: Page) => page.evaluate(() => (window as unknown as { __requests: object[] }).__requests);
+/** Every worker call the page made with the bridge's `request`, but for the files attached and the kept drafts. */
+export const requests = async (page: Page) => (await everyRequest(page)).filter((r) => !("upload" in r || "drafts" in r)) as Request[];
+/** Every slice of an attached file. */
+export const uploads = async (page: Page) => (await everyRequest(page)).filter((r) => "upload" in r) as { upload: string; at: number }[];
 
 /** What the page sent with the action bridge call, by method, for one desk (by default the
  *  build desk), without the desk param. */

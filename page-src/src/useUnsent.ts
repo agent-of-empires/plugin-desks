@@ -14,4 +14,4 @@ export function useUnsent(on: boolean) {
 }
 
 /** Whether something is held, or a text field has the focus. */
-export const writing = () => held.size > 0 || !!document.activeElement?.matches('textarea, input:not([type="checkbox"], [type="radio"])');
+export const writing = () => held.size > 0 || !!document.activeElement?.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="file"])');
