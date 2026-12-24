@@ -65,40 +65,6 @@ function Row({ label, more, value, end, open, disabled, onClick }: {
   );
 }
 
-/** Whether each new card on the desk sends a notification. */
-function Notifications({ d, p }: { d: Desk; p: Payload }) {
-  const sent = d.s.busy.notify;
-  const on = sent ? sent.state === "true" : !!p.ctx?.notify;
-  const msg = d.s.msgs.notify || p.ctx?.msgs?.notify;
-  const only = on && p.ctx?.noPhone;
-  return (
-    <div data-notify>
-      <Row
-        label="Notifications"
-        more={only ? <span className="text-status-warning">This aoe shows them on the dashboard only. Update aoe to get them on your phone.</span> : on ? "New cards, on your phone, once push notifications are on in aoe's settings" : "New cards, on your phone"}
-        end={
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            aria-label="Notifications about new cards, on your phone"
-            disabled={d.ro || !d.s.connected || !!sent}
-            onClick={() => void d.setNotify(!on)}
-            className={clsx(
-              "relative h-[22px] w-9 flex-none cursor-pointer rounded-full transition-colors after:absolute after:-inset-3 disabled:cursor-default disabled:opacity-60 phone:h-[26px] phone:w-11",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
-              on ? "bg-brand-500" : "bg-surface-600",
-            )}
-          >
-            <span className={clsx("absolute top-[3px] size-4 rounded-full bg-white phone:size-5", on ? "right-[3px]" : "left-[3px]")} />
-          </button>
-        }
-      />
-      {msg && <Msg className="pb-2">{msg}</Msg>}
-    </div>
-  );
-}
-
 function TurnOff({ d, p }: { d: Desk; p: Payload }) {
   const [confirm, setConfirm] = useState(false);
   const msg = d.s.msgs.power || p.ctx?.msgs?.power;
@@ -143,6 +109,9 @@ type OrchDraft = {
   model: string;
   savedAgent: string;
   savedModel: string;
+  /** the saved values the fields' words were typed against: a save names them, so an outdated one is refused */
+  baseAgent: string;
+  baseModel: string;
 };
 
 const ORCH_FIELD = `${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`;
@@ -155,19 +124,22 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const sent = d.s.busy.orch;
   const savedAgent = info.own.agent ?? "";
   const savedModel = info.own.model ?? "";
-  const [form, setForm] = useState<OrchDraft>(() => ({ agent: savedAgent, model: savedModel, savedAgent, savedModel }));
+  const [form, setForm] = useState<OrchDraft>(() => ({
+    agent: savedAgent, model: savedModel, savedAgent, savedModel, baseAgent: savedAgent, baseModel: savedModel,
+  }));
   const [confirm, setConfirm] = useState(false);
 
   if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
     setConfirm(false);
-    setForm((f) => ({
-      ...f,
-      savedAgent,
-      savedModel,
-      // a field that still holds its old saved value follows the change; one you edited stays as typed
-      agent: savedAgent !== f.savedAgent && f.agent.trim() === f.savedAgent ? savedAgent : f.agent,
-      model: savedModel !== f.savedModel && f.model.trim() === f.savedModel ? savedModel : f.model,
-    }));
+    setForm((f) => {
+      // A field you did not edit follows the change saved elsewhere. One you edited keeps its words and the values they
+      // were typed against, so the worker refuses a save the maintainer was not shown.
+      const step = (words: string, base: string, saved: string) =>
+        words.trim() === base || words.trim() === saved ? { words: saved, base: saved } : { words, base };
+      const a = step(f.agent, f.baseAgent, savedAgent);
+      const m = step(f.model, f.baseModel, savedModel);
+      return { agent: a.words, model: m.words, savedAgent, savedModel, baseAgent: a.base, baseModel: m.base };
+    });
   }
 
   const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
@@ -180,6 +152,15 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const now = info.now ? `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}` : null;
   const targetInfo = info.target ?? info.now ?? { agent: "", model: "" };
   const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
+  // what the words in the form would switch to, by the same inheritance the worker uses: a blank agent is the global
+  // agent, and a blank model is the agent's default as soon as the desk sets an agent
+  const plainAgent = form.agent.trim() || info.global.agent || "claude (default)";
+  const plainModel = form.model.trim() || (form.agent.trim() ? "" : info.global.model || "");
+  const want = `${plainAgent}${plainModel ? ` / ${plainModel}` : ""}`;
+  const switchTo = (to: string) =>
+    now !== null && to !== now
+      ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
+      : "It restarts at its next idle moment. Running sessions are untouched.";
   const edit = (fld: "agent" | "model", value: string) => {
     setConfirm(false);
     setForm((f) => (fld === "agent" ? { ...f, agent: value } : { ...f, model: value }));
@@ -200,7 +181,7 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
             placeholder={info.global.agent || "claude (default)"}
             disabled={off}
             onChange={(e) => edit("agent", e.target.value)}
-            className={`${ORCH_FIELD} w-full phone:w-full min-[720px]:w-64`}
+            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
           />
         }
       />
@@ -215,17 +196,13 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
             placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
             disabled={off}
             onChange={(e) => edit("model", e.target.value)}
-            className={`${ORCH_FIELD} w-full phone:w-full min-[720px]:w-64`}
+            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
           />
         }
       />
       <Row
         label={confirm ? "Change the orchestrator session?" : "Orchestrator session changes"}
-        more={
-          now !== null && target !== now
-            ? `Switches to ${target} at its next idle moment. Running sessions are untouched.`
-            : "It restarts at its next idle moment. Running sessions are untouched."
-        }
+        more={switchTo(confirm ? want : target)}
         end={
           confirm ? (
             <span className="flex gap-2">
@@ -235,7 +212,11 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
                 disabled={off}
                 onClick={() => {
                   setConfirm(false);
-                  void d.setOrchSettings(changes, { agent: savedAgent, model: savedModel });
+                  void d.setOrchSettings(changes, { agent: form.baseAgent, model: form.baseModel }).then((own) => {
+                    // A save the worker refused leaves words typed against values the desk no longer has. It says why
+                    // under the fields; the next save names the values it has now, to look over and save again.
+                    if (own) setForm((f) => ({ ...f, baseAgent: own.agent ?? "", baseModel: own.model ?? "" }));
+                  });
                 }}
               >
                 Change the session
@@ -328,7 +309,6 @@ export function DeskPage({ d }: { d: Desk }) {
             {session && <div className={clsx("border-b pt-3 pb-4 @min-[46rem]:hidden", LINE)}>{session}</div>}
             <div className="divide-y divide-surface-700/70">
               {rename.box || <Row label="Name" value={title} disabled={inert} onClick={rename.start} />}
-              {p.ctx?.notify !== undefined && <Notifications d={d} p={p} />}
               {p.ctx?.notify && p.ctx.every !== undefined && (
                 <Row label="When they come" more="Together, on the clock, or right away" end={<Every key={desk} d={d} desk={desk} value={p.ctx.every} all={p.ctx.everyAll} />} />
               )}

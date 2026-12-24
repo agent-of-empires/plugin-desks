@@ -504,6 +504,21 @@ class Places(unittest.TestCase):
         self.type("\x1b")
         self.assertEqual(self.app.draft(row).fields, {"agent": ""})
 
+    def test_a_cleared_override_the_worker_refused_is_still_unsent(self):
+        to = {"desk": "build", "key": "desk"}
+        row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
+        save = {"act": "do", **to, "method": "orch.set", "title": "Change?", "say": [], "fields": {"agent": "agent", "model": "model"},
+                "defaults": {"agent": "pi", "model": ""}, "params": {"base": {"agent": "pi"}}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": row}, {"text": "[ Save orchestrator session ]", "open": save}])
+        self.click("Orchestrator agent")
+        self.type("\x7f\x7f")
+        self.type("\x1b")
+        self.app.sent(save, {"method": "orch.set", "desk": "build", "base": {"agent": "pi"}, "agent": "", "model": ""},
+                      "Not changed: the desk's orchestrator settings changed since you saw them. Look at them again.")
+        draft = self.app.draft(row)
+        self.assertEqual((draft.fields, draft.fieldBase, draft.baseFields), ({"agent": ""}, None, {"agent"}))
+        self.assertEqual(self.app.unsent(), ["desk"])  # an update of the program would still lose the clear
+
     def test_esc_goes_back_the_way_it_came_and_the_worker_hears_which_card_is_open(self):
         self.assertEqual(self.app.quiet, [{"method": "focus", "desk": "build", "key": "w1"}])
         self.type("\x1b")

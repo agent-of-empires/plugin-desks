@@ -92,11 +92,13 @@ export interface DeskStore {
   restoreInstructions(id: number): Promise<void>;
   /** Pause a desk, by default the open one (no orchestrator turns, no new sessions), or resume it. */
   setPaused(paused: boolean, desk?: string): Promise<void>;
-  /** Whether each new card on this desk sends a notification. */
-  setNotify(on: boolean): Promise<void>;
   /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears.
-   *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. */
-  setOrchSettings(changes: { agent?: string; model?: string }, base?: { agent?: string; model?: string }): Promise<void>;
+   *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. Resolves with the
+   *  overrides the desk has once the save has settled. */
+  setOrchSettings(
+    changes: { agent?: string; model?: string },
+    base?: { agent?: string; model?: string },
+  ): Promise<{ agent?: string; model?: string } | undefined>;
   /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
   setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
@@ -689,21 +691,6 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       dispatch({ type: "pause", desk, msg });
     },
-    async setNotify(on) {
-      const { desk } = state;
-      const key = "notify";
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
-      dispatch({ type: "busy", key, busy: { at: Date.now(), state: String(on) } });
-      try {
-        await act("notify.set", { on });
-      } catch (e) {
-        dispatch({ type: "busy", key, busy: null, desk });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
-        return;
-      }
-      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
-    },
     async setOrchSettings(changes, base) {
       const { desk } = state;
       const key = "orch";
@@ -728,7 +715,8 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
         return;
       }
-      follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+      await follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+      return state.payload?.ctx?.orchSession?.own;
     },
     async setEvery(every, desk) {
       dispatch({ type: "msg", key: MANAGE, text: null });

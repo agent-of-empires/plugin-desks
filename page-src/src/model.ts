@@ -1135,8 +1135,6 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
-          } else if (k === "notify") {
-            if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
           } else if (k === "orch") {
             const own = (p.ctx?.orchSession?.own ?? {}) as Record<string, string | undefined>;
             let saved: Record<string, string>;

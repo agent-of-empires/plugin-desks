@@ -387,16 +387,6 @@ describe("the desk", () => {
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { done: false } }]);
   });
 
-  it("the notification switch is off at first, sends notify.set and follows the desk", async () => {
-    const data = deskPayload();
-    const t = await setup(data);
-    const box = (await deskPage(t.user)).getByRole("switch", { name: /^Notifications/ }) as HTMLButtonElement;
-    expect(box.getAttribute("aria-checked")).toBe("false");
-    await t.user.click(box);
-    expect(sent(t.calls, "notify.set")).toEqual([{ on: true }]);
-    expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
-  });
-
   it("the orchestrator session control sends orch.set after a confirm", async () => {
     const data = deskPayload();
     data.ctx = {
@@ -423,7 +413,8 @@ describe("the desk", () => {
     await t.user.type(model, " aoe-free ");
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
     expect(sent(t.calls, "orch.set")).toEqual([]);
-    expect(m.getByText(/restarts at its next idle moment/)).toBeTruthy();
+    // the confirmation names the values the form holds, not the saved target the desk has not switched to yet
+    expect(m.getByText(/Switches to pi \/ aoe-free at its next idle moment/)).toBeTruthy();
     await t.user.click(m.getByRole("button", { name: "Cancel" }));
     expect(sent(t.calls, "orch.set")).toEqual([]);
     await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
@@ -465,7 +456,7 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.set")).toEqual([{ model: "fast", base: { agent: "pi" } }]);
   });
 
-  it("the orchestrator session editor keeps what you typed over an external change, and saves on the saved value it now sees", async () => {
+  it("the orchestrator session editor keeps what you typed over an external change, and names the saved values it was typed against", async () => {
     const data = deskPayload();
     data.ctx = {
       ...data.ctx,
@@ -496,8 +487,11 @@ describe("the desk", () => {
     expect(agent.value).toBe("mine");
     expect(save.disabled).toBe(false);
     await t.user.click(save);
+    // the confirmation names what the words in the form would switch to, not the saved target they were not shown
+    expect(m.getByText(/Switches to mine at its next idle moment/)).toBeTruthy();
     await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine", base: { agent: "new" } }]);
+    // and the save names the values the words were typed against, so the worker refuses it as out of date
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine", base: { agent: "old" } }]);
   });
 
   it("an orchestrator field returned to its saved value follows a later external update", async () => {
@@ -614,12 +608,12 @@ describe("the desk", () => {
     const t = await setup(data);
     const m = await settings(t.user);
     expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
-    expect(m.getByRole("switch", { name: /^Notifications/ })).toBeTruthy();
+    expect(m.queryByRole("switch", { name: /^Notifications/ })).toBeNull();
   });
-  it("the desk's own page holds the orchestrator session beside the notifications", async () => {
+  it("the desk's own page holds the orchestrator session", async () => {
     const t = await setup(deskPayload());
     const m = await deskPage(t.user);
-    expect(m.getByRole("switch", { name: /^Notifications/ })).toBeTruthy();
+    expect(m.queryByRole("switch", { name: /^Notifications/ })).toBeNull();
     expect(m.getByRole("textbox", { name: "Orchestrator agent" })).toBeTruthy();
     expect(m.getByRole("textbox", { name: "Orchestrator model" })).toBeTruthy();
     expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();

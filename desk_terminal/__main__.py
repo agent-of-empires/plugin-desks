@@ -131,7 +131,7 @@ class App:
         cards |= {self.open} if (self.cards.get(self.open) or {}).get("cards") else set()
         # a field draft counts while it has words, and a cleared override too: blanking one is a change
         return [key or desk for (desk, key), d in self.drafts.items()
-                if d.question.strip() or (d.fields and (d.fieldBase is not None or any(map(str.strip, d.fields.values()))))
+                if d.question.strip() or (d.fields and (d.baseFields or any(map(str.strip, d.fields.values()))))
                 or (desk, key) in cards and d.unsent()]
 
     def sent(self, do, params, error, lost=False, note=""):
@@ -139,9 +139,8 @@ class App:
         self.sending = None
         draft = self.draft(do)
         if error:
-            if "settings changed since you saw them" in error:
-                draft.fieldBase = None
-                draft.baseFields.clear()
+            if "settings changed since you saw them" in error:  # the values it was based on are gone; what was
+                draft.fieldBase = None  # typed stays, so an update of the program does not lose a cleared override
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
