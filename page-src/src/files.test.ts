@@ -26,9 +26,11 @@ test("an upload goes on from the bytes that arrived, also after Retry", async ()
   have = 0;
   f.add("ask build", [file(SLICE + 1, "b.txt")]);
   await vi.waitFor(() => expect(progressOf(f.list("ask build"))).toEqual({ failed: true, again: true, text: "b.txt did not arrive." }));
+  expect(f.busy()).toBe(true); // Retry needs the file, which goes with the page
   down = false;
   f.retry("ask build");
   await vi.waitFor(() => expect(f.waits("ask build")).toBe(false));
+  expect(f.busy()).toBe(false);
 });
 
 test("the files of a question the desk refused are in its box again, unless new ones are", async () => {
