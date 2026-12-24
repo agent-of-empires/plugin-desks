@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from desks.build import DESK
-from desk_core import commands
+from desk_core import commands, places
 from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
@@ -162,6 +162,22 @@ class NothingToWatch(unittest.TestCase):
         self.w.handle("project.add", {"path": str(repo), "origin": "dashboard"})
         self.assertEqual(ran, [["project", "add", str(repo), "--scope", "global"]])
         self.assertEqual((len(self.creates()), "project" in self.w.msgs), (1, False))
+
+    def test_a_folder_without_git_is_taken_with_a_note_that_goes_once_the_desk_is_set_up(self):
+        def run_aoe(args, timeout=60):
+            self.projects = [{"name": "scratch", "path": self.tmp.name}]
+            return 0, "✓ Registered project 'scratch' [global]\n  Note: not a git repository; sessions open directly in this folder\n", ""
+        self.w.run_aoe = run_aoe
+        self.w.git_remote = lambda path, name: None
+        self.w.store.data["instructions"] = None
+        self.w.list_projects()
+        self.w.handle("project.add", {"path": self.tmp.name, "origin": "dashboard"})
+        note = f"{Path(self.tmp.name).name} is not a git repository: sessions work directly in the folder, without branches or a diff view."
+        self.assertEqual((self.w.setup_step()["note"], len(self.creates())), (note, 1))
+        self.assertIn(note, [r.get("text") for r in places.setup(self.w)[0]["rows"]])
+        self.assertEqual(self.w.projects, [{"name": "scratch", "path": self.tmp.name, "repo": None, "git": False}])
+        self.w.store.data["instructions"] = "Rules."
+        self.assertIsNone(self.w.setup_step())
 
     def test_a_project_registered_in_aoe_meanwhile_starts_it_at_the_next_tick(self):
         self.w.list_projects()

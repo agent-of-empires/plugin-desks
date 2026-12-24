@@ -534,7 +534,7 @@ desk that needs the maintainer (`slots.py`), a link to the desk.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?}` is how far the setup of a desk with no instructions is
+instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?, note?}` is how far the setup of a desk with no instructions is
 (`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed, `failed` or `paused`; the desk's row has its `state` as `step`.
 Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors (`create_error`): its output can hold a secret of a hook. With no project registered (`project`), `project.add {path}` has aoe register that folder; until then every tick looks for one. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in

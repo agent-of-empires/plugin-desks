@@ -135,6 +135,16 @@ test("set up: why the orchestrator didn't start, and Retry", async ({ page }) =>
   await expect(card).toContainText("Usually under 30 seconds.");
 });
 
+test("set up: a chosen folder without git gets one quiet line, while it starts and once it is ready", async ({ page }) => {
+  const note = "scratch is not a git repository: sessions work directly in the folder, without branches or a diff view.";
+  for (const state of ["starting", "ready"] as const) {
+    const p = payloadFor("setup");
+    p.ctx!.step = { state, note, ...(state === "ready" ? { session: p.orch!.session! } : { since: new Date().toISOString() }) };
+    const { frame } = await open(await page.context().newPage(), { data: { payload: p, full: {} } });
+    await expect(frame.locator(`[data-setup="${state}"]`)).toContainText(note);
+  }
+});
+
 test("set up: a paused desk promises no other try, and one of an older worker, which sends no step, opens its session", async ({ page }) => {
   const paused = payloadFor("failed");
   paused.ctx!.step = { state: "failed", reason: "The session could not be created.", paused: true };

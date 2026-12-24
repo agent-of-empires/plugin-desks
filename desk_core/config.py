@@ -111,3 +111,12 @@ def aoe_bin(ppid=None, env=None):
     if args and args[0].startswith("/") and os.path.basename(args[0]) == "aoe" and os.access(args[0], os.X_OK):
         return args[0]
     return shutil.which("aoe") or "aoe"
+
+
+def is_repo(path):
+    return os.path.exists(os.path.join(path, ".git")) or os.path.isfile(os.path.join(path, "HEAD"))  # HEAD: a bare one
+
+
+def plain_folder(path):
+    """Whether it is a folder without git: aoe refuses -w there, and its sessions work in the folder itself."""
+    return os.path.isdir(path) and not is_repo(path)

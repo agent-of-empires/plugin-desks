@@ -26,8 +26,8 @@ from pathlib import Path
 from . import attachments, card as cards
 from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
-                     orch_settings, repo_from_remote)
+from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile, is_repo,
+                     orch_settings, repo_from_remote, plain_folder)
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
@@ -197,6 +197,7 @@ class Worker:
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
+        self.folder_note = ""  # about the project chosen on the setup card, until the desk is set up
         self.no_projects = None
         self.folders = []  # with no project registered: the repositories aoe has sessions in, to choose one from
         self.projects_read = False
@@ -625,7 +626,7 @@ class Worker:
             return None
         if self.no_projects and not self.orch.st["session"]:
             return {"state": "failed", "reason": NO_PLACE, "hint": "choose a folder", "project": True, "folders": self.folders}
-        return self.orch.setup_step(self.orch_stall())
+        return {**self.orch.setup_step(self.orch_stall()), **({"note": self.folder_note} if self.folder_note else {})}
 
     def read_settings(self, keys=None):
         for key in keys or ORCH_SETTINGS:
@@ -682,7 +683,8 @@ class Worker:
                 repo = repo_from_remote(self.git_remote(path, remote)) if path else None
                 if repo:
                     break
-            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo})
+            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo,
+                        **({"git": False} if plain_folder(path) else {})})
         self.projects = out
         self.no_projects = None if out else NO_PROJECTS
         self.folders = [] if out else self.known_folders()
@@ -697,7 +699,7 @@ class Worker:
             return []
         paths = [p for s in reversed(rows) for p in ([r.get("source_path") for r in s.get("workspace_repos") or []]
                                                      or [(s.get("worktree") or {}).get("main_repo_path") or s.get("project_path")])]
-        return [p for p in dict.fromkeys(paths) if p and (Path(p, ".git").exists() or Path(p, "HEAD").is_file())][:FOLDERS_SHOWN]
+        return [p for p in dict.fromkeys(paths) if p and is_repo(p)][:FOLDERS_SHOWN]
 
     def add_project(self, params):
         """The maintainer chose the folder of a project: aoe registers it, for every profile, and the desks that had none start."""
@@ -707,7 +709,10 @@ class Worker:
                "Type the whole path of the folder, such as /home/you/project." if not os.path.isabs(path) else
                f"There is no folder {clip(path, 200)} on the machine aoe runs on." if not os.path.isdir(path) else "")
         if not why:
-            code, _out, _err = self.run_aoe(["project", "add", path, "--scope", "global"])
+            code, out, _err = self.run_aoe(["project", "add", path, "--scope", "global"])
+            if code == 0 and "not a git repository" in (out or ""):  # aoe's note
+                self.folder_note = (f"{clip(os.path.basename(os.path.normpath(path)) or path, 60)} is not a git repository: "
+                                    "sessions work directly in the folder, without branches or a diff view.")
             log(f"project add {path}: {code}")
             self.list_projects()  # one that was registered meanwhile is as good
             if self.no_projects:
@@ -731,6 +736,7 @@ class Worker:
 
     def project_for(self, repo):
         hits = [p for p in self.projects if p["repo"] and p["repo"].lower() == (repo or "").lower()]
+        hits = [p for p in hits if "git" not in p] or hits  # a folder in a repository has its remote too
         named = [p for p in hits if p["name"].lower() == repo.split("/")[-1].lower()]
         return ((named or hits) or [{}])[0].get("path")
 

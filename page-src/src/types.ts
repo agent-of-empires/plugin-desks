@@ -376,6 +376,8 @@ export interface SetupStep {
   /** no project is registered; `folders`: repositories to choose one from */
   project?: boolean;
   folders?: string[];
+  /** about the folder chosen there: it has no git */
+  note?: string;
 }
 
 export interface PayloadCtx {

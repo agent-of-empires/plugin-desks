@@ -179,7 +179,8 @@ def setup(w):
         now = [{"text": sentence(step["reason"])}, *([{"text": sentence(step["hint"]), "style": "dim"}] if step.get("hint") else []),
                *([{"text": "The desk tries once more by itself soon.", "style": "dim"}] if step.get("again") else
                  [{"text": "The desk is paused: it tries once more when you resume it.", "style": "dim"}] if step.get("paused") else []), *look]
-    return [{"title": "Set up", "rows": [*rows, *now]}]
+    note = [{"text": step["note"], "style": "dim"}] if step.get("note") else []
+    return [{"title": "Set up", "rows": [*rows, *now, *note]}]
 
 
 def intervals(did, key, own, shared):

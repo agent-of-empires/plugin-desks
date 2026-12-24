@@ -159,6 +159,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
       ) : (
         <Starting key={step.since} d={d} step={step} />
       )}
+      {step.note && <p className="m-0 text-xs wrap-anywhere text-text-secondary">{step.note}</p>}
     </section>
   );
 }
