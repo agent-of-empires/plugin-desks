@@ -440,14 +440,40 @@ export function Popover({
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
+    const box = panel.current;
+    const inside = () =>
+      [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])];
+    // the panel takes the focus unless one of its fields already has it (AskBox autofocus)
+    if (box && !box.contains(document.activeElement)) (inside()[0] || box).focus({ preventScroll: true });
     // a field of the panel can have its sheet open over it (TextSheet.tsx)
     const inSheet = (e: Event) => !!(e.target as Element).closest?.("[data-sheet]");
     const key = (e: KeyboardEvent) => {
+      if (inSheet(e)) return;
       // Escape first ends a recording in one of its fields
-      if (e.key === "Escape" && !inSheet(e) && !(e.target as Element).closest?.("[data-recording]")) {
+      if (e.key === "Escape" && !(e.target as Element).closest?.("[data-recording]")) {
         e.stopPropagation();
         onClose();
         back?.focus();
+        return;
+      }
+      if (e.key === "Tab") {
+        const all = inside();
+        if (!all.length) {
+          e.preventDefault();
+          box?.focus();
+          return;
+        }
+        const i = all.indexOf(document.activeElement as HTMLElement);
+        if (i < 0) {
+          e.preventDefault();
+          all[e.shiftKey ? all.length - 1 : 0].focus();
+          return;
+        }
+        const next = i + (e.shiftKey ? -1 : 1);
+        if (next < 0 || next >= all.length) {
+          e.preventDefault();
+          all[(next + all.length) % all.length].focus();
+        }
       }
     };
     const away = (e: MouseEvent) => {
@@ -468,10 +494,11 @@ export function Popover({
       id={id}
       role="dialog"
       aria-label={label}
+      tabIndex={-1}
       // not yet placed: unseen, but a field in it can take the focus
       style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top ?? pos.bottom) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
-        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary",
+        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary outline-none",
         className,
         "max-sm:w-auto",
       )}

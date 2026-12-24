@@ -58,18 +58,21 @@ const ASKS: Partial<Record<NonNullable<DeskRow["state"]>, [(title: string) => st
 // the card last scrolled into view: the one that opens by itself after an answer may be further down the column
 let scrolled = "";
 
-function Line({ first, second, end, onClick, disabled, flat, here, ...rest }: {
+function Line({ first, second, end, onClick, disabled, flat, here, tabIndex, ...rest }: {
   first: ReactNode; second: ReactNode; end?: ReactNode; onClick: () => void; disabled?: boolean; "data-key"?: string; "data-asks"?: string;
   /** in the column of a wide frame */
   flat?: boolean;
   /** its card is the one beside it */
   here?: boolean;
+  /** 0 for the tab stop of the column's rows */
+  tabIndex?: number;
 }) {
   return (
     <li>
       <button
         type="button"
         disabled={disabled}
+        tabIndex={tabIndex}
         onClick={onClick}
         ref={(el) => {
           const key = here && rest["data-key"];
@@ -108,6 +111,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
       key={`${c.desk}:${c.key}`}
       flat={flat}
       here={!!open && c.desk === d.s.desk && c.key === open}
+      tabIndex={!flat || !open || (c.desk === d.s.desk && c.key === open) ? 0 : -1}
       data-key={`${c.desk}:${c.key}`}
       disabled={isShut(d.s, c.desk)}
       onClick={() => d.dispatch({ type: "card", desk: c.desk, key: c.key, fromAll: true })}
@@ -134,6 +138,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
           key={r.id}
           flat={flat}
           data-asks={r.id}
+          tabIndex={0}
           disabled={isShut(d.s, r.id)}
           onClick={() => d.openDesk(r.id)}
           first={
@@ -155,6 +160,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
           key={i}
           flat={flat}
           data-asks="design"
+          tabIndex={0}
           disabled={d.ro}
           onClick={() => d.openDesk(MANAGE)}
           first={

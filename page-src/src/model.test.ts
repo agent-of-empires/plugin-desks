@@ -373,6 +373,14 @@ describe("selection", () => {
     s = reducer(s, { type: "link", link: "build.instructions" });
     expect(s.page).toBe("instructions");
   });
+  it("go first and last jump over the list's open groups", () => {
+    const s = withPayload(deskPayload());
+    const list = entries(s.payload, s.folded).map((e) => e.key);
+    expect(reducer(s, { type: "go", to: "last" }).cur).toBe(list[list.length - 1]);
+    const middle = reducer(s, { type: "select", key: list[2] });
+    expect(reducer(middle, { type: "go", to: "first" }).cur).toBe(list[0]);
+    expect(reducer(middle, { type: "go", to: "last" }).cur).toBe(list[list.length - 1]);
+  });
   it("opens Parked when a link names an item there", () => {
     let s = withPayload(parkedPayload(), { ...initialState, desk: "build" });
     s = reducer(s, { type: "link", link: "build.w30" });
@@ -881,8 +889,8 @@ describe("a card opened from All on a wide frame", () => {
     expect(entry({ ...calm, wide: false }, frame(bodies())).desk).toBe(ALL);
   });
 
-  it("the arrow keys go through what waits on every desk", () => {
-    const go = (s: DeskState, to: "prev" | "next") => reducer(s, { type: "go", to });
+  it("the arrow keys go through what waits on every desk, from the first", () => {
+    const go = (s: DeskState, to: "prev" | "next" | "first" | "last") => reducer(s, { type: "go", to });
     expect(go(all, "prev")).toBe(all);
     let s = all;
     for (const c of q.slice(1)) {
@@ -892,6 +900,10 @@ describe("a card opened from All on a wide frame", () => {
     expect(new Set(q.map((c) => c.desk)).size).toBe(2);
     expect(go(s, "next")).toBe(s);
     expect(selOf(go(s, "prev")).key).toBe(q.at(-2)!.key);
+    const first = go(all, "first");
+    expect([first.desk, selOf(first).key]).toEqual([q[0].desk, q[0].key]);
+    const last = go(all, "last");
+    expect([last.desk, selOf(last).key]).toEqual([q.at(-1)!.desk, q.at(-1)!.key]);
     expect(go(entry(initialState, frame(bodies())), "next").desk).toBe(ALL); // a narrow frame's overview has no keys
   });
 

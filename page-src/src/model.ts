@@ -661,7 +661,7 @@ export type Action =
   | { type: "broadcast"; is: Partial<DeskState["broadcast"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
-  | { type: "go"; to: "prev" | "next" }
+  | { type: "go"; to: "prev" | "next" | "first" | "last" }
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
@@ -911,12 +911,19 @@ function opens(s: DeskState): DeskState {
   return first ? { ...openCard(s, first.desk, first.key, true), armed: { key: first.key, at: Date.now() } } : s;
 }
 
-/** The card after or before the open one on All. */
-function nextInAll(s: DeskState, by: 1 | -1): DeskState {
+/** The card after or before the open one on All; with none open, the first (or last). */
+function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
   const q = queueOf(s).filter((c) => !isShut(s, c.desk));
-  const at = placeIn(q, s.desk, selOf(s).key);
-  const to = at < 0 ? undefined : q[at + by];
-  return to ? openCard(s, to.desk, to.key, true) : s;
+  if (!q.length) return s;
+  if (to === "first") return openCard(s, q[0].desk, q[0].key, true);
+  if (to === "last") {
+    const last = q[q.length - 1];
+    return openCard(s, last.desk, last.key, true);
+  }
+  const by = to === "prev" ? -1 : 1;
+  const at = s.desk === ALL ? -1 : placeIn(q, s.desk, selOf(s).key);
+  const next = at < 0 ? (by > 0 ? q[0] : undefined) : q[at + by];
+  return next ? openCard(s, next.desk, next.key, true) : s;
 }
 
 /** What waits, in the order the page goes through it: over every desk, or in the one desk's own order. */
@@ -1153,11 +1160,16 @@ function step(s: DeskState, a: Action): DeskState {
     }
     case "go": {
       if (s.group?.shown) return s;
-      if (inAll(s)) return nextInAll(s, a.to === "prev" ? -1 : 1);
+      if (inAll(s) || (s.wide && s.desk === ALL)) return nextInAll(s, a.to);
       const list = entries(s.payload, s.folded);
       if (!list.length) return s;
       const at = list.findIndex((e) => e.key === selOf(s).key);
-      const i = Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
+      const i =
+        a.to === "first"
+          ? 0
+          : a.to === "last"
+            ? list.length - 1
+            : Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
       return list[i].key === s.cur ? s : pick(s, list[i].key);
     }
     // the open desk's tab: back from its own page or its Instructions, else the cards from the top, with the first that needs you
