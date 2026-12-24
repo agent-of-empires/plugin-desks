@@ -284,7 +284,7 @@ class Attachments:
         lost = [(m or {}).get("name") or "a file" for m in metas if not (m or {}).get("type")]
         if lost:
             return [], f"Nothing sent: {', '.join(lost)} is not here any more; {AGAIN}."
-        if sum(f["size"] for it in w.store.items.values() for f in it.get("files") or []) + sum(m["bytes"] for m in metas) > KEPT_MAX:
+        if sum(f["size"] for it in w.store.items.values() for x in (it, it.get("answer") or {}) for f in x.get("files") or []) + sum(m["bytes"] for m in metas) > KEPT_MAX:
             return [], "Nothing sent: this desk holds 200 MB of attached files. They go with their items, 14 days after those end; send it without the files."
         return [{"id": i, "name": m["name"], "type": m["type"], "size": m["bytes"]} for i, m in zip(ids, metas)], None
 

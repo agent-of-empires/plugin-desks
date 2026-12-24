@@ -319,6 +319,14 @@ class AttachmentsTest(Case):
             self.act("ask", text="x", files=[a])
         self.assertIn("200 MB", self.w.msgs["ask:"][0])
         self.assertEqual(self.w.store.items, {})
+        key, unread = self.new_item(), self.upload()[0]
+        self.act("answer", key=key, card=1, text="", files=[unread])
+        self.w.msgs.clear()
+        with mock.patch.object(attachments, "KEPT_MAX", 11):  # an answer nobody has read counts too, until Undo
+            self.act("ask", text="x", files=[a])
+            self.assertIn("200 MB", self.w.msgs["ask:"][0])
+            self.act("undo", key=key)
+            self.assertEqual(self.host.attachments.named(self.w, [a])[1], None)
         with mock.patch.object(time, "time", return_value=time.time() + attachments.DAY + 9):
             self.host.attachments.sweep()
             self.assertEqual(self.attach(drafts=True)["drafts"]["ask build"]["files"], [{"id": a, "name": "log.txt", "gone": True}])
