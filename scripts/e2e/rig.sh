@@ -129,7 +129,7 @@ EOF
   # passphrase auth: only a signed-in browser login makes a click's origin "dashboard", which
   # the worker requires before it posts (the token URL is a token holder, refused like a script)
   echo "$PASSPHRASE" > "$RIG/passphrase"
-  AOE_SERVE_PASSPHRASE="$PASSPHRASE" $(command -v setsid || echo nohup) aoe serve --port "$PORT" --auth passphrase > "$RIG/serve.log" 2>&1 < /dev/null &
+  AOE_SERVE_PASSPHRASE="$PASSPHRASE" $(command -v setsid || echo nohup) aoe serve --port "$PORT" --auth passphrase --no-open > "$RIG/serve.log" 2>&1 < /dev/null &
   i=0
   until aoe url >/dev/null 2>&1; do
     i=$((i + 1)); [ $i -lt 60 ] || { cat "$RIG/serve.log" >&2; echo "aoe serve did not come up" >&2; exit 1; }

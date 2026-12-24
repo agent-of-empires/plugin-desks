@@ -107,7 +107,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
 
   // Approve plan, picked on the form; the answer lands in the session's own folder
   await frame.getByRole("main", { name: "Card" }).getByRole("radio", { name: /^Approve plan/ }).check();
-  await press(frame, "Submit");
+  await press(frame, "Submit answers");
   const results = JSON.parse(readFileSync(`${STATE}/results.json`, "utf8"))[KEY];
   const answers = `${dirname(results.plan)}/answers`;
   await expect.poll(() => { try { return readdirSync(answers).length; } catch { return 0; } }, { timeout: 60_000 }).toBeGreaterThan(0);

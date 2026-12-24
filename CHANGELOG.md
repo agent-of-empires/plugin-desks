@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* give the text in a message box its full width ([#192](https://github.com/agent-of-empires/plugin-desks/issues/192)) ([fa766ab](https://github.com/agent-of-empires/plugin-desks/commit/fa766abdeee6722434310ecbaace43132176b13b))
+
+## [0.20.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.1...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* answer a question card at its foot, with numbered questions and a count ([#190](https://github.com/agent-of-empires/plugin-desks/issues/190)) ([b7033b8](https://github.com/agent-of-empires/plugin-desks/commit/b7033b83f59d1959c0ec643079a3910cb84a2918))
+* attach files to a question or a reply ([#188](https://github.com/agent-of-empires/plugin-desks/issues/188)) ([fde0867](https://github.com/agent-of-empires/plugin-desks/commit/fde08676b762e6230dd0b81f926d504a198761cb))
+* put the plus and the microphone in soft circles ([#191](https://github.com/agent-of-empires/plugin-desks/issues/191)) ([bc02ecd](https://github.com/agent-of-empires/plugin-desks/commit/bc02ecd63ee443488c22cc105a0b04197dbe9990))
+
 ## [0.19.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.0...v0.19.1) (2026-12-23)
 
 

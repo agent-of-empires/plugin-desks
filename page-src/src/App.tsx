@@ -22,7 +22,8 @@ import { TextSheet } from "./components/TextSheet";
 import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
-import { ALL, arr, askedAbout, askedText, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action } from "./model";
+import { askBox } from "./drafts";
+import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -50,8 +51,10 @@ function CardBar({ d }: { d: Desk }) {
       value: askedText(d.s, it.key),
       box: { placeholder: `Your question about ${refOf(it)}` },
       sends: true,
+      attach: { files: d.files, box: askBox(askKey(d.s.desk, it.key)) },
+      keep: (text) => d.dispatch({ type: "typed", desk: askKey(d.s.desk, it.key), text }),
       put: (text) => {
-        if (text.trim()) void d.ask(it.key, askedAbout(d.full(it.key) || it), text.trim());
+        void d.ask(it.key, askedAbout(d.full(it.key) || it), text.trim());
         return true;
       },
     });

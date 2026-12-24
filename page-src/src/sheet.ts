@@ -1,4 +1,8 @@
 // The text sheet (components/TextSheet.tsx), opened from a button rather than from a tap on a field.
+import type { Files } from "./files";
+
+/** The files of a box, by the box's name (drafts.ts). */
+export type Attach = { files: Files; box: string };
 
 /** What the sheet is open for: its words, the text to start from, and where Done puts the text (false: it can't). */
 export type Open = {
@@ -10,7 +14,13 @@ export type Open = {
   done: string;
   box?: { placeholder?: string; numeric?: boolean };
   put: (text: string) => boolean;
-  /** Done sends it: not while it is too long */
+  /** the box takes files */
+  attach?: Attach;
+  /** has the text at every change, so that it is kept when the page goes; also after Cancel */
+  keep?: (text: string) => void;
+  /** undoes what `keep` did */
+  cancel?: () => void;
+  /** Done sends it: not while it is too long, or a file is on its way */
   sends?: boolean;
   /** sends what Done has put in the page's field */
   then?: () => void;
@@ -31,5 +41,7 @@ export const setSpeaker = (s: typeof speaker) => (speaker = s);
 export const speakIn = (el: HTMLTextAreaElement, hints: string[] = []) => speaker?.(el, hints);
 /** The fields that can be sent by themselves (SpokenField's `onSend`), each with how as of its last render. */
 export const senders = new WeakMap<Element, { current?: () => void }>();
+/** The files of a field that takes some. */
+export const attaches = new WeakMap<Element, Attach>();
 /** Sends the field as it is by then; undefined: it can't be sent by itself. */
 export const senderOf = (el: Element) => (senders.has(el) ? () => senders.get(el)?.current?.() : undefined);

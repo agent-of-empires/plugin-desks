@@ -44,6 +44,7 @@ for (const size of SIZES)
   test(`${size.name}: a switch is there at once and each desk keeps its card, its place and the text not sent`, async ({ page }) => {
     const { frame } = await open(page, { ...size, link: "w1", extra: { openDelay: 3000, focusDelay: 3000 } });
     const main = await loaded(frame);
+    await main.locator('[data-option="Other"] label input').first().check();
     await main.getByPlaceholder("Your own answer").first().fill("half a thought");
     const box = main.locator(".scroll-box").first();
     await box.evaluate((el) => (el.scrollTop = 90));
