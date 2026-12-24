@@ -91,6 +91,19 @@ test("phone: in the sheet nothing moves while the text grows, and beside the but
   await expect(sheet.getByRole("textbox")).toBeFocused();
 });
 
+test("phone: over the keyboard, which leaves a frame wider than high, the text has the whole width", async ({ page }) => {
+  const { frame } = await open(page, { ...phone, extra: { strip: true, speech: {} } });
+  const sheet = await askSheet(page, frame);
+  await page.setViewportSize({ width: 390, height: 474 });
+  await pageFrame(page).waitForFunction(() => innerHeight < innerWidth);
+  await sheet.getByRole("textbox").fill(LONG);
+  const { frame: box, text } = await inFrame(sheet);
+  expect(text.x - box.x).toBeLessThan(6);
+  expect(box.x + box.width - text.x - text.width).toBeLessThan(6);
+  const mic = (await sheet.getByRole("button", { name: "Dictate" }).boundingBox())!;
+  expect(mic.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+});
+
 test("phone: a question with a picture and a log; Send waits for them, a tap shows the picture", async ({ page }) => {
   const { frame, errors } = await open(page, phone);
   const sheet = await askSheet(page, frame);

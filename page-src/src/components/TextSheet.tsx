@@ -173,7 +173,8 @@ export function TextSheet() {
         aria-modal="true"
         aria-label={field.asks}
         style={{ height }}
-        className="float-control mx-auto grid max-h-full outline-none min-h-[118px] max-w-2xl landscape:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 landscape:grid-rows-[auto_1fr]"
+        data-low={height < 200 || undefined}
+        className="float-control mx-auto grid max-h-full outline-none min-h-[118px] max-w-2xl low:max-w-3xl grid-cols-[auto_1fr_auto] grid-rows-[auto_auto_1fr] items-center gap-2 rounded-b-xl border-t-0 p-2 low:grid-rows-[auto_1fr]"
       >
         <Button onClick={cancel}>Cancel</Button>
         <Button main className="col-start-3" disabled={held} onClick={() => void finish()}>
@@ -181,11 +182,11 @@ export function TextSheet() {
         </Button>
         {field.title && (
           // on its side the phone has one row for this and what went wrong
-          <p className="col-start-2 row-start-1 m-0 min-w-0 truncate text-center text-title text-text-primary landscape:has-[+_:not(:empty)]:hidden">{field.title}</p>
+          <p className="col-start-2 row-start-1 m-0 min-w-0 truncate text-center text-title text-text-primary low:has-[+_:not(:empty)]:hidden">{field.title}</p>
         )}
-        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note empty:hidden landscape:col-span-1 landscape:col-start-2 landscape:row-start-1 landscape:flex landscape:items-center">
+        <div className="col-span-3 row-start-2 grid min-w-0 gap-2 px-1 text-note empty:hidden low:col-span-1 low:col-start-2 low:row-start-1 low:flex low:items-center">
           {!field.title && !gone && !over && (
-            <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary landscape:line-clamp-2">{field.asks}</p>
+            <p className="m-0 line-clamp-3 min-w-0 flex-1 text-sm font-medium text-text-primary low:line-clamp-2">{field.asks}</p>
           )}
           {!!over && (
             <p role="alert" data-too-long className="m-0 text-status-error-text">
@@ -193,7 +194,7 @@ export function TextSheet() {
             </p>
           )}
           <SpokenProblem field="sheet" />
-          {attach && <AttachLine attach={attach} className="landscape:line-clamp-2" />}
+          {attach && <AttachLine attach={attach} className="low:line-clamp-2" />}
           {gone && <Note className="text-status-error-text">This field is no longer on the page. Copy your text, then press Cancel.</Note>}
         </div>
         <SpokenField
@@ -203,7 +204,7 @@ export function TextSheet() {
           onSend={field.sends || field.then ? () => void finish(field.then) : undefined}
           spoken={!was.numeric}
           boxRef={box}
-          wrap="col-span-3 row-start-3 h-full min-h-0 landscape:row-start-2"
+          wrap="col-span-3 row-start-3 h-full min-h-0 low:row-start-2"
           defaultValue={field.value}
           placeholder={was.placeholder}
           inputMode={was.numeric ? "numeric" : undefined}
