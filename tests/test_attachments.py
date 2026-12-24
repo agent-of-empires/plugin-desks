@@ -1,5 +1,6 @@
 """Files attached on the page: only a signed-in Send makes one count, and what is kept, copied and refused."""
 import base64
+import contextlib
 import json
 import os
 import stat
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_core import attachments, state
+from desk_core.store import Store
 from tests.base import Case
 from tests.helpers import png
 
@@ -196,6 +198,28 @@ class AttachmentsTest(Case):
             with mock.patch.object(time, "time", return_value=time.time() + 2 * attachments.DAY):
                 self.host.attachments.sweep()
         self.assertIsNone(self.host.attachments.meta(fid))
+
+    def test_a_worker_that_stops_before_the_save_has_the_files_again(self):
+        key = self.new_item()
+        asked, answered = self.upload()[0], self.upload()[0]
+        self.act("answer", key=key, card=1, text="", files=[answered])
+        self.w.store.items[key]["answer"].pop("holdUntil")
+        self.w.store.save()
+        with mock.patch.object(self.w.store, "save", side_effect=OSError("stopped")):
+            for run in (lambda: self.act("ask", text="Why?", files=[asked], id="q1"), lambda: self.run_("events")):
+                with contextlib.suppress(OSError):
+                    run()
+        self.w.store.data = Store(self.w.store.path).data  # as it starts again
+        self.w.questions_taken.clear()
+        self.w.orch.st, self.w.claimed = self.w.store.data["orch"], []
+        self.act("ask", text="Why?", files=[asked], id="q1")  # the browser repeats it
+        got = self.run_("events")
+        (a,), (q,) = got["answers"], [e for e in got["events"] if e["type"] == "question"]
+        self.assertNotIn("filesLost", a)
+        for x in (a, q):
+            self.assertEqual(Path(x["files"][0]["path"]).read_bytes(), b"a log\n")
+        self.w.save()
+        self.assertEqual(list((self.root / "uploads").iterdir()), [])
 
     def test_a_press_on_a_label_keeps_the_cards_own_unsent_reply(self):
         key = self.new_item(buttons=["Merge", "Hold"], labels=["ready"])

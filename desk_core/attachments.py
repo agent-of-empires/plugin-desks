@@ -297,8 +297,13 @@ class Attachments:
                     folders.remove(w.orch.home, rel(it, f))
                 raise
             it.setdefault("files", []).extend(files)
-            for f in files:
-                self.drop(f["id"])
+            w.claimed += [f["id"] for f in files]
+
+    def saved(self, w):
+        """The store on disk has the items with their files: their uploads go. A worker that stops before that needs them again."""
+        with self.lock:
+            while w.claimed:
+                self.drop(w.claimed.pop())
 
     # drafts ------------------------------------------------------------------------------------
     def drafts(self):

@@ -200,6 +200,7 @@ class Worker:
         self.last_refresh = 0.0
         self.last_sync = 0.0
         self.msgs = {}
+        self.claimed = []  # uploads that are an item's now, for Attachments.saved
         self.questions_taken = collections.deque(maxlen=100)  # the ids of the last ones
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
@@ -489,6 +490,8 @@ class Worker:
 
     def save(self):
         self.store.save()
+        if not self.store.closed:
+            self.host.attachments.saved(self)
 
     stamp = staticmethod(stamp)
     now = staticmethod(now)
