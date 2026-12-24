@@ -153,7 +153,7 @@ export function GroupView({ d, className }: { d: Desk; className?: string }) {
             {why && <Msg>{why}</Msg>}
             {!!rows?.length && (
               <>
-                <SpokenField field={field} put={(text) => d.dispatch({ type: "said", label, text })} value={text} rows={1} disabled={d.ro || !!out}
+                <SpokenField field={field} put={(text) => d.dispatch({ type: "said", label, text })} value={text} inline rows={1} disabled={d.ro || !!out}
                   placeholder={on.length ? `Reply to all ${on.length} (optional)` : "Reply (optional)"} aria-label="Reply to the ticked cards"
                   className="field-sizing-content min-h-9.5! max-h-40 tap:min-h-12! supports-[field-sizing:content]:resize-none! phone:max-h-24" />
                 <SpokenProblem field={field} />

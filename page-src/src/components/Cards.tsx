@@ -668,7 +668,8 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
     });
 }
 
-/** The height of a reply's text over its files: they and the buttons stay in sight in a bar that may not grow. */
+/** The height of a reply's text over its buttons, and over its files: they stay in sight in a bar that may not grow. */
+const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]";
 const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]";
 
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
@@ -711,20 +712,20 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           key={field}
           field={field}
           attach={attach}
-          inline
+          inline={!only}
           put={put}
           hints={[titleOf(c), c.repo || ""].filter(Boolean)}
           // "Send", or "Send reply only"; with questions it is one part of the answer
           onSend={qs.length ? undefined : () => void d.answer(k)}
           value={reply}
-          rows={only ? 2 : 1}
+          rows={1}
           placeholder={only ? "Write your reply" : qs.length ? "Add a note (optional)" : "Reply in your own words (optional)"}
           aria-label={`Reply on ${refOf(c)}`}
           data-reply={k}
           disabled={ro}
           wrap="max-w-[46rem] min-w-0 short:min-w-56 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : "max-h-40", !speech.busy && !only && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
+          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>

@@ -112,7 +112,7 @@ function Tile({ f, view, remove, small }: { f: Attached; view: () => void; remov
   const failed = f.stage === "failed";
   const face = clsx(
     "relative grid size-16 place-items-center overflow-hidden rounded-lg border bg-surface-800 text-center text-[10px] leading-tight text-text-secondary",
-    small && "landscape:size-11",
+    small && "low:size-11 [@media(height<340px)]:size-11",
     failed ? "border-2 border-status-error" : "border-surface-600",
   );
   const shown = picture(f) && f.url;
@@ -124,7 +124,7 @@ function Tile({ f, view, remove, small }: { f: Attached; view: () => void; remov
         <span className="grid w-full justify-items-center px-1">
           <b className="font-semibold text-text-primary">{picture(f) ? <ImageIcon size={16} aria-hidden /> : f.type === "application/pdf" ? "PDF" : "TXT"}</b>
           <span className="w-full truncate">{f.name}</span>
-          <span className={clsx(small && "landscape:hidden")}>{sizeOf(f.size)}</span>
+          <span className={clsx(small && "low:hidden [@media(height<340px)]:hidden")}>{sizeOf(f.size)}</span>
         </span>
       )}
       {(f.stage === "uploading" || f.stage === "waiting") && (
