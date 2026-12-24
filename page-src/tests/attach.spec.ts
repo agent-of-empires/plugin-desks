@@ -359,3 +359,9 @@ test("a dashboard nobody signed in to says why it takes no file", async ({ page 
   await choose(main.locator("[data-ask]"), [LOG]);
   await expect(main.locator("[data-ask]").getByRole("alert")).toContainText("build.log did not arrive: files need a signed-in dashboard.");
 });
+
+test("a small low phone: a reply has room for its words beside its buttons", async ({ page }) => {
+  const { frame } = await open(page, { ...phone, width: 320, height: 568, link: "w1", extra: { strip: true, speech: {} } });
+  const text = (await loaded(frame)).getByRole("textbox", { name: /^Reply on / });
+  expect((await text.boundingBox())!.width).toBeGreaterThan(150);
+});
