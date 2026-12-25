@@ -97,16 +97,16 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
               <span data-author>{by}</span>
             </>
           )}
-          {note && (
-            <>
-              {((!way && stage) || by) && " · "}
-              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
-            </>
-          )}
           {said && (
             <>
-              {((!way && stage) || by || note) && " · "}
+              {((!way && stage) || by) && " · "}
               <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
+            </>
+          )}
+          {note && (
+            <>
+              {((!way && stage) || by || said) && " · "}
+              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
         </span>

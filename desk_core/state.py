@@ -284,6 +284,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             payload["latest"] = latest
         return payload
     payload["items"] = short(payload["items"])
+    if size(payload) > limit:  # the last-answer marker is optional: drop it before dropping rows
+        for s in payload["items"]:
+            s.pop("lastAnswer", None)
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
         payload["omitted"] += len(payload["items"]) - len(keep)
@@ -299,6 +302,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["items"].pop(drop)
         payload["omitted"] += 1
     f = payload["focus"]
+    if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before card data
+        del f["lastAnswer"]
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
@@ -333,7 +338,15 @@ def latest(items, n=6, each=2):
 
 
 def short(rows):
-    return [{k: clip(v, 80) if k in SHORT else v for k, v in s.items()} for s in rows]
+    """The rows with their long texts cut to one line; the last-answer marker is clipped too, since it is
+    optional and must not push the payload over budget."""
+    out = []
+    for s in rows:
+        s = {k: clip(v, 80) if k in SHORT else v for k, v in s.items()}
+        if isinstance(s.get("lastAnswer"), dict):
+            s["lastAnswer"] = {**s["lastAnswer"], "summary": clip(s["lastAnswer"].get("summary", ""), 80)}
+        out.append(s)
+    return out
 
 
 def bare(media):
