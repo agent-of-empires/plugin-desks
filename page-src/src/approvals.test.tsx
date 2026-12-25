@@ -42,14 +42,17 @@ describe("approval card on the page", () => {
 
   it("a destructive allow button does not send until confirmed", () => {
     const d = desk();
-    const s: Item = { key: "w2", approvals: [{ nonce: "n4", session: "sess-w1", tool: "Bash", target: "rm -rf /", destructive: true, buttons: [{ label: "Allow", decision: "allow" }, { label: "Deny", decision: "deny" }] }] } as unknown as Item;
+    const s: Item = { key: "w2", approvals: [{ nonce: "n4", session: "sess-w1", tool: "Bash", target: "rm -rf /", destructive: true, buttons: [{ label: "Allow", decision: "allow" }, { label: "Allow Always", decision: "always" }, { label: "Deny", decision: "deny" }] }] } as unknown as Item;
     render(<Approvals d={d} s={s} />);
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(d.approval).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow Always" }));
+    expect(d.approval).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(d.approval).toHaveBeenCalledTimes(1);
-    expect(d.approval).toHaveBeenCalledWith("w2", "sess-w1", "n4", { decision: "allow" });
+    expect(d.approval).toHaveBeenCalledWith("w2", "sess-w1", "n4", { decision: "always" });
   });
 
   it("disables buttons while read-only or busy", () => {
