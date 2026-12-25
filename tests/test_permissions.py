@@ -49,7 +49,7 @@ class CleanTargetShapeAnswers(unittest.TestCase):
         self.assertIsNotNone(a)
         self.assertEqual(a["nonce"], "n1")
         self.assertTrue(a["destructive"])
-        self.assertEqual(a["target"], "ab" if "\x00" not in a["target"] else a["target"])
+        self.assertEqual(a["target"], "ab")
         self.assertIn("plan", a)
         self.assertIn("buttons", a)
 
@@ -234,7 +234,7 @@ class FetchRefreshPollTests(Case):
         changed = permissions.refresh(self.w, "S1")
         # should have re-read from 0; approvals present
         self.assertTrue(rec.get("approvals"))
-        self.assertEqual(rec.get("acpApprovalSeq"), 5 if False else rec.get("acpApprovalSeq"))
+        self.assertEqual(rec.get("acpApprovalSeq"), 5)
 
     def test_profile_flag_foreign(self):
         rec = self._setup_acp(sid="S1", profile="other", highest=3, frames=[])

@@ -1403,7 +1403,7 @@ export function approvalTitle(a: Approval): string {
 }
 
 /** The worker action params for one approval button. */
-export function approvalParams(a: Approval, b: any, key?: string): Record<string, unknown> {
+export function approvalParams(a: Approval, b: { decision?: string; option?: string; cancel?: boolean }, key?: string): Record<string, unknown> {
   const action: Record<string, unknown> = {};
   if (b.decision) action.decision = b.decision;
   if (b.option) action.option = b.option;

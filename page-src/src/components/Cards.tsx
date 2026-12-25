@@ -166,7 +166,7 @@ function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
 }
 
 /** Pending session approvals on the item: shown as buttons; the answer goes through the worker. */
-function Approvals({ d, s }: { d: Desk; s: Item }) {
+export function Approvals({ d, s }: { d: Desk; s: Item }) {
   const approvals = arr(s.approvals);
   if (!approvals.length) return null;
   const k = s.key;
