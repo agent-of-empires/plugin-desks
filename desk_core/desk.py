@@ -34,7 +34,7 @@ class Role:
 
 # files any session may write, whatever its role: a reply it drafted (reply.json), a review round's
 # replies (replies.json, one card for them all), each waking the orchestrator at once
-POSTING = [File("reply", urgent=True), File("replies", urgent=True)]
+POSTING = [File("reply", urgent=True), File("replies", urgent=True), File("posted")]
 
 
 # a session the orchestrator puts on any job (taken on, or started for one-off work): a question

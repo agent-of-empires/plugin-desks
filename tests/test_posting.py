@@ -42,7 +42,7 @@ class Posting(Case):
         evs = self.w.store.data["orch"]["events"]
         self.assertEqual(sorted((e["file"], e.get("now")) for e in evs), [("replies", True), ("reply", True)])
         for role in ("work", "review", "job"):
-            self.assertTrue({"reply", "replies"} <= {f.name for f in self.w.desk.role(role).watched}, role)
+            self.assertTrue({"reply", "replies", "posted"} <= {f.name for f in self.w.desk.role(role).watched}, role)
 
     def test_the_briefs_leave_who_acts_to_the_desk_instructions(self):
         from desk_core.orchestrator import RULES

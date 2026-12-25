@@ -14,6 +14,7 @@ import collections
 import contextlib
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -1205,28 +1206,69 @@ class Worker:
                 s["files"][f.name] = at
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, path)
+                    ev["posted"] = self.posted(sid, s, path, folder)
                 self.event(ev, urgent=f.urgent)
 
-    def posted(self, sid, s, path):
+    def posted(self, sid, s, *args, path=None, folder=None):
         """Links from an optional posted.json: each new one goes on its item's feed, as a report
         on the latest answered card relayed to that session."""
+        # accept folder/path in either order
+        for a in args:
+            if a is None:
+                continue
+            p = a if isinstance(a, Path) else Path(a)
+            if isinstance(p, Path) and (p.name == "posted.json" or p.suffix == ".json"):
+                path = p
+            elif folder is None:
+                folder = p if isinstance(p, Path) else Path(p)
+        if folder is None:
+            if path is not None:
+                folder = Path(path).parent
+            else:
+                folder = self.session_dir(sid)
+        if path is None:
+            path = (folder / "posted.json") if folder is not None else None
+        if folder is None or path is None:
+            return []
         try:
-            got = json.loads(path.read_text())
+            got = folders.read_json(folder, path.name)
         except (OSError, ValueError):
             return []
         rows = got.get("posted") if isinstance(got, dict) else got
-        new, seen = [], s.setdefault("posted", [])
-        for r in rows if isinstance(rows, list) else []:
+        if not isinstance(rows, list):
+            rows = []
+        # bound the rows first, then dedupe: keep the most recent POSTED_KEEP
+        if len(rows) > POSTED_KEEP:
+            rows = rows[-POSTED_KEEP:]
+        seen = s.setdefault("posted", [])
+        candidates = []
+        for r in rows:
             url = str((r or {}).get("url") or "").strip() if isinstance(r, dict) else ""
             if not re.fullmatch(r"https://[^\s]{1,500}", url) or url in seen:
                 continue
-            new.append({"what": clip(" ".join(str(r.get("what") or "").split()) or "posted", 120), "url": url})
-            seen.append(url)
+            candidates.append({"what": clip(" ".join(str((r or {}).get("what") or "").split()) or "posted", 120),
+                              "url": url})
+        # build the report at complete-link boundaries; only links that fit are reported
+        # and marked seen, so an omitted link can be reported on a later rewrite
+        prefix = "Posted: "
+        sep = "; "
+        included = []
+        current = prefix
+        for c in candidates:
+            link = f"[{c['what']}]({c['url']})"
+            piece = (sep if included else "") + link
+            if len(current) + len(piece) <= commands.LINE_MAX:
+                included.append(c)
+                current = current + piece
+            else:
+                break
+        for c in included:
+            seen.append(c["url"])
         del seen[:-POSTED_KEEP]
+        new = [{"what": c["what"], "url": c["url"]} for c in candidates]
         it = self.store.items.get(s.get("key") or "")
-        if new and it:
-            line = clip("Posted: " + "; ".join(f"[{x['what']}]({x['url']})" for x in new), commands.LINE_MAX)
+        if included and it:
+            line = current
             rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == sid and h.get("answer")), None)
             at = iso(now())
             if rec:
