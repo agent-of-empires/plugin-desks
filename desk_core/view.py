@@ -182,7 +182,8 @@ def label(key, rows, press):
 def grouped(w, waits):
     """The desk's items, a row each, by their group."""
     out = {g: [] for g in state.GROUPS}
-    live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
+    live = {s.get("key") for s in w.store.data["sessions"].values()
+            if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if (aside := asks_note(it) or waits_row(it)) else {})}
         g = state.group_of(it, w.desk)
@@ -277,9 +278,11 @@ def card(w, it, href):
     why = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),
            *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) else [])]
     out += [{"title": "Now", "rows": text_rows(ctx.get("now"))}, {"title": "About", "rows": why}]
+    sessions = sorted(w.item_sessions(it), key=lambda s: not w.session_is_live(s))
     out.append({"title": "Sessions", "rows": [
-        {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else ""), "open": session(w, s["session"])}
-        for s in w.item_sessions(it)]})
+        {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
+         + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
+        for s in sessions]})
     history = (it.get("history") or [])[-state.HISTORY_SHOWN:]  # not f's, which cuts the answers to a line
     old = {h["n"]: h for h in history if h.get("n") is not None}
     news = [x for x in f["feed"] if x.get("text") and not recorded(x, old.get(x.get("card")))]

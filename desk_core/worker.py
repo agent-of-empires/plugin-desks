@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import attachments, card as cards
-from . import commands, due, folder as folders, look, media, requests, rules, stall, watch
+from . import commands, due, folder as folders, look, media, requests, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
                      orch_settings, repo_from_remote)
@@ -205,6 +205,7 @@ class Worker:
         self.rev = 0
         self.aoe_dir = aoe_app_dir()
         self.parked = {}
+        self.parked_known = False  # whether self.parked was built from a listing
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
@@ -240,9 +241,95 @@ class Worker:
         return self.session_dir(c.get("session") or c.get("mediaFrom") or it.get("session"))
 
     def item_sessions(self, item):
-        """The tracked sessions working on an item, its first one first."""
+        """The tracked sessions working on an item, oldest first."""
         out = [s for s in self.store.data["sessions"].values() if s.get("key") == item.get("key")]
-        return sorted(out, key=lambda s: (s["session"] != item.get("session"), s.get("created") or ""))
+        return sorted(out, key=lambda s: self.session_order_key(s, item))
+
+    def refresh_session_state(self, sid):
+        """Set a tracked session's lifecycle word from its archived flag and last status."""
+        s = self.store.data["sessions"].get(sid)
+        if not s:
+            return False
+        before = s.get("state")
+        s["state"] = state.session_state(s)
+        return s["state"] != before
+
+    def session_is_live(self, s):
+        return not s.get("archived") and s.get("state") != "archived"
+
+    def live_sessions(self, item):
+        """The item's sessions that are not archived."""
+        return [s for s in self.item_sessions(item) if self.session_is_live(s)]
+
+    def session_order_key(self, s, item):
+        """Sort key: creation time, then the attach order kept even when the store writes keys sorted;
+        a record from before that keeps the item's current session ahead on an exact tie."""
+        return (s.get("created") or "", s.get("order") or "", s.get("session") == item.get("session"), s.get("session") or "")
+
+    def newest_live_session(self, item):
+        """The item's live session created last (ties: the one attached last); None if none is live."""
+        live = self.live_sessions(item)
+        return max(live, key=lambda s: self.session_order_key(s, item)) if live else None
+
+    def point_item_session(self, item):
+        """Point an item at its newest live session, or None when it has none."""
+        if item is None:
+            return
+        newest = self.newest_live_session(item)
+        sid = newest["session"] if newest else None
+        if item.get("session") != sid:
+            item.update({"session": sid, "updatedAt": stamp()})
+        if sid:
+            item.pop("sessionGone", None)
+
+    def set_session_archived(self, sid, on):
+        """Set or clear a session's archived flag, in its record and its parked flags; derive its state and retarget its item."""
+        flags = [f for f in self.parked.get(sid, []) if f != "archived"] + (["archived"] if on else [])
+        if flags:
+            self.parked[sid] = flags
+        else:
+            self.parked.pop(sid, None)
+        s = self.store.data["sessions"].get(sid)
+        if s is None:
+            return False
+        was = bool(s.get("archived"))
+        if on:
+            s["archived"] = True
+        else:
+            s.pop("archived", None)
+        changed = self.refresh_session_state(sid)
+        item = self.store.items.get(s.get("key") or "")
+        if on and item and item.get("session") == sid:
+            self.items_lose(sid, "session archived")
+        else:
+            self.point_item_session(item)
+        if was != on and item:
+            item["updatedAt"] = stamp()  # a cached context shows the archived label
+        return changed
+
+    def reconcile_sessions(self, stale=()):
+        """Derive each tracked session's archived flag and lifecycle state, and keep each item's
+        session on its newest live session. `stale`: sessions whose listing failed, so their
+        stored archived flag stays."""
+        for sid, s in self.store.data["sessions"].items():
+            was = bool(s.get("archived"))
+            if sid not in stale:
+                if "archived" in self.parked.get(sid, []):
+                    s["archived"] = True
+                elif self.parked_known:
+                    s.pop("archived", None)
+            if bool(s.get("archived")) != was:
+                item = self.store.items.get(s.get("key") or "")
+                if item:
+                    item["updatedAt"] = stamp()  # a cached context shows the archived label
+            self.refresh_session_state(sid)
+        for it in self.store.items.values():
+            sid = it.get("session")
+            s = self.store.data["sessions"].get(sid) if sid else None
+            if s and not self.session_is_live(s):
+                self.items_lose(sid, "session archived")
+            else:
+                self.point_item_session(it)
 
     # cards and their record -------------------------------------------------------------------
     def close_card(self, item, closed, answer=None):
@@ -586,6 +673,8 @@ class Worker:
         self.read_settings()
         self.identify()
         self.forget_gone_at_start()
+        if not self.parked_known:  # forget_gone_at_start already reconciled, with its stale listings kept
+            self.reconcile_sessions()
         if prop := self.store.data.pop("proposed", None):  # from before such a change was a card
             if rules.whole(rules.diff(self.instructions(), prop["text"])):
                 self.propose_rules(prop["text"], prop["why"])
@@ -1153,7 +1242,8 @@ class Worker:
     def progress(self):
         """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the
         titles of what it finished today, the last one first."""
-        live = {s.get("key") for s in self.store.data["sessions"].values() if s.get("lastStatus") == WORKS}
+        live = {s.get("key") for s in self.store.data["sessions"].values()
+                if s.get("lastStatus") == WORKS and self.session_is_live(s)}
         labels = {s[0]: s[1] for s in self.desk.stages}
         rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or waits_note(it) or it.get("note"),
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None,
@@ -1189,7 +1279,7 @@ class Worker:
             if only and not only(s):
                 continue
             folder = self.session_dir(sid)
-            if folder is None or s.get("state") != "running":
+            if folder is None or not self.session_is_live(s):
                 continue
             for f in self.watched(s):
                 path = folder / f"{f.name}.json"
@@ -1214,6 +1304,8 @@ class Worker:
             return
         turned = WORKS in (status, s.get("lastStatus"))
         s["lastStatus"] = status
+        if self.refresh_session_state(sid):
+            turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
             it = self.store.items.get(s.get("key") or "")
@@ -1240,7 +1332,7 @@ class Worker:
     def asked(self, sid, s):
         """The line in the session's state files that says why it stopped, new since the last one: on the event and
         on its item until it works again. Only shown: nothing acts on it."""
-        got = requests.newest(self.session_dir(sid), s) if s.get("state") == "running" else None
+        got = requests.newest(self.session_dir(sid), s) if self.session_is_live(s) else None
         it = self.store.items.get(s.get("key") or "")
         if got and it and it.get("state") not in ENDED:
             it["asks"] = {"text": got["request"], "session": sid, "at": iso(now())}
@@ -1479,9 +1571,10 @@ class Worker:
     def session_lines(self):
         data, o = self.store.data, self.store.data["orch"]
         out = [{"id": sid, "title": s.get("title"), "key": s.get("key"), "role": s.get("role"), "since": s.get("created"),
-                "state": s.get("state"), "profile": self.profile_of(sid) or "default", "tool": s.get("tool") or "",
+                "state": state.session_state(s), "profile": self.profile_of(sid) or "default", "tool": s.get("tool") or "",
                 "sandbox": bool(s.get("sandbox")), "purge": self.purge_cmd(sid),
-                **({"live": True} if s.get("lastStatus") == WORKS else {})} for sid, s in data["sessions"].items()]
+                **({"live": True} if s.get("lastStatus") == WORKS and self.session_is_live(s) else {}),
+                **({"archived": True} if s.get("archived") else {})} for sid, s in data["sessions"].items()]
         if o["session"]:
             out.append({"id": o["session"], "title": o.get("title") or self.desk.orch_title,
                         "state": "running" if o["status"] == "thinking" else "idle", "role": "orchestrator"})
@@ -1641,6 +1734,7 @@ class Worker:
             return
         data, o = self.store.data, self.store.data["orch"]
         listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(data["sessions"])}
+        pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")
             if s.get("trashed"):
@@ -1650,7 +1744,7 @@ class Worker:
             # sessions.list reads the disk, and aoe never stores a structured session's live status there:
             # only session.status.changed tells it
             if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
-                self.session_status(sid, s["status"], s)
+                pending.append((sid, s["status"], s))
             if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
                 self.orch_status(s["status"])
             elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.host_status is None:
@@ -1658,6 +1752,8 @@ class Worker:
                 if st := self.acp_orch_status():
                     self.orch_status(st)
         self.forget_gone(sessions, listed_then)
+        for sid, status, row in pending:
+            self.session_status(sid, status, row)
 
     def structured_row(self, sid, o):
         """Whether sid is a structured session by what is known: the ACP orchestrator, a work session
@@ -1671,15 +1767,24 @@ class Worker:
 
     def forget_gone(self, sessions, listed_then):
         data, o = self.store.data, self.store.data["orch"]
-        self.parked = {s.get("id"): [f for f in ("archived", "snoozed") if s.get(f)] for s in sessions
-                       if s.get("archived") or s.get("snoozed")}
+        stale = {s.get("id") for s in sessions if s.get("stale")}
+        parked = {}
+        for s in sessions:
+            sid, flags = s.get("id"), [f for f in ("archived", "snoozed") if s.get(f)]
+            if sid in stale:  # a listing that failed keeps what the desk last knew
+                flags = list(self.parked.get(sid, []))
+            if flags:
+                parked[sid] = flags
+        self.parked = parked
+        self.parked_known = True
+        self.reconcile_sessions(stale)
         live = {s.get("id") for s in sessions if not s.get("trashed")}
         in_trash = {s.get("id") for s in sessions if s.get("trashed")}
         for sid in [sid for sid in data["sessions"] if sid not in live and sid in listed_then["sessions"]]:
             self.gone(sid, "in aoe's trash" if sid in in_trash else "missing from sessions.list", trashed=sid in in_trash)
         for sid in [sid for sid in data["trashed"] if sid not in in_trash]:
             if sid in live:
-                self.restored(sid)
+                self.restored(sid, archived="archived" in self.parked.get(sid, []))
             else:
                 del data["trashed"][sid]  # purged: it stops counting
         if o["session"] and o["session"] not in live and o["session"] == listed_then["session"]:
@@ -1753,8 +1858,9 @@ class Worker:
             trash.pop(sid, None)
         self.items_lose(sid, how)
 
-    def restored(self, sid):
-        """A session back from aoe's trash: tracked as it was, and not one to purge."""
+    def restored(self, sid, archived=None):
+        """A session back from aoe's trash: tracked as it was, and not one to purge. `archived`: the
+        current listing's archived flag, when it comes from one."""
         t = self.store.data["trashed"].pop(sid, None)
         if t is None:
             return
@@ -1763,11 +1869,17 @@ class Worker:
             self.event({**ev, "why": "back from the trash and not tracked: attach it again if its work goes on"})
             return
         del t["at"]
-        self.store.data["sessions"][sid] = {**t, "restored": True}
+        rec = {**t, "restored": True}
+        if archived is not None:
+            if archived:
+                rec["archived"] = True
+            else:
+                rec.pop("archived", None)
+        self.store.data["sessions"][sid] = rec
+        self.refresh_session_state(sid)
         it = self.store.items.get(t.get("key"))
-        if it and not it.get("session"):
-            it.update({"session": sid, "updatedAt": stamp()})
-            it.pop("sessionGone", None)
+        if it:
+            self.point_item_session(it)
         self.event({**ev, "why": "back from the trash and tracked again"})
 
     def items_lose(self, sid, how, only=None):
@@ -1777,26 +1889,25 @@ class Worker:
             if only and not only(it):
                 continue
             if it.get("session") == sid:
-                left = self.item_sessions(it)  # another session on the item takes its place
-                it["session"] = left[0]["session"] if left else None
+                newest = self.newest_live_session(it)  # another live session on the item takes its place
+                it["session"] = newest["session"] if newest else None
                 it["updatedAt"] = stamp()
                 if it.get("state") not in ENDED:
-                    it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
+                    if newest:  # it opens a live session again: no marker
+                        it.pop("sessionGone", None)
+                    else:
+                        it["sessionGone"] = {"at": iso(now()), "how": clip(how, 200)}
                     self.event({"type": "session_closed", "key": it["key"], "session": sid, "why": clip(how, 200)},
                                wake=sid in self.store.data["trashed"])  # one to purge holds disk
 
     def on_lifecycle(self, params):
         sid, kind = params.get("session_id"), params.get("kind")
         if kind in ("archived", "unarchived"):
-            flags = [f for f in self.parked.get(sid, []) if f != "archived"] + (["archived"] if kind == "archived" else [])
-            if flags:
-                self.parked[sid] = flags
-            else:
-                self.parked.pop(sid, None)
+            self.set_session_archived(sid, kind == "archived")
             if kind == "archived" and sid == self.store.data["orch"]["session"]:
                 self.orch.gone("session archived")  # archived by hand: a new one starts with the full brief
-                self.save()
-                self.push()
+            self.save()
+            self.push()
             return
         if kind == "restored":
             self.restored(sid)

@@ -122,6 +122,7 @@ class Remove(Roster):
         self.key = self.put_card("build", "Ship it")
         self.w.store.data["orch"].update({"session": "O1", "old": ["O0"], "briefed": True, "memory": "Remember this."})
         self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": self.key, "role": "work", "files": {}}
+        self.w.store.items[self.key]["session"] = "S1"
         self.listed = [{"id": "S1", "status": "Running"}]
         self.w.save_rules("My rules.", "orchestrator", "edit", "as asked")
         self.w.save()

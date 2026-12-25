@@ -360,7 +360,7 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
 
 /** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
 const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
-const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || c.due || c.waits || issueOf(c));
+const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c));
 
 /** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
 const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
@@ -409,6 +409,7 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
               <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
                 {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
                 {s.status ? `: ${s.status}` : ""}
+                {s.archived || s.state === "archived" ? " · archived" : ""}
               </p>
             ))}
           </Labeled>
