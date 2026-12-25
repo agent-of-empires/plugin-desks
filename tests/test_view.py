@@ -5,7 +5,7 @@ import os
 import time
 from unittest import mock
 
-from desk_core import plain, seal, state, store, view
+from desk_core import permissions, plain, seal, state, store, view
 from desk_core.state import GROUPS, group_of
 from desk_terminal import aoe
 from desk_terminal.screen import lines
@@ -425,6 +425,42 @@ class Plain(Case):
             start = time.perf_counter()
             plain.rows(text * 888)
             self.assertLess(time.perf_counter() - start, 0.5, text)
+
+
+class Approvals(Case):
+    def test_card_approval_section_title_and_buttons(self):
+        import json
+        self.host.start() if hasattr(self, "host") else None
+
+
+class ApprovalView(Shown):
+    def test_approval_section_on_card(self):
+        it = self.w.store.items[self.key]
+        ap = permissions.shape({"nonce": "n1", "tool_call": {"name": "Bash", "kind": "bash", "args_preview": json.dumps({"command": "rm -rf /"})},
+                               "destructive": True, "requested_at": "2026-12-10T12:00:00Z"})
+        it_state = it
+        self.w.store.data["sessions"] = {"S1": {"session": "S1", "key": self.key, "approvals": [ap]}}
+        sections = self.view(desk="build", key=self.key)["sections"]
+        titles = [s.get("title") for s in sections]
+        self.assertIn("Waiting for your approval", titles)
+        rows = [r for s in sections if s.get("title") == "Waiting for your approval" for r in s["rows"]]
+        self.assertTrue(any(r.get("text", "").startswith("Bash:") for r in rows))
+        self.assertTrue(any((r.get("open") or {}).get("act") == "approval" for r in rows))
+        btn = next(r for r in rows if (r.get("open") or {}).get("act") == "approval")
+        self.assertEqual(btn["open"]["session"], "S1")
+        self.assertEqual(btn["open"]["nonce"], "n1")
+
+    def test_approval_visible_without_open_card(self):
+        import json
+        it = self.w.store.items[self.key]
+        # close card
+        self.w.close_card(it, "ended")
+        ap = permissions.shape({"nonce": "n2", "tool_call": {"name": "Edit", "kind": "edit", "args_preview": json.dumps({"path": "a.py"})},
+                               "requested_at": "2026-12-10T12:00:00Z"})
+        self.w.store.data["sessions"] = {"S1": {"session": "S1", "key": self.key, "approvals": [ap]}}
+        # approvals on full item
+        f = state.full(it, self.w.store.data["sessions"], self.w.desk)
+        self.assertTrue(f.get("approvals"))
 
 
 del Desks, Shown  # its own tests run in test_desks

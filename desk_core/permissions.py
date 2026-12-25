@@ -11,7 +11,6 @@ import re
 from datetime import datetime, timezone
 
 from .errors import CommandError
-from .requests import clean as _requests_clean
 from . import requests as _requests
 
 
@@ -493,7 +492,6 @@ def answer(w, params):
     rec["approvals"] = [x for x in (rec.get("approvals") or []) if not (isinstance(x, dict) and x.get("nonce") == nonce)]
     from .commands import add_feed
     from .times import iso
-    from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     it2 = w.store.items.get(key)
     if it2 is not None:

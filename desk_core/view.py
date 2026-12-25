@@ -261,14 +261,16 @@ def approval_section(w, it, f):
     approvals = f.get("approvals") or []
     if not approvals:
         return []
+    sid_by_nonce = {}
+    for sid, rec in (w.store.data.get("sessions") or {}).items():
+        if not (isinstance(rec, dict) and rec.get("key") == it.get("key")):
+            continue
+        for x in (rec.get("approvals") or []):
+            if isinstance(x, dict) and x.get("nonce") not in sid_by_nonce:
+                sid_by_nonce[x.get("nonce")] = sid
     rows = []
     for a in approvals[:4]:
-        sid = None
-        for s, rec in (w.store.data.get("sessions") or {}).items():
-            if isinstance(rec, dict) and rec.get("key") == it.get("key"):
-                if any(isinstance(x, dict) and x.get("nonce") == a.get("nonce") for x in (rec.get("approvals") or [])):
-                    sid = s
-                    break
+        sid = sid_by_nonce.get(a.get("nonce"))
         tool = a.get("tool") or ""
         target = a.get("target") or ""
         header = f"{tool}: {target}".strip(": ").strip()

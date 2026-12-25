@@ -482,8 +482,7 @@ listings, long files in parts) and to read the brief once.
   still in the window is not. The place is a count, since the history has no sequence numbers on a filtered read: if
   aoe trims the history's start the count drops, and a new notice can go unraised until it passes the old count again.
   The structured orchestrator's own stall shows on the page the same way. A history that cannot be read keeps what was
-  raised and decides nothing; text it does not recognize is no alert. Not detected: a pending approval, which the orchestrator does not answer either (the maintainer answers
-  it in the session) and a session that is silent.
+  raised and decides nothing; text it does not recognize is no alert. Not detected: a session that is silent. A pending approval is not a stall: it shows on the item's card as buttons, and the maintainer answers it there (Session approvals).
   Tried live, with a structured Claude orchestrator: a prompt that failed (network cut), an agent that was signed out, and a
   restart of the daemon, after which the old notice was not raised again. Not tried live: a usage or billing limit, and a
   stall of a structured work session.
@@ -537,6 +536,8 @@ unless a custom agent you chose for it says so.
 GitHub text the desk passes to the orchestrator (titles, logins of changed issues and PRs, review and
 comment bodies) is under an `untrusted` key in its events. Briefs are written to the plugin's data folder
 readable by you alone and deleted when their item ends.
+
+Approval text from a structured session (tool names, targets, commands, option names, previews, plans) is untrusted data: it is cleaned and shown as plain text, never as Markdown or HTML, and the desk never answers an approval for the maintainer.
 
 ## Limits
 
