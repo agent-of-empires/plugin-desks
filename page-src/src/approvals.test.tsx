@@ -55,6 +55,15 @@ describe("approval card on the page", () => {
     expect(d.approval).toHaveBeenCalledWith("w2", "sess-w1", "n4", { decision: "always" });
   });
 
+  it("a destructive allow-kind choice option also needs confirm", () => {
+    const d = desk();
+    const s: Item = { key: "w2", approvals: [{ nonce: "n5", session: "sess-w1", tool: "Bash", target: "x", destructive: true, buttons: [{ label: "Allow once", option: "o1", kind: "allow_once" }, { label: "Deny", decision: "deny" }] }] } as unknown as Item;
+    render(<Approvals d={d} s={s} />);
+    fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(d.approval).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+  });
+
   it("disables buttons while read-only or busy", () => {
     const s: Item = { key: "w2", approvals: [{ nonce: "n3", session: "sess-w1", tool: "Bash", target: "x", buttons: [{ label: "Allow", decision: "allow" }] }] } as unknown as Item;
     const { rerender } = render(<Approvals d={desk({ "w2": true })} s={s} />);

@@ -196,7 +196,7 @@ export function Approvals({ d, s }: { d: Desk; s: Item }) {
             <div className="flex flex-wrap gap-2">
               {arr(a.buttons).map((b, i) => {
                 const action = b.decision ? { decision: b.decision } : b.option ? { option: b.option } : b.cancel ? { cancel: true } : {};
-                const allowKind = b.decision === "allow" || b.decision === "always" || (b.option !== undefined && (b.kind === "allow" || b.kind === "allow_always"));
+                const allowKind = b.decision === "allow" || b.decision === "always" || (b.option !== undefined && (b.kind === "allow_once" || b.kind === "allow_always" || (typeof b.kind === "string" && b.kind.startsWith("allow"))));
                 const allowDestructive = !!a.destructive && allowKind;
                 const key = `${a.nonce}-${i}`;
                 if (allowDestructive && confirming === key) {
