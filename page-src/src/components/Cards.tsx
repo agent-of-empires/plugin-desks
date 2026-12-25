@@ -168,6 +168,7 @@ function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
 /** Pending session approvals on the item: shown as buttons; the answer goes through the worker. */
 export function Approvals({ d, s }: { d: Desk; s: Item }) {
   const approvals = arr(s.approvals);
+  const [confirming, setConfirming] = useState<string | null>(null);
   if (!approvals.length) return null;
   const k = s.key;
   const off = !!d.s.busy[k] || d.ro || !d.s.connected;
@@ -195,12 +196,33 @@ export function Approvals({ d, s }: { d: Desk; s: Item }) {
             <div className="flex flex-wrap gap-2">
               {arr(a.buttons).map((b, i) => {
                 const action = b.decision ? { decision: b.decision } : b.option ? { option: b.option } : b.cancel ? { cancel: true } : {};
+                const allowDestructive = !!a.destructive && b.decision === "allow";
+                const key = `${a.nonce}-${i}`;
+                if (allowDestructive && confirming === key) {
+                  return (
+                    <span key={key} className="flex flex-wrap gap-2">
+                      <Button
+                        data-approval-button={`Confirm ${b.label}`}
+                        disabled={off}
+                        onClick={() => {
+                          setConfirming(null);
+                          void d.approval(k, session, a.nonce, action);
+                        }}
+                      >
+                        Confirm
+                      </Button>
+                      <Button data-approval-button="Cancel" onClick={() => setConfirming(null)}>
+                        Cancel
+                      </Button>
+                    </span>
+                  );
+                }
                 return (
                   <Button
-                    key={`${a.nonce}-${i}`}
+                    key={key}
                     data-approval-button={b.label}
                     disabled={off}
-                    onClick={() => void d.approval(k, session, a.nonce, action)}
+                    onClick={() => (allowDestructive ? setConfirming(key) : void d.approval(k, session, a.nonce, action))}
                   >
                     {b.label}
                   </Button>
