@@ -328,6 +328,9 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
         payload["omitted"] += len(payload["items"]) - len(keep)
         payload["items"] = keep
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
+    f = payload["focus"]
+    if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
+        del f["lastAnswer"]
     while size(payload) > limit and len(payload["items"]) > 1:
         drop = next((i for i in range(len(payload["items"]) - 1, -1, -1)
                      if payload["items"][i]["key"] not in stay and payload["items"][i].get("state") != "open"), None)
@@ -337,9 +340,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             break
         payload["items"].pop(drop)
         payload["omitted"] += 1
-    f = payload["focus"]
-    if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before card data
-        del f["lastAnswer"]
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
