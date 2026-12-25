@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from . import attachments, card as cards
-from . import commands, due, folder as folders, look, media, requests, rules, stall, state, watch
+from . import commands, due, folder as folders, look, media, permissions, requests, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
                      orch_settings, repo_from_remote)
@@ -56,7 +56,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASKED, ASK_TITLE = "asked", 80
 ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "instructions.restore", "folds.set", "layout.set", "approval"}
 
 
 def now():
@@ -444,6 +444,8 @@ class Worker:
         watch.slim(item)
         for s in self.item_sessions(item):
             s.pop("restored", None)
+            s.pop("approvals", None)
+            s.pop("acpApprovalSeq", None)
 
     def tell(self, sid, text, tag):
         """An answer into a session: written to a file in its artifact folder, then one line
@@ -649,8 +651,14 @@ class Worker:
                 self.push()
             elif sid:
                 self.session_status(sid, to, params)
+                permissions.changed(self, sid, to)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
+            sid = params.get("session_id")
+            if sid and params.get("kind") in ("archived", "trashed", "deleted"):
+                permissions.session_gone(self, sid)
+        elif method == "approval":
+            permissions.answer(self, params)
         elif method in ("focus", "answer", "undo", "ask"):
             getattr(self, method)(params)
 
@@ -675,6 +683,7 @@ class Worker:
         self.forget_gone_at_start()
         if not self.parked_known:  # forget_gone_at_start already reconciled, with its stale listings kept
             self.reconcile_sessions()
+        permissions.prune(self)
         if prop := self.store.data.pop("proposed", None):  # from before such a change was a card
             if rules.whole(rules.diff(self.instructions(), prop["text"])):
                 self.propose_rules(prop["text"], prop["why"])
@@ -1231,12 +1240,12 @@ class Worker:
     def needs_you(self):
         """The items that need the maintainer, in the orchestrator's order."""
         from .slots import needs_you
-        return needs_you(self.store.items, self.store.data["orch"]["order"])
+        return needs_you(self.store.items, self.store.data["orch"]["order"], self.store.data["sessions"])
 
     def under_way(self):
         """The items in progress, the late ones first: sent answers too; parked ones and those in a stage with a group
         of its own not."""
-        mine = [(group_of(it, self.desk), it) for it in ordered(self.store.items, self.store.data["orch"]["order"])]
+        mine = [(group_of(it, self.desk, self.store.data["sessions"]), it) for it in ordered(self.store.items, self.store.data["orch"]["order"])]
         return [it for g in ("late", "wait") for had, it in mine if had == g]
 
     def progress(self):
@@ -1267,6 +1276,7 @@ class Worker:
         self.watch_files()
         watch.tick(self)
         due.tick(self)
+        permissions.poll(self)
         self.orch.ensure()
         self.orch.nudge()
         self.save()

@@ -867,7 +867,7 @@ class Host:
         without the question when they are many, so that none is missing while other desks' bodies do not fit.
         whole: all of them as they are, for the terminal view, which has no such limit."""
         rows = [r for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()
-                if (r := state.waiting(did, it))]
+                if (r := state.waiting(did, it, w.store.data.get("sessions")))]
         rows.sort(key=lambda r: r.get("at") or "~")
         if whole or state.size(rows) <= WAITING_BYTES:
             return rows

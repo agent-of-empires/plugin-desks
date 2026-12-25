@@ -39,7 +39,7 @@ from .worker import DESIGN_ACTIONS
 ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.restore"}
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "instructions.restore", "approval"}
 ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
@@ -187,7 +187,7 @@ def grouped(w, waits):
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
         aside = " · ".join(x for x in (asks_note(it), answer_note(it), waits_row(it)) if x)
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
-        g = state.group_of(it, w.desk)
+        g = state.group_of(it, w.desk, w.store.data["sessions"])
         if g == "need":
             r = waits.get((w.desk.id, it["key"])) or {}
             line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
@@ -256,6 +256,51 @@ def asking(host, w):
 
 
 # one card ------------------------------------------------------------------------------------
+def approval_section(w, it, f):
+    """One block per pending session approval, with buttons that route back through aoe."""
+    approvals = f.get("approvals") or []
+    if not approvals:
+        return []
+    rows = []
+    for a in approvals[:4]:
+        sid = None
+        for s, rec in (w.store.data.get("sessions") or {}).items():
+            if isinstance(rec, dict) and rec.get("key") == it.get("key"):
+                if any(isinstance(x, dict) and x.get("nonce") == a.get("nonce") for x in (rec.get("approvals") or [])):
+                    sid = s
+                    break
+        tool = a.get("tool") or ""
+        target = a.get("target") or ""
+        header = f"{tool}: {target}".strip(": ").strip()
+        if a.get("destructive"):
+            header = (header + " · destructive").strip()
+        style = "warn" if a.get("destructive") else None
+        rows.append({"text": header, "style": style} if style else {"text": header})
+        if sid:
+            rows.append({"text": sid, "style": "dim", "indent": 2})
+        if a.get("plan"):
+            for line in str(a["plan"]).splitlines()[:20]:
+                rows.append({"text": line, "style": "dim", "indent": 2})
+        for o in (a.get("options") or []):
+            if o.get("preview"):
+                rows.append({"text": o["preview"], "style": "dim", "indent": 2})
+        for b in (a.get("buttons") or []):
+            action = {}
+            if "decision" in b:
+                action["decision"] = b["decision"]
+            elif "option" in b:
+                action["option"] = b["option"]
+            elif b.get("cancel"):
+                action["cancel"] = True
+            open_ = {"act": "approval", "desk": w.desk.id, "key": it["key"], "session": sid,
+                     "nonce": a["nonce"], **action,
+                     "say": [f"{tool}: {target}"], "title": f"Send this approval answer? {named(it)}"}
+            rows.append({"text": f"[ {b['label']} ]", "open": open_})
+    if len(approvals) > 4:
+        rows.append({"text": f"and {len(approvals) - 4} more in its session", "style": "dim"})
+    return [{"title": "Waiting for your approval", "rows": rows}]
+
+
 def card(w, it, href):
     f = state.full(it, w.store.data["sessions"], w.desk)
     c, page = f.get("card") or {}, {"page": href}
@@ -280,6 +325,9 @@ def card(w, it, href):
     more = (f.get("watch") or {}).get("more")
     if more:
         out.append({"title": "All about its PR" + "s" * (len(more) > 1), "fold": True, "rows": [{"text": x} for x in more]})
+    approvals = f.get("approvals") or []
+    if approvals:
+        out += approval_section(w, it, f)
     if c:
         out += ask(w, it, c, page)
     elif it.get("answer"):

@@ -9,6 +9,7 @@ import zlib
 from datetime import datetime, timezone
 
 from .card import SUMMARY_MAX, picked, summary as answer_line
+from . import permissions
 from .due import public as due_public
 from .prline import shown as pr_line
 from .watch import quote
@@ -64,7 +65,20 @@ def links(it):
 GROUPS = {"need": "Needs you", "late": "Late", "wait": "In progress", "waiting": "Waiting", "queued": "Queued", "park": "Parked", "done": "Done"}
 
 
-def group_of(it, desk=None):
+def item_approvals(it, sessions=None):
+    """Pending session approvals on an item's sessions."""
+    if (it.get("state") or "open") in ENDED:
+        return []
+    out = []
+    for sid, s in (sessions or {}).items():
+        if not isinstance(s, dict) or s.get("key") != it.get("key"):
+            continue
+        for a in (s.get("approvals") or []):
+            out.append({"session": sid, **permissions.public(a)})
+    return out[:4]
+
+
+def group_of(it, desk=None, sessions=None):
     """The group an item is listed in; `desk` has the stages that name a group of their own."""
     st = it.get("state") or "open"
     if st == "open":
@@ -73,6 +87,8 @@ def group_of(it, desk=None):
         return "done"
     if st == "answered":  # an answer not read yet stays in view, and its Undo with it
         return "wait"
+    if item_approvals(it, sessions) and st in ("open", "active"):
+        return "need"
     if (it.get("due") or {}).get("late"):
         return "late"
     if it.get("parked") or str(it.get("stage") or "").lower() == "parked":  # an orchestrator may park it by its stage
@@ -106,9 +122,9 @@ def last_answer(it):
     return {"at": a.get("at") or at, "summary": clip(line, SUMMARY_MAX)}
 
 
-def summary(it, short=SHORT, desk=None):
+def summary(it, short=SHORT, desk=None, sessions=None):
     it = {**it, "url": links(it)[0]}
-    out = {"group": group_of(it, desk)}
+    out = {"group": group_of(it, desk, sessions)}
     for k in SUMMARY:
         v = it.get(k)
         if v in (None, "", [], {}) or (k == "parked" and v is not True):
@@ -122,6 +138,9 @@ def summary(it, short=SHORT, desk=None):
     out.update(due_public(it))
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
+    approvals = item_approvals(it, sessions)
+    if approvals:
+        out["approvalCount"] = len(approvals)
     if hold := hold_ms(it):
         out["holdMs"] = hold
     return out
@@ -139,16 +158,22 @@ def hold_ms(it):
 TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
 
 
-def waiting(did, it):
+def waiting(did, it, sessions=None):
     """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks.
     None for an item that does not wait: an answered or ended item is not in the waiting list."""
     if (it.get("state") or "open") != "open":
         return None
     c = it.get("card") or {}
     q = next((q.get("text") for q in c.get("questions") or []), None)
+    approvals = item_approvals(it, sessions)
     ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
+    at = c.get("at") or it.get("updatedAt")
+    if (not c or not ask) and approvals:
+        a = approvals[0]
+        ask = f"Approval: {a['tool']} {a['target']}"
+        at = a.get("at") or at
     out = {"desk": did, "key": it["key"], "title": clip(it.get("title"), 120), "num": it.get("num"), "repo": it.get("repo"),
-           "at": c.get("at") or it.get("updatedAt"), "ask": clip(" ".join(str(ask).split()), 140)}
+           "at": at, "ask": clip(" ".join(str(ask).split()), 140)}
     return {k: v for k, v in out.items() if v not in (None, "")}
 
 
@@ -261,7 +286,7 @@ def record(h):
 
 def full(it, sessions=None, desk=None):
     """The item as the card view shows it."""
-    out = summary(it, {}, desk)
+    out = summary(it, {}, desk, sessions)
     if links(it)[1]:
         out["prUrl"] = links(it)[1]
     ctx = context(it, sessions)
@@ -282,6 +307,9 @@ def full(it, sessions=None, desk=None):
     pr = pr_line(it)
     if pr:
         out["watch"] = pr
+    approvals = item_approvals(it, sessions)
+    if approvals:
+        out["approvals"] = approvals
     out["feed"] = list(it.get("feed") or [])[-30:]
     out["history"] = [record(h) for h in (it.get("history") or [])][-HISTORY_SHOWN:]
     return out
@@ -298,6 +326,10 @@ def shrink(f):
     """A full item smaller: its last lines and records, then its texts cut (no answer from a cut card)."""
     f["history"] = [{**h, "body": clip(h.get("body"), 300)} for h in f["history"][-3:]]
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
+    if f.get("approvals"):
+        f["approvals"] = [{**a, "target": clip(a.get("target"), 120),
+                           "options": [{**o, "name": clip(o.get("name"), 60)} for o in (a.get("options") or [])]}
+                          for a in f["approvals"]]
 
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None):
@@ -307,7 +339,7 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     items = data["items"]
     order = ordered(items, data["orch"].get("order"))
     payload = {"v": 1, "status": status if status is not None else data.get("status") or {},
-               "items": [summary(it, desk=desk) for it in order], "focus": None, "omitted": 0}
+               "items": [summary(it, desk=desk, sessions=data.get("sessions")) for it in order], "focus": None, "omitted": 0}
     if ctx:
         payload["ctx"] = ctx
     payload.update(extra or {})

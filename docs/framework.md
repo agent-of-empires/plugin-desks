@@ -616,3 +616,10 @@ post) on a card. When it starts or plans a session, the first message quotes wha
 instructions. Its conversion turns the cards of the earlier Review desk (review
 verdicts, stale nudges, issue replies, merges, fork CI) into the one kind, their drafted text
 and inline comments under folds.
+
+## Session approvals
+
+`desk_core.permissions` reads a structured (ACP) session's pending permission requests
+through `aoe acp status` and `aoe acp history`, stores them on the session record as
+`approvals` and `acpApprovalSeq`, and answers them through `aoe acp approve`. The
+`approval` action is routed through `Host.act`; the desk makes no decision itself.

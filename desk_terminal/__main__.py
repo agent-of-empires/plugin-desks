@@ -554,6 +554,11 @@ class App:
                       **({"button": do["button"]} if "button" in do else {}), **({"text": draft.reply} if words else {})}
             self.box = Confirm({**do, "title": f"Send this answer to {len(on)}? {do.get('button', 'Your reply')}"},
                                [*({"text": c[3]} for c in on), *([{"text": "Your words:", "style": "dim"}, *rows(draft.reply)] if words else [])], params, self.clock())
+        elif do["act"] == "approval":
+            action = {k: do[k] for k in ("decision", "option", "cancel") if k in do}
+            params = {"method": "approval", "desk": do["desk"], "key": do["key"], "session": do["session"], "nonce": do["nonce"], **action}
+            say = [x for text in do.get("say") or [] for x in rows(text)]
+            self.box = Confirm(do, say, params, self.clock())
         elif form:
             do = {**do, "title": do.get("send") or do["title"]}
             params = {**draft.answer(form, do.get("button")), **to}
@@ -584,7 +589,7 @@ class App:
             draft.edits.pop(do["i"], None)
         elif act == "set":
             draft.fields[do["name"]] = "" if draft.fields.get(do["name"]) == do["value"] else do["value"]
-        elif act in ("send", "undo", "do", "press"):
+        elif act in ("send", "undo", "do", "press", "approval"):
             self.confirm(do)
         else:
             text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""), "field": lambda: draft.fields.get(do["name"], ""),

@@ -17,8 +17,9 @@ LINK_OK = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 PAGE = f"/plugins/{PLUGIN_ID}/{PAGE_ID}"
 
 
-def needs_you(items, order):
-    return [it for it in ordered(items, order) if it.get("state") == "open"]
+def needs_you(items, order, sessions=None):
+    from .state import group_of
+    return [it for it in ordered(items, order) if group_of(it, None, sessions) == "need"]
 
 
 def link_value(key):

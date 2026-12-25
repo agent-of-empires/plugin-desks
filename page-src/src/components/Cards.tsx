@@ -165,6 +165,55 @@ function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
   );
 }
 
+/** Pending session approvals on the item: shown as buttons; the answer goes through the worker. */
+function Approvals({ d, s }: { d: Desk; s: Item }) {
+  const approvals = arr(s.approvals);
+  if (!approvals.length) return null;
+  const k = s.key;
+  const off = !!d.s.busy[k] || d.ro || !d.s.connected;
+  return (
+    <section aria-label="Waiting for your approval" data-approvals className="mt-3 grid gap-3 rounded-lg border border-surface-700 p-3">
+      <h4 className="m-0 text-note font-medium text-text-primary">Waiting for your approval</h4>
+      {approvals.map((a) => {
+        const session = a.session || "";
+        return (
+          <div key={a.nonce} data-approval={a.nonce} className="grid gap-1.5">
+            <p className="m-0 text-sm font-medium text-text-primary">
+              {a.tool}
+              {a.target ? `: ${a.target}` : ""}
+              {a.destructive ? " · destructive" : ""}
+            </p>
+            {session && <p className="m-0 font-mono text-xs text-text-secondary">{session}</p>}
+            {a.plan && <pre className="m-0 whitespace-pre-wrap text-note text-text-secondary">{a.plan}</pre>}
+            {arr(a.options).map((o) =>
+              o.preview ? (
+                <p key={o.id} className="m-0 text-note text-text-secondary">
+                  {o.preview}
+                </p>
+              ) : null,
+            )}
+            <div className="flex flex-wrap gap-2">
+              {arr(a.buttons).map((b, i) => {
+                const action = b.decision ? { decision: b.decision } : b.option ? { option: b.option } : b.cancel ? { cancel: true } : {};
+                return (
+                  <Button
+                    key={`${a.nonce}-${i}`}
+                    data-approval-button={b.label}
+                    disabled={off}
+                    onClick={() => void d.approval(k, session, a.nonce, action)}
+                  >
+                    {b.label}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 /** Where folds in a body keep their open state while the page is open. */
 function foldsOf(d: Desk, id: string): Folds {
   return { id, open: d.s.open, set: (key, open) => d.dispatch({ type: "toggle", key, open }) };
@@ -1128,6 +1177,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           <div ref={left} className="scroll-box min-h-0 flex-1 px-5 [scrollbar-gutter:stable]">
             <div className="flex min-h-full flex-col pb-4 *:max-w-[46rem] has-data-answer-bar:pb-0 *:data-answer-bar:max-w-none">
               <Notes d={d} s={s} c={c} />
+              <Approvals d={d} s={F || s} />
               {/* a place that is always there: the cut text watches what stands over it */}
               <div>{F && !beside && context && <Context d={d} c={F} className={OPENED} />}</div>
               {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
@@ -1206,6 +1256,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
           <h3 tabIndex={-1} className="m-0 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
           <Facts d={d} s={s} c={c} context={folds} />
           <Notes d={d} s={s} c={c} />
+          <Approvals d={d} s={F || s} />
         </header>
         <div>{F && context && <Context d={d} c={F} className={OPENED} />}</div>
         {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}

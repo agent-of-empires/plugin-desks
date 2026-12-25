@@ -63,6 +63,8 @@ export interface DeskStore {
   files: Files;
   /** answer the item's card: a button's label, or none for Submit and Send */
   answer(key: string, button?: string): Promise<void>;
+  /** answer a pending session approval on the item's card */
+  approval(key: string, session: string, nonce: string, action: Record<string, unknown>): Promise<void>;
   /** take back an answer the orchestrator has not read yet */
   undo(key: string): Promise<void>;
   /** Undo of an answer given on another card: that card opens again. */
@@ -453,6 +455,12 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     });
   };
 
+  const approval = async (key: string, session: string, nonce: string, action: Record<string, unknown>) => {
+    if (!summary(key) || isReadOnly(state)) return;
+    dispatch({ type: "msg", key, text: null });
+    await send(key, "approval", { key, session, nonce, ...action }, "approval");
+  };
+
   const undo = async (key: string) => {
     if (!summary(key) || state.busy[key] || isReadOnly(state)) return;
     dispatch({ type: "msg", key, text: null });
@@ -548,6 +556,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       await send(key, "answer", r.params, button ?? "submit");
     },
+    approval,
     undo,
     async undoGiven(desk, key) {
       if (isReadOnly(state)) return;

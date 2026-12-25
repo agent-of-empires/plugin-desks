@@ -215,6 +215,10 @@ export interface Item {
   closedAt?: string;
   sessionGone?: boolean;
   card?: Card;
+  /** how many session approvals wait on this item */
+  approvalCount?: number;
+  /** the pending session approvals on this item */
+  approvals?: Approval[];
   /** when the feed last grew (the summary), so a cached full item is known stale */
   lastFeed?: string;
   context?: ItemContext;
@@ -426,6 +430,20 @@ export interface DeskList {
   designs?: Pick<Design, "title" | "icon" | "state">[];
   /** the token of a page's rename or message to the desks, and why it was not taken, or "" */
   named?: Record<string, string>;
+}
+
+/** One pending approval of a structured session. */
+export interface Approval {
+  nonce: string;
+  session?: string;
+  tool?: string;
+  target?: string;
+  destructive?: boolean;
+  choice?: boolean;
+  options?: { id: string; name: string; kind?: string; preview?: string }[];
+  at?: string;
+  plan?: string;
+  buttons?: { label: string; decision?: string; option?: string; cancel?: boolean; kind?: string }[];
 }
 
 /** A card that waits for the maintainer, in a line. */
