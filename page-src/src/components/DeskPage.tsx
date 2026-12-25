@@ -65,6 +65,40 @@ function Row({ label, more, value, end, open, disabled, onClick }: {
   );
 }
 
+/** Whether each new card on the desk sends a notification. */
+function Notifications({ d, p }: { d: Desk; p: Payload }) {
+  const sent = d.s.busy.notify;
+  const on = sent ? sent.state === "true" : !!p.ctx?.notify;
+  const msg = d.s.msgs.notify || p.ctx?.msgs?.notify;
+  const only = on && p.ctx?.noPhone;
+  return (
+    <div data-notify>
+      <Row
+        label="Notifications"
+        more={only ? <span className="text-status-warning">This aoe shows them on the dashboard only. Update aoe to get them on your phone.</span> : on ? "New cards, on your phone, once push notifications are on in aoe's settings" : "New cards, on your phone"}
+        end={
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label="Notifications about new cards, on your phone"
+            disabled={d.ro || !d.s.connected || !!sent}
+            onClick={() => void d.setNotify(!on)}
+            className={clsx(
+              "relative h-[22px] w-9 flex-none cursor-pointer rounded-full transition-colors after:absolute after:-inset-3 disabled:cursor-default disabled:opacity-60 phone:h-[26px] phone:w-11",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
+              on ? "bg-brand-500" : "bg-surface-600",
+            )}
+          >
+            <span className={clsx("absolute top-[3px] size-4 rounded-full bg-white phone:size-5", on ? "right-[3px]" : "left-[3px]")} />
+          </button>
+        }
+      />
+      {msg && <Msg className="pb-2">{msg}</Msg>}
+    </div>
+  );
+}
+
 function TurnOff({ d, p }: { d: Desk; p: Payload }) {
   const [confirm, setConfirm] = useState(false);
   const msg = d.s.msgs.power || p.ctx?.msgs?.power;
@@ -309,6 +343,7 @@ export function DeskPage({ d }: { d: Desk }) {
             {session && <div className={clsx("border-b pt-3 pb-4 @min-[46rem]:hidden", LINE)}>{session}</div>}
             <div className="divide-y divide-surface-700/70">
               {rename.box || <Row label="Name" value={title} disabled={inert} onClick={rename.start} />}
+              {p.ctx?.notify !== undefined && <Notifications d={d} p={p} />}
               {p.ctx?.notify && p.ctx.every !== undefined && (
                 <Row label="When they come" more="Together, on the clock, or right away" end={<Every key={desk} d={d} desk={desk} value={p.ctx.every} all={p.ctx.everyAll} />} />
               )}

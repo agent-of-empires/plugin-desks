@@ -387,6 +387,16 @@ describe("the desk", () => {
     expect(sent(t.calls, "folds.set")).toEqual([{ folded: { done: false } }]);
   });
 
+  it("the notification switch is off at first, sends notify.set and follows the desk", async () => {
+    const data = deskPayload();
+    const t = await setup(data);
+    const box = (await deskPage(t.user)).getByRole("switch", { name: /^Notifications/ }) as HTMLButtonElement;
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    await t.user.click(box);
+    expect(sent(t.calls, "notify.set")).toEqual([{ on: true }]);
+    expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
+  });
+
   it("the orchestrator session control sends orch.set after a confirm", async () => {
     const data = deskPayload();
     data.ctx = {
@@ -608,12 +618,11 @@ describe("the desk", () => {
     const t = await setup(data);
     const m = await settings(t.user);
     expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
-    expect(m.queryByRole("switch", { name: /^Notifications/ })).toBeNull();
   });
   it("the desk's own page holds the orchestrator session", async () => {
     const t = await setup(deskPayload());
     const m = await deskPage(t.user);
-    expect(m.queryByRole("switch", { name: /^Notifications/ })).toBeNull();
+    expect(m.getByRole("switch", { name: /^Notifications/ })).toBeTruthy();
     expect(m.getByRole("textbox", { name: "Orchestrator agent" })).toBeTruthy();
     expect(m.getByRole("textbox", { name: "Orchestrator model" })).toBeTruthy();
     expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();
@@ -631,6 +640,108 @@ describe("the desk", () => {
     await main().findByText(FULL.w1.title!);
     await t.user.keyboard("{ArrowDown}");
     expect(await main().findByText(FULL.w2.title!)).toBeTruthy();
+  });
+
+  it("keyboard: j/k, gg/G and Cmd/Ctrl arrows move cards, focus follows and it is announced", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w1.title!);
+    const status = () => document.querySelector("[data-said]")!.textContent;
+    await t.user.keyboard("j");
+    expect(await main().findByText(FULL.w2.title!)).toBeTruthy();
+    expect(document.activeElement).toBe(row("w2"));
+    expect(status()).toContain(FULL.w2.title!);
+    await t.user.keyboard("k");
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+    expect(document.activeElement).toBe(row("w1"));
+    await t.user.keyboard("jj");
+    expect(await main().findByText(FULL.w3.title!)).toBeTruthy();
+    await t.user.keyboard("gg");
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+    expect(document.activeElement).toBe(row("w1"));
+    const keys = screen.getAllByRole("button").flatMap((b) => (b.dataset.key && b.dataset.key !== "home" ? [b.dataset.key] : []));
+    const last = keys[keys.length - 1];
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "G", shiftKey: true }));
+    expect(await main().findByText(FULL[last].title!)).toBeTruthy();
+    expect(document.activeElement).toBe(row(last));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "ArrowUp", metaKey: true }));
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+    expect(document.activeElement).toBe(row("w1"));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", ctrlKey: true }));
+    expect(await main().findByText(FULL[last].title!)).toBeTruthy();
+  });
+
+  it("keyboard: ? opens the shortcuts, and Esc closes it restoring focus", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w1.title!);
+    const opener = screen.getByRole("button", { name: /^Desk status/ });
+    opener.focus();
+    await t.user.keyboard("?");
+    const dlg = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(document.activeElement).toBe(dlg);
+    expect(within(dlg).getByText("Next card")).toBeTruthy();
+    expect(within(dlg).getByText("First card")).toBeTruthy();
+    await t.user.keyboard("j"); // stopped: the card stays w1
+    expect(main().getByText(FULL.w1.title!)).toBeTruthy();
+    await t.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await t.user.keyboard("?");
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
+    await t.user.keyboard("?");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+  });
+
+  it("keyboard: ? in a field is text, not the shortcuts", async () => {
+    const t = await openCard("w2");
+    const box = main().getByRole("textbox", { name: /^Reply on/ });
+    await t.user.type(box, "?");
+    expect((box as HTMLTextAreaElement).value).toBe("?");
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+  });
+
+  it("keyboard: Esc leaves Instructions for the card list", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w1.title!);
+    await t.user.click((await deskPage(t.user)).getByRole("button", { name: "Instructions" }));
+    await act(() => t.store.poll());
+    await screen.findByRole("main", { name: "Instructions" });
+    await t.user.keyboard("{Escape}");
+    expect(await main().findByText(FULL.w1.title!)).toBeTruthy();
+  });
+
+  it("keyboard: Esc leaves a phone card for the list, with focus on its row", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    Element.prototype.scrollIntoView = () => {};
+    try {
+      const phone = await setup(deskPayload());
+      await phone.user.click(row("w2"));
+      expect(await main().findByText(FULL.w2.title!)).toBeTruthy();
+      await phone.user.keyboard("{Escape}");
+      expect(screen.queryByRole("main", { name: "Card" })).toBeNull();
+      expect(document.activeElement).toBe(row("w2"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keyboard: a popover takes focus and keeps Tab inside it", async () => {
+    const t = await setup(deskPayload());
+    await main().findByText(FULL.w1.title!);
+    const opener = screen.getByRole("button", { name: "Ask the Build orchestrator" });
+    await t.user.click(opener);
+    const dlg = screen.getByRole("dialog", { name: "Ask the Build orchestrator" });
+    expect(dlg.contains(document.activeElement)).toBe(true);
+    const all = [...dlg.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)")];
+    const [first, last] = [all[0], all[all.length - 1]];
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    await t.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Ask the Build orchestrator" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 });
 
@@ -1596,8 +1707,10 @@ describe("one page for every desk", () => {
     const q = t.store.get().waiting.map((c) => `${c.desk}:${c.key}`);
     expect(open()).toEqual([q[0]]);
     expect(screen.queryByRole("main", { name: "All desks" })).toBeNull();
-    await t.user.keyboard("{ArrowDown}{Escape}[[1");
+    await t.user.keyboard("{ArrowDown}");
     expect(open()).toEqual([q[1]]);
+    await t.user.keyboard("{Escape}[[1");
+    expect(open()).toEqual([q[0]]);
     expect(screen.queryByRole("textbox", { name: /question/ })).toBeNull(); // the digits are the desks' while they are listed
     expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
   });

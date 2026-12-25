@@ -1,7 +1,7 @@
 // aoe's script in the page: it forwards touches, so that a swipe opens aoe's session drawer, and aoe's own shortcuts.
 import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
-import { card, deskPage, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
+import { deskPage, deskTabs, loaded, open, pageFrame, THEMES } from "./harness";
 
 const PHONE = { width: 390, height: 844 };
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
@@ -231,7 +231,6 @@ test("an aoe without the script: the page works, and sends none of it", async ({
   await frame.locator('nav [data-key="w3"]').click();
   await loaded(frame);
   await page.keyboard.press("Escape");
-  await card(frame).getByRole("button", { name: "Back to the cards" }).click();
   await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __hints: Hint[] }).__hints)).toEqual([]);
   // the policy blocks the tag the server left

@@ -1119,7 +1119,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
     <article ref={all} aria-label={`${refOf(s)} ${titleOf(s)}`} className="@container flex min-h-0 flex-1 flex-col">
       <About d={d} />
       <header className="flex-none border-b border-surface-700 px-5 pt-2.5 pb-1.5">
-        <h3 title={titleOf(s)} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+        <h3 title={titleOf(s)} tabIndex={-1} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
         <Facts d={d} s={s} c={c} context={!beside && folds} />
       </header>
       <div className="flex min-h-0 flex-1">
@@ -1202,7 +1202,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
     <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 pt-4 pointer-fine:[scrollbar-gutter:stable] max-sm:px-4">
       <article aria-label={`${refOf(s)} ${titleOf(s)}`} className="flex flex-col pb-4">
         <header>
-          <h3 className="m-0 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+          <h3 tabIndex={-1} className="m-0 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
           <Facts d={d} s={s} c={c} context={folds} />
           <Notes d={d} s={s} c={c} />
         </header>

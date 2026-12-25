@@ -3,7 +3,7 @@
 // within the card, and nothing logs an error. SCREENSHOTS=1 writes a picture of each to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { deskPayload, FULL, SCENES } from "../harness/fixtures";
+import { SCENES } from "../harness/fixtures";
 import { card, deskTabs, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 /** The frame aoe gives a page: the browser window minus the dashboard's top bar (56px), and a phone. */
@@ -67,6 +67,24 @@ test("the theme's surface paints the page", async ({ page }) => {
   expect(bg).not.toBe("");
 });
 
+test("the desk's page turns notifications about new cards on and off", async ({ page }) => {
+  const { frame } = await open(page);
+  await frame.getByRole("button", { name: /^Desk status/ }).click();
+  const box = frame.getByRole("switch", { name: /^Notifications/ });
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(box).toBeEnabled();
+  await expect(box).not.toBeChecked();
+  const sent = (await sentActions(page)).filter((a) => a.method === "notify.set");
+  expect(sent.map((a) => a.params)).toEqual([
+    { on: true, desk: "build" },
+    { on: false, desk: "build" },
+  ]);
+});
+
 test("the desk's page sets the orchestrator agent and model after a confirm", async ({ page }) => {
   const { frame } = await open(page);
   await frame.getByRole("button", { name: /^Desk status/ }).click();
@@ -98,15 +116,14 @@ test("the desk's page keeps a label beside the Agent and Model inputs at 390px",
 
 for (const size of [{ name: "wide", width: 1280, height: 800 }, { name: "phone", width: 390, height: 844 }])
   test(`${size.name}: when notifications come, for all desks and for one`, async ({ page }) => {
-    // on, as the desk's own menu in the terminal turns them on
-    const payload = deskPayload();
-    payload.ctx = { ...payload.ctx, notify: true } as typeof payload.ctx;
-    const { frame, errors } = await open(page, { ...size, data: { payload, full: structuredClone(FULL) } });
+    const { frame, errors } = await open(page, size);
     const shot = async (name: string) => {
       if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${size.name}.png` });
     };
     await frame.getByRole("button", { name: /^Desk status/ }).click();
     const own = frame.getByRole("combobox", { name: "When this desk's notifications come" });
+    await expect(own).toHaveCount(0); // its switch is off
+    await frame.getByRole("switch", { name: /^Notifications/ }).click();
     await own.selectOption("Right away");
     await own.selectOption("Every 2 hours"); // past the first, as an arrow key goes: only the last one is sent
     const sentNow = async () => (await sentActions(page)).filter((a) => a.method === "notify.every").length;
