@@ -89,6 +89,23 @@ def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
+def last_answer(it):
+    """The item's last answer and when it was given, for its row in the list, also once the orchestrator
+    read it. None for an ended item: its history keeps the answer and no marker is added to its row."""
+    if (it.get("state") or "open") in ENDED:
+        return None
+    a, at = it.get("answer"), None
+    if not a:
+        h = next((h for h in reversed(it.get("history") or []) if h.get("answer")), None)
+        if not h:
+            return None
+        a, at = h["answer"], h.get("closedAt")
+    line = a.get("summary") or answer_line(a)
+    if not line:
+        return None
+    return {"at": a.get("at") or at, "summary": clip(line, SUMMARY_MAX)}
+
+
 def summary(it, short=SHORT, desk=None):
     it = {**it, "url": links(it)[0]}
     out = {"group": group_of(it, desk)}
@@ -97,6 +114,8 @@ def summary(it, short=SHORT, desk=None):
         if v in (None, "", [], {}) or (k == "parked" and v is not True):
             continue
         out[k] = v
+    if la := last_answer(it):
+        out["lastAnswer"] = la
     for k, n in short.items():
         if k in out:
             out[k] = clip(out[k], n)
@@ -121,7 +140,10 @@ TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
 
 
 def waiting(did, it):
-    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks."""
+    """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks.
+    None for an item that does not wait: an answered or ended item is not in the waiting list."""
+    if (it.get("state") or "open") != "open":
+        return None
     c = it.get("card") or {}
     q = next((q.get("text") for q in c.get("questions") or []), None)
     ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
@@ -298,11 +320,17 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             payload["latest"] = latest
         return payload
     payload["items"] = short(payload["items"])
+    if size(payload) > limit:  # the last-answer marker is optional: drop it before dropping rows
+        for s in payload["items"]:
+            s.pop("lastAnswer", None)
     if size(payload) > limit:
         keep = [s for s in payload["items"] if s.get("state") not in ENDED or s["key"] == focus_key]
         payload["omitted"] += len(payload["items"]) - len(keep)
         payload["items"] = keep
     stay = {focus_key, *(s["key"] for s in payload["items"] if s.get("holdMs"))}  # without its row a held answer has no Undo
+    f = payload["focus"]
+    if f and size(payload) > limit and "lastAnswer" in f:  # the marker is optional: drop it before dropping rows
+        del f["lastAnswer"]
     while size(payload) > limit and len(payload["items"]) > 1:
         drop = next((i for i in range(len(payload["items"]) - 1, -1, -1)
                      if payload["items"][i]["key"] not in stay and payload["items"][i].get("state") != "open"), None)
@@ -312,7 +340,6 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
             break
         payload["items"].pop(drop)
         payload["omitted"] += 1
-    f = payload["focus"]
     if f and size(payload) > limit and any("quote" in r for r in (f.get("card") or {}).get("replies") or []):
         f["card"]["replies"] = [{k: v for k, v in r.items() if k != "quote"} for r in f["card"]["replies"]]
     if f and size(payload) > limit:
@@ -347,7 +374,15 @@ def latest(items, n=6, each=2):
 
 
 def short(rows):
-    return [{k: clip(v, 80) if k in SHORT else v for k, v in s.items()} for s in rows]
+    """The rows with their long texts cut to one line; the last-answer marker is clipped too, since it is
+    optional and must not push the payload over budget."""
+    out = []
+    for s in rows:
+        s = {k: clip(v, 80) if k in SHORT else v for k, v in s.items()}
+        if isinstance(s.get("lastAnswer"), dict):
+            s["lastAnswer"] = {**s["lastAnswer"], "summary": clip(s["lastAnswer"].get("summary", ""), 80)}
+        out.append(s)
+    return out
 
 
 def bare(media):
