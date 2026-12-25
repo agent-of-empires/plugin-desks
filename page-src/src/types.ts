@@ -145,7 +145,7 @@ export interface ItemContext {
   /** what has happened and what the session does now */
   now?: string;
   /** the item's sessions and their aoe status */
-  sessions?: { id: string; role?: string; status?: string }[];
+  sessions?: { id: string; role?: string; status?: string; state?: string; archived?: boolean }[];
 }
 
 /** One reviewer's latest deciding review, as the watch stored it. */

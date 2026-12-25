@@ -118,6 +118,19 @@ class View(Shown):
             rows = [r for s in self.view(**at)["sections"] for r in s["rows"] if r.get("open", {}).get("key", "").startswith("c")]
             self.assertTrue(all(r["sub"] == "Start?" and r["note"] for r in rows), at)
 
+    def test_card_sessions_mark_archived_sessions(self):
+        it = self.w.store.items[self.key]
+        it["session"] = "S2"
+        self.w.store.data["sessions"].update({
+            "S1": {"session": "S1", "key": self.key, "title": "old", "created": "2026-12-14T08:00:00Z",
+                   "lastStatus": "Stopped", "state": "archived", "archived": True},
+            "S2": {"session": "S2", "key": self.key, "title": "new", "created": "2026-12-14T09:00:00Z",
+                   "lastStatus": "Running", "state": "running"},
+        })
+        sections = self.view(desk="build", key=self.key)["sections"]
+        rows = [r["text"] for s in sections if s.get("title") == "Sessions" for r in s["rows"]]
+        self.assertEqual(rows, ["new: Running", "old: Stopped · archived"])
+
     def test_looking_changes_nothing(self):
         self.look("p1", "build", key=self.key)
         before, sent = copy.deepcopy(self.w.store.data), len(self.calls)
