@@ -469,6 +469,58 @@ class Places(unittest.TestCase):
         self.assertIn("w9 Later", "\n".join(self.draw()))  # another desk's is as that desk keeps it
 
 
+APPROVAL_VIEW = {"ok": True, "head": "1 needs you", "page": "/desks?link=build.w1", "sections": [{"rows": [
+    {"text": "Bash: rm -rf /", "open": {"act": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow", "title": "Approve Bash?", "say": ["Allow this?"]}}]}]}
+
+
+class ApprovalTerminal(unittest.TestCase):
+    def setUp(self):
+        self.now = 100.0
+        self.app = App({}, clock=lambda: self.now)
+        self.app.took(None, LIST, None, "")
+        self.draw = lambda cols=80, rows=40: [SGR.sub("", x) for x in self.app.draw(cols, rows)]
+        self._draw = self.draw
+
+        def type_(data, wait=1.0):
+            self.now += wait
+            got, rest = keys(data)
+            self.app.typed(got + (keys(rest, over=True)[0] if rest else []))
+            return [SGR.sub("", x) for x in self.app.draw(80, 40)]
+        self.type = type_
+
+        def click_(text):
+            for y, x in enumerate(self.draw()):
+                if text in x:
+                    at = cells(x[:x.index(text)]), y
+                    self.now += 1
+                    self.app.mouse(0, *at, True)
+                    self.app.mouse(0, *at, False)
+                    return [SGR.sub("", x) for x in self.app.draw(80, 40)]
+            self.fail(f"{text} is not shown")
+        self.click = click_
+
+        def sent_():
+            (_, params), = self.app.out
+            self.app.out.clear()
+            return params
+        self.sent = sent_
+
+        self.draw()
+        self.type("\r")
+        self.app.took(("build", "w1"), LIST, APPROVAL_VIEW, "")
+        self.draw()
+
+    def test_an_approval_button_opens_a_confirm_and_sends(self):
+        shown = "\n".join(self.draw())
+        self.assertIn("Bash: rm -rf /", shown)
+        self.click("Bash: rm -rf /")
+        shown = "\n".join(self.draw())
+        self.assertIn("Approve Bash?", shown)
+        self.assertIn("Allow this?", shown)
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow"})
+
+
 class Field(unittest.TestCase):
     def field(self, text="", most=100):
         return Editor({"act": "reply", "title": "T", "hint": "", "max": most}, text)
