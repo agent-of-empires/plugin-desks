@@ -187,6 +187,15 @@ class Manifest(unittest.TestCase):
             "orchestrator_model": ("acp.models", ["orchestrator_agent"], True)})
         self.assertEqual(decl["orchestrator_acp"]["type"], "bool")
 
+    def test_open_desks_command(self):
+        # an action-less command: aoe delivers it as a plugin.command.invoke notification
+        self.assertIn("commands", M)
+        (cmd,) = M["commands"]
+        self.assertEqual(cmd["id"], "open")
+        self.assertEqual(cmd["title"], "Open Desks")
+        self.assertNotIn("action", cmd)
+        self.assertNotIn("keybinds", M)
+
     @unittest.skipUnless(os.environ.get("AOE_SRC"), "set AOE_SRC to an agent-of-empires checkout to run the crate parser")
     def test_crate_parser_accepts_it(self):
         r = subprocess.run([str(ROOT / "tools" / "validate_manifest.sh"), os.environ["AOE_SRC"]],

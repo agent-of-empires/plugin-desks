@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from . import definition, roster, slots, state, view
+from . import commands
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
@@ -792,6 +793,8 @@ class Host:
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
+        elif method == "plugin.command.invoke":
+            self.plugin_command_invoke(params)
         elif method in PAGE_ACTIONS or method == "orch.retry":
             self.page_action(method, params)
 
@@ -812,6 +815,18 @@ class Host:
             return
         desk = self.registry.get(did)
         log(off_reason(desk, self.held.get(did)) if desk else f"{method}: no desk {did!r}")
+
+    def plugin_command_invoke(self, params):
+        """Handle aoe's plugin.command.invoke notification (action-less commands such as Open Desks).
+
+        aoe delivers an action-less [[commands]] entry here instead of running a
+        client action. Nothing is replied to (it is a notification): acknowledge
+        and log it. Opening or focusing the terminal view itself waits on further
+        aoe-core support.
+        """
+        if not isinstance(params, dict):
+            params = {}
+        return commands.plugin_command_invoke(params)
 
     def start(self):
         if self.fixed:

@@ -273,6 +273,14 @@ terminal = [".aoe-build/bin/desk-terminal"]
 slot = "home-pane"
 id = "desk"
 
+# Action-less command for aoe's Ctrl+K palette: aoe delivers it to the worker as a
+# plugin.command.invoke notification. No key binding by default (the maintainer's decision): the
+# palette is enough, and a key could clash with the maintainer's own.
+[[commands]]
+id = "open"
+title = "Open Desks"
+description = "Open or focus the Desks terminal view."
+
 # Read "Settings" in AGENTS.md before adding one. Which desks are on is no setting: each desk's page turns it on and
 # off (its definition.json).
 
