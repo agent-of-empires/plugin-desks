@@ -80,7 +80,8 @@ class Places(Designs):
         st["lastCreate"] = ago(45)
         self.assertEqual(page()[-2:], ["Taking longer than usual.", "Open its session"])
         st["briefed"] = True
-        self.assertEqual((page()[1], page()[-1]), ("✓ Orchestrator started", "Answer questions"))
+        st["took"] = 18
+        self.assertEqual((page()[1], page()[-1]), ("✓ Orchestrator started 0:18", "Answer questions"))
         self.w.orch.forget()
         self.w.orch.created(1, "Creating a session", "Error: no such profile: work")
         self.assertEqual(page()[5:8], ["The session could not be created.", "Run aoe logs -n 50 on the computer that runs aoe to see why.",
@@ -89,6 +90,10 @@ class Places(Designs):
         self.w.store.data["paused"] = ago(1)
         self.assertIn("The desk is paused: it tries once more when you resume it.", page())
         self.assertIn("[ Resume ]", page())
+        self.assertEqual(self.texts("build", "desk").count("[ Resume ]"), 1)
+        self.w.no_projects = "No registered projects"  # a folder is asked for, so the setup has no Resume
+        self.assertEqual(self.texts("build", "desk").count("[ Resume ]"), 1)
+        self.w.no_projects = None
         self.assertEqual(self.host.desk_row("build")["step"], "failed")
         self.w.store.data["paused"] = None
         self.w.orch.created(1, "", "Error: no such profile: work")
@@ -96,6 +101,13 @@ class Places(Designs):
         self.assertEqual(self.texts("build", "desk").count("[ Retry ]"), 1)
         copied = next(r["open"]["copy"] for r in flat(self.view("build", "desk")) if r["text"] == "[ Copy the log ]")
         self.assertRegex(copied, r"(?s)^\d\d:\d\d:\d\d orchestrator failed \(create_failed: .*1 in a row\n.*2 in a row$")
+
+    def test_a_desk_with_cards_and_no_instructions_shows_both(self):
+        self.w.store.items["w1"] = {"key": "w1", "title": "Fix the login", "state": "open", "sessions": []}
+        self.w.store.data["instructions"] = None
+        texts = "\n".join(self.texts("build", "desk"))
+        self.assertIn("✓ Desk added", texts)
+        self.assertIn("Fix the login", texts)
 
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"
@@ -229,6 +241,7 @@ class Places(Designs):
         self.assertIn("release", self.host.workers)
 
     def test_a_desk_is_removed_brought_back_and_started_anew(self):
+        self.w.orch.st["log"] = ["12:03:11 orchestrator failed (create_failed: The session could not be created.); 1 in a row"]
         self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
         self.assertNotIn("build", self.host.registry)
         self.assertEqual(self.texts("build", "desk"), ["This item is not there any more."])
@@ -236,6 +249,7 @@ class Places(Designs):
         self.assertIn("that desk is gone", by_terminal(self.host, {"method": "desk.set", "desk": "build", "enabled": True})["error"])
         self.assertEqual(self.press("manage", "manage", "Bring back the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
+        self.assertEqual(self.host.workers["build"].store.data["orch"]["log"], [])
         self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
         self.assertEqual(self.press("manage", "manage", "Add the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
