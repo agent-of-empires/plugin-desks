@@ -126,6 +126,39 @@ for (const speech of [true, false])
     expect(errors).toEqual([]);
   });
 
+test("desktop: a reply that no longer fits its line as the list is dragged wider gets its buttons under it, once", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1", width: 1000 });
+  const main = await loaded(frame);
+  const text = main.getByRole("textbox", { name: "Reply on widgets#74" });
+  await text.click();
+  const at = async () => [(await text.boundingBox())!, (await main.getByRole("button", { name: "Attach files" }).boundingBox())!];
+  const beside = async () => at().then(([line, add]) => add.y < line.y + line.height);
+  // as many words as the line takes, in whichever font there is
+  let words = "Keep it";
+  for (let more = words; await beside(); more += " so") {
+    words = more;
+    await text.fill(`${more} so`);
+  }
+  await text.fill("");
+  await text.fill(words);
+  expect(await beside()).toBe(true);
+  await pageFrame(page).evaluate(() => {
+    const w = window as never as { turns: number };
+    w.turns = 0;
+    new MutationObserver((all) => (w.turns += all.length)).observe(document.querySelector("[data-reply], main textarea")!.parentElement!.parentElement!, { attributes: true, attributeFilter: ["class"] });
+  });
+  const edge = (await frame.getByRole("separator", { name: "Resize the card list" }).boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 250, edge.y + 200, { steps: 10 });
+  await page.mouse.up();
+  await expect(async () => {
+    const [tall, under] = await at();
+    expect(under.y).toBeGreaterThanOrEqual(tall.y + tall.height - 1);
+  }).toPass({ timeout: 3000 });
+  expect(await pageFrame(page).evaluate(() => (window as never as { turns: number }).turns)).toBe(1); // it does not flip back and forth
+});
+
 test("phone: the button is in the sheet, not in the box on the card, which keeps its files", async ({ page }) => {
   const { frame, errors } = await open(page, { ...phone, link: "w1", extra: { strip: true, speech: {} } });
   const box = (await loaded(frame)).locator("[data-ask]");

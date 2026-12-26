@@ -551,6 +551,8 @@ export interface DeskState {
   aside: string;
   /** the box open for a question to a desk, and where */
   asking: { desk: string; at: AskAt } | null;
+  /** the messages each desk listed on All (`you`) when the last one was sent to it: another one is that one's row */
+  hadAsked: Record<string, string[]>;
   /** that question as typed, per desk; once `sent` it shows again only when the desk refused it.
    *  `was`: when the desk last refused one before it went out */
   typed: Record<string, { text: string; sent?: boolean; was?: number }>;
@@ -613,6 +615,7 @@ export const initialState: DeskState = {
   pane: { session: null },
   aside: "",
   asking: null,
+  hadAsked: {},
   typed: {},
   broadcast: { text: "", sending: false, why: "", out: null, held: false, desks: [], sent: 0, done: 0 },
   page: "desk",
@@ -672,6 +675,7 @@ export type Action =
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
+  | { type: "hadAsked"; desk: string }
   | { type: "typed"; desk: string; text: string; sent?: boolean }
   | { type: "broadcast"; is: Partial<DeskState["broadcast"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
@@ -872,6 +876,10 @@ const ASK_WAITS: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
   stopped: "Its orchestrator stopped: your question waits until you retry it.",
   waits: "Its orchestrator shows a prompt in its session: your question waits until you answer that.",
 };
+
+const yoursOn = (s: DeskState, desk: string, max?: number) => arr(s.progress[desk]?.rows).slice(0, max).filter((r) => r.you).map((r) => r.key);
+/** Whether the last message sent to the desk has its row among the desk's first `max` on All: a full list has none. */
+export const askListed = (s: DeskState, desk: string, max?: number) => yoursOn(s, desk, max).some((key) => !s.hadAsked[desk]?.includes(key));
 
 /** A question to a desk's orchestrator from the page: whether the desk takes one, what was typed, and what came of it. */
 export function askOf(s: DeskState, desk: string) {
@@ -1134,6 +1142,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "asking":
       return { ...s, asking: a.at };
+    case "hadAsked":
+      return { ...s, hadAsked: { ...s.hadAsked, [a.desk]: yoursOn(s, a.desk) } };
     case "broadcast":
       return { ...s, broadcast: { ...s.broadcast, ...a.is } };
     case "typed":

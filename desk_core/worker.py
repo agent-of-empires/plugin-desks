@@ -407,7 +407,7 @@ class Worker:
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
-        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
+        add_feed(it, {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
         it["lastFeed"] = iso(now())
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
@@ -1115,8 +1115,8 @@ class Worker:
             files, about = sent[0], attachments.for_event(self, it, sent[0])
             self.take_question(params, f"ask {self.desk.id} {key}")
             at = iso(now())
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
-                                                 **({"card": n} if n else {}), **({"files": files} if files else {})})
+            add_feed(it, {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
+                          **({"card": n} if n else {}), **({"files": files} if files else {})})
             it["lastFeed"] = at
             self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text, **about,
                         "reply": ASK_REPLY}, urgent=True)
@@ -1322,7 +1322,7 @@ class Worker:
         keys = {it["key"] for it, _ in yours}
         rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
-                for it, said in [*((it, {**(job_status(it, labels) if it.get("asks") or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                for it, said in [*((it, {**(job_status(it, labels) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
                                    for it, said in yours),
                                  *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
         rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}

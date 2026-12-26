@@ -201,7 +201,7 @@ def grouped(w, waits):
     live = {s.get("key") for s in w.store.data["sessions"].values()
             if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        yours = message(it) if not (it.get("asks") or it.get("waits")) else None
+        yours = message(it) if not (asks_note(it) or it.get("waits")) else None
         aside = " · ".join(x for x in (asks_note(it), yours and f"{yours['status']} · {age(yours['at'])}", answer_note(it), waits_row(it)) if x)
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)

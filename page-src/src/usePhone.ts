@@ -16,7 +16,7 @@ const media = (q: string) => (typeof matchMedia === "function" ? matchMedia(q) :
 
 const useMedia = (q: string, now = () => !!media(q)?.matches) => useSyncExternalStore((cb) => watch([q], cb), now);
 
-const boxes = new Set<object>();
+const boxes = new Set<{ wide: boolean }>();
 const waiting = new Set<() => void>();
 function watch(queries: string[], cb: () => void) {
   const all = queries.map(media);
@@ -27,17 +27,18 @@ function watch(queries: string[], cb: () => void) {
     waiting.delete(cb);
   };
 }
-/** While `on`, a phone that is folded or unfolded keeps its layout: the other one has not the box that is typed in. */
-export function useKeepLayout(on = true) {
+/** While `on`, a phone that is folded or unfolded keeps its layout: the other one has not the box that is typed in.
+ *  `wide`: so does a window that gets wide or narrow (isWide). */
+export function useKeepLayout(on = true, wide = false) {
   useLayoutEffect(() => {
     if (!on) return;
-    const box = {};
+    const box = { wide };
     boxes.add(box);
     return () => {
       boxes.delete(box);
       for (const cb of waiting) cb();
     };
-  }, [on]);
+  }, [on, wide]);
 }
 
 let phone = false;
@@ -53,8 +54,12 @@ export const isPhone = () => {
   if (!held) [phone, width] = [now, innerWidth];
   return phone;
 };
+let wide = false;
 /** Neither of the two: the list beside the card. */
-export const isWide = () => !isPhone() && !media(STACK)?.matches;
+export const isWide = () => {
+  if (![...boxes].some((b) => b.wide)) wide = !isPhone() && !media(STACK)?.matches;
+  return wide;
+};
 /** Calls back when the frame turns wide or no longer is; returns the stop function. */
 export function watchWide(cb: (wide: boolean) => void) {
   return watch([PHONE, STACK], () => cb(isWide()));

@@ -92,16 +92,22 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
   const line = inline && !any && !many;
   const at = AT[line ? "line" : sheet ? "sheet" : "tall"];
   // back to one line only once it is empty: with the whole width the same text can fit on one
+  const look = useRef(() => {});
   useLayoutEffect(() => {
-    const look = () => {
+    look.current = () => {
       const el = area();
       if (!value) setMany(false);
       else if (line && !row && el.scrollHeight > parseFloat(getComputedStyle(el).minHeight) + 1) setMany(true);
     };
-    look();
-    addEventListener("resize", look);
-    return () => removeEventListener("resize", look);
+    look.current();
   }, [value, line, row, open]);
+  // the list's edge changes the width too, not only the window
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const o = new ResizeObserver(() => look.current());
+    o.observe(root.current!);
+    return () => o.disconnect();
+  }, []);
   const around = {
     ref: root,
     "data-recording": busy || undefined,

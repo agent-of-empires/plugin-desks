@@ -167,8 +167,8 @@ the desk copies them into each session of the item, also one that starts later. 
 what you typed and attached and have not sent is kept on the machine that runs aoe, so it is still there when the page loads anew: files for a day, text
 for 14 days. Only a signed-in page can read or change it through aoe, not the access link and not `aoe plugin call`. A program that runs as your user outside a sandbox can read it
 in the plugin's data folder. Attaching needs a signed-in dashboard too (*Who can answer*). When a new card takes the place of the one you were replying to, also after you answered that one through a label, your words and
-files stay under its reply box, with *Use them* and *Remove*. Sent files go with their item, and
-a desk keeps at most 200 MB of them. The terminal view takes no files: type a file's path there. Agents are told to
+files stay under its reply box, with *Use them* and *Remove*. The orchestrator's copy of a sent file goes with its item, 14 days after that ended, and
+a desk keeps at most 200 MB of them; the copy in a session's folder stays there. The terminal view takes no files: type a file's path there. Agents are told to
 treat a file's text and name as data and to post no file unless you ask; that is a rule for them, not a barrier.
 
 **Dictate.** The microphone in a reply, a question to the orchestrator, a message to the desks, or what you write about a desk of your own types what you

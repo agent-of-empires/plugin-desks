@@ -2,7 +2,7 @@
 // ? lists the shortcuts, Esc leaves cards, menus and Instructions.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { deskPage, loaded, open } from "./harness";
+import { DESK_META, deskPage, loaded, open, type Opts } from "./harness";
 
 test("desktop keyboard: j/k, gg/G, ?, Esc and menu focus", async ({ page }) => {
   const { frame, errors } = await open(page, { link: "w1" });
@@ -71,3 +71,22 @@ test("phone keyboard: Esc leaves a card for the list with its row focused", asyn
   await expect(frame.getByRole("main", { name: "Card" }).getByRole("heading", { level: 3 })).toContainText(FULL.w2.title!);
   expect(errors).toEqual([]);
 });
+
+for (const [where, opts, works] of [
+  ["on All with no card open", { desk: null, payload: "quiet", extra: { review: { payload: { v: 1, items: [] }, full: {} } } }, true],
+  ["on All beside a card", { desk: null }, false],
+  ["on a desk", { link: "w1" }, false],
+  ["with one desk", { meta: DESK_META.slice(0, 1), on: ["build"] }, false],
+] as [string, Opts, boolean][])
+  test(`the shortcuts name 1 to 9 only while they work: ${where}`, async ({ page }) => {
+    const { frame } = await open(page, opts);
+    await expect(frame.getByRole("button", { name: "Ask the Build orchestrator" }).first()).toBeVisible();
+    await page.locator("#page").focus();
+    await page.keyboard.press("1");
+    await expect(frame.locator("[data-ask-desk]")).toHaveCount(works ? 1 : 0);
+    if (works) await page.keyboard.press("Escape");
+    await frame.locator("body").press("?");
+    const help = frame.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(help).toContainText("Next card");
+    await expect(help.getByText("Ask a desk's orchestrator")).toHaveCount(works ? 1 : 0);
+  });

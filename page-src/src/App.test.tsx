@@ -201,7 +201,7 @@ describe("the desk", () => {
   it("a message to the desk has a speech bubble and where its answer is, in place of its stage", async () => {
     const p = deskPayload();
     const at = new Date(Date.now() - 3 * 60_000).toISOString();
-    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at } } : it));
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at }, asks: { text: "DONE-LOOKUP", session: "s1" } } : it)); // DONE- is for the orchestrator
     await setup(p);
     expect(row("w8").querySelector("[data-you]")).toBeTruthy();
     expect(row("w8").querySelector("[data-stage]")).toBeNull();
@@ -1599,6 +1599,29 @@ describe("one page for every desk", () => {
     expect((deskBox("Build").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Not sent");
     expect(t.calls.filter((c) => c.method === "openSession")).toEqual([]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
+  });
+
+  it("All: that a question was sent stays in sight until its own row is there, also past the time it is said elsewhere", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    const you = (key: string) => ({ key, title: "What waits?", you: true, status: "You asked · answering", at: new Date().toISOString() });
+    t.more.progress = { review: { rows: [you("m1")] } }; // an earlier one
+    await act(() => t.store.poll());
+    await screen.findByRole("button", { name: "Ask the Review orchestrator" });
+    vi.useFakeTimers();
+    try {
+      await act(() => t.store.askDesk("review", "What waits?").then(() => {}));
+      const seen = () => deskBox("Review").queryAllByRole("status").map((x) => !x.classList.contains("sr-only"));
+      expect(seen()).toEqual([true]);
+      await act(() => vi.advanceTimersByTimeAsync(20_000)); // the list is full: no row of it
+      expect(seen()).toEqual([true]);
+      t.more.progress = { review: { rows: [you("m2"), you("m1")] } };
+      await act(() => t.store.poll());
+      expect(seen()).toEqual([false]);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(seen()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("All: a question that did not go says why and keeps its text, also when the desk refused it", async () => {
