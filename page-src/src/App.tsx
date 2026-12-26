@@ -16,6 +16,7 @@ import { HomeView } from "./components/Home";
 import { GroupView } from "./components/Labels";
 import { InstructionsView } from "./components/Instructions";
 import { Shortcuts } from "./components/Keys";
+import { SetUpPage } from "./components/SetUp";
 import { ListColumn } from "./components/Split";
 import { Manage } from "./components/Manage";
 import { AllDesks, Overview } from "./components/Overview";
@@ -362,6 +363,8 @@ export default function App({ store }: { store: DeskStore }) {
             <DeskOff key={desk} d={d} className={PHONE_SHEET} />
           ) : page === "instructions" ? (
             <InstructionsView d={d} className={PHONE_SHEET} />
+          ) : p?.ctx?.setup && !about && !group ? (
+            <SetUpPage key={desk} d={d} />
           ) : (
             <>
               {!(about && phone) && <ListColumn d={d} cardOpen={card} />}

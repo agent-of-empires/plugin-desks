@@ -26,6 +26,8 @@ MEMORY_LIMIT = 24 * 1024
 MAX_EVENTS = 50
 OLD_MAX = 50
 CREATE_GAP = timedelta(seconds=60)  # after a failure, the next create waits this long
+LOG_LINES = 4  # of the desk's own log, kept for the card of a start that failed
+OWN_WORDS = ("create_failed", "session_error")  # failures whose reason is the desk's words, not a line of a pane or a value of aoe's
 FAILS_TO_BLOCK = 2  # creates or sessions that fail in a row before the desk waits for Retry
 # messages never come closer than this: a status read just after a send can still say Idle
 NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
@@ -316,7 +318,7 @@ def empty_state():
         "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it;
                      # only "orchestrator" is renamed (migrate_home), before the next session is created
         # {code, reason, hint, at}: the last create or session that failed, until one works
-        "failure": None, "fails": 0,
+        "failure": None, "fails": 0, "log": [],
         # {code, reason, hint, at}: no create until the maintainer clicks Retry or the plugin restarts
         "blocked": None,
         "lastCreate": None,
@@ -627,7 +629,7 @@ class Orchestrator:
         sid, name, self.numbered = m.group(1), self.session_name(), False
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
                         "title": name, "settings": self.ran, "status": "starting",
-                        "reason": "", "turns": 0, "briefed": False, "nudged": None, "pendingRefresh": False,
+                        "reason": "", "turns": 0, "briefed": False, "took": None, "nudged": None, "pendingRefresh": False,
                         # a structured claude session starts in aoe's own mode: set auto once it is Idle
                         "modeSet": not (self.ran.get("acp") and (self.ran.get("agent") or self.cfg["agent"]) == "claude")})
         self.host_status, self.assumed, self.idle_at = None, False, None
@@ -651,6 +653,9 @@ class Orchestrator:
         self.st["failure"] = {**info, "at": iso(self.clock())}
         why = (f"{info['code']}: " if info.get("code") else "") + (info.get("reason") or "it failed")
         log(f"orchestrator failed ({why}); {self.st['fails']} in a row")
+        # kept and shown: nothing that aoe or an agent printed, which can hold a token
+        own = why if info.get("code") in OWN_WORDS else info.get("code")
+        self.st["log"] = [*self.st.get("log", []), f"{self.clock().astimezone():%H:%M:%S} orchestrator failed ({own}); {self.st['fails']} in a row"][-LOG_LINES:]
         if self.st["fails"] >= FAILS_TO_BLOCK:
             self.st["blocked"] = {**info, "at": iso(self.clock())}
             self.st.update({"status": "blocked", "reason": clip(why, 400)})
@@ -704,15 +709,15 @@ class Orchestrator:
 
     def setup_step(self, stall=None):
         """How far the start of a desk that is not set up yet is, from what is stored already: `starting` (`since` when), `ready`
-        for the maintainer's answers, `failed` with the reason as it was told (`again`: the desk tries once more by itself, `paused`: once it is resumed),
+        for the maintainer's answers (`took`: the seconds its start did), `failed` with the reason as it was told and the `log` of it (`again`: the desk tries once more by itself, `paused`: once it is resumed),
         or `paused`, when it starts nothing. `stall`: what its session's pane says it stopped on."""
         st, sid = self.st, self.st["session"]
         here = {"session": sid} if sid else {}
         if sid and (st["briefed"] or self.worked()):
-            return {"state": "ready", "since": st["genStarted"], **here}
-        f = st.get("failure") or {}
+            return {"state": "ready", "since": st["genStarted"], **({"took": st["took"]} if st.get("took") else {}), **here}
+        f, kept = st.get("failure") or {}, {"log": st["log"]} if st.get("log") else {}
         if st["status"] == "blocked" or not sid and st["status"] == "unavailable" and f:
-            return {"state": "failed", "reason": f.get("reason") or st["reason"] or "It failed twice.", "hint": f.get("hint") or "",
+            return {"state": "failed", "reason": f.get("reason") or st["reason"] or "It failed twice.", "hint": f.get("hint") or "", **kept,
                     **({} if st["status"] == "blocked" else {"paused": True} if self.paused() else {"again": True})}
         if self.paused():
             return {"state": "paused", **here}
@@ -968,6 +973,8 @@ class Orchestrator:
             self.host_status, self.assumed = "Running", True
         if kind == "brief":
             self.idle_at = None
+            if since := ts(self.st.get("lastCreate")):
+                self.st["took"] = round((self.clock() - since).total_seconds())
             # set up meanwhile: the full brief is still to come (Worker.save_rules)
             self.st.update({"briefed": not (setup and self.cfg["desk_instructions"].strip()), "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":

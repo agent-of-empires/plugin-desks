@@ -189,6 +189,17 @@ class Create(Desk):
             self.assertIn("aoe logs", self.o["failure"]["hint"])
             seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
             self.assertNotRegex(seen, "FAKE|login.example")
+        # the log on the card has neither the command nor what an agent's pane shows
+        self.w.orch.signed_out("Invalid API key ghp_FAKE")
+        kept = "\n".join(self.w.setup_step()["log"])
+        self.assertRegex(kept, r"(?s)An on_create hook of aoe failed.*\(agent_auth\); 3 in a row$")
+        self.assertNotRegex(kept, "FAKE| add |--")
+
+    def test_a_start_that_worked_says_how_long_it_took(self):
+        self.w.store.data["instructions"], spawn = None, self.w.orch.spawn
+        self.w.orch.spawn = lambda argv, done: (self.clock.tick(seconds=18), spawn(argv, done))
+        self.w.orch.refresh()
+        self.assertEqual((self.w.setup_step()["state"], self.w.setup_step()["took"]), ("ready", 18))
 
     def test_a_line_aoe_printed_that_an_older_version_kept_is_gone_after_the_update(self):
         old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings", "log": ["ghp_FAKE"]}

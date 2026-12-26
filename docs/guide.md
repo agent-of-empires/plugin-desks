@@ -281,7 +281,7 @@ The version with dictation asks for `speech.input`.
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, and choose your desks. Each desk's orchestrator starts at once, which is usually under 30 seconds. With no project registered, the desk
 lists the repositories of your aoe sessions and takes the path of another folder; the one you choose is added to aoe's projects for every profile, as `aoe project add` does. A folder without git works too: sessions then work directly in it, without branches or a diff view. When a start
-fails, the desk says why and what to do, with *Retry*. Once it says **Ready**, click **Answer questions**. It asks, one question at a time, which
+fails, the desk says why and what to do, with the last lines of its log, *Retry* and *Remove desk*. Once it says **Ready**, click **Answer questions**. It asks, one question at a time, which
 repositories to work in, how sessions start and on which harness, how many may run at once if you want a limit, what
 waits for your answer and what does not, and how posted text should read; then it proposes the
 desk instructions and saves them once you agree.

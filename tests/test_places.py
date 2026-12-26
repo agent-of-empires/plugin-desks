@@ -83,11 +83,19 @@ class Places(Designs):
         self.assertEqual((page()[1], page()[-1]), ("✓ Orchestrator started", "Answer questions"))
         self.w.orch.forget()
         self.w.orch.created(1, "Creating a session", "Error: no such profile: work")
-        self.assertEqual(page()[-3:], ["The session could not be created.", "Run aoe logs -n 50 on the computer that runs aoe to see why.",
+        self.assertEqual(page()[5:8], ["The session could not be created.", "Run aoe logs -n 50 on the computer that runs aoe to see why.",
                                        "The desk tries once more by itself soon."])  # at once
+        self.assertNotIn("[ Retry ]", page())
         self.w.store.data["paused"] = ago(1)
-        self.assertEqual(page()[-1], "The desk is paused: it tries once more when you resume it.")
+        self.assertIn("The desk is paused: it tries once more when you resume it.", page())
+        self.assertIn("[ Resume ]", page())
         self.assertEqual(self.host.desk_row("build")["step"], "failed")
+        self.w.store.data["paused"] = None
+        self.w.orch.created(1, "", "Error: no such profile: work")
+        self.assertEqual(page()[-3:], ["[ Retry ]", "[ Copy the log ]", "[ Remove the desk ]"])
+        self.assertEqual(self.texts("build", "desk").count("[ Retry ]"), 1)
+        copied = next(r["open"]["copy"] for r in flat(self.view("build", "desk")) if r["text"] == "[ Copy the log ]")
+        self.assertRegex(copied, r"(?s)^\d\d:\d\d:\d\d orchestrator failed \(create_failed: .*1 in a row\n.*2 in a row$")
 
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"

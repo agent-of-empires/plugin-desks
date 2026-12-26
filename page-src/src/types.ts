@@ -369,6 +369,10 @@ export interface SetupStep {
   since?: string | null;
   /** its orchestrator's session, once there is one */
   session?: string;
+  /** ready: the seconds its start took */
+  took?: number;
+  /** failed: the last lines of the desk's own log */
+  log?: string[];
   /** why it did not start, as it was told, and what to do about it */
   reason?: string;
   hint?: string;

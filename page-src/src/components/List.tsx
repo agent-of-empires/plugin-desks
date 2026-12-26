@@ -8,7 +8,6 @@ import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { Labels } from "./Labels";
-import { SetUp } from "./SetUp";
 import { HeadRow } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
@@ -175,7 +174,6 @@ function Items({ d }: { d: Desk }) {
         </button>
       )}
       {!manyDesks(s) && <Labels d={d} className="mx-1 mb-3" />}
-      {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
         const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} open={(key) => d.dispatch({ type: "select", key, view: true })} className="px-2 pt-1.5" /> : null;

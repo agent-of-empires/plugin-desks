@@ -14,6 +14,7 @@ import { Designs, NewDesk } from "./Designs";
 import { Every } from "./Every";
 import { Menu } from "./Menu";
 import { COLUMN, PageHead } from "./PageHead";
+import { RemoveDesk } from "./RemoveDesk";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -99,27 +100,14 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
       </div>
       {refused && <Msg className="px-3 pb-2">{refused}</Msg>}
       {ask && (
-        <div data-confirm className="grid gap-2 px-3 pb-3">
-          <p className="m-0 max-w-prose">
-            Remove the {r.title}? Its orchestrator session is archived. Its cards, instructions and history are kept, and you can bring
-            it back here. {left(all.counts?.[r.id] || [0, 0])}
-          </p>
-          <div className="flex gap-2">
-            <Button small main tone="stop" disabled={inert || !!d.s.busy[MANAGE]} onClick={() => void d.changeDesks("desk.remove", {}, r.id)}>
-              Remove
-            </Button>
-            <Button
-              small
-              autoFocus
-              onClick={() => {
-                setAsk(false);
-                row.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
+        <RemoveDesk
+          {...{ d, id: r.id, title: r.title, where: "here", left: left(all.counts?.[r.id] || [0, 0]) }}
+          cancel={() => {
+            setAsk(false);
+            row.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+          }}
+          className="grid gap-2 px-3 pb-3"
+        />
       )}
     </li>
   );
