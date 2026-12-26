@@ -108,7 +108,7 @@ for (const { name, ...size } of [SIZES[0], SIZES[2]])
   test(`${name}: the desk's page, from its status at the top of the cards`, async ({ page }) => {
     const { frame } = await open(page, { ...size, ...desks(5) });
     const panel = await deskPage(frame);
-    await expect(panel.getByRole("button")).toHaveText(["NameBuild desk", "Instructions", "Turn off", ...(size.width > 640 ? [] : ["Cards"]), "Pause", "Open orchestrator"]);
+    await expect(panel.getByRole("button")).toHaveText(["NameBuild desk", "Instructions", "Turn off", ...(size.width > 640 ? [] : ["Cards"]), "Pause", "Orchestrator"]);
     await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible({ visible: size.width > 640 }); // in the card's place, on a phone in the list's
     await shot(page, `desk-page-tabs-${size.width}`);
     await panel.getByRole("button", { name: "Pause" }).click();

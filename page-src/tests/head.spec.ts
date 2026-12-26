@@ -30,8 +30,8 @@ const clashes = (page: Page) =>
     const seen = [...row.querySelectorAll<HTMLElement>("button, button > *, [data-place]")].filter((e) => e.getClientRects().length);
     // a word may run out of its box, unless that cuts it
     const box = (e: Element) => {
-      const { left, right } = e.getBoundingClientRect();
-      return { left, right: getComputedStyle(e).overflowX === "visible" ? Math.max(right, left + e.scrollWidth) : right };
+      const { left, right, top, bottom } = e.getBoundingClientRect();
+      return { left, top, bottom, right: getComputedStyle(e).overflowX === "visible" ? Math.max(right, left + e.scrollWidth) : right };
     };
     const name = (e: HTMLElement) => e.ariaLabel || e.textContent || e.tagName;
     const { left, right } = row.getBoundingClientRect();
@@ -41,7 +41,7 @@ const clashes = (page: Page) =>
       for (const b of seen.slice(i + 1)) {
         if (a.contains(b)) continue;
         const to = box(b);
-        if (at.right > to.left + 1 && to.right > at.left + 1) out.push(`${name(a)} over ${name(b)}`);
+        if (at.right > to.left + 1 && to.right > at.left + 1 && at.bottom > to.top + 1 && to.bottom > at.top + 1) out.push(`${name(a)} over ${name(b)}`);
       }
     }
     return out;
@@ -52,6 +52,8 @@ const PLACES: [string, Opts, number?][] = [
   ["the narrowest list", {}, 224],
   ["a list of 288 px", {}, 288],
   ["the default list", {}],
+  ["1280 px", { width: 1280, height: 800 }],
+  ["1900 px", { width: 1900, height: 1000 }],
   ["the widest list", {}, 720],
   ["stacked", { width: 480, height: 900, touch: false }],
   ["the line beside a session", { width: 1040, height: 900, extra: SPLIT, link: "w1" }],
@@ -67,6 +69,7 @@ for (const [place, o, listWidth] of PLACES)
       for (const size of [16, 20]) {
         await pageFrame(page).evaluate((n) => void (document.documentElement.style.fontSize = `${n}px`), size);
         await expect(async () => expect(await clashes(page), `${state}, ${size}px`).toEqual([])).toPass({ timeout: 2000 });
+        if (/^1[29]/.test(place) && size === 16) await expect(frame.locator("[data-head]"), state).toHaveAttribute("data-lines", "1");
         if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/head-${place.replaceAll(" ", "-")}-${size}-${state}.png` });
       }
     }

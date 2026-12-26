@@ -313,6 +313,14 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.retry")).toEqual([{}]);
   });
 
+  it("Retry in the banner is for the open desk", async () => {
+    const t = await setup(payloadFor("warnings"));
+    await t.user.click(within(screen.getByRole("region", { name: "Warnings" })).getByRole("button", { name: "Retry" }));
+    expect(t.calls.filter((c) => c.method === "action").map((c) => c.params).filter((x) => (x as { method: string }).method === "orch.retry")).toEqual([
+      { method: "orch.retry", params: { desk: "build" } },
+    ]);
+  });
+
   it("an empty desk opens on the home, calm", async () => {
     await setup(payloadFor("empty"));
     const home = within(screen.getByRole("main", { name: "Desk home" }));
@@ -858,20 +866,17 @@ describe("Split view", () => {
     return { ...t, first, orch, pane };
   };
 
-  it("the desk's page opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
+  it("one press beside Ask opens the orchestrator; the button is gone while the pane shows it; no card changes the pane", async () => {
     const t = await desk();
     await t.pane(null);
-    const openButton = () => thisDesk().queryByRole("button", { name: "Open orchestrator" });
-    await deskPage(t.user);
+    const openButton = () => screen.queryByRole("button", { name: "Open the Build orchestrator" });
     await t.user.click(openButton()!);
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
     await t.pane(t.first);
     expect(openButton()).toBeNull();
-    for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key)); // a pick leaves the page
-    expect(screen.queryByRole("main", { name: "This desk" })).toBeNull();
+    for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
     expect(openedBy(t.calls)).toHaveLength(1);
     await t.pane(null);
-    await deskPage(t.user);
     expect(openButton()).toBeTruthy();
   });
 
@@ -879,7 +884,7 @@ describe("Split view", () => {
     const t = await desk();
     act(() => t.push("context", { readOnly: true }));
     expect(askButton()).toBeUndefined();
-    await t.user.click((await deskPage(t.user)).getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click((await deskPage(t.user)).getByRole("button", { name: "Open the Build orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
   });
 
@@ -917,10 +922,10 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([]);
   });
 
-  it("a card's Open session asks for a browser tab; the phone bar opens it in place", async () => {
+  it("a card's Work session asks for a browser tab; the phone bar opens it in place", async () => {
     let t = await openCard("w1");
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    await t.user.click(main().getByRole("button", { name: "Open session" }));
+    await t.user.click(main().getByRole("button", { name: "Work session" }));
     expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
     expect(openedBy(t.calls)).toEqual([]);
     open.mockRestore();
@@ -928,8 +933,21 @@ describe("Split view", () => {
     onPhone();
     t = await openCard("w1");
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
-    await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
+    await t.user.click(within(bar).getByRole("button", { name: "Work session" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
+  });
+
+  it.each([["desktop", false], ["phone", true]])("%s: a card says that its work session is gone, and nothing when it had none", async (_, phone) => {
+    if (phone) onPhone();
+    const p = deskPayload();
+    const gone = p.items!.find((x) => x.key === "w2")!;
+    Object.assign(gone, { session: null, sessionGone: { at: "2026-12-10T13:50:00Z", how: "removed" } });
+    await openCard("w2", p);
+    expect(main().getByText("Work session gone")).toBeTruthy();
+    expect(main().queryByRole("button", { name: "Work session" })).toBeNull();
+    cleanup();
+    await openCard("w6");
+    expect(main().queryByText(/^Work session/)).toBeNull();
   });
 
   it("the button beside the status asks in a box, on the home too", async () => {
@@ -1146,7 +1164,7 @@ describe("Split view", () => {
     const t = await setup(p);
     const banner = within(screen.getByRole("region", { name: "Warnings" }));
     expect(banner.getByText(reason)).toBeTruthy();
-    await t.user.click(banner.getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click(banner.getByRole("button", { name: "Orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
@@ -1158,7 +1176,7 @@ describe("Split view", () => {
     const t = await setup(p);
     const banner = within(screen.getByRole("region", { name: "Warnings" }));
     expect(banner.getByText("The orchestrator shows a prompt and waits for your answer.")).toBeTruthy();
-    await t.user.click(banner.getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click(banner.getByRole("button", { name: "Orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
@@ -1600,12 +1618,12 @@ describe("one page for every desk", () => {
     });
     afterEach(() => void vi.unstubAllGlobals());
     it.each([
-      ["paused", ["Ask"]],
-      ["waits", ["Ask"]],
-      ["stopped", ["Ask"]],
-      ["setup", []],
+      ["paused", ["Ask", "Orchestrator"]],
+      ["waits", ["Ask", "Orchestrator"]],
+      ["stopped", ["Ask", "Retry"]],
+      ["setup", ["Set up"]],
       ["off", []],
-    ] as const)("a desk that is %s has its name and at most Ask", async (state, has) => {
+    ] as const)("a desk that is %s has its name, Ask and the way to its orchestrator", async (state, has) => {
       const t = twoDesks({ link: "all" });
       t.more.state = { review: state };
       await act(() => t.store.poll());

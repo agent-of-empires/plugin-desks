@@ -25,8 +25,7 @@ test("the list is the home; a row opens its card with Back", async ({ page }) =>
 test("the card's session button opens the session in place of the desk", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w1" });
   const main = await loaded(frame);
-  const session = main.getByRole("button", { name: "Open session" });
-  await expect(session).toHaveText("Session"); // the bar's only: no link under the title
+  const session = main.getByRole("button", { name: "Work session" }); // the bar's only: no link under the title
   await session.click();
   await expect.poll(() => opened(page)).toEqual(["sess-w1"]);
   expect(await opened(page, true)).toEqual([]);
@@ -40,7 +39,7 @@ test("360 px: the bar holds everything in one line at its touch size, the count 
   const count = row.locator("span > span").filter({ hasText: / of / });
   await count.evaluate((e) => (e.textContent = "12 of 120"));
   const buttons = row.getByRole("button");
-  await expect(buttons).toHaveText(["All", "Ask", "Session", "", ""]);
+  await expect(buttons).toHaveText(["", "Ask", "Work session", "", ""]);
   for (const wider of ["0", "0.06em", "0.2em"]) { // this machine's font, about 10% wider, far wider
     await row.evaluate((e, by) => [e, ...e.querySelectorAll<HTMLElement>("*")].forEach((x) => ((x as HTMLElement).style.letterSpacing = by)), wider);
     let end = 0;
@@ -58,9 +57,9 @@ test("360 px: the bar holds everything in one line at its touch size, the count 
   }
 });
 
-test("a card with no session has no Session button", async ({ page }) => {
+test("a card with no session has no Work session button", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, link: "w6" });
-  await expect((await loaded(frame)).getByRole("button", { name: "Open session" })).toHaveCount(0);
+  await expect((await loaded(frame)).getByRole("button", { name: "Work session" })).toHaveCount(0);
 });
 
 test("no This card switch: the orchestrator covers the desk", async ({ page }) => {

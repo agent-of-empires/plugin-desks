@@ -784,6 +784,31 @@ export const orchToOpen = (s: DeskState, desk = "") => {
   return id && id !== s.pane.session ? id : undefined;
 };
 
+/** What stands beside Ask for a desk's orchestrator: its session to open (none yet while it starts), its set up, or Retry
+ *  once it stopped. None where there is nothing to open: the desk is off, the split pane shows it, no body came for it. */
+export function orchWay(s: DeskState, desk: string): { way: "open" | "setup" | "retry"; name: string; session?: string; busy?: boolean } | undefined {
+  const state = arr(s.desks?.rows).find((r) => r.id === desk)?.state;
+  const p = bodyOf(s, desk);
+  const { name } = askOf(s, desk);
+  if (state === "off" || state === "held") return;
+  if (state === "stopped" || p?.orch?.status === "blocked") return { way: "retry", name, busy: !!keptOf(s, desk)?.busy?.retry };
+  const session = orchToOpen(s, desk);
+  if (!session && (p?.orch?.session || p?.orch?.status !== "starting")) return;
+  return { way: state === "setup" || p?.ctx?.setup ? "setup" : "open", name, session };
+}
+
+const keptOf = (s: DeskState, desk: string) => (desk === s.desk ? s : s.kept[desk]);
+
+/** Why a desk's orchestrator did not open, or could not be retried from All: the open desk says that in its banner. */
+export function orchSaid(s: DeskState, desk: string) {
+  const p = bodyOf(s, desk);
+  const retry = desk === s.desk ? "" : keptOf(s, desk)?.msgs?.retry || p?.ctx?.msgs?.retry;
+  return { name: askOf(s, desk).name, said: s.msgs[`open:${p?.orch?.session}`] || retry || "" };
+}
+
+/** The orchestrator's state beside its button, which has its name: "Orchestrator waits" is "Waits". */
+export const besideOrch = (label: string) => label.replace(/^Orchestrator (.)/, (_, c: string) => c.toUpperCase());
+
 /** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
 export const WORDS_MAX = 20_000;
 export const tooMany = (text: string, max = WORDS_MAX) => {

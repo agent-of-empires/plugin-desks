@@ -14,6 +14,7 @@ import {
   MANAGE,
   PAGE_ID,
   pageEntries,
+  orchWay,
   pauseOf,
   reducer,
   selOf,
@@ -101,7 +102,7 @@ export interface DeskStore {
   /** another name for a desk; why not, or "" */
   renameDesk(desk: string, name: string): Promise<string>;
   /** the blocked banner's Retry: a new orchestrator session */
-  retryOrch(): Promise<void>;
+  retryOrch(desk?: string): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -651,20 +652,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       }
       if (waits()) dispatch({ type: "broadcast", is: { ...is, sending: false } });
     },
-    async retryOrch() {
+    async retryOrch(desk = state.desk) {
       const key = "retry";
-      if (state.busy[key] || isReadOnly(state)) return;
-      dispatch({ type: "msg", key, text: null });
+      const busy = () => orchWay(state, desk)?.busy;
+      if (busy() || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null, desk });
       // busy until a push shows the desk no longer blocked (or the worker answers with a message)
-      dispatch({ type: "busy", key, busy: { at: Date.now(), action: "retry" } });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: "retry" }, desk });
       try {
-        await act("orch.retry", {});
+        await act("orch.retry", {}, desk);
+        await follow(`${key}:${desk}`, () => !busy(), 15_000);
       } catch (e) {
-        dispatch({ type: "busy", key, busy: null });
-        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
-        return;
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
       }
-      follow(key, () => !state.busy[key], 15_000);
+      dispatch({ type: "busy", key, busy: null, desk }); // only the open desk's goes with a push
     },
     async setPaused(paused, desk = state.desk) {
       const { busy, refusedAt } = pauseOf(state, desk);

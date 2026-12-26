@@ -2,13 +2,14 @@
 import clsx from "clsx";
 import { ChevronRight, LoaderCircle, MessageSquare, Sparkles } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deskStatus, draftsText, manyDesks, MANAGE } from "../model";
+import { besideOrch, deskStatus, draftsText, manyDesks, MANAGE } from "../model";
 import type { Payload } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
 import { AskBox } from "./AskDesk";
+import { OrchButton } from "./OrchButton";
 import { Button, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -26,19 +27,16 @@ export const StatusDot = ({ tone }: { tone: string }) =>
     <span aria-hidden className={clsx("size-2 flex-none rounded-full", DOT[tone])} />
   );
 
-/** What the row goes without where it has no room for all, in this order: the word on Ask; the status' time or reason, whose
- *  it is, and its arrow; the words of the warnings; the end of the status. The buttons' titles have it all. */
-const SPARES = ["ask", "more", "who", "arrow", "warnings", "end"];
-
-/** The label without whose it is: "Thinking". */
-const shortOf = (label: string) => label.replace(/^(Orchestrator|GitHub) (.)/, (_, _who, c: string) => c.toUpperCase());
+/** What the row goes without where one line has no room for all, in this order: whose the status is, as the button beside
+ *  it says; its time or reason; the word on Ask; the arrow; the words of the warnings. The buttons' titles have it all. */
+const SPARES = ["who", "more", "ask", "arrow", "warnings"];
 
 /** What the open desk is doing now, at the top of its cards. A click opens the desk's own page, and one more goes back to the card. */
 function Status({ d, p }: { d: Desk; p: Payload }) {
   const st = deskStatus(p);
   const open = d.s.page === "about";
   const words = `${st.label}${st.sub ? `, ${st.sub}` : ""}`;
-  const short = shortOf(st.label);
+  const short = besideOrch(st.label).replace(/^GitHub quota/, "Quota");
   return (
     <button
       type="button"
@@ -48,7 +46,7 @@ function Status({ d, p }: { d: Desk; p: Payload }) {
       data-status={st.tone}
       onClick={() => d.dispatch({ type: "page", page: open ? "desk" : "about" })}
       className={clsx(
-        "inline-flex h-8 min-w-9 flex-none cursor-pointer group-data-[spared~=end]/head:shrink items-center gap-2 rounded-lg px-2 text-note focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11",
+        "inline-flex h-8 max-w-full flex-none cursor-pointer items-center gap-2 rounded-lg px-2 text-note focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11",
         open ? "bg-surface-800" : "hover:bg-surface-900",
       )}
     >
@@ -99,18 +97,21 @@ function AskOrch({ d }: { d: Desk }) {
   );
 }
 
-/** The row they are in, with what else is at its end (`children`). It goes without what does not fit, whatever is in it:
- *  measured, as the words and their size differ. */
+/** The row they are in, with what else is at its end (`children`). It goes without what does not fit in one line, and
+ *  with room for none of that it takes two: measured, as the words and their size differ. */
 export function HeadRow({ d, className, children }: { d: Desk; className?: string; children?: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   // at every drawing: any of it may have changed
   useLayoutEffect(() => {
     const el = row.current!;
     const fit = () => {
-      for (let n = 0; n <= SPARES.length; n++) {
-        el.dataset.spared = SPARES.slice(0, n).join(" ");
-        if (el.scrollWidth <= el.clientWidth) return;
-      }
+      for (const lines of [1, 2])
+        for (let n = 0; n <= SPARES.length; n++) {
+          el.dataset.lines = String(lines);
+          el.dataset.spared = SPARES.slice(0, n).join(" ");
+          const tall = Math.max(...[...el.children].map((c) => c.clientHeight));
+          if (lines === 1 ? el.scrollWidth <= el.clientWidth : el.clientHeight < 3 * tall) return;
+        }
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
@@ -119,7 +120,7 @@ export function HeadRow({ d, className, children }: { d: Desk; className?: strin
     return () => o.disconnect();
   });
   return (
-    <div ref={row} data-head className={clsx("group/head flex items-center", className)}>
+    <div ref={row} data-head className={clsx("group/head flex items-center data-[lines=2]:flex-wrap", className)}>
       <DeskHead d={d} />
       {children}
     </div>
@@ -142,7 +143,10 @@ function DeskHead({ d }: { d: Desk }) {
           {drafts}
         </Button>
       )}
-      <AskOrch key={`ask:${d.s.desk}`} d={d} />
+      <span className="flex flex-none items-center gap-1 empty:hidden">
+        <AskOrch key={`ask:${d.s.desk}`} d={d} />
+        <OrchButton d={d} desk={d.s.desk} />
+      </span>
     </>
   );
 }
