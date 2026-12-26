@@ -820,13 +820,21 @@ class Host:
         """Handle aoe's plugin.command.invoke notification (action-less commands such as Open Desks).
 
         aoe delivers an action-less [[commands]] entry here instead of running a
-        client action. Nothing is replied to (it is a notification): acknowledge
-        and log it. Opening or focusing the terminal view itself waits on further
-        aoe-core support.
+        client action. Nothing is replied to (it is a notification). The Open
+        Desks command opens the Desks page in the browser, which is what aoe can
+        do today (ui.open_url); focusing or starting the Desks terminal session
+        itself waits on aoe-core support (see the result's open_questions).
         """
         if not isinstance(params, dict):
             params = {}
-        return commands.plugin_command_invoke(params)
+        command = params.get("command")
+        session_id = params.get("session_id")
+        log(f"plugin command invoked: {command} (session {session_id})")
+        if isinstance(command, str) and (command == "open" or command.rsplit(".", 1)[-1] == "open"):
+            try:
+                self.call("ui.open_url", {"url": "/plugins/agent-of-empires.desks/desks"})
+            except Exception as e:  # a failed open leaves the palette entry harmlessly inert
+                log(f"open desks failed: {e}")
 
     def start(self):
         if self.fixed:

@@ -16,7 +16,6 @@ from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
-from .rpc import log
 from .state import session_state
 from .store import write_text
 
@@ -824,18 +823,3 @@ def handlers(desk):
     return {f"{desk.prefix}.{n}": h for n, (h, _) in CORE.items()}
 
 
-
-def plugin_command_invoke(params):
-    """Handle aoe's ``plugin.command.invoke`` notification for an action-less command.
-
-    aoe delivers a [[commands]] entry with no ``action`` here as a notification
-    (no id, so never reply). Today that is the action-less "Open Desks" command:
-    acknowledge and log it. Opening or focusing the terminal view itself waits on
-    further aoe-core support, so nothing else happens here.
-    """
-    if not isinstance(params, dict):
-        params = {}
-    command = params.get("command")
-    session_id = params.get("session_id")
-    log(f"plugin command invoked: {command} (session {session_id})")
-    return {"ok": True, "acknowledged": True, "command": command}

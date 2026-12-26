@@ -795,19 +795,17 @@ class SharedLimits(Desks):
 
 
 class PluginCommandInvokeDispatch(unittest.TestCase):
-    def test_handle_dispatches_and_forwards_ack(self):
+    def test_handle_dispatches_and_opens_desks(self):
         import io
         import tempfile
         from pathlib import Path
         from unittest import mock
-        from desk_core import commands
         from desk_core.host import Host
 
         host = Host({}, io.StringIO(), io.StringIO(), root=Path(tempfile.mkdtemp()) / "data")
-        ack = {"ok": True, "acknowledged": True, "command": "open"}
-        with mock.patch.object(commands, "plugin_command_invoke", return_value=ack) as patched:
+        with mock.patch.object(host, "call") as patched:
             host.handle("plugin.command.invoke", {"command": "open", "session_id": "s1"})
-            patched.assert_called_once_with({"command": "open", "session_id": "s1"})
+            patched.assert_called_once_with("ui.open_url", {"url": "/plugins/agent-of-empires.desks/desks"})
 
 if __name__ == "__main__":
     unittest.main()
