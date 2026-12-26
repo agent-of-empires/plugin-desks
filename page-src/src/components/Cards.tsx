@@ -2,7 +2,7 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, Unplug } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
@@ -1065,6 +1065,15 @@ export function Place({ d, k, className }: { d: Desk; k: string; className?: str
   );
 }
 
+/** In place of the card's button to its work session, once that was removed. */
+export const SessionGone = ({ s, className }: { s: Item; className?: string }) =>
+  s.sessionGone && (
+    <span data-session-gone title="The session that worked on this was removed" className={clsx("inline-flex items-center gap-1.5 text-xs text-text-muted", className)}>
+      <Unplug size={13} aria-hidden className="flex-none" />
+      Work session gone
+    </span>
+  );
+
 /** Under the card beside the list, as under the phone's (App.tsx): its place, and what can be done with it. A question
  *  opens over it. */
 function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
@@ -1091,13 +1100,11 @@ function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }
               </Button>
             )}
             {s.session && !s.sessionGone && (
-              <OpenSession d={d} id={s.session} newTab label="Open session">
-                <span>
-                  <span className="hidden @[40rem]:inline">Open </span>
-                  <span className="@max-[40rem]:capitalize">session</span>
-                </span>
+              <OpenSession d={d} id={s.session} newTab>
+                Work session
               </OpenSession>
             )}
+            <SessionGone s={s} className="px-2" />
           </div>
         </UndoRow>
       </footer>

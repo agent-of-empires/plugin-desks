@@ -293,7 +293,7 @@ def card(w, it, href):
     out.append({"title": "Sessions", "rows": [
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
          + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
-        for s in sessions]})
+        for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
     history = (it.get("history") or [])[-state.HISTORY_SHOWN:]  # not f's, which cuts the answers to a line
     old = {h["n"]: h for h in history if h.get("n") is not None}
     news = [x for x in f["feed"] if x.get("text") and not recorded(x, old.get(x.get("card")))]

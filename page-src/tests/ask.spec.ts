@@ -43,6 +43,8 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
   await page.keyboard.press("[");
   await expect(ask).toHaveCount(1);
   await expect(ask).toHaveText("");
+  await expect(toSession(frame)).toHaveText(""); // its terminal alone
+  await expect(toSession(frame).locator("[data-orch-icon]")).toBeVisible();
   await ask.click();
   await expect(box).toHaveValue("And the docs?");
   await frame.getByRole("dialog", { name: "Ask the Build orchestrator" }).getByRole("button", { name: "Send" }).click();
@@ -51,32 +53,28 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
   expect(errors).toEqual([]);
 });
 
-/** Where the page asks the orchestrator, for each way it shows a desk; the way to its session is on the desk's page. */
-const ONE: [string, Opts, RegExp, string?][] = [
-  ["phone, the list", { ...UPRIGHT, extra: { strip: true } }, /^Ask the Build orchestrator$/, "Ask"],
-  ["phone, a card", { ...UPRIGHT, link: "w1", extra: { strip: true } }, /^Ask the Build orchestrator$/, "Ask"],
-  ["narrow window, a card under the list", { width: 600, height: 844, link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
-  ["one desk", { meta: DESK_META.slice(0, 1), on: ["build"], link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
-  ["paused", { payload: "paused", link: "w1" }, /^Ask the Build orchestrator$/, "Ask"],
-  ["read-only", { readOnly: true, link: "w1" }, /^$/],
-  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, /^Set up with the orchestrator$/],
-  ["off", { on: ["review"] }, /^$/],
+/** The ways to the orchestrator, for each way the page shows a desk: once each, and none to its session in a phone's card. */
+const WAYS: [string, Opts, string[]][] = [
+  ["phone, the list", { ...UPRIGHT, extra: { strip: true } }, ["Ask", "Orchestrator"]],
+  ["phone, a card", { ...UPRIGHT, link: "w1", extra: { strip: true } }, ["Ask"]],
+  ["narrow window, a card under the list", { width: 600, height: 844, link: "w1" }, ["Ask", "Orchestrator"]],
+  ["one desk", { meta: DESK_META.slice(0, 1), on: ["build"], link: "w1" }, ["Ask", "Orchestrator"]],
+  ["paused", { payload: "paused", link: "w1" }, ["Ask", "Orchestrator"]],
+  ["read-only", { readOnly: true, link: "w1" }, ["Orchestrator"]],
+  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, ["Set up with the orchestrator"]],
+  ["off", { on: ["review"] }, []],
 ];
-for (const [name, o, label, text] of ONE)
-  test(`${name}: at most one way to the orchestrator on the screen`, async ({ page }) => {
+for (const [name, o, texts] of WAYS)
+  test(`${name}: the ways to the orchestrator on the screen`, async ({ page }) => {
     const { frame, errors } = await open(page, o);
-    const ways = frame.getByRole("button", { name: /^(Ask the .*|Open|Set up with the) orchestrator$/ });
-    if (label.source === "^$") {
-      await expect(frame.getByRole("main")).toBeVisible();
-      await expect(ways).toHaveCount(0);
-      return;
+    const ways = frame.getByRole("button", { name: /^(Ask|Open|Set up with) the (Build )?orchestrator$/ });
+    await expect(frame.getByRole(o.width === UPRIGHT.width && !o.link ? "navigation" : "main").first()).toBeVisible();
+    await expect(ways).toHaveText(texts);
+    for (const way of await ways.all()) {
+      const b = (await way.boundingBox())!;
+      if (o.width === UPRIGHT.width) expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+      expect(b.x + b.width).toBeLessThanOrEqual(o.width || 1440);
     }
-    await expect(ways).toHaveCount(1);
-    await expect(ways).toHaveAccessibleName(label);
-    if (text !== undefined) await expect(ways).toHaveText(text);
-    const b = (await ways.boundingBox())!;
-    if (o.width === UPRIGHT.width) expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
-    expect(b.x + b.width).toBeLessThanOrEqual(o.width || 1440);
     expect(errors).toEqual([]);
   });
 
@@ -103,25 +101,31 @@ for (const [on, link, title, hint, params] of [
     expect(errors).toEqual([]);
   });
 
-test("the list at its narrowest: an icon with its name, and the row's buttons stay apart", async ({ page }) => {
-  const payload = payloadFor("thinking");
-  payload.ctx = { ...payload.ctx, layout: { listWidth: 224 } };
-  const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
-  const row = ["Desk status: ", "Ask the Build orchestrator", "Hide the card list"].map((n) => frame.getByRole("button", { name: n }));
-  await expect(row[1]).toBeVisible();
-  await expect(row[1].getByText("Ask")).toBeHidden();
-  const at = await Promise.all(row.map(async (b) => (await b.boundingBox())!));
-  expect(at[0].x + at[0].width).toBeLessThanOrEqual(at[1].x);
-  expect(at[1].x + at[1].width).toBeLessThanOrEqual(at[2].x);
-  const nav = (await frame.getByRole("navigation", { name: "Cards" }).boundingBox())!;
-  expect(at[2].x + at[2].width).toBeLessThanOrEqual(nav.x + nav.width);
-});
+for (const [listWidth, badge] of [[224, false], [288, false], [358, false], [224, true], [358, true]] as const)
+  test(`the list at ${listWidth} px${badge ? " with a warning's badge" : ""}: Orchestrator is whole, and the row's buttons stay apart`, async ({ page }) => {
+    const payload = payloadFor("thinking");
+    payload.ctx = { ...payload.ctx, layout: { listWidth } };
+    if (badge) payload.status = { ...payload.status, disk: { low: true, freeGB: 12, floorGB: 15 } };
+    const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
+    await expect(toSession(frame)).toHaveText("Orchestrator");
+    await expect(frame.locator("[data-warning-badge]")).toHaveCount(badge ? 1 : 0);
+    const nav = (await frame.getByRole("navigation", { name: "Cards" }).boundingBox())!;
+    const row = frame.locator("[data-status], [data-warning-badge], [data-ask-orch], [data-open-orch], [data-list-hide]");
+    const at = await Promise.all((await row.all()).map(async (b) => (await b.boundingBox())!));
+    for (const [i, a] of at.entries()) {
+      expect(a.x + a.width).toBeLessThanOrEqual(nav.x + nav.width);
+      for (const b of at.slice(i + 1)) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+    }
+    expect(await toSession(frame).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
 
-test("a session that does not open says so on the desk's page", async ({ page }) => {
+test("a session that does not open says so on the desk, and once on the desk's page", async ({ page }) => {
   const { frame } = await open(page, { readOnly: true, link: "w1", extra: { goneSessions: ["orch-2"] } });
-  const desk = await deskPage(frame);
   await toSession(frame).click();
+  await expect(frame.getByRole("alert")).toContainText("Couldn't open it");
+  const desk = await deskPage(frame);
   await expect(desk).toContainText("Couldn't open it");
+  await expect(frame.getByText("Couldn't open it")).toHaveCount(1);
 });
 
 const shot = (page: Page, name: string) => process.env.SCREENSHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });

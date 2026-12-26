@@ -4,13 +4,14 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon, SquareArrowOutUpRight } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AskSaid } from "./components/AskDesk";
-import { CardView } from "./components/Cards";
+import { CardView, SessionGone } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
+import { OrchSaid } from "./components/OrchButton";
 import { HomeView } from "./components/Home";
 import { GroupView } from "./components/Labels";
 import { InstructionsView } from "./components/Instructions";
@@ -33,7 +34,7 @@ import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
- *  card, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
+ *  card, the card's session, and the card before and after. */
 function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
@@ -77,7 +78,6 @@ function CardBar({ d }: { d: Desk }) {
           <div className="flex items-center gap-1 *:[button]:flex-none @min-[24rem]:gap-1.5">
             <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
               <ArrowLeft size={15} aria-hidden />
-              <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
             </Button>
             {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
             <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
@@ -90,10 +90,13 @@ function CardBar({ d }: { d: Desk }) {
             )}
             {session && (
               // a phone has no room for tabs: it opens in place of the page
-              <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
-                Session
+              <Button small onClick={() => d.openSession(session)} className="tap:px-2.5! @max-[24rem]:px-2!">
+                <SquareArrowOutUpRight size={13} aria-hidden className="@max-[24rem]:hidden" />
+                Work session
               </Button>
             )}
+            {/* in two lines where a wide font leaves no room for one */}
+            {it && <SessionGone s={it} className="min-w-0 px-1" />}
             {at >= 0 && step(-1, "Previous card", ChevronLeft)}
             {at >= 0 && step(1, "Next card", ChevronRight)}
           </div>
@@ -219,7 +222,7 @@ export default function App({ store }: { store: DeskStore }) {
         setShortcuts(true);
         return;
       }
-      // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
+      // 1 to 9 ask a desk's orchestrator from All while no card is open, in the order of the desks; also from its tab, just clicked
       if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
         if (isPhone() || inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
         const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
@@ -314,12 +317,16 @@ export default function App({ store }: { store: DeskStore }) {
   const arming = useAnswered(d, HOME);
   // a card on the page has the row for Undo in the bar under it
   const bar = page === "desk" && !s.off && !group && (phone ? card && !noCard : !!d.sel.entry);
-  // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
+  // the open desk's own; on All the card's desk's, and what each desk said to a question, or why its orchestrator did
+  // not open (a desk's own page says that itself)
   const news = (
     <>
       <WarningBanner warnings={warnings} footer={retryMsg && !about ? <Msg>{retryMsg}</Msg> : null} />
       {[desk, ...(all ? arr(s.desks?.rows).map((r) => r.id).filter((id) => id !== desk) : [])].map((id) => (
-        <AskSaid key={id} d={d} desk={id} className="flex-none px-4 pb-1.5" />
+        <Fragment key={id}>
+          <AskSaid d={d} desk={id} className="flex-none px-4 pb-1.5" />
+          {!about && <OrchSaid d={d} desk={id} className="flex-none px-4 pb-1.5" />}
+        </Fragment>
       ))}
     </>
   );

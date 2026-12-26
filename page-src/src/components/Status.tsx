@@ -2,13 +2,14 @@
 import clsx from "clsx";
 import { ChevronRight, LoaderCircle, MessageSquare, Sparkles } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { deskStatus, draftsText, manyDesks, MANAGE } from "../model";
+import { besideOrch, deskStatus, draftsText, manyDesks, MANAGE } from "../model";
 import type { Payload } from "../types";
 import { useAsk } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { usePhone } from "../usePhone";
 import { AskBox } from "./AskDesk";
+import { OrchButton } from "./OrchButton";
 import { Button, Popover } from "./ui";
 import { WarningBadge } from "./Warnings";
 
@@ -44,16 +45,17 @@ function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
       )}
     >
       <StatusDot tone={st.tone} />
-      {!bare && <span className="flex-none font-medium text-text-primary">{st.label}</span>}
-      {!bare && st.sub && <span className="min-w-0 truncate text-xs text-text-secondary">{st.sub}</span>}
-      {!bare && <ChevronRight size={13} aria-hidden className="flex-none text-text-muted" />}
+      {/* in a narrow list the words give way to the buttons beside them, whose own stay whole */}
+      {!bare && <span className="hidden min-w-0 truncate font-medium text-text-primary @min-[16.5rem]:inline">{besideOrch(st.label)}</span>}
+      {!bare && st.sub && <span className="hidden min-w-0 shrink-[99] truncate text-xs text-text-secondary @min-[25rem]:inline phone:@min-[23rem]:inline">{st.sub}</span>}
+      {!bare && <ChevronRight size={13} aria-hidden className="hidden flex-none text-text-muted @min-[18rem]:block" />}
     </button>
   );
 }
 
 /** The desk's orchestrator, asked in a box under the button or the phone's sheet. An icon alone beside the hidden list
- *  (`bare`), and where the rest of the row leaves no room. */
-function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
+ *  (`bare`), and in a narrow list unless the buttons have a line of their own (`whole`). */
+function AskOrch({ d, bare, whole }: { d: Desk; bare?: boolean; whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const phone = usePhone();
   const at = useRef<HTMLButtonElement>(null);
@@ -65,25 +67,22 @@ function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
   };
   if (!act) return null;
   const label = `Ask the ${name}`;
-  const button = (
-    <Button
-      small
-      ref={at}
-      data-ask-orch
-      aria-label={label}
-      title={label}
-      aria-haspopup={phone ? undefined : "dialog"}
-      aria-expanded={phone ? undefined : open}
-      onClick={act}
-      className={clsx(bare && "w-8 px-0! tap:w-11")}
-    >
-      <MessageSquare size={14} aria-hidden />
-      {!bare && <span className="hidden @min-[3.75rem]:inline">Ask</span>}
-    </Button>
-  );
   return (
     <>
-      {bare ? button : <span className="@container flex min-w-9 flex-1 tap:min-w-11">{button}</span>}
+      <Button
+        small
+        ref={at}
+        data-ask-orch
+        aria-label={label}
+        title={label}
+        aria-haspopup={phone ? undefined : "dialog"}
+        aria-expanded={phone ? undefined : open}
+        onClick={act}
+        className={clsx(bare && "w-8 px-0! tap:w-11")}
+      >
+        <MessageSquare size={14} aria-hidden />
+        {!bare && <span className={whole ? undefined : "hidden @min-[21rem]:inline"}>Ask</span>}
+      </Button>
       <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="w-[21rem] p-2.5">
         <AskBox d={d} desk={d.s.desk} close={back} />
       </Popover>
@@ -91,23 +90,33 @@ function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
   );
 }
 
-/** The status, the warnings that pass by themselves, and the orchestrator. */
+/** The status, the warnings that pass by themselves, and the orchestrator. Its row is in a container (`@container`), whose
+ *  width says what it has room for. */
 export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
   const p = d.s.payload;
   if (!p) return null;
   // with one desk there is no All to say that a draft waits
   const drafts = (!manyDesks(d.s) && d.s.desks?.drafts) || 0;
+  const badges = warningsOf(d).filter((w) => w.badge);
+  // beside a badge the row is too short for the buttons
+  const under = !bare && (badges.length > 0 || drafts > 0);
+  const orch = (
+    <>
+      <AskOrch key={`ask:${d.s.desk}`} d={d} bare={bare} whole={under} />
+      <OrchButton d={d} desk={d.s.desk} bare={bare} />
+    </>
+  );
   return (
     <>
       <Status d={d} p={p} bare={bare} />
-      <WarningBadge warnings={warningsOf(d).filter((w) => w.badge)} short={bare} onClick={() => d.dispatch({ type: "page", page: "about" })} />
+      <WarningBadge warnings={badges} short={bare} onClick={() => d.dispatch({ type: "page", page: "about" })} />
       {drafts > 0 && (
         <Button small aria-label={draftsText(drafts)} title={draftsText(drafts)} disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
           <Sparkles size={14} aria-hidden />
           {drafts}
         </Button>
       )}
-      <AskOrch key={`ask:${d.s.desk}`} d={d} bare={bare} />
+      {bare ? orch : <span data-under={under || undefined} className={clsx("flex flex-none items-center gap-1 empty:hidden", under && "@max-[30rem]:order-last @max-[30rem]:w-full @max-[30rem]:px-1 @max-[30rem]:pb-1")}>{orch}</span>}
     </>
   );
 }

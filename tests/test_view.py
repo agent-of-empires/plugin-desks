@@ -127,9 +127,12 @@ class View(Shown):
             "S2": {"session": "S2", "key": self.key, "title": "new", "created": "2026-12-14T09:00:00Z",
                    "lastStatus": "Running", "state": "running"},
         })
-        sections = self.view(desk="build", key=self.key)["sections"]
-        rows = [r["text"] for s in sections if s.get("title") == "Sessions" for r in s["rows"]]
-        self.assertEqual(rows, ["new: Running", "old: Stopped · archived"])
+        def rows():
+            return [r["text"] for s in self.view(desk="build", key=self.key)["sections"] if s.get("title") == "Sessions" for r in s["rows"]]
+        self.assertEqual(rows(), ["new: Running", "old: Stopped · archived"])
+        self.w.store.data["sessions"].clear()
+        self.w.items_lose("S2", "removed")
+        self.assertEqual(rows(), ["Work session gone"])
 
     def test_looking_changes_nothing(self):
         self.look("p1", "build", key=self.key)

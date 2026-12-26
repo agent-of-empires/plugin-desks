@@ -151,22 +151,24 @@ function Items({ d }: { d: Desk }) {
   const firstKey = d.list[0]?.key;
   return (
     <>
-      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
-        <DeskHead d={d} />
-        {!phone && (
-          <button
-            type="button"
-            data-list-hide
-            aria-label="Hide the card list"
-            aria-keyshortcuts="["
-            title="Hide the card list ( [ )"
-            onClick={() => toggleList(d)}
-            className="ml-auto grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
-          >
-            <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
-            <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
-          </button>
-        )}
+      <div className="@container sticky top-0 z-10 mb-1 bg-page">
+        <div className="flex items-center gap-1 @max-[30rem]:has-data-under:flex-wrap">
+          <DeskHead d={d} />
+          {!phone && (
+            <button
+              type="button"
+              data-list-hide
+              aria-label="Hide the card list"
+              aria-keyshortcuts="["
+              title="Hide the card list ( [ )"
+              onClick={() => toggleList(d)}
+              className="ml-auto grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
+            >
+              <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
+              <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
+            </button>
+          )}
+        </div>
       </div>
       {/* with one desk this is its overview; with more, All is */}
       {!phone && !manyDesks(s) && (

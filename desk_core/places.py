@@ -142,7 +142,7 @@ def desk(host, did, asks):
     if w.orch.public()["status"] == "blocked":
         rows = [do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones.")]
     else:
-        rows = [{"text": "Open orchestrator", "open": session(w, sid)}] if sid else []
+        rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
         if w.paused():
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
                      do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
