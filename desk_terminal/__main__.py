@@ -560,8 +560,7 @@ class App:
             action = {k: do[k] for k in ("decision", "option", "cancel") if k in do}
             params = {"method": "approval", "desk": do["desk"], "key": do["key"], "session": do["session"], "nonce": do["nonce"], **action}
             say = [x for text in do.get("say") or [] for x in rows(text)]
-            ans = params.get("decision") or params.get("option") or ("cancel" if params.get("cancel") else "approval")
-            self.box = Confirm({**do, "title": f"{do.get('title', 'Send this approval answer?')} — {ans}"}, say, params, self.clock())
+            self.box = Confirm({**do, "title": do.get('title', 'Send this approval answer?')}, say, params, self.clock())
         elif form:
             do = {**do, "title": do.get("send") or do["title"]}
             params = {**draft.answer(form, do.get("button")), **to}

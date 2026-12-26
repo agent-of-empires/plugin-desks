@@ -1,4 +1,5 @@
 """Notifications about new cards: the switch of each desk, what one says and opens, and one that counts for many."""
+import json
 import os
 import time
 import unittest
@@ -260,6 +261,20 @@ class Notifications(unittest.TestCase):
         self.reply = HostError({"code": -32000, "message": "no"})
         key = self.put()
         self.assertEqual(self.host.workers["build"].store.items[key]["state"], "open")
+
+    def test_phone_many_handles_approval_only_items(self):
+        w = self.host.workers["build"]
+        w.store.data.setdefault("sessions", {})
+        ap1 = {"nonce": "n1", "tool": "Bash", "target": "rm -rf /", "destructive": False,
+               "choice": False, "options": [], "at": "2026-12-10T12:00:00Z"}
+        ap2 = {"nonce": "n2", "tool": "Edit", "target": "a.py", "destructive": False,
+               "choice": False, "options": [], "at": "2026-12-10T12:00:00Z"}
+        w.store.items["a1"] = {"key": "a1", "title": "A1", "state": "active"}
+        w.store.items["a2"] = {"key": "a2", "title": "A2", "state": "active", "card": None}
+        w.store.data["sessions"]["S1"] = {"session": "S1", "key": "a1", "approvals": [ap1], "lastStatus": "Waiting"}
+        w.store.data["sessions"]["S2"] = {"session": "S2", "key": "a2", "approvals": [ap2], "lastStatus": "Waiting"}
+        # must not raise on card-less items
+        self.host.phone.many([], ())
 
 
 class Batches(unittest.TestCase):

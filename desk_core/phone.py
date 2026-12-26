@@ -308,7 +308,7 @@ class Phone:
         for w in self.host.workers.values():
             if w.store.data["notify"]:
                 later = {(r["key"], r["n"]) for r in w.store.data["batch"] if r["kind"] == "card"}
-                n += sum((it["key"], it["card"]["n"]) not in later for it in w.needs_you())
+                n += sum((it["key"], (it.get("card") or {}).get("n")) not in later for it in w.needs_you())
         kinds = [kind for _, kind in others]
         also = " and ".join(some(kinds.count(k), one) for k, one in (("late", "late promise"), ("answer", "answer")) if k in kinds)
         told = new or [it for it, _ in others]

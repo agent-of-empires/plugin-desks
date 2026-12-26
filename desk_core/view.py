@@ -296,7 +296,7 @@ def approval_section(w, it, f):
                 action["cancel"] = True
             open_ = {"act": "approval", "desk": w.desk.id, "key": it["key"], "session": sid,
                      "nonce": a["nonce"], **action,
-                     "say": [f"{tool}: {target}"], "title": f"Send this approval answer? {named(it)}"}
+                     "say": [f"{b['label']}: {tool}: {target}"], "title": f"Send this approval answer? {named(it)}"}
             rows.append({"text": f"[ {b['label']} ]", "open": open_})
     if len(approvals) > 4:
         rows.append({"text": f"and {len(approvals) - 4} more in its session", "style": "dim"})

@@ -470,7 +470,7 @@ class Places(unittest.TestCase):
 
 
 APPROVAL_VIEW = {"ok": True, "head": "1 needs you", "page": "/desks?link=build.w1", "sections": [{"rows": [
-    {"text": "Bash: rm -rf /", "open": {"act": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow", "title": "Approve Bash?", "say": ["Allow this?"]}}]}]}
+    {"text": "Bash: rm -rf /", "open": {"act": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow", "title": "Approve Bash?", "say": ["Allow: Bash: rm -rf /"]}}]}]}
 
 
 class ApprovalTerminal(unittest.TestCase):
@@ -516,7 +516,7 @@ class ApprovalTerminal(unittest.TestCase):
         self.click("Bash: rm -rf /")
         shown = "\n".join(self.draw())
         self.assertIn("Approve Bash?", shown)
-        self.assertIn("Allow this?", shown)
+        self.assertIn("Allow: Bash: rm -rf /", shown)
         self.type("y")
         self.assertEqual(self.sent(), {"method": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow"})
 

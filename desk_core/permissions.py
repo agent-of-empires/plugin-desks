@@ -344,12 +344,14 @@ def changed(w, sid, to):
         log(f"permissions.changed {sid}: {e}")
     try:
         w.save()
-    except Exception:
-        pass
+    except Exception as e:
+        from .rpc import log
+        log(f"permissions.changed {sid}: save failed: {e}")
     try:
         w.push()
-    except Exception:
-        pass
+    except Exception as e:
+        from .rpc import log
+        log(f"permissions.changed {sid}: push failed: {e}")
 
 
 def poll(w):
@@ -516,6 +518,7 @@ def answer(w, params):
         add_feed(it2.setdefault("feed", []), {"at": iso(now), "by": "you",
                  "text": f"Answered an approval of {sid}: {label}"})
         it2["lastFeed"] = iso(now)
+    w.msgs.pop(key, None)
     w.save()
     w.push()
 
