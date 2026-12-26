@@ -91,8 +91,10 @@ class Places(Designs):
         self.assertIn("The desk is paused: it tries once more when you resume it.", page())
         self.assertIn("[ Resume ]", page())
         self.assertEqual(self.texts("build", "desk").count("[ Resume ]"), 1)
-        self.w.no_projects = "No registered projects"  # a folder is asked for, so the setup has no Resume
-        self.assertEqual(self.texts("build", "desk").count("[ Resume ]"), 1)
+        self.w.no_projects = "No registered projects"
+        self.assertEqual((self.texts("build", "desk").count("[ Resume ]"), page().count("[ Resume ]")), (1, 1))
+        with mock.patch.dict(st, {"session": "S", "briefed": True}):
+            self.assertEqual(page()[-2:], ["Answer questions", "[ Resume ]"])
         self.w.no_projects = None
         self.assertEqual(self.host.desk_row("build")["step"], "failed")
         self.w.store.data["paused"] = None

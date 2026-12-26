@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import attachments, card as cards
-from . import commands, due, folder as folders, look, media, requests, rules, stall, state, watch
+from . import commands, due, folder as folders, look, media, requests, roster, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile, is_repo,
                      orch_settings, repo_from_remote, plain_folder)
@@ -668,6 +668,7 @@ class Worker:
             log("orchestrator was blocked; the plugin restarted, so creates may start again")
             o.update({"blocked": None, "fails": 0, "status": "starting", "reason": "", "lastCreate": None})
         self.orch.forget_output()
+        self.orch.waited()
         self.cfg["profile"] = aoe_profile()
         self.cfg["aoe"] = aoe_bin()
         os.makedirs(self.orch.home, exist_ok=True)
@@ -1200,6 +1201,7 @@ class Worker:
         self.store.data["paused"] = iso(now()) if want else None
         log("desk paused" if want else "desk resumed: one catch-up refresh")
         if not want:
+            self.orch.waited()
             self.orch.note("The maintainer paused the desk for a while and resumed it; this refresh catches up.")
         self.save()
         self.push()
@@ -1258,7 +1260,8 @@ class Worker:
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
         if step := self.setup_step():
-            ctx["step"] = step
+            n = roster.counts(data)
+            ctx.update({"step": step, "holds": [n["cards"], n["sessions"]]})  # counted here: a full page leaves cards out
         loose = self.loose_prs()
         if loose:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}

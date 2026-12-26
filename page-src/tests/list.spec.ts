@@ -209,6 +209,13 @@ test("set up: a paused desk promises no other try, and one of an older worker, w
   const { frame } = await open(page, { data: { payload: paused, full: {} } });
   await expect(frame.locator("[data-setup]")).toContainText("it tries once more when you resume it");
   await expect(frame.locator("[data-setup]")).not.toContainText("by itself soon");
+  for (const name of ["setup", "noproject"] as const) {
+    const p = payloadFor(name);
+    p.ctx!.paused = "2026-12-10T13:00:00Z";
+    const { frame: at } = await open(await page.context().newPage(), { data: { payload: p, full: {} } });
+    await expect(at.locator("[data-setup]").getByRole("button", { name: "Resume" })).toHaveCount(1);
+    await expect(at.locator("[data-setup]").getByRole("button", { name: name === "setup" ? "Answer questions" : "Use this folder" })).toBeVisible();
+  }
   const older = payloadFor("setup");
   delete older.ctx!.step;
   const { frame: other } = await open(await page.context().newPage(), { data: { payload: older, full: {} } });
