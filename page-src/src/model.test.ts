@@ -408,18 +408,18 @@ describe("selection", () => {
   it("takes the saved layout from the worker, and keeps a change made here until it comes back", () => {
     const p = deskPayload();
     let s = withPayload(structuredClone(p));
-    expect(s.layout).toEqual({ width: null, collapsed: false });
+    expect(s.layout).toEqual({ width: null });
     p.ctx!.layout = { listWidth: 320 };
     s = withPayload(structuredClone(p), s);
-    expect(s.layout).toEqual({ width: 320, collapsed: false });
-    s = reducer(s, { type: "layout", collapsed: true });
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    expect(s.layout).toEqual({ width: 320 });
+    s = reducer(s, { type: "layout", width: 400 });
+    expect(s.layout).toEqual({ width: 400 });
     // a push from before the save carries the old layout: the change stays
     s = withPayload({ ...structuredClone(p), ctx: { ...p.ctx, rev: 9 } }, s);
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
-    p.ctx!.layout = { listWidth: 320, listCollapsed: true };
+    expect(s.layout).toEqual({ width: 400 });
+    p.ctx!.layout = { listWidth: 400 };
     s = withPayload(structuredClone(p), s);
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    expect(s.layout).toEqual({ width: 400 });
     s = reducer(s, { type: "layout", width: null });
     expect(s.layout.width).toBeNull();
   });

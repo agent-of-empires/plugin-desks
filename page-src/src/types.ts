@@ -369,7 +369,7 @@ export interface PayloadCtx {
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
-  layout?: { listWidth?: number; listCollapsed?: boolean };
+  layout?: { listWidth?: number };
   /** what the maintainer types to the orchestrator is not about the focused card */
   aside?: boolean;
   /** whether each new card on this desk sends a notification */

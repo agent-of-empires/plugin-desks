@@ -1,10 +1,10 @@
 // Keyboard navigation on the page: vim keys and the arrows move the card and its focus, gg/G jump to the ends,
-// ? lists the shortcuts, Esc leaves cards, menus and Instructions, and the card list hides with [.
+// ? lists the shortcuts, Esc leaves cards, menus and Instructions.
 import { expect, test } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
 import { deskPage, loaded, open } from "./harness";
 
-test("desktop keyboard: j/k, gg/G, ?, Esc, [ and menu focus", async ({ page }) => {
+test("desktop keyboard: j/k, gg/G, ?, Esc and menu focus", async ({ page }) => {
   const { frame, errors } = await open(page, { link: "w1" });
   const main = await loaded(frame);
   const nav = frame.getByRole("navigation", { name: "Cards" });
@@ -36,13 +36,6 @@ test("desktop keyboard: j/k, gg/G, ?, Esc, [ and menu focus", async ({ page }) =
   await page.keyboard.press("Escape");
   await expect(help).toBeHidden();
   await expect(nav.locator('[data-key="w1"]')).toBeFocused();
-
-  // [ hides and shows the list, putting focus on the control that brings it back
-  await page.keyboard.press("[");
-  await expect(nav).toBeHidden();
-  await expect(frame.getByRole("button", { name: "Show the card list" })).toBeFocused();
-  await page.keyboard.press("[");
-  await expect(nav).toBeVisible();
 
   // a popover takes focus, keeps Tab inside, and Esc closes it back to the button
   const ask = frame.getByRole("button", { name: "Ask the Build orchestrator" });

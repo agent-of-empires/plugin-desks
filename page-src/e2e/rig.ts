@@ -66,7 +66,7 @@ export function store(desk: DeskId = "build"): {
   trashed?: Record<string, unknown>;
   orch: Orch;
   paused?: string | null;
-  listLayout?: { listWidth?: number; listCollapsed?: boolean };
+  listLayout?: { listWidth?: number };
   instructions?: string | null;
 } {
   return JSON.parse(readFileSync(STORE(desk), "utf8"));

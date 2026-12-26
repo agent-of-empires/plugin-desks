@@ -15,8 +15,8 @@ export const OrchIcon = () => (
 );
 
 /** `any`: with Retry or Set up in its place, on All and on the desk's own page; over the desk's cards its banner and its
- *  box have those. `bare`: the icon alone, beside the hidden list. */
-export function OrchButton({ d, desk, any, bare, className }: { d: Desk; desk: string; any?: boolean; bare?: boolean; className?: string }) {
+ *  box have those. */
+export function OrchButton({ d, desk, any, className }: { d: Desk; desk: string; any?: boolean; className?: string }) {
   const w = orchWay(d.s, desk);
   if (!w || (!any && w.way !== "open")) return null;
   if (w.way === "retry")
@@ -36,10 +36,10 @@ export function OrchButton({ d, desk, any, bare, className }: { d: Desk; desk: s
       title={session ? label : `The ${w.name} is starting`}
       disabled={!session}
       onClick={() => session && d.openSession(session)}
-      className={clsx(bare && "w-8 px-0! tap:w-11", className)}
+      className={className}
     >
       {w.way === "setup" ? <SquareArrowOutUpRight size={13} aria-hidden /> : <OrchIcon />}
-      {!bare && (w.way === "setup" ? "Set up" : "Orchestrator")}
+      {w.way === "setup" ? "Set up" : "Orchestrator"}
     </Button>
   );
 }

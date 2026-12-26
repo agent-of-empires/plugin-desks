@@ -280,17 +280,26 @@ for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] a
         expect(errors).toEqual([]);
       });
 
-for (const [where, hidden, opts] of [["beside the list", false, { link: "w1" }], ["the list hidden", true, { link: "w1" }], ["on All", false, { desk: null }]] as [string, boolean, Opts][])
+for (const [where, opts] of [["beside the list", { link: "w1" }], ["on All", { desk: null }]] as [string, Opts][])
   test(`a phone folded with the box that asks a desk open, ${where}, keeps the box in view`, async ({ page }) => {
     const { frame } = await open(page, { ...OPENED, touch: true, ...opts });
     await loaded(frame);
-    if (hidden) await page.keyboard.press("[");
     await tap(page, frame.getByRole("button", { name: "Ask the Build orchestrator" }));
     await turn(page, CLOSED);
     const ask = frame.getByRole("textbox", { name: "Your question to the Build orchestrator" });
     await expect(ask).toBeFocused();
     await expect(ask).toBeInViewport({ ratio: 1 });
   });
+
+test("All on a wide touch screen: what waits stays beside the card with the keyboard up", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...OPENED, touch: true, desk: null });
+  const main = await loaded(frame);
+  await tap(page, main.getByRole("textbox", { name: /^Reply on/ }));
+  await turn(page, { ...OPENED, height: 330 });
+  await expect(main).toBeVisible();
+  await expect(frame.getByRole("navigation", { name: "What waits" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("a reply typed beside the list as the phone is folded: its card is what shows after Done", async ({ page }) => {
   const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
