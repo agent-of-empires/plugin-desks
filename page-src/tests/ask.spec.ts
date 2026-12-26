@@ -101,9 +101,9 @@ for (const [on, link, title, hint, params] of [
     expect(errors).toEqual([]);
   });
 
-for (const [listWidth, badge] of [[224, false], [288, false], [358, false], [224, true], [358, true]] as const)
-  test(`the list at ${listWidth} px${badge ? " with a warning's badge" : ""}: Orchestrator is whole, and the row's buttons stay apart`, async ({ page }) => {
-    const payload = payloadFor("thinking");
+for (const [listWidth, name, badge] of [[224, "desk", false], [288, "desk", false], [288, "thinking", false], [358, "thinking", false], [224, "thinking", true], [358, "thinking", true]] as const)
+  test(`the list at ${listWidth} px, ${name}${badge ? " with a warning's badge" : ""}: Orchestrator is whole, and the row's buttons stay apart`, async ({ page }) => {
+    const payload = payloadFor(name);
     payload.ctx = { ...payload.ctx, layout: { listWidth } };
     if (badge) payload.status = { ...payload.status, disk: { low: true, freeGB: 12, floorGB: 15 } };
     const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
@@ -116,7 +116,8 @@ for (const [listWidth, badge] of [[224, false], [288, false], [358, false], [224
       expect(a.x + a.width).toBeLessThanOrEqual(nav.x + nav.width);
       for (const b of at.slice(i + 1)) expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
     }
-    expect(await toSession(frame).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    // nor do the words of one run over the next
+    for (const b of await row.all()) expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth), await b.innerText()).toBe(true);
   });
 
 test("a session that does not open says so on the desk, and once on the desk's page", async ({ page }) => {

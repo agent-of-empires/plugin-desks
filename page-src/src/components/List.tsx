@@ -152,7 +152,7 @@ function Items({ d }: { d: Desk }) {
   return (
     <>
       <div className="@container sticky top-0 z-10 mb-1 bg-page">
-        <div className="flex items-center gap-1 @max-[30rem]:has-data-under:flex-wrap">
+        <div className="flex flex-wrap items-center gap-1">
           <DeskHead d={d} />
           {!phone && (
             <button

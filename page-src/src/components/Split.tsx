@@ -178,7 +178,7 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   if (line)
     return (
       <div key="line" ref={goOn} data-list-line {...focus} className="@container flex-none px-1 pt-1">
-        <div className="flex items-center gap-2 @max-[30rem]:has-data-under:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           <DeskHead d={d} />
           {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
           <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
