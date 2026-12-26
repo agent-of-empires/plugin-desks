@@ -15,6 +15,15 @@
     @slot;
   }
 }
+/* The rest: a mouse, whose hover shows what can be pressed. */
+@custom-variant mouse {
+  @media (not (pointer: coarse)) and (width >= 720px) {
+    @slot;
+  }
+  @media (not (pointer: coarse)) and (height >= 600px) {
+    @slot;
+  }
+}
 /* The layouts, as usePhone.ts names them: phone shows the list or the card, stack the list above
    the card, and with neither they sit side by side. */
 @custom-variant phone {

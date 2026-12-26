@@ -203,7 +203,7 @@ function OrchSays({ d, r, box, listed }: { d: Desk; r: DeskRow; box: boolean; li
 }
 
 /** The buttons of a desk's line are words, so that a list of desks is no wall of buttons. */
-const QUIET = "border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!";
+const QUIET = "mouse:border-transparent! mouse:bg-transparent! mouse:text-text-secondary! mouse:hover:text-text-primary!";
 
 /** The button in a desk's line that asks its orchestrator something. `keyed`: the key that does the same. */
 function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: string; className?: string }) {
@@ -232,8 +232,8 @@ const DeskName = ({ r }: { r: DeskRow }) => (
   <>
     <DeskIcon name={r.icon} size={14} className="text-text-secondary @max-[19rem]:hidden" />
     <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-      <b title={r.title} className="max-w-full truncate text-note font-semibold text-text-primary">{r.title}</b>
-      <span className="inline-flex items-center gap-1.5">
+      <b title={r.title} className="max-w-full truncate text-note font-semibold text-text-primary tap:wrap-anywhere tap:whitespace-normal">{r.title}</b>
+      <span className="inline-flex items-center gap-1.5 tap:**:data-status:whitespace-normal">
         <Dot is={dotOf(r)} />
         <RowState r={r} orch />
       </span>
@@ -440,7 +440,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
       data-desk={r.id}
       disabled={isShut(d.s, r.id)}
       onClick={() => d.openDesk(r.id)}
-      className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 phone:pr-0"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 phone:not-max-[340px]:pr-0"
     >
       <DeskName r={r} />
       {!whole && !!r.way && (
@@ -454,10 +454,11 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
   );
   return (
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
-      <div className="flex items-center">
+      {/* on the narrowest phone the buttons stand under the name */}
+      <div className="flex items-center justify-end tap:gap-1.5 tap:max-[340px]:flex-wrap">
         {open}
-        <AskButton d={d} r={r} className="tap:min-w-11 tap:px-2!" />
-        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "tap:px-1.5!", !folds && "mr-1")} />
+        <AskButton d={d} r={r} className="tap:my-1.5 tap:min-w-11 tap:px-2!" />
+        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "tap:my-1.5 tap:px-1.5!", !folds && "mr-1 tap:mr-1.5")} />
         {folds && (
           <Button
             small
@@ -467,7 +468,7 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
               setUnfolded(!whole);
               if (asking) d.dispatch({ type: "asking", at: null });
             }}
-            className="w-9 border-transparent! bg-transparent! px-0! tap:w-11"
+            className="w-9 border-transparent! bg-transparent! px-0! tap:-ml-1.5 tap:w-11"
           >
             {whole ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
           </Button>

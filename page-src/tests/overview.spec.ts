@@ -492,6 +492,34 @@ for (const size of [...NARROW, ...WIDE])
     expect(errors).toEqual([]);
   });
 
+for (const width of [320, 360, 390, 430])
+  test(`${width} px: each button beside a desk has a border, and its words fit`, async ({ page }) => {
+    const waiting = Array.from({ length: 6 }, (_, i) => ({ desk: "build", key: `w${i}`, title: `Card ${i}`, at: "2026-12-01T10:00:00Z" })); // so many fold the desks
+    for (const more of [{}, { waiting }]) {
+      const o = desks(5);
+      const { frame } = await open(page, { width, height: 844, touch: true, ...o, desks: { ...o.desks, ...more, why: { docs: { need: 12 } } }, desk: null });
+      const buttons = all(frame).locator("[data-orch], [data-open-orch]");
+      await expect(buttons.filter({ hasText: /^(Ask|Orchestrator|Set up|Retry)$/ })).toHaveCount(await buttons.count());
+      expect(await buttons.count()).toBeGreaterThan(5);
+      for (const b of await buttons.all()) {
+        await expect(b).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+        await expect(b).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        const at = (await b.boundingBox())!;
+        expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+        expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      }
+      for (const row of await all(frame).locator("[data-box]").all()) {
+        const left = await row.locator("[data-orch], [data-open-orch]").first().boundingBox();
+        for (const words of await row.locator("[data-desk] b, [data-desk] [data-status]").all()) {
+          expect(await words.evaluate((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).display !== "inline")).toBe(false);
+          const at = (await words.boundingBox())!;
+          expect(at.x + at.width <= left!.x || at.y + at.height <= left!.y).toBe(true);
+        }
+      }
+      expect(await fits(page)).toBe(true);
+    }
+  });
+
 test("phone, two cards wait: a box per desk with three of its jobs, and Ask in its line", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
   const box = all(frame).getByRole("region", { name: "Release desk" });
