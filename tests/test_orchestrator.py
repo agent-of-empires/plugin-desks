@@ -179,18 +179,19 @@ class Create(Desk):
         hook = "echo export GH_TOKEN=ghp_FAKE; echo error: open https://login.example/device?code=FAKE >&2; exit 3"
         aoe = (f"preparing\nError: daemon returned HTTP 400 Bad Request: on_create hook failed: Hook command failed with exit code 3: {hook}\n"
                "output:\nexport GH_TOKEN=ghp_FAKE\nerror: open https://login.example/device?code=FAKE\n")  # as aoe 1.31 prints it
+        self.w.store.data["instructions"] = None
         for said, why in ((aoe, "An on_create hook of aoe failed."), ("error: ghp_FAKE\nlogin.example\n", "The session could not be created.")):
             self.create = (1, "", said)
             self.clock.tick(seconds=61)
             with mock.patch.object(O, "log") as log:
                 self.w.orch.ensure()
-            self.assertEqual(self.o["failure"]["reason"], why)
+            self.assertEqual((self.o["failure"]["reason"], self.w.setup_step()["reason"]), (why, why))
             self.assertIn("aoe logs", self.o["failure"]["hint"])
             seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
             self.assertNotRegex(seen, "FAKE|login.example")
 
     def test_a_line_aoe_printed_that_an_older_version_kept_is_gone_after_the_update(self):
-        old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings"}
+        old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings", "log": ["ghp_FAKE"]}
         self.o.update({"status": "unavailable", "reason": f"create_failed: {old['reason']}", "fails": 1, "failure": old})
         self.w.orch.forget_output()
         self.assertNotIn("FAKE", json.dumps(self.w.store.data, default=str))

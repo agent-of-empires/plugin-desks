@@ -29,6 +29,7 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
     opts: { desk: "manage", desks: { starters: STARTERS } },
     to: (frame) => frame.getByRole("button", { name: "Add a desk of your own" }).click(),
   },
+  { on: "a desk with no project", fields: ["Folder of a project"], opts: { payload: "noproject" } },
   {
     on: "a change to a desk", fields: [/^What should change/],
     opts: { desk: "releases", meta: [...DESK_META, OWN], on: ["build", "review", "releases"] },

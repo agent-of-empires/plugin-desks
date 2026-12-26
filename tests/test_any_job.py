@@ -1,6 +1,11 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
 the session it names, no limit on sessions, taken-on ones counted, and the sessions by tool."""
+import os
+import shlex
+import tempfile
+from pathlib import Path
+
 from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
 from tests.helpers import page_of
@@ -150,6 +155,18 @@ class Adopt(Case):
 
 class Briefs(Case):
     """Each plan has a brief of its own, and an attach gives the session that plan's job."""
+
+    def test_a_plan_in_a_folder_without_git_has_no_branch_and_its_brief_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key = self.run_("item.put", title="Tidy the notes")["key"]
+            out = self.run_("session.plan", key=key, role="work", project=folder, branch="x")
+            add = shlex.split(out["plan"]["suggestion"]["aoe add"])  # aoe refuses -w there
+            self.assertEqual((folder in add, "-w" in add, "-b" in add, "branch" in out["plan"]), (True, False, False, False))
+            self.assertIn("left out", out["warnings"][0])
+            self.assertTrue(Path(out["plan"]["brief"]).read_text().startswith(f"{folder} is not a git repository. Work directly in this folder"))
+            self.assertNotIn("branch", self.item(key))
+            os.mkdir(os.path.join(folder, ".git"))
+            self.assertIn("-w", shlex.split(self.run_("session.plan", key=key, role="work", project=folder)["plan"]["suggestion"]["aoe add"]))
 
     def attach(self, plan, sid):
         self.listed.append({"id": sid, "title": sid, "tool": "claude", "status": "Running"})

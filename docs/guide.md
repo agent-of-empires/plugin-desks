@@ -38,7 +38,7 @@ history. The Build and Review desks have none: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
-waiting first, after any desk that is stopped or not set up. Answer a card and the next one opens, whatever desk it is from.
+waiting first, after any desk that stopped, or that waits for you to set it up. Answer a card and the next one opens, whatever desk it is from.
 Its head says whether anything needs you, and under what waits are the desks, each with what it does in words (*Working on 3*,
 *Waiting on 1 Session*) and its jobs. A job has one status and how long it has been in it; press it to open the item. An item from before the desk kept that
 time has none until it moves on. Parked items are last, as *Left for now* with the day you were last asked about them, at most three
@@ -77,7 +77,7 @@ back. **Name** gives any desk another name to read, also the Build and Review de
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a row per desk that needs you, with how many cards wait or why else, and a tap
-opens the desk: one that stopped, shows a prompt, is not set up or can't start is there too. A paused desk stays while
+opens the desk: one that stopped, shows a prompt, waits for your setup answers or can't start is there too. A paused desk stays while
 cards wait on it. When no desk needs you, one row says so.
 
 **On and off.** **Turn off** is on the desk's page, with a confirm step. A desk that is off starts no orchestrator and no
@@ -279,7 +279,9 @@ The version with the row *Desks* in aoe's terminal interface asks for that progr
 The version with dictation asks for `speech.input`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
-*Desks* page signed in, choose your desks, and on each click **Set up with the orchestrator**. It asks, one question at a time, which
+*Desks* page signed in, and choose your desks. Each desk's orchestrator starts at once, which is usually under 30 seconds. With no project registered, the desk
+lists the repositories of your aoe sessions and takes the path of another folder; the one you choose is added to aoe's projects for every profile, as `aoe project add` does. A folder without git works too: sessions then work directly in it, without branches or a diff view. When a start
+fails, the desk says why and what to do, with *Retry*. Once it says **Ready**, click **Answer questions**. It asks, one question at a time, which
 repositories to work in, how sessions start and on which harness, how many may run at once if you want a limit, what
 waits for your answer and what does not, and how posted text should read; then it proposes the
 desk instructions and saves them once you agree.

@@ -103,6 +103,8 @@ export interface DeskStore {
   renameDesk(desk: string, name: string): Promise<string>;
   /** the blocked banner's Retry: a new orchestrator session */
   retryOrch(desk?: string): Promise<void>;
+  /** have aoe register this folder as a project, which a desk with none waits for */
+  addProject(path: string): Promise<void>;
 }
 
 export const isReadOnly = (s: DeskState) => s.ctx.readOnly || s.ctx.cityhall;
@@ -666,6 +668,20 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
       }
       dispatch({ type: "busy", key, busy: null, desk }); // only the open desk's goes with a push
+    },
+    async addProject(path) {
+      const key = "project";
+      if (state.busy[key] || isReadOnly(state)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), action: path } });
+      try {
+        await act("project.add", { path });
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e) });
+        return;
+      }
+      follow(key, () => !state.busy[key], 15_000);
     },
     async setPaused(paused, desk = state.desk) {
       const { busy, refusedAt } = pauseOf(state, desk);

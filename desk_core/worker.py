@@ -21,12 +21,13 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import attachments, card as cards
 from . import commands, due, folder as folders, look, media, requests, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
-from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile,
-                     orch_settings, repo_from_remote)
+from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_dir, aoe_bin, aoe_profile, is_repo,
+                     orch_settings, repo_from_remote, plain_folder)
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
@@ -40,6 +41,8 @@ DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
+NO_PLACE = "The desk has no project to start sessions in."
+FOLDERS_SHOWN = 6  # to choose a project from
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
@@ -194,7 +197,9 @@ class Worker:
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
+        self.folder_note = ""  # about the project chosen on the setup card, until the desk is set up
         self.no_projects = None
+        self.folders = []  # with no project registered: the repositories aoe has sessions in, to choose one from
         self.projects_read = False
         self.settings = {}
         self.last_refresh = 0.0
@@ -640,6 +645,8 @@ class Worker:
             self.restore_instructions(params)
         elif method == "orch.retry":
             self.retry_orchestrator(params)
+        elif method == "project.add":
+            self.add_project(params)
         elif method == "plugin.settings.changed":
             self.settings_changed(params)
         elif method == "session.status.changed":
@@ -708,6 +715,15 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
+    def setup_step(self):
+        """How far the setup is (Orchestrator.setup_step), or None once the desk is set up. No project is a start that failed:
+        `project`, with the `folders` to choose one from."""
+        if not self.setting_up():
+            return None
+        if self.no_projects and not self.orch.st["session"]:
+            return {"state": "failed", "reason": NO_PLACE, "hint": "choose a folder", "project": True, "folders": self.folders}
+        return {**self.orch.setup_step(self.orch_stall()), **({"note": self.folder_note} if self.folder_note else {})}
+
     def read_settings(self, keys=None):
         for key in keys or ORCH_SETTINGS:
             try:
@@ -763,13 +779,60 @@ class Worker:
                 repo = repo_from_remote(self.git_remote(path, remote)) if path else None
                 if repo:
                     break
-            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo})
+            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo,
+                        **({"git": False} if plain_folder(path) else {})})
         self.projects = out
         self.no_projects = None if out else NO_PROJECTS
+        self.folders = [] if out else self.known_folders()
         return out
+
+    def known_folders(self):
+        """The repositories aoe's sessions are in, a worktree's as the repository it is of, the latest session's first."""
+        try:
+            rows = (self.call("sessions.list", {}) or {}).get("sessions") or []
+        except HostError as e:
+            log(f"sessions.list: {e}")
+            return []
+        paths = [p for s in reversed(rows) for p in ([r.get("source_path") for r in s.get("workspace_repos") or []]
+                                                     or [(s.get("worktree") or {}).get("main_repo_path") or s.get("project_path")])]
+        return [p for p in dict.fromkeys(paths) if p and is_repo(p)][:FOLDERS_SHOWN]
+
+    def add_project(self, params):
+        """The maintainer chose the folder of a project: aoe registers it, for every profile, and the desks that had none start."""
+        self.msgs.pop("project", None)
+        path = os.path.expanduser(str(params.get("path") or "").strip())
+        why = (not_signed_in(params, "Projects are added") if not by_hand(params) else
+               "Type the whole path of the folder, such as /home/you/project." if not os.path.isabs(path) else
+               f"There is no folder {clip(path, 200)} on the machine aoe runs on." if not os.path.isdir(path) else "")
+        if not why:
+            code, out, _err = self.run_aoe(["project", "add", path, "--scope", "global"])
+            if code == 0 and "not a git repository" in (out or ""):  # aoe's note
+                self.folder_note = (f"{clip(os.path.basename(os.path.normpath(path)) or path, 60)} is not a git repository: "
+                                    "sessions work directly in the folder, without branches or a diff view.")
+            log(f"project add {path}: {code}")
+            self.list_projects()  # one that was registered meanwhile is as good
+            if self.no_projects:
+                why = f"aoe did not add it. Run aoe project add {shlex.quote(path)} on the computer that runs aoe to see why."
+        if why:
+            self.msg("project", why)
+        else:
+            self.orch.ensure()
+            self.host.each(lambda w: w is self or w.look_for_projects(), "project.add")
+        self.save()
+        self.push()
+
+    def look_for_projects(self):
+        """With no project registered, whether there is one now: the refresh is too far off for a desk that waits for it."""
+        if self.no_projects:
+            self.list_projects()
+            if not self.no_projects:
+                self.orch.ensure()
+                self.save()
+            self.push()
 
     def project_for(self, repo):
         hits = [p for p in self.projects if p["repo"] and p["repo"].lower() == (repo or "").lower()]
+        hits = [p for p in hits if "git" not in p] or hits  # a folder in a repository has its remote too
         named = [p for p in hits if p["name"].lower() == repo.split("/")[-1].lower()]
         return ((named or hits) or [{}])[0].get("path")
 
@@ -1194,6 +1257,8 @@ class Worker:
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
+        if step := self.setup_step():
+            ctx["step"] = step
         loose = self.loose_prs()
         if loose:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
@@ -1276,6 +1341,7 @@ class Worker:
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
+        self.look_for_projects()
         self.relay()
         self.watch_files()
         watch.tick(self)

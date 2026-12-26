@@ -86,7 +86,7 @@ export function HomeView({ d }: { d: Desk }) {
   const nothing = calm && !p.ctx?.setup && !way.length && !aside.length && !h.done.length;
   return (
     <main aria-label="Desk home" className="scroll-box @container min-h-0 min-w-0 flex-1 space-y-3 px-0.5 pb-4">
-      <header data-home={calm ? "clear" : "need"} className="flex items-center gap-3 rounded-xl border border-surface-700 bg-surface-900 px-4 py-3">
+      {!p.ctx?.setup && <header data-home={calm ? "clear" : "need"} className="flex items-center gap-3 rounded-xl border border-surface-700 bg-surface-900 px-4 py-3">
         {calm ? <CircleCheck size={20} aria-hidden className="flex-none text-status-running" /> : <Inbox size={20} aria-hidden className="flex-none text-status-warning" />}
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-title font-semibold text-text-primary">{h.title}</h2>
@@ -103,7 +103,7 @@ export function HomeView({ d }: { d: Desk }) {
             Open the first
           </Button>
         )}
-      </header>
+      </header>}
       {p.ctx?.setup && <SetUp d={d} />}
       <div className="grid items-start gap-3 @[46rem]:grid-cols-[3fr_2fr]">
         <div className="grid gap-3 empty:hidden">

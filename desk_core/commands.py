@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from . import attachments, card as cards
 from . import changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
-from .config import REPO_RE
+from .config import REPO_RE, plain_folder
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .state import session_state
@@ -587,6 +587,12 @@ def drop_card(w, p):
 
 # ---- sessions --------------------------------------------------------------------------------
 
+PLAIN_FOLDER = """\
+{project} is not a git repository. Work directly in this folder: you have no worktree and no branch of your own here, and there is nothing to push and no PR to open, whatever the text below says about them. Other sessions may work in it too, so change only what your job needs. Do not run git init unless you are asked to. Say what you made or changed, with its files, in your result file.
+
+"""
+
+
 def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
     brief written from the role's and the attach. The guards: paused, the disk floors, the
@@ -615,8 +621,12 @@ def session_plan(w, p):
     branch = fields.get("branch") or item.get("branch") or (role.branch.format(key=item["key"], slug=slug)
                                                             if role.branch else None)
     base = fields.get("base") or item.get("base")
+    warnings, no_git = [], plain_folder(project)
+    if no_git:
+        if fields.get("branch") or fields.get("base"):
+            warnings.append(f"branch, base: left out, {project} is not a git repository")
+        branch = base = None
     extra = (p.get("brief") or "").strip()
-    warnings = []
     if len(extra) > BRIEF_MAX:
         warnings.append(f"brief: cut to its first {BRIEF_MAX} characters, {len(extra)} sent: the session does not get the "
                         "rest; plan again with a shorter one, or put the rest in a file in its folder after the attach")
@@ -626,9 +636,11 @@ def session_plan(w, p):
     folder = "the folder this brief is in (/aoe/artifacts in a sandbox)"
     text = role.brief.format(
         title=w.desk.title, maintainer=w.maintainer or "the maintainer", key=item["key"], item=item.get("title") or "",
-        repo=repo or "", branch=branch or "", base=base or "", folder=folder,
+        repo=repo or (project if no_git else ""), branch=branch or ("(none)" if no_git else ""), base=base or "", folder=folder,
         files=", ".join(f.name + ".json" for f in role.watched),
         extra=f"\nFrom the orchestrator:\n{extra}\n" if extra else "") if role.brief else extra
+    if no_git:
+        text = PLAIN_FOLDER.format(project=project) + text
     title = clip(str(p.get("title") or f"{item['key']}: {item.get('title') or branch or role.name}"), 80)
     # its own for each plan, so a later plan never changes the job of an earlier one; a key from
     # before ("owner/repo#12") is no file name

@@ -625,6 +625,12 @@ class Login(Watched):
 
 
 class LoosePrs(Watched):
+    def test_a_desk_with_no_repository_is_not_woken_at_every_refresh(self):
+        self.w.projects, self.w.store.data["look"] = [{"name": "scratch", "path": "/s", "repo": None, "git": False}], {}
+        for it in self.w.store.items.values():
+            it.pop("repo", None)
+        self.assertEqual([look.due(self.w) for _ in range(3)], [True, False, False])
+
     def test_an_open_pr_no_live_item_names_is_told_once_and_listed(self):
         def told():
             look.read_loose(self.w)

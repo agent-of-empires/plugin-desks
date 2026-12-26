@@ -421,7 +421,7 @@ for (const size of [NARROW[0], WIDE[1]])
     if (size.touch) expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44);
     await shot(page, `all-yours-${size.width}`);
     await session.click();
-    expect(await opened(page)).toEqual(["orch-2"]);
+    await expect.poll(() => opened(page)).toEqual(["orch-2"]);
     expect(errors).toEqual([]);
   });
 

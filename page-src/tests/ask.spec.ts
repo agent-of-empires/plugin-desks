@@ -80,13 +80,13 @@ const WAYS: [string, Opts, string[]][] = [
   ["one desk", { meta: DESK_META.slice(0, 1), on: ["build"], link: "w1" }, ["Ask", "Orchestrator"]],
   ["paused", { payload: "paused", link: "w1" }, ["Ask", "Orchestrator"]],
   ["read-only", { readOnly: true, link: "w1" }, ["Orchestrator"]],
-  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, ["Set up with the orchestrator"]],
+  ["not set up, on a phone", { ...UPRIGHT, payload: "setup", extra: { strip: true } }, ["Answer questions"]],
   ["off", { on: ["review"] }, []],
 ];
 for (const [name, o, texts] of WAYS)
   test(`${name}: the ways to the orchestrator on the screen`, async ({ page }) => {
     const { frame, errors } = await open(page, o);
-    const ways = frame.getByRole("button", { name: /^(Ask|Open|Set up with) the (Build )?orchestrator$/ });
+    const ways = frame.getByRole("button", { name: /^((Ask|Open|Set up with) the (Build )?orchestrator|Answer questions)$/ });
     await expect(frame.getByRole(o.width === UPRIGHT.width && !o.link ? "navigation" : "main").first()).toBeVisible();
     await expect(ways).toHaveText(texts);
     for (const way of await ways.all()) {

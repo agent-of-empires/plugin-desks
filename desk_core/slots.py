@@ -3,7 +3,7 @@ page states: a row per desk that needs the maintainer, which opens the page on i
 import re
 
 from .config import PLUGIN_ID
-from .places import STATES, need_text
+from .places import need_text, state_word
 from .state import ordered
 
 HOME_ID = "desk"
@@ -49,11 +49,16 @@ def at_word(s, n):
     return cut.rstrip(" ,;:-–") + "…"
 
 
+def stuck(r):
+    """Whether the desk itself needs the maintainer; not while its orchestrator only starts."""
+    return r.get("state") in STUCK and r.get("step") != "starting"
+
+
 def row(r):
     """A desk that needs the maintainer: its cards, else in a word why."""
     says = [need_text(r["need"])] if r.get("need") else []
-    says += [STATES[r["state"]]] if r.get("state") in STUCK else []
-    says += [STATES["paused"]] if r.get("paused") else []
+    says += [state_word(r)] if stuck(r) else []
+    says += ["Paused"] if r.get("paused") else []
     return {"kind": "row", "icon": r["icon"], "label": r["title"], "value": says[0], "value_tone": QUIET if r.get("state") == "paused" else LOUD,
             **({"sublabel": ", ".join(says[1:])} if says[1:] else {}), "href": f"{PAGE}?link={r['id']}"}
 
@@ -61,7 +66,7 @@ def row(r):
 def build_slots(desks, designs=()):
     """`desks`: every one, as on the page's list (Host.desk_row); with none, the pane's one row is the way to choose them.
     `designs`: the desks being designed that need the maintainer, one row for them all."""
-    blocks = [row(r) for r in desks if r.get("need") or r.get("state") in STUCK]
+    blocks = [row(r) for r in desks if r.get("need") or stuck(r)]
     if designs:
         one = len(designs) == 1
         blocks.insert(0, {"kind": "row", "icon": "sparkles", "tone": LOUD, "href": f"{PAGE}?link=manage",

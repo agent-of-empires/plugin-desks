@@ -412,7 +412,7 @@ class SideBySide(Desks):
         for status, paused, setup, want in (
                 ("waiting", None, False, ("Build desk", "Its session shows a prompt", None, "warn")),
                 ("blocked", None, False, ("Build desk", "Stopped", None, "warn")),
-                ("idle", None, True, ("Build desk", "Not set up", None, "warn")),
+                ("idle", None, True, ("Build desk", "Failed", None, "warn")),
                 ("idle", "2026-12-10T10:00:00Z", False, None)):  # paused, and nothing waits
             self.b.store.data["orch"]["status"], self.b.store.data["paused"] = status, paused
             self.b.store.data["instructions"] = "" if setup else "Rules."
@@ -580,8 +580,8 @@ class OnePage(Desks):
         w.push()
         entry = self.entry()
         self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you"}))
-        self.assertEqual([(r["value"], r.get("sublabel")) for r in self.home_pane()["blocks"]], [("Not set up", None), ("1 needs you", "Stopped")])
-        self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", None), ("stopped", "Its sign-in expired")])
+        self.assertEqual([(r["value"], r.get("sublabel")) for r in self.home_pane()["blocks"]], [("Failed", None), ("1 needs you", "Stopped")])
+        self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", "The desk has no project to start sessions in."), ("stopped", "Its sign-in expired")])
         self.choose()
         self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you"})
 
