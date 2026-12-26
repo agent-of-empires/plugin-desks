@@ -48,7 +48,7 @@ def run(*argv, text=None):
 
 
 def aoe(*args):
-    return run(os.environ.get("AOE_BIN") or "aoe", *args)
+    return run(os.environ.get("AOE_BIN") or "aoe", "--no-autostart", *args)
 
 
 def called(name, params):
@@ -189,5 +189,5 @@ def attach(session, profile=None):
         if "structured view" not in str(e):  # aoe refuses it only for a structured session
             raise
         # `acp attach` is a full-screen TUI, and run() gives it no terminal: it gets a tmux window of its own
-        run("tmux", "new-window", "-n", f"acp-{session[:8]}", shlex.join([os.environ.get("AOE_BIN") or "aoe", *flag, "acp", "attach", session]))
+        run("tmux", "new-window", "-n", f"acp-{session[:8]}", shlex.join([os.environ.get("AOE_BIN") or "aoe", "--no-autostart", *flag, "acp", "attach", session]))
     return ""

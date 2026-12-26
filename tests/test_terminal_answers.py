@@ -507,11 +507,11 @@ class Field(unittest.TestCase):
 
 AOE = """#!{py}
 import json, socket, sys
-if sys.argv[1:4] != ["plugin", "call", "agent-of-empires.desks"]:
+if sys.argv[1:5] != ["--no-autostart", "plugin", "call", "agent-of-empires.desks"]:
     sys.exit(1)
 with socket.socket(socket.AF_UNIX) as s:
     s.connect({path!r})
-    s.sendall(json.dumps([sys.argv[4], json.loads(sys.argv[6])]).encode() + b"\\n")
+    s.sendall(json.dumps([sys.argv[5], json.loads(sys.argv[7])]).encode() + b"\\n")
     print(s.makefile().readline())
 """
 
