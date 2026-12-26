@@ -231,7 +231,8 @@ changes, but a stalled orchestrator reads no events, so its stall goes to the pa
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
-Markdown and the page's HTML, at most 1200, 400 and 400 characters. Its stage is a free label of
+Markdown and the page's HTML, at most 1200, 400 and 400 characters. `pr: ""` or `issue: ""` takes that number off an item,
+with the PR's last read and a link that was its own; null is a field left out. Its stage is a free label of
 at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
