@@ -8,6 +8,7 @@ import { boxOf, cancelSpeech, finishSpeech, focusField, leaveSpeech, startSpeech
 import { AttachLine } from "./Attach";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { useWaits } from "../useAttached";
+import { useKeepLayout } from "../usePhone";
 import { useUnsent } from "../useUnsent";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -43,6 +44,7 @@ export function TextSheet() {
     keep.current?.(text);
   });
   useUnsent(!!field);
+  useKeepLayout(!!field);
   const waits = useWaits(field?.attach);
 
   useEffect(() => {
