@@ -39,15 +39,17 @@ history. The Build and Review desks have none: their text comes with the plugin.
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
 waiting first, after any desk that is stopped or not set up. Answer a card and the next one opens, whatever desk it is from.
-On a wide frame what waits is a column, and beside it the card that has waited longest opens by itself; the arrow keys go from
-card to card, and the desks are the tabs. The keyboard also takes `j` and `k` for the next and
+Its head says whether anything needs you, and under what waits are the desks, each with what it does in words (*Working on 3*,
+*Waiting on 1 Session*) and its jobs. A job has one status and how long it has been in it; press it to open the item. An item from before the desk kept that
+time has none until it moves on. Parked items are last, as *Left for now* with the day you were last asked about them, at most three
+of a desk. A desk shows up to 24 jobs, as far as there is room for them; *+2 more* opens the desk. *2 done today* opens to the titles and their results. The dots: teal works, amber needs you, grey is idle, hollow is left for now.
+On a wide frame the desks are one list, with a job's status beside its title. The card that has waited longest opens by itself beside the page; the arrow keys go from
+card to card. The keyboard also takes `j` and `k` for the next and
 previous card, `gg` or `G` (or `Cmd`/`Ctrl` with the up and down arrows) for the first and last, `Esc` to close a card on
-a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to.
-With no card waiting the page has the work instead, one desk under the other: its
-status, each item in progress with its stage and note, a green dot while a session works on it, and what the desk finished today.
-There the keys `1` to `9` ask a desk's orchestrator something, in the order of the desks; a card
-that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, the desks are always
-under what waits, a box each with up to three items; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
+a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to. With no card open, the
+keys `1` to `9` ask a desk's orchestrator something, in the order of the desks; a card
+that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, each desk is
+a box with up to three jobs; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
 Each desk on All has *Ask* for a question to its orchestrator (below), and **Orchestrator**, which opens its session; one that stopped has
@@ -142,7 +144,7 @@ once, under In progress, and the answer is that item's card, with *Got it* to en
 long look it may start a session that only reads, without a card first, unless the desk instructions want one. While the
 desk is paused or stopped the question waits. A desk that is not set up yet takes none: its orchestrator asks you first, in its session.
 
-**Message desks.** On **All**, beside *Manage desks*, *Message desks* (an icon on a phone) opens a box for one message to the
+**Message all desks.** On **All**, *Message all desks* in the *⋯* beside *Manage desks* opens a box for one message to the
 orchestrators: "I'm away until Monday", or a new way of working. Every desk that is on is ticked each time (after a send that failed, the ones you had picked); untick the ones that should not
 get it. A paused desk gets it when you resume it, and one that is off can't be picked. A desk answers with a card only if you ask something (one
 that is not set up yet answers in its session). The message changes no desk's instructions, and where those say otherwise, they win. The box also
@@ -296,6 +298,8 @@ dashboard, and a session *Desks* from before can be hidden or deleted.
 `n` and `p` go to the next and the previous card that waits, `o` lists the longest waiting first, `a` asks and `b` opens the same place in the browser, where aoe may ask you to sign in. From 100 columns on,
 the card stands beside the list, and `<` and `>` move the line between them. A click does what `Enter` does on what is under it, also on the keys in the last lines, and the wheel scrolls
 the side under the pointer.
+
+Under each desk are its cards and its jobs, as on **All**. What waits, is queued, parked or done is in groups below.
 
 **Labels** are at the top of the list. In one, `Enter` ticks a card, or opens it on the line under it.
 

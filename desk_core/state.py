@@ -95,6 +95,28 @@ def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
 
 
+def job_status(it, labels):
+    """The one status of an item in progress, and since when. What its session asks or it waits for says more than its
+    stage; an item with no stage has its note. One stored before `stageAt` was has no time until it moves."""
+    if it.get("state") == "answered":
+        return {"status": "Answer sent", "at": (it.get("answer") or {}).get("at")}
+    if asks_note(it):
+        return {"status": asks_note(it), "at": it["asks"].get("at")}
+    if it.get("waits"):
+        return {"status": waits_note(it), "at": it["waits"].get("since")}
+    stage = str(it.get("stage") or "")
+    if stage:
+        label = labels.get(stage.lower(), stage)
+        return {"status": label[:1].upper() + label[1:], "at": it.get("stageAt")}
+    return {"status": it.get("note") or "In progress", "at": it.get("stageAt")}
+
+
+def left_status(it):
+    """A parked item's: when its last card asked the maintainer, else since when it is parked."""
+    asked = next((h["at"] for h in reversed(it.get("history") or []) if h.get("at")), None)
+    return {"status": "Left for now", **({"asked": asked} if asked else {"at": it.get("stageAt")})}
+
+
 def last_answer(it):
     """The item's last answer and when it was given, for its row in the list, also once the orchestrator
     read it. None for an ended item: its history keeps the answer and no marker is added to its row."""

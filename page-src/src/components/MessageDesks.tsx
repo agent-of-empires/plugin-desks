@@ -1,13 +1,14 @@
-// A message to the desks, from one quiet button on All: its sheet has the text, the desks that get it, and which of them
+// A message to the desks, from the menu in the head of All: its sheet has the text, the desks that get it, and which of them
 // were given the last one (desk_core/broadcast.py).
 import clsx from "clsx";
-import { Check, Megaphone } from "lucide-react";
+import { Check } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { age, arr, DESK_WORDS, tooMany } from "../model";
 import { useSendTo, useSpeech } from "../speech";
 import type { DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
+import { Menu } from "./Menu";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { DeskIcon } from "./Tabs";
 import { Button, Msg, Popover, TooLong } from "./ui";
@@ -73,24 +74,17 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   const says = failed ? (held ? "No answer yet" : "Not sent") : sent ? `Sent to ${count(sent)}` : "";
   return (
     <>
-      <Button
-        ref={button}
-        small
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={says ? `Message desks: ${says}` : "Message desks"}
-        title="Message desks"
-        disabled={d.ro}
-        onClick={() => (open ? close() : start())}
-        className={clsx("flex-none border-transparent! bg-transparent!", failed ? "text-status-error-text!" : "text-text-secondary! hover:text-text-primary!")}
-      >
-        {sent && !failed ? <Check size={14} aria-hidden /> : <Megaphone size={14} aria-hidden />}
-        {says || (!phone && "Message desks")}
-      </Button>
+      {says && (
+        <Button small disabled={d.ro} onClick={start} className={clsx("flex-none border-transparent! bg-transparent!", failed ? "text-status-error-text!" : "text-text-secondary! hover:text-text-primary!")}>
+          {!failed && <Check size={14} aria-hidden />}
+          {says}
+        </Button>
+      )}
       <span role="status" className="sr-only">
         {says}
       </span>
-      <Popover anchor={button} open={open} onClose={close} label="Message desks" align="start" top={top} className="w-[24rem]">
+      <Menu label="More for all desks" button={button} disabled={d.ro} items={[{ label: "Message all desks", onPick: start }]} />
+      <Popover anchor={button} open={open} onClose={close} label="Message all desks" align="start" top={top} className="w-[24rem]">
         <div
           ref={box}
           data-message-desks

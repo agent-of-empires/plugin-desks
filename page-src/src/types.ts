@@ -403,6 +403,9 @@ export interface DeskRow {
   first?: string;
   /** how many of them are late, also those its box has no row for */
   late?: number;
+  /** its sessions at work, and its parked items */
+  live?: number;
+  left?: number;
   /** the maintainer's own desk, not a starter: its definition can be edited */
   own?: boolean;
   /** whether it was given the last message to the desks, or what that waits for; none: it was not sent to this desk */
@@ -464,23 +467,34 @@ export interface Press {
   said: { by: string; n?: number; back?: number; note?: string };
 }
 
-/** An item in progress, in a line of its desk's box on the overview. */
+/** A job of a desk on the overview: in progress, or left for now. */
 export interface ProgressRow {
   key: string;
   title: string;
-  /** the stage's label */
-  stage?: string;
-  note?: string;
+  num?: number;
+  /** the one thing to say of it: its stage, or what it waits for */
+  status?: string;
+  /** since when; none for an item from before the worker kept that */
+  at?: string;
+  /** parked: the last ones, not counted as in progress */
+  left?: boolean;
+  /** when its last card asked the maintainer */
+  asked?: string;
   /** a session of it works */
   live?: boolean;
   /** when its promise was due, once that is late */
   late?: string;
 }
 
-/** A desk's box: its items in progress, as many as fit (`way` of its row has them all), and what it finished today. */
+/** A desk's jobs, as many as fit (`way` and `left` of its row have them all), and what it finished today: how many, and the last ones. */
 export interface DeskProgress {
   rows?: ProgressRow[];
-  done?: { n: number; titles: string[] };
+  done?: DoneRows;
+}
+export interface DoneRows {
+  n: number;
+  /** none from an older worker, which sends the titles alone */
+  rows?: { key: string; title: string; result?: string }[];
 }
 
 /** A tab, as aoe's header takes it (the `header.tabs` request). */

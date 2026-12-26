@@ -32,7 +32,7 @@ from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import GROUPS, WORDS_ID, asks_note, waits_note, build, clip, group_of, latest, ordered, own_words, words_id
+from .state import GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -344,6 +344,7 @@ class Worker:
                      "updatedAt": stamp()})
         if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
             item.pop("stage")  # an item needs you only while a card is open
+            item["stageAt"] = at
         self.media.pop(item["key"], None)
         return rec
 
@@ -1236,21 +1237,29 @@ class Worker:
         mine = [(group_of(it, self.desk), it) for it in ordered(self.store.items, self.store.data["orch"]["order"])]
         return [it for g in ("late", "wait") for had, it in mine if had == g]
 
-    def progress(self):
-        """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the
-        titles of what it finished today, the last one first."""
+    def sessions_at_work(self):
+        return sum(s.get("lastStatus") == WORKS and self.session_is_live(s) for s in self.store.data["sessions"].values())
+
+    def left(self):
+        """The parked items, but for those with an open card."""
+        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "park"]
+
+    def progress(self, left=None):
+        """The desk's jobs on the overview, a line each: those in progress, `live` while a session of it works, then
+        those left for now, `left` of them at most; and what it finished today, the last one first."""
         live = {s.get("key") for s in self.store.data["sessions"].values()
                 if s.get("lastStatus") == WORKS and self.session_is_live(s)}
         labels = {s[0]: s[1] for s in self.desk.stages}
-        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or waits_note(it) or it.get("note"),
-                 "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None,
-                 "stage": labels.get(str(it.get("stage") or "").lower(), it.get("stage")), "live": it["key"] in live}
+        rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **job_status(it, labels),
+                 "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
                 for it in self.under_way()]
+        rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
+                 for it in self.left()[:left]]
         today = now().astimezone().date()
         done = [it for it in self.store.items.values() if it.get("state") == "done" and it.get("closedAt")
                 and ts(it["closedAt"]).astimezone().date() == today]
         done.sort(key=lambda it: it["closedAt"], reverse=True)
-        return rows, [it.get("title") or it["key"] for it in done]
+        return rows, [{"key": it["key"], "title": it.get("title") or it["key"], "result": it.get("result")} for it in done]
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):

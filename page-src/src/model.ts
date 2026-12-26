@@ -78,6 +78,12 @@ export function age(iso: string | null | undefined, now = Date.now()) {
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
 
+/** "23 Nov", or the time of today. */
+export const day = (iso: string) => {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? clock(iso) : `${d.getDate()} ${d.toLocaleDateString("en", { month: "short" })}`;
+};
+
 /** "by 22:00", with the day when that is not today; "3h late" once it is. */
 export function dueText(at: string, late?: boolean) {
   if (late) return `${age(at)} late`;
@@ -1383,6 +1389,10 @@ export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; w
   waits: { word: "Orchestrator waits", waits: true, mark: "circle-alert" },
   busy: { word: "Working" },
 };
+
+/** What a desk does, in words (word() in places.py). */
+export const deskWord = (r: DeskRow) =>
+  r.state === "busy" && r.way ? `Working on ${r.way}` : r.state ? DESK_WORDS[r.state].word : r.live ? `Waiting on ${n(r.live, "Session")}` : "Idle";
 
 export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you` : "Nothing needs you");
 

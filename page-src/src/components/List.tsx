@@ -175,7 +175,7 @@ function Items({ d }: { d: Desk }) {
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
-        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} className="px-2 pt-1.5" /> : null;
+        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} open={(key) => d.dispatch({ type: "select", key, view: true })} className="px-2 pt-1.5" /> : null;
         // what was done today stays when the last work ends
         if (!n && (name !== "need" || p.ctx?.setup)) return today;
         const folded = !!s.folded[name];

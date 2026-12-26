@@ -3,10 +3,12 @@ import copy
 import json
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from desk_core import plain, seal, state, store, view
 from desk_core.state import GROUPS, group_of
+from desk_core.times import iso
 from desk_terminal import aoe
 from desk_terminal.screen import lines
 from desks.build import DESK
@@ -74,13 +76,31 @@ class View(Shown):
         self.assertEqual((desk["title"], desk["note"]), ("Build desk", "1 needs you"))
         self.assertEqual(desk["rows"][-1], {"text": "Two windows", "sub": "Start?", "note": "0m", "open": {"desk": "build", "key": self.key}})
         self.assertEqual(desk["open"], {"desk": "build", "key": "desk"})
-        self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Nothing needs you"))
+        self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Idle"))
         (queued,) = [s for s in out["sections"] if s["title"] == "Queued"]
         self.assertEqual((queued["note"], queued["fold"], queued["rows"][0]["text"]), ("1", True, "Build · widgets#75 Faster picker"))
         self.host.handle("desk.set", {"desk": "notes", "enabled": False, "origin": "dashboard"})
         self.assertEqual(list(self.host.workers), ["build"])
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
+
+    def test_each_job_is_under_its_desk_with_one_status_and_its_time_and_those_left_for_now_are_last(self):
+        ago = lambda **k: iso(datetime.now(timezone.utc) - timedelta(**k))
+        self.w.store.items.clear()
+        self.w.store.items.update({
+            "p": {"key": "p", "title": "Old links", "state": "active", "parked": True, "history": [{"n": 1, "at": "2026-11-23T12:00:00Z"}]},
+            "a": {"key": "a", "num": 5746, "title": "Split view", "state": "active", "stage": "running tests", "stageAt": ago(minutes=8),
+                  "asks": {"text": "DONE-tests 7dcaf77", "session": "S1"}},  # a report: the stage stays
+            "b": {"key": "b", "title": "From before", "state": "active", "stage": "build"}})
+        self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": "a", "lastStatus": "Running"}
+        desk = self.view()["sections"][0]
+        self.assertEqual((desk["title"], desk["note"]), ("Build desk", "Waiting on 1 Session"))
+        rows = [r["text"] for r in desk["rows"] if r.get("style") != "warn"]
+        jobs = list(zip(rows[::2], rows[1::2]))
+        self.assertEqual(jobs[-1], ("Old links", "Left for now · asked 23 Nov"))
+        self.assertCountEqual(jobs[:-1], [("#5746 Split view", "Running tests · 8m"), ("From before", "Build")])
+        self.assertEqual(desk["rows"][-2]["open"], {"desk": "build", "key": "p"})
+        self.assertNotIn("In progress", [s.get("title") for s in self.view()["sections"]])
 
     def test_a_row_shows_its_last_answer_after_the_orchestrator_read_it(self):
         it = self.w.store.items[self.key]
