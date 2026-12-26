@@ -281,6 +281,15 @@ class Places(Designs):
             w.store.data["instructions"] = None
         self.assertEqual(self.texts()[0], "2 desks added")
         self.assertIn("[ Set up Build desk ]", self.texts(title="Build desk"))
+        build = self.host.workers["build"].store
+        build.data["orch"]["status"] = "waiting"
+        self.host.workers["notes"].no_projects = None
+        self.host.workers["notes"].store.data["paused"] = iso(datetime.now(timezone.utc))
+        self.assertEqual([s["note"] for s in self.view()["sections"] if s.get("note")], ["Its session shows a prompt", "Paused"])
+        build.items["w1"] = {"key": "w1", "title": "Fix the login", "state": "open", "sessions": []}
+        self.assertIn("Fix the login", "\n".join(self.texts()))
+        self.assertNotIn("questions", self.host.desk_row("build"))  # so the page shows its list too
+        del build.items["w1"]
         self.host.workers["build"].store.data["instructions"] = self.w.store.data["instructions"]
         self.assertNotIn("2 desks added", self.texts())
 

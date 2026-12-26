@@ -99,7 +99,7 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
   );
 }
 
-const StartsEmpty = () => <span className="mt-0.5 block text-xs text-status-warning">Starts empty. Bring the removed one back to keep its cards.</span>;
+const StartsEmpty = ({ id }: { id?: string }) => <span id={id} className="mt-0.5 block text-xs text-status-warning">Starts empty. Bring the removed one back to keep its cards.</span>;
 
 /** What adds a desk: `send` from the button `id`, and `button`, how each one looks meanwhile. */
 function useAdd(d: Desk) {
@@ -222,7 +222,7 @@ function FirstDesks({ d, all, own, setOwn }: AddProps) {
                 <input
                   type="checkbox"
                   aria-label={x.title}
-                  aria-describedby={`about-${x.id}`}
+                  aria-describedby={`about-${x.id} empty-${x.id}`}
                   checked={on(x.id)}
                   disabled={d.ro}
                   onChange={(e) => setPicked({ ...picked, [x.id]: e.target.checked })}
@@ -230,7 +230,7 @@ function FirstDesks({ d, all, own, setOwn }: AddProps) {
                 />
               </span>
               <span id={`about-${x.id}`}>{x.about}</span>
-              {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
+              {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty id={`empty-${x.id}`} />}
             </span>
             {!!x.examples?.length && (
               <span className="grid gap-2 border-t border-surface-700 pt-3">

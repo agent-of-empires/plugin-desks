@@ -110,7 +110,7 @@ def typed(p):
 # the list ------------------------------------------------------------------------------------
 def listed(host, by_time=False):
     """by_time: the cards that wait in one group, the longest first, as on the page's All."""
-    if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.setting_up() for did in host.registry) and not host.designing("waiting"):
+    if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.is_new() for did in host.registry) and not host.designing("waiting"):
         return places.added(host)
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
     for r in host.waiting(whole=True):

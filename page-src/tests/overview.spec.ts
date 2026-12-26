@@ -644,3 +644,13 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
     expect(errors).toEqual([]);
   });
+
+test("while every desk is still to be set up, All says which one waits at a prompt or is paused", async ({ page }) => {
+  const row = { about: "What it does.", questions: 1 };
+  const desks = { why: { build: { ...row, state: "waits" }, review: { ...row, state: "setup", step: "paused", paused: true } } };
+  const { frame } = await open(page, { desk: null, payload: "starting", desks, extra: { review: { payload: payloadFor("starting"), full: {} } } });
+  const all = frame.getByRole("main", { name: "All desks" });
+  await expect(all.getByRole("region", { name: "Build desk" })).toContainText("Orchestrator waits");
+  await expect(all.getByRole("region", { name: "Build desk" })).toContainText("1 question. You can skip it.");
+  await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Paused");
+});

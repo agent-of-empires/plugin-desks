@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { ChevronDown, ChevronUp, MessageCircle, Plus, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, allNew, arr, askListed, askOf, day, inAll, isShut, MANAGE, needText, refOf, selOf, stateOf, titleOf } from "../model";
+import { age, allNew, arr, askListed, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, stateOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
@@ -330,6 +330,13 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
   );
 }
 
+/** How far a desk is that is still to be set up (added() in places.py). */
+function Setup({ r }: { r: DeskRow }) {
+  if (r.step === "failed") return <State tone="err">Didn't start</State>;
+  const at = r.state === "waits" ? "waits" : r.paused ? "paused" : "setup";
+  return <State tone={at === "paused" ? "none" : "warn"}>{DESK_WORDS[at].word}</State>;
+}
+
 /** The page while every desk is still to be set up: a card each. */
 function DesksAdded({ d }: { d: Desk }) {
   const rows = d.s.desks!.rows;
@@ -347,7 +354,7 @@ function DesksAdded({ d }: { d: Desk }) {
               <div className="min-w-0 flex-1">
                 <div className="flex min-h-9 items-center gap-3">
                   <h3 title={r.title} className="m-0 min-w-0 flex-1 truncate text-title font-semibold text-text-primary">{r.title}</h3>
-                  {r.step === "failed" ? <State tone="err">Didn't start</State> : <State tone="warn">Needs setup</State>}
+                  <Setup r={r} />
                 </div>
                 {r.about && <p className="m-0 wrap-anywhere">{r.about}</p>}
               </div>
@@ -356,7 +363,7 @@ function DesksAdded({ d }: { d: Desk }) {
               <Button main={!i} disabled={isShut(d.s, r.id)} onClick={() => d.openDesk(r.id)} className="max-w-full">
                 <span className="truncate">Set up {r.title}</span>
               </Button>
-              <span className="text-xs phone:text-center">{r.questions || "A few"} questions, one at a time. You can skip any.</span>
+              <span className="text-xs phone:text-center">{r.questions === 1 ? "1 question. You can skip it." : `${r.questions || "A few"} questions, one at a time. You can skip any.`}</span>
             </div>
           </section>
         ))}

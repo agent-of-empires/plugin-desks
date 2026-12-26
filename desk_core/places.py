@@ -231,7 +231,7 @@ def desk(host, did, asks):
     for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
                              *([{"text": "Open its session", "open": session(w, sid)}] if look and sid else [])]})
-    out += [*(setup(w) if w.setting_up() else []), *(asks if w.store.items or not w.setting_up() else [])]
+    out += [*(setup(w) if w.setting_up() else []), *([] if w.is_new() else asks)]
     # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
         rows = [] if failed else [retry(did)]  # that is under the reason
@@ -323,15 +323,17 @@ def first(host):
 
 
 def added(host):
-    """The list while every desk is still to be set up."""
+    """The list while every desk is still to be set up and has no item."""
     rows = {did: host.desk_row(did) for did in host.registry}
     starting = any(r.get("step") == "starting" for r in rows.values())
     out = [{"rows": [{"text": f"{len(rows)} desks added", "style": "title"}, *({"text": x, "style": "dim"} for x in (
         *["Their orchestrators are starting now."] * starting, "Each orchestrator asks you a few questions first.", "No work starts until you agree to a desk's instructions."))]}]
     for did, r in rows.items():
-        out.append({"title": r["title"], "note": "Didn't start" if r.get("step") == "failed" else "Needs setup", "open": {"desk": did, "key": DESK}, "rows": [
+        n = r["questions"]
+        at = "waits" if r["state"] == "waits" else "paused" if r.get("paused") else "setup"
+        out.append({"title": r["title"], "note": "Didn't start" if r.get("step") == "failed" else STATES[at], "open": {"desk": did, "key": DESK}, "rows": [
             to(did, f"[ Set up {r['title']} ]", DESK),
-            {"text": f"{r['questions'] or 'A few'} questions, one at a time. You can skip any.", **UNDER}]})
+            {"text": "1 question. You can skip it." if n == 1 else f"{n or 'A few'} questions, one at a time. You can skip any.", **UNDER}]})
     return [*out, {"rows": [to(MANAGE, "Add or manage desks", MANAGE)]}]
 
 

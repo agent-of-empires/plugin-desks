@@ -174,6 +174,7 @@ class Host:
             try:
                 definition.save(self.root, did, definition.starter(did, True))
             except OSError as e:
+                self.apply()  # the ones before it are added
                 return self.say(f"The {self.templates[did].title} was not added: {e}.")
             self.registry[did], self.enabled[did] = self.templates[did], True
             log(f"{did}: added")
@@ -860,7 +861,7 @@ class Host:
         why = step.get("reason") if step else word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
         return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
                 **({"step": step["state"]} if step else {}),
-                **({"about": desk.about, "questions": desk.questions} if w.setting_up() else {}),
+                **({"about": desk.about, "questions": desk.questions} if w.is_new() else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
