@@ -304,7 +304,7 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
       className={clsx(
         "scroll-box min-h-0 min-w-0",
         beside
-          ? "w-[clamp(18rem,33%,30rem)] flex-none px-4 pt-3 pb-2 max-[720px]:w-full max-[720px]:not-has-data-ask-about:hidden" // folded, with a box open beside it or in it; not low, as over a keyboard
+          ? "w-[clamp(18rem,33%,30rem)] flex-none px-4 pt-3 pb-2 max-[720px]:w-full max-[720px]:not-has-[[data-ask-about],[data-message-desks]]:hidden" // folded, with a box open beside it or in it; not low, as over a keyboard
           : "scroll-end flex-1",
       )}
     >

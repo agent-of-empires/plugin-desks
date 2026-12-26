@@ -233,3 +233,34 @@ test("what is typed stays while the sheet is closed, a desk turned off meanwhile
   const other = await open(await page.context().newPage(), { ...DESKTOP, ...DESKS, readOnly: true });
   await expect(more(other.frame)).toBeDisabled();
 });
+
+const FOLDS = [
+  ["a phone is folded", { width: 951, height: 620, touch: true }, { width: 466, height: 678 }],
+  ["a phone is unfolded", { width: 466, height: 678, touch: true }, { width: 951, height: 620 }],
+  ["a window is made narrow", { width: 1280, height: 844 }, { width: 600, height: 844 }],
+  ["a window is made wide", { width: 600, height: 844 }, { width: 1280, height: 844 }],
+] as const;
+for (const [what, from, to] of FOLDS)
+  for (const calm of [true, false])
+    test(`${what} while a message is written, ${calm ? "with no card waiting" : "with cards waiting"}: its text and ticks stay in sight`, async ({ page }) => {
+      const { frame, errors } = await open(page, { ...DESKS, ...from, ...(calm ? { payload: "quiet" as const, extra: { review: { payload: { v: 1, items: [] }, full: {} } } } : {}) });
+      await start(frame);
+      if ("touch" in from) {
+        await tap(page, box(frame));
+        const keys = frame.locator("[data-sheet]").getByRole("dialog");
+        await keys.getByRole("textbox").fill(TEXT);
+        await keys.getByRole("button", { name: "Done" }).click();
+      } else await box(frame).fill(TEXT);
+      await desk(frame, "Review desk").uncheck();
+      await page.setViewportSize(to);
+      await pageFrame(page).waitForFunction((w) => innerWidth === w, to.width);
+      await pageFrame(page).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await expect(box(frame)).toHaveValue(TEXT);
+      await expect(desk(frame, "Review desk")).not.toBeChecked();
+      await inside(page, frame);
+      await shot(page, `message-fold-${from.width}-${calm ? "calm" : "cards"}`);
+      await send(frame, "2 desks").click();
+      await expect.poll(async () => (await sent(page)).map((x) => x.text)).toEqual([TEXT]);
+      await expect(sheet(frame)).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });

@@ -7,7 +7,7 @@ import { age, arr, DESK_WORDS, tooMany } from "../model";
 import { useSendTo, useSpeech } from "../speech";
 import type { DeskRow } from "../types";
 import type { Desk } from "../useDesk";
-import { usePhone } from "../usePhone";
+import { useKeepLayout, usePhone } from "../usePhone";
 import { Menu } from "./Menu";
 import { SpokenField, SpokenProblem } from "./SpokenField";
 import { DeskIcon } from "./Tabs";
@@ -36,6 +36,7 @@ export function MessageDesks({ d, top }: { d: Desk; top?: boolean }) {
   // open until the message it was opened for has gone out
   const [openAt, setOpenAt] = useState<number | null>(null);
   const open = openAt === done;
+  useKeepLayout(open, true);
   const [skip, setSkip] = useState<string[]>([]);
   const close = useCallback(() => setOpenAt(null), []);
   const box = useRef<HTMLDivElement>(null);
