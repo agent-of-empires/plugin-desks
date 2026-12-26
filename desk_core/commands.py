@@ -27,6 +27,7 @@ CONCISE = 3  # entries of an item's feed, history and findings that state with "
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
+PAGES = {"issue": "issues", "pr": "pull"}  # where GitHub shows each number of an item
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
 BRIEF_MAX = 8000  # characters of a plan's "brief"
@@ -268,6 +269,10 @@ def stage_of(p):
     return v
 
 
+def gh_link(repo, k, n):
+    return f"https://github.com/{repo}/{PAGES[k]}/{n}"
+
+
 def item_fields(p, it):
     """What an item is about: a title and, when there are, a repository, issue, PR, branch and link."""
     out = {}
@@ -301,7 +306,7 @@ def item_fields(p, it):
     repo = out.get("repo") or it.get("repo")
     n = out.get("pr") or out.get("issue")
     if repo and n and not out.get("url") and not it.get("url"):
-        out["url"] = f"https://github.com/{repo}/{'pull' if out.get('pr') else 'issues'}/{n}"
+        out["url"] = gh_link(repo, "pr" if out.get("pr") else "issue", n)
     if n and not it.get("num"):
         out["num"] = n
     if stage_of(p):
@@ -388,9 +393,49 @@ def live_item(w, p):
     return it
 
 
+def none_taken_off(p):
+    """Refuse an empty issue or pr in a command that takes no number off an item."""
+    if sent := [k for k in PAGES if p.get(k) == ""]:
+        raise CommandError(f'{", ".join(sent)}: only item.put takes a number off an item with ""; nothing changed')
+
+
+def taken_off(p, it, said):
+    """The numbers ("issue", "pr") that "" takes off the item. Refused for a PR while others stay on the item, or
+    while its open card is about one of them: nothing would mark that card outdated any more."""
+    gone = [k for k in PAGES if p.get(k) == "" and it.get(k)]
+    if "pr" in gone:
+        if said.get("otherPrs", it.get("otherPrs")):
+            raise CommandError('pr: the item still has "otherPrs"; send one of them as "pr", or "otherPrs": [] with this; nothing changed')
+        card, repo = it.get("card") or {}, it.get("repo") or ""
+        own = f"{repo}#{it['pr']}"
+        prs = [own, *(f"{r}#{n}" for r, n in watch.follows(it))]
+        about = [f"{repo}#{r['pr']}" for r in card.get("replies") or [] if r.get("kind")]  # the parts of a review
+        if card.get("head"):
+            about.append(card.get("headOf") or own)
+        if on := next((x for x in about if x in prs), None):
+            raise CommandError(f"pr: the open card {card['n']} is about PR {on}; replace it with card.put or "
+                               "take it down with card.drop first; nothing changed")
+    return gone
+
+
+def take_off(it, gone, before, said):
+    """Drop those numbers and what came from them: a PR's last read, and the item's link and number, which
+    become those of the number that stays. A link sent with them is kept."""
+    for k in (*gone, *(("watch", "watches") if "pr" in gone else ())):
+        it.pop(k, None)
+    stays = next((k for k in PAGES if it.get(k)), None)
+    for k in gone:
+        link = re.escape(gh_link(before.get("repo"), k, before[k])) + r"(?!\d)"
+        if "url" not in said and re.match(link, before.get("url") or "", re.I):
+            it["url"] = gh_link(it["repo"], stays, it[stays]) if stays else None
+        if str(before.get("num")) == str(before[k]):
+            it["num"] = it[stays] if stays else None
+
+
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    "" as pr or issue takes that number off an item.
     settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
@@ -398,13 +443,15 @@ def put_item(w, p):
     if p.get("key"):
         it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
+        gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
                 watch.settle(it, p["settled"])
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
-        was = staged(it)
+        was, before = staged(it), dict(it)
         it.update({**said, "updatedAt": w.stamp()})
+        take_off(it, gone, before, said)
         apply_parked(it, flag)
         moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
@@ -501,6 +548,7 @@ def put_card(w, p):
     before anything changes: a refused one leaves the item and its card as they were."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
+    none_taken_off(p)
     item = live_item(w, p) if p.get("key") else None
     if item and item.get("answer"):
         raise CommandError(f"{unread(item)}; nothing changed")
@@ -537,6 +585,7 @@ def put_card(w, p):
         if sid and not c.get("session"):
             c["mediaFrom"] = sid
         folder = w.session_dir(sid)
+        prs = [(item or {}).get(k) for k in ("repo", "pr", "otherPrs")]
         c["media"], warnings = cards.media(folder, p["media"])
         with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
             looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
@@ -545,6 +594,8 @@ def put_card(w, p):
             raise CommandError("the desk was removed while the card's media was read; nothing changed")
         if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
             raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
+        if item and [item.get(k) for k in ("repo", "pr", "otherPrs")] != prs:
+            raise CommandError(f"{item['key']}: its PRs changed while the card's media was read; nothing changed, send the card again")
     if item:
         was = staged(item)
         item.update(said)
@@ -673,6 +724,7 @@ def attach(w, p):
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
+    none_taken_off(p)
     role = w.desk.role(str(p.get("role") or "job"))
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
