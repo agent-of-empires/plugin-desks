@@ -869,7 +869,8 @@ class Host:
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
         without the question when they are many, so that none is missing while other desks' bodies do not fit.
         whole: all of them as they are, for the terminal view, which has no such limit."""
-        rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
+        rows = [r for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()
+                if (r := state.waiting(did, it))]
         rows.sort(key=lambda r: r.get("at") or "~")
         if whole or state.size(rows) <= WAITING_BYTES:
             return rows

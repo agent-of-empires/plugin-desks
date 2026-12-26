@@ -177,7 +177,7 @@ class Harnesses(Case):
         self.assertIn("tell it its job on w1", out["note"])
         self.assertIn("review.json, question.json", out["send"])  # where its result files go
         it = self.item()
-        self.assertEqual(it["session"], "S1")
+        self.assertEqual(it["session"], "S2")  # the newest live session
         self.assertEqual([s["session"] for s in self.w.item_sessions(it)], ["S1", "S2"])
         self.assertEqual(self.run_("state", key="w1")["item"]["sessions"], ["S1", "S2"])
         self.assertEqual(self.w.counted_sessions(), 2)

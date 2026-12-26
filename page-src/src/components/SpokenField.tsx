@@ -2,12 +2,13 @@
 // draws the row of its own message boxes (Cancel, the waveform, the time, Stop, and the arrow that sends).
 import clsx from "clsx";
 import { Mic } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, type ComponentProps, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type KeyboardEvent, type Ref } from "react";
 import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
 import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
+import { useAny } from "../useAttached";
 import { useUnsent } from "../useUnsent";
-import { AttachLine, Clip, DropBox, Tiles } from "./Attach";
-import { FIELD } from "./ui";
+import { AttachButton, AttachLine, DropBox, IN_BOX, Tiles } from "./Attach";
+import { FIELD_FRAME, FIELD_TEXT } from "./ui";
 
 type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   /** names the field among those that can be spoken into */
@@ -22,14 +23,17 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   spoken?: boolean;
   boxRef?: Ref<HTMLTextAreaElement>;
   wrap?: string;
-  /** the box takes files: a paper clip under it */
+  /** the box takes files: they and the button for them are in it */
   attach?: Attach;
-  /** the paper clip in the box instead, which has one line */
+  /** a box of one line, with the buttons at its ends until it has files or more lines; its hint stays on that line, or the first
+   *  letter would make the box lower and move the card */
   inline?: boolean;
 };
 
 export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, className, onKeyDown, placeholder, ...rest }: Props) {
   const speech = useSpeech(field);
+  const any = useAny(attach);
+  const [many, setMany] = useState(false);
   const { busy, run, row, state, taken } = speech;
   const { value } = rest;
   const offered = speech.offered && spoken;
@@ -79,21 +83,37 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
     startSpeech(field, boxOf(el, put), hints, senderOf(el));
   };
   const sheet = field === "sheet";
-  const box = (
-    <div
-      ref={root}
-      data-recording={busy || undefined}
-      className={clsx("relative scroll-mb-3", attach ? "min-h-0 min-w-0" : wrap)}
-      onFocus={() => (inside.current = true)}
-      onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
-      }}
-      onKeyDown={(e) => {
-        if (!busy || e.key !== "Escape") return;
-        e.stopPropagation();
-        cancelSpeech(field);
-      }}
-    >
+  // one line has the buttons at its ends; with files or more lines the text has the width, and the buttons a row of their own
+  const line = inline && !any && !many;
+  const at = AT[line ? "line" : sheet ? "sheet" : "tall"];
+  // back to one line only once it is empty: with the whole width the same text can fit on one
+  useLayoutEffect(() => {
+    const look = () => {
+      const el = area();
+      if (!value) setMany(false);
+      else if (line && !row && el.scrollHeight > parseFloat(getComputedStyle(el).minHeight) + 1) setMany(true);
+    };
+    look();
+    addEventListener("resize", look);
+    return () => removeEventListener("resize", look);
+  }, [value, line, row]);
+  const around = {
+    ref: root,
+    "data-recording": busy || undefined,
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: (e: FocusEvent<HTMLDivElement>) => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
+    },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (!busy || e.key !== "Escape") return;
+      e.stopPropagation();
+      cancelSpeech(field);
+    },
+  };
+  const text = (
+    <>
       <textarea
         ref={boxRef}
         {...rest}
@@ -103,49 +123,79 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD, className, offered && !row && "pr-11 tap:pr-13", attach && inline && !row && "pl-10 tap:pl-12", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
-      {attach && inline && !row && <Clip attach={attach} disabled={rest.disabled} className="absolute bottom-1.5 left-1 tap:bottom-1 tap:left-0.5" />}
       {run && <Spoken {...run} />}
       {row && <Row />}
-      {offered && !row && (
-        // a press leaves the focus, and so a phone's keyboard, where it was
-        <button
-          type="button"
-          data-mic
-          aria-label="Dictate"
-          title="Dictate"
-          disabled={taken || rest.disabled}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={press}
-          className="absolute right-1.5 bottom-1.5 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-text-secondary hover:bg-surface-700/50 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:right-1 tap:bottom-1 tap:size-11"
-        >
-          <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
-        </button>
-      )}
+    </>
+  );
+  const mic = offered && !row && (
+    // a press leaves the focus, and so a phone's keyboard, where it was
+    <button
+      type="button"
+      data-mic
+      aria-label="Dictate"
+      title="Dictate"
+      disabled={taken || rest.disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={press}
+      className={clsx(IN_BOX, at.mic)}
+    >
+      <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
+    </button>
+  );
+  const box = (
+    <div
+      {...around}
+      // beside the buttons is still the box: a press there goes to the text, and never shuts a phone's keyboard
+      onMouseDown={(e) => {
+        const on = e.target as Element; // which can be in a picture that is open over the page
+        if (!e.currentTarget.contains(on) || on.closest("textarea, button, li")) return;
+        e.preventDefault();
+        if (sheet || !matchMedia("(pointer: coarse)").matches) area().focus({ preventScroll: true });
+      }}
+      className={clsx("grid min-w-0 scroll-mb-3 cursor-text has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent-500", FIELD_FRAME, at.box, !attach && wrap)}
+    >
+      <div className={clsx("relative min-h-0 min-w-0", at.text)}>{text}</div>
+      {attach && <Tiles attach={attach} small={sheet} className={clsx("mx-3 mt-1 mb-1", at.files)} />}
+      {attach && !row && <AttachButton attach={attach} disabled={rest.disabled} className={at.add} />}
+      {mic}
     </div>
   );
   if (!attach) return box;
-  if (inline)
-    return (
-      <DropBox attach={attach} className={wrap}>
-        {box}
-        <Tiles attach={attach} className="mt-1 pl-1" />
-        <AttachLine attach={attach} className="mt-1.5" />
-      </DropBox>
-    );
   return (
-    // on its side a phone has no room under the text: there the files are beside it
-    <DropBox attach={attach} className={clsx(wrap, sheet && "grid grid-rows-[minmax(0,1fr)_auto] landscape:grid-cols-[auto_minmax(0,1fr)] landscape:grid-rows-1 landscape:gap-2")}>
+    <DropBox attach={attach} className={wrap}>
       {box}
-      <div className={clsx("flex min-w-0 items-center gap-2 pt-1 tap:pt-1.5", sheet && "landscape:order-first landscape:items-start landscape:pt-0")}>
-        <Clip attach={attach} disabled={rest.disabled} />
-        <Tiles attach={attach} small={sheet} className={clsx(sheet && "landscape:flex-nowrap")} />
-      </div>
-      {!sheet && <AttachLine attach={attach} className="pt-1.5" />}
+      {!sheet && <AttachLine attach={attach} className="mt-1.5" />}
     </DropBox>
   );
 }
+
+/** Where the parts of a box are. The button that attaches is always at the lower left, the microphone at
+ *  the lower right, and the files over them. A phone on its side has height for one row only. */
+const AT = {
+  line: {
+    box: "grid-cols-[auto_minmax(0,1fr)_auto] items-end",
+    text: "col-start-2",
+    files: "",
+    add: "col-start-1 row-start-1 m-0.5 tap:m-px",
+    mic: "col-start-3 row-start-1 m-0.5 tap:m-px",
+  },
+  tall: {
+    box: "grid-cols-[auto_minmax(0,1fr)_auto]",
+    text: "col-span-3",
+    files: "col-span-3",
+    add: "col-start-1 row-start-3 m-0.5 tap:m-px",
+    mic: "col-start-3 row-start-3 m-0.5 tap:m-px",
+  },
+  sheet: {
+    box: "h-full grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto_auto] low:grid-cols-[auto_auto_minmax(0,1fr)_auto] low:grid-rows-1 low:items-end",
+    text: "col-span-3 low:col-span-1 low:col-start-3 low:h-full",
+    files: "col-span-3 low:col-span-1 low:col-start-2 low:row-start-1 low:flex-nowrap",
+    add: "col-start-1 row-start-3 m-px low:row-start-1",
+    mic: "col-start-3 row-start-3 m-px low:col-start-4 low:row-start-1",
+  },
+};
 
 /** The room for aoe's row. While something lies over it, or it is scrolled away, aoe draws the row under the page. */
 function Row() {
@@ -184,7 +234,7 @@ function Spoken({ before, draft, after, settled, text }: { before: string; draft
       ref={ref}
       aria-hidden
       data-spoken
-      className="pointer-events-none absolute inset-px bottom-11 overflow-hidden px-3 pt-2 text-sm wrap-break-word whitespace-pre-wrap text-text-primary tap:bottom-14 tap:text-base"
+      className="pointer-events-none absolute inset-x-0 top-0 bottom-11 overflow-hidden px-3 pt-2 text-sm wrap-break-word whitespace-pre-wrap text-text-primary tap:bottom-14 tap:text-base"
     >
       {draft ? before : text}
       {[...draft.matchAll(/\S+\s*/g)].map(({ 0: word, index }, i) => (

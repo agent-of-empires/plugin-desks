@@ -1,5 +1,6 @@
 """Files attached on the page: only a signed-in Send makes one count, and what is kept, copied and refused."""
 import base64
+import contextlib
 import json
 import os
 import stat
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from desk_core import attachments, state
+from desk_core.store import Store
 from tests.base import Case
 from tests.helpers import png
 
@@ -197,6 +199,28 @@ class AttachmentsTest(Case):
                 self.host.attachments.sweep()
         self.assertIsNone(self.host.attachments.meta(fid))
 
+    def test_a_worker_that_stops_before_the_save_has_the_files_again(self):
+        key = self.new_item()
+        asked, answered = self.upload()[0], self.upload()[0]
+        self.act("answer", key=key, card=1, text="", files=[answered])
+        self.w.store.items[key]["answer"].pop("holdUntil")
+        self.w.store.save()
+        with mock.patch.object(self.w.store, "save", side_effect=OSError("stopped")):
+            for run in (lambda: self.act("ask", text="Why?", files=[asked], id="q1"), lambda: self.run_("events")):
+                with contextlib.suppress(OSError):
+                    run()
+        self.w.store.data = Store(self.w.store.path).data  # as it starts again
+        self.w.questions_taken.clear()
+        self.w.orch.st, self.w.claimed = self.w.store.data["orch"], []
+        self.act("ask", text="Why?", files=[asked], id="q1")  # the browser repeats it
+        got = self.run_("events")
+        (a,), (q,) = got["answers"], [e for e in got["events"] if e["type"] == "question"]
+        self.assertNotIn("filesLost", a)
+        for x in (a, q):
+            self.assertEqual(Path(x["files"][0]["path"]).read_bytes(), b"a log\n")
+        self.w.save()
+        self.assertEqual(list((self.root / "uploads").iterdir()), [])
+
     def test_a_press_on_a_label_keeps_the_cards_own_unsent_reply(self):
         key = self.new_item(buttons=["Merge", "Hold"], labels=["ready"])
         fid, _ = self.upload()
@@ -265,6 +289,8 @@ class AttachmentsTest(Case):
         kept = (self.root / "uploads" / f"{fid}.part").read_bytes()
         self.assertNotIn(GPS, kept)
         self.assertEqual(kept, JPEG[:2] + JPEG[2 + 10 + len(GPS):])
+        self.act("draft.set", box="ask build", text="", files=[{"id": fid, "name": "photo.jpg"}])
+        self.assertEqual(self.attach(drafts=True)["drafts"]["ask build"]["files"][0]["size"], len(kept))  # as it is served
         note = struct.pack(">I", len(GPS)) + b"eXIf" + GPS + b"\0\0\0\0"
         self.assertEqual(attachments.bare(png()[:33] + note + png()[33:], "image/png"), png())
 
@@ -293,6 +319,14 @@ class AttachmentsTest(Case):
             self.act("ask", text="x", files=[a])
         self.assertIn("200 MB", self.w.msgs["ask:"][0])
         self.assertEqual(self.w.store.items, {})
+        key, unread = self.new_item(), self.upload()[0]
+        self.act("answer", key=key, card=1, text="", files=[unread])
+        self.w.msgs.clear()
+        with mock.patch.object(attachments, "KEPT_MAX", 11):  # an answer nobody has read counts too, until Undo
+            self.act("ask", text="x", files=[a])
+            self.assertIn("200 MB", self.w.msgs["ask:"][0])
+            self.act("undo", key=key)
+            self.assertEqual(self.host.attachments.named(self.w, [a])[1], None)
         with mock.patch.object(time, "time", return_value=time.time() + attachments.DAY + 9):
             self.host.attachments.sweep()
             self.assertEqual(self.attach(drafts=True)["drafts"]["ask build"]["files"], [{"id": a, "name": "log.txt", "gone": True}])
@@ -313,6 +347,13 @@ class AttachmentsTest(Case):
         self.assertEqual(list(outside.iterdir()), [])
         (q,) = [e for e in self.released()["events"] if e["type"] == "question"]
         self.assertNotIn("filesInSessions", q)
+        self.assertEqual(q["filesNotInSessions"], ["s1"])
+        self.run_("card.put", key=key, body="Like this?", session="s1")
+        self.act("answer", key=key, card=self.w.store.items[key]["card"]["n"], text="", files=[self.upload()[0]])
+        (a,) = self.released()["answers"]
+        self.assertEqual((a["filesNotInSessions"], Path(a["files"][0]["path"]).is_file()), (["s1"], True))
+        (told,) = (self.w.session_dir("s1") / "answers").iterdir()
+        self.assertIn("The maintainer attached log.txt, but it did not reach this session", told.read_text())
 
     def test_what_is_typed_outlives_the_page_and_a_restart_until_it_is_sent(self):
         fid, _ = self.upload()
@@ -320,6 +361,11 @@ class AttachmentsTest(Case):
         again = attachments.Attachments(self.host).drafts()["ask build"]
         self.assertEqual((again["text"], again["files"]), ("half a tho", [{"id": fid, "name": "log.txt", "type": "text/plain", "size": 6}]))
         self.assertEqual(stat.S_IMODE((self.root / "drafts.json").stat().st_mode), 0o600)
+        with mock.patch.object(attachments, "write_json", side_effect=OSError("disk full")):
+            self.act("draft.set", box="ask build w9", text="more", files=[])
+        self.host.attachments.sweep()  # the next tick
+        self.assertIn("ask build w9", json.loads((self.root / "drafts.json").read_text()))
+        self.act("draft.set", box="ask build w9", text="", files=[])
         self.act("ask", text="half a thought", files=[fid])
         self.assertEqual(json.loads((self.root / "drafts.json").read_text()), {})
         other, _ = self.upload()

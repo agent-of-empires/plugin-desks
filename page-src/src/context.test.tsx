@@ -55,6 +55,24 @@ describe("the item's context", () => {
     expect(body.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("marks an archived session in the context", async () => {
+    const original = FULL.w17.context!.sessions;
+    FULL.w17.context!.sessions = [
+      ...(original || []),
+      { id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true },
+    ];
+    try {
+      const { main } = await openCard("w17");
+      const rows = [...main.getByRole("region", { name: "Context" }).querySelectorAll("[data-ctx-session]")];
+      expect(rows.map((r) => r.textContent)).toEqual([
+        "Work session sess-w17: Waiting",
+        "Work session sess-old: Stopped · archived",
+      ]);
+    } finally {
+      FULL.w17.context!.sessions = original;
+    }
+  });
+
   it("with no room beside the card it opens from the line under the title, and stays open on that item, as a fold in the body does", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
     const { main, user } = await openCard("w17");
@@ -99,6 +117,26 @@ describe("the item's context", () => {
       const main = within(screen.getByRole("main", { name: "Card" }));
       expect((await main.findByRole("region", { name: "Context" })).textContent).toContain("tells two sessions apart");
       expect(main.queryByRole("button", { name: "Context" })).toBeNull();
+    } finally {
+      FULL.w8 = was;
+    }
+  });
+
+  it("keeps the context when only session rows are there", async () => {
+    const was = FULL.w8;
+    FULL.w8 = {
+      ...structuredClone(was),
+      feed: [],
+      context: { sessions: [{ id: "sess-old", role: "work", status: "Stopped", state: "archived", archived: true }] },
+    };
+    try {
+      const store = createDeskStore(fakeBridge(deskPayload(null, 1, "idle", ["w8"])), 60_000);
+      render(<App store={store} />);
+      await userEvent.click((await screen.findAllByRole("button")).find((b) => b.getAttribute("data-key") === "w8")!);
+      const main = within(screen.getByRole("main", { name: "Card" }));
+      expect((await main.findByRole("region", { name: "Context" })).textContent).toContain(
+        "Work session sess-old: Stopped · archived",
+      );
     } finally {
       FULL.w8 = was;
     }

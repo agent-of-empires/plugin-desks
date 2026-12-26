@@ -41,7 +41,7 @@ for (const size of [{ name: "desktop", width: 1280 }, { name: "phone", width: 39
     await card.getByRole("button", { name: "Approve" }).click();
     const undo = frame.getByRole("button", { name: "Undo" });
     await expect(undo).toBeVisible();
-    expect((await sentActions(page)).filter((a) => a.method === "answer").map((a) => a.params)).toMatchObject([{ desk: "build", key: "x1", card: 2, button: "Approve" }]);
+    expect((await sentActions(page)).filter((a) => a.method === "answer").map((a) => a.params)).toMatchObject([{ desk: "build", key: "x1", card: 2, button: "Approve", diff: true }]);
     await page.keyboard.press("u"); // a click so soon would be the second one of a double click
     await expect(undo).toHaveCount(0);
     await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "undo").map((a) => a.params?.key)).toEqual(["x1"]);

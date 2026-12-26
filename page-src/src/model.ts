@@ -138,6 +138,15 @@ export const ENDED = ["done", "dropped"];
 /** The item's group, worked out by the worker (group_of in desk_core/state.py). */
 export const groupOf = (it: Item): GroupName => it.group || "need";
 
+/** The item's last answer in a list row: what was answered and when, also once the orchestrator read it. */
+export function lastAnswerNote(it: Item, now = Date.now()): string {
+  const a = it.lastAnswer;
+  if (!a?.summary) return "";
+  const word = it.holdMs ? "Sending" : it.state === "answered" ? "Sent" : "Answered";
+  const ago = age(a.at, now);
+  return ago ? `${word} ${ago} ago: ${a.summary}` : `${word}: ${a.summary}`;
+}
+
 /** The item's state in a word, for the card's header. */
 export const stateWord = (it: Item) => {
   const st = it.state || "open";
@@ -402,7 +411,8 @@ export function answerParams(
   if (c.cut) return { msg: CUT_MSG };
   const text = reply.trim();
   if (tooMany(text)) return { msg: "Your reply is too long to send." };
-  const params: Record<string, unknown> = { key: it.key, card: c.n };
+  // diff: this page shows it, and the worker takes an Approve of new instructions from no other
+  const params: Record<string, unknown> = { key: it.key, card: c.n, ...(c.diff ? { diff: true } : {}) };
   const qs = arr(c.questions);
   if (qs.length) {
     const left = unanswered(it, forms);
@@ -665,7 +675,7 @@ export type Action =
   | { type: "broadcast"; is: Partial<DeskState["broadcast"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
   | { type: "error"; err: string }
-  | { type: "go"; to: "prev" | "next" }
+  | { type: "go"; to: "prev" | "next" | "first" | "last" }
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
@@ -915,12 +925,19 @@ function opens(s: DeskState): DeskState {
   return first ? { ...openCard(s, first.desk, first.key, true), armed: { key: first.key, at: Date.now() } } : s;
 }
 
-/** The card after or before the open one on All. */
-function nextInAll(s: DeskState, by: 1 | -1): DeskState {
+/** The card after or before the open one on All, or the first or last. */
+function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
   const q = queueOf(s).filter((c) => !isShut(s, c.desk));
+  if (!q.length) return s;
+  if (to === "first") return openCard(s, q[0].desk, q[0].key, true);
+  if (to === "last") {
+    const last = q[q.length - 1];
+    return openCard(s, last.desk, last.key, true);
+  }
+  const by = to === "prev" ? -1 : 1;
   const at = placeIn(q, s.desk, selOf(s).key);
-  const to = at < 0 ? undefined : q[at + by];
-  return to ? openCard(s, to.desk, to.key, true) : s;
+  const next = at < 0 ? undefined : q[at + by];
+  return next ? openCard(s, next.desk, next.key, true) : s;
 }
 
 /** What waits, in the order the page goes through it: over every desk, or in the one desk's own order. */
@@ -1157,11 +1174,16 @@ function step(s: DeskState, a: Action): DeskState {
     }
     case "go": {
       if (s.group?.shown) return s;
-      if (inAll(s)) return nextInAll(s, a.to === "prev" ? -1 : 1);
+      if (inAll(s)) return nextInAll(s, a.to);
       const list = entries(s.payload, s.folded);
       if (!list.length) return s;
       const at = list.findIndex((e) => e.key === selOf(s).key);
-      const i = Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
+      const i =
+        a.to === "first"
+          ? 0
+          : a.to === "last"
+            ? list.length - 1
+            : Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + (a.to === "prev" ? -1 : 1)));
       return list[i].key === s.cur ? s : pick(s, list[i].key);
     }
     // the open desk's tab: back from its own page or its Instructions, else the cards from the top, with the first that needs you

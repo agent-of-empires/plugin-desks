@@ -28,6 +28,7 @@ import {
   homeOf,
   inAll,
   initialState,
+  lastAnswerNote,
   LIST_MAX,
   LIST_MIN,
   listMax,
@@ -89,6 +90,16 @@ describe("groups", () => {
     expect(entries(p).map((e) => e.group).slice(0, 4)).toEqual(["need", "need", "late", "wait"]);
     expect([dueText(a.due!.at, true), noteOf(b)]).toEqual(["3h late", "Waits for dana's review · 5h"]);
     expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
+  });
+
+  it("the last answer in a list row says what and when, also after it was read", () => {
+    const at = "2026-12-10T12:05:00Z";
+    const now = new Date("2026-12-10T14:05:00Z").getTime();
+    expect(lastAnswerNote({ key: "w1", lastAnswer: { at, summary: "Approve plan" } }, now)).toBe("Answered 2h ago: Approve plan");
+    expect(lastAnswerNote({ key: "w1", state: "answered", lastAnswer: { at, summary: "Merge" } }, now)).toBe("Sent 2h ago: Merge");
+    expect(lastAnswerNote({ key: "w1", state: "answered", holdMs: 500, lastAnswer: { at, summary: "Merge" } }, now)).toBe("Sending 2h ago: Merge");
+    expect(lastAnswerNote({ key: "w1", lastAnswer: { at, summary: "Reply: go" } })).toContain("Reply: go");
+    expect(lastAnswerNote({ key: "w1" })).toBe("");
   });
 
   it("lists a stage the desk marks in its own group, folded", () => {
@@ -372,6 +383,14 @@ describe("selection", () => {
     expect(s.folded.done).toBe(false);
     s = reducer(s, { type: "link", link: "build.instructions" });
     expect(s.page).toBe("instructions");
+  });
+  it("go first and last jump over the list's open groups", () => {
+    const s = withPayload(deskPayload());
+    const list = entries(s.payload, s.folded).map((e) => e.key);
+    expect(reducer(s, { type: "go", to: "last" }).cur).toBe(list[list.length - 1]);
+    const middle = reducer(s, { type: "select", key: list[2] });
+    expect(reducer(middle, { type: "go", to: "first" }).cur).toBe(list[0]);
+    expect(reducer(middle, { type: "go", to: "last" }).cur).toBe(list[list.length - 1]);
   });
   it("opens Parked when a link names an item there", () => {
     let s = withPayload(parkedPayload(), { ...initialState, desk: "build" });
@@ -876,13 +895,14 @@ describe("a card opened from All on a wide frame", () => {
     expect(inAll(entry(calm, frame(bodies())))).toBe(true);
     const asking = entry(reducer(calm, { type: "asking", at: { desk: "build", at: "list" } }), frame(bodies()));
     expect([asking.desk, asking.waiting.length]).toEqual([ALL, q.length]);
+    expect(reducer(asking, { type: "go", to: "next" }).desk).toBe(ALL); // nor by a key
     expect(selOf(reducer(asking, { type: "asking", at: null })).key).toBe(q[0].key);
     expect(inAll(entry(asking, frame(bodies(), ["review"])))).toBe(true); // that desk was turned off: its box is gone
     expect(entry({ ...calm, wide: false }, frame(bodies())).desk).toBe(ALL);
   });
 
   it("the arrow keys go through what waits on every desk", () => {
-    const go = (s: DeskState, to: "prev" | "next") => reducer(s, { type: "go", to });
+    const go = (s: DeskState, to: "prev" | "next" | "first" | "last") => reducer(s, { type: "go", to });
     expect(go(all, "prev")).toBe(all);
     let s = all;
     for (const c of q.slice(1)) {
@@ -892,6 +912,10 @@ describe("a card opened from All on a wide frame", () => {
     expect(new Set(q.map((c) => c.desk)).size).toBe(2);
     expect(go(s, "next")).toBe(s);
     expect(selOf(go(s, "prev")).key).toBe(q.at(-2)!.key);
+    const first = go(all, "first");
+    expect([first.desk, selOf(first).key]).toEqual([q[0].desk, q[0].key]);
+    const last = go(all, "last");
+    expect([last.desk, selOf(last).key]).toEqual([q.at(-1)!.desk, q.at(-1)!.key]);
     expect(go(entry(initialState, frame(bodies())), "next").desk).toBe(ALL); // a narrow frame's overview has no keys
   });
 

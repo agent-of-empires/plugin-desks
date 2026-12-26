@@ -147,7 +147,7 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
   const designs = [
     { n: 1, title: "Release desk", state: "fixing", session: "D1", why: 'Its draft can\'t be used yet: "stages" has "done" twice.' },
     { n: 2, title: "Docs desk", state: "starting" },
-    { n: 3, title: "Triage desk", state: "failed", why: "aoe add failed: no such agent." },
+    { n: 3, title: "Triage desk", state: "failed", why: "The session could not be created. Run aoe logs -n 50 on the computer that runs aoe to see why." },
     { n: 4, title: "Media desk", state: "asks", session: "D4" },
   ];
   const { frame } = await open(page, { desk: "manage", desks: { designs } });
@@ -155,7 +155,7 @@ test("a draft that can't be used, a designer that waits on a prompt, and one tha
   await expect(card(1)).toContainText('"stages" has "done" twice');
   await expect(card(1).getByRole("button", { name: "Start the desk" })).toHaveCount(0);
   await expect(card(2).getByRole("button", { name: "Start over" })).toHaveCount(0);
-  await expect(card(3)).toContainText("no such agent");
+  await expect(card(3)).toContainText("Run aoe logs -n 50");
   await card(3).getByRole("button", { name: "Start over" }).click();
   await expect(card(3)).toContainText("Start over? This draft goes");
   await expect(card(4)).toContainText("shows a prompt");

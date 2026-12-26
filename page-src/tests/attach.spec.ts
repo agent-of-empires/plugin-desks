@@ -1,4 +1,4 @@
-// Files on a question and a reply: the paper clip, paste and drop, what waits in the box, what goes wrong, and what is
+// Files on a question and a reply: the button in the box, paste and drop, what waits in the box, what goes wrong, and what is
 // still there after the page is loaded anew. The worker's side is played by harness/host.html.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
@@ -35,13 +35,82 @@ async function askSheet(page: Page, frame: FrameLocator) {
   return frame.locator("[data-sheet]").getByRole("dialog");
 }
 
+/** Where the button, the text and the files are: in the box's frame, the button at its lower left, nothing over the text. */
+async function inFrame(box: ReturnType<FrameLocator["locator"]>, side = false) {
+  const at = async (l: ReturnType<FrameLocator["locator"]>) => (await l.boundingBox())!;
+  const add = box.getByRole("button", { name: "Attach files" });
+  const [frame, button, text] = [await at(add.locator("xpath=../..")), await at(add), await at(box.getByRole("textbox"))];
+  expect(button.x - frame.x).toBeLessThan(6);
+  expect(frame.y + frame.height - button.y - button.height).toBeLessThan(6);
+  const apart = (a: typeof text, b: typeof text) => a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
+  expect(apart(button, text)).toBe(true);
+  for (const t of await box.locator("[data-tile]").all()) {
+    const tile = await at(t);
+    expect(apart(tile, text) && apart(tile, button)).toBe(true);
+    expect(tile.x >= frame.x && tile.y >= frame.y && tile.x + tile.width <= frame.x + frame.width && tile.y + tile.height <= frame.y + frame.height).toBe(true);
+    if (!side) expect(tile.y + tile.height).toBeLessThanOrEqual(button.y + 1);
+  }
+  return { frame, button, text };
+}
+
+const LONG = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of a long text that goes on to the edge of the box and past it`).join("\n");
+
+test("the button is at the lower left in every box, also under long text and with files", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1" });
+  const main = await loaded(frame);
+  await main.getByRole("button", { name: "Ask about this card" }).click();
+  for (const name of ["ask", "ask-about"]) {
+    const box = main.locator(`[data-${name}]`);
+    const text = box.getByRole("textbox", { name: name === "ask" ? /^Reply on / : /^Your question about / });
+    const one = box.locator("[data-attach]");
+    const first = await inFrame(one);
+    await text.fill(LONG);
+    await inFrame(one);
+    await choose(box, [await picture(page), LOG]);
+    await expect(box.locator("[data-tile=ready]")).toHaveCount(2);
+    await inFrame(one);
+    // in sight, also where the bar of the answer may not grow
+    await expect(one.getByRole("button", { name: "Attach files" })).toBeInViewport({ ratio: 1 });
+    await shot(page, `attach-long-${name}-1440`);
+    await text.fill("");
+    // from the right: a second press at once where another button slid in counts as a double click
+    for (const n of ["build.log", "shot.png"]) await box.getByRole("button", { name: `Remove ${n}` }).click();
+    await expect(box.locator("[data-tile]")).toHaveCount(0);
+    expect((await inFrame(one)).frame.height).toBeCloseTo(first.frame.height, 0);
+  }
+});
+
+test("phone: in the sheet nothing moves while the text grows, and beside the button is still the text", async ({ page }) => {
+  const { frame } = await open(page, phone);
+  const sheet = await askSheet(page, frame);
+  const first = await inFrame(sheet);
+  await sheet.getByRole("textbox").fill(LONG);
+  expect(await inFrame(sheet)).toEqual(first);
+  await shot(page, "attach-long-390");
+  await page.mouse.click(first.frame.x + first.frame.width / 2, first.button.y + 22);
+  await expect(sheet.getByRole("textbox")).toBeFocused();
+});
+
+test("phone: over the keyboard, which leaves a frame wider than high, the text has the whole width", async ({ page }) => {
+  const { frame } = await open(page, { ...phone, extra: { strip: true, speech: {} } });
+  const sheet = await askSheet(page, frame);
+  await page.setViewportSize({ width: 390, height: 474 });
+  await pageFrame(page).waitForFunction(() => innerHeight < innerWidth);
+  await sheet.getByRole("textbox").fill(LONG);
+  const { frame: box, text } = await inFrame(sheet);
+  expect(text.x - box.x).toBeLessThan(6);
+  expect(box.x + box.width - text.x - text.width).toBeLessThan(6);
+  const mic = (await sheet.getByRole("button", { name: "Dictate" }).boundingBox())!;
+  expect(mic.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+});
+
 test("phone: a question with a picture and a log; Send waits for them, a tap shows the picture", async ({ page }) => {
   const { frame, errors } = await open(page, phone);
   const sheet = await askSheet(page, frame);
   await shot(page, "attach-empty-390");
-  const clip = sheet.getByRole("button", { name: "Attach files" });
+  const add = sheet.getByRole("button", { name: "Attach files" });
   const chooser = page.waitForEvent("filechooser");
-  await tap(page, clip);
+  await tap(page, add);
   const got = await chooser;
   expect(got.isMultiple()).toBe(true);
   await sheet.getByRole("textbox").fill(WORDS);
@@ -57,7 +126,8 @@ test("phone: a question with a picture and a log; Send waits for them, a tap sho
   await expect(send).toBeEnabled();
   await expect(sheet.locator("[data-tile=ready]")).toHaveCount(2);
   await shot(page, "attach-ready-390");
-  for (const b of [clip, sheet.getByRole("button", { name: "Remove shot.png" })]) {
+  await inFrame(sheet);
+  for (const b of [add, sheet.getByRole("button", { name: "Remove shot.png" })]) {
     const { width, height } = (await b.boundingBox())!;
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
   }
@@ -83,6 +153,7 @@ test("phone on its side: the files are beside the text, and both stay in sight",
   await expect(sheet.locator("[data-tile=ready]")).toHaveCount(4);
   await shot(page, "attach-ready-844");
   const s = (await sheet.boundingBox())!;
+  await inFrame(sheet, true);
   for (const b of await sheet.locator("[data-tile], textarea").all()) {
     const at = (await b.boundingBox())!;
     expect(at.y + at.height).toBeLessThanOrEqual(s.y + s.height);
@@ -165,18 +236,18 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   const main = await loaded(frame);
   const reply = main.getByRole("textbox", { name: /^Reply on / });
   const file = await picture(page, "image.png", 40, 30);
-  const give = (on: "paste" | "drop" | "dragover", text = "") =>
+  const give = (on: "paste" | "drop" | "dragover", text = "", to = "textarea[data-reply]") =>
     pageFrame(page).evaluate(
-      ({ on, b, text }) => {
+      ({ on, b, text, to }) => {
         const data = new DataTransfer();
         data.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], "image.png", { type: "image/png" }));
         if (text) data.setData("text/plain", text);
-        const el = document.querySelector("textarea[data-reply]")!;
+        const el = document.querySelector(to)!;
         const e = on === "paste" ? new ClipboardEvent(on, { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent(on, { dataTransfer: data, bubbles: true, cancelable: true });
         el.dispatchEvent(e);
         return e.defaultPrevented;
       },
-      { on, b: file.buffer.toString("base64"), text },
+      { on, b: file.buffer.toString("base64"), text, to },
     );
   const tiles = card(frame).locator("[data-tile=ready]");
   expect(await give("paste", "a table's text")).toBe(false); // the browser pastes the text
@@ -188,6 +259,13 @@ test("desktop: a picture pasted or dropped goes with the answer; removing by key
   await give("drop");
   await expect(tiles).toHaveCount(2);
   await expect(main.locator("[data-over]")).toHaveCount(0);
+  // beside a box it opens nothing, also after another box was opened and closed
+  const ask = main.getByRole("button", { name: "Ask about this card" });
+  await ask.click();
+  await main.locator("[data-ask-about]").getByRole("button", { name: "Cancel" }).click();
+  await expect(main.locator("[data-ask-about]")).toHaveCount(0);
+  expect(await give("drop", "", "body")).toBe(true);
+  await expect(tiles).toHaveCount(2);
   const x = main.getByRole("button", { name: "Remove image.png" });
   await x.first().focus();
   await page.keyboard.press("Enter");
@@ -237,6 +315,16 @@ test("what was sent shows its files in the updates, and a picture opens", async 
   await shot(page, "attach-sent-390");
   await tap(page, line.getByRole("button", { name: "View shot.png" }));
   await expect(frame.getByRole("dialog", { name: "shot.png" }).locator("[data-media-big]")).toBeVisible();
+  // newer updates put a line with a log alone in its place
+  await page.evaluate((log) => {
+    const h = (window as never as { __HARNESS: { full: typeof FULL; payload: { ctx: { rev: number }; focus: object } } }).__HARNESS;
+    const at = h.full.w1.feed!.findIndex((e) => e.files);
+    h.full.w1.feed!.splice(at + 1, 0, ...["46", "47", "48"].map((m) => ({ at: `2026-12-10T13:${m}:00Z`, by: "you" as const, text: "And this?", ask: true, files: [{ ...log, id: m.repeat(16) }] })));
+    h.payload.focus = structuredClone(h.full.w1);
+    h.payload.ctx.rev++;
+  }, files[1]);
+  await expect(line.last()).toContainText("And this?");
+  await expect(frame.getByRole("dialog")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -283,4 +371,10 @@ test("a dashboard nobody signed in to says why it takes no file", async ({ page 
   const main = await loaded(frame);
   await choose(main.locator("[data-ask]"), [LOG]);
   await expect(main.locator("[data-ask]").getByRole("alert")).toContainText("build.log did not arrive: files need a signed-in dashboard.");
+});
+
+test("a small low phone: a reply has room for its words beside its buttons", async ({ page }) => {
+  const { frame } = await open(page, { ...phone, width: 320, height: 568, link: "w1", extra: { strip: true, speech: {} } });
+  const text = (await loaded(frame)).getByRole("textbox", { name: /^Reply on / });
+  expect((await text.boundingBox())!.width).toBeGreaterThan(150);
 });

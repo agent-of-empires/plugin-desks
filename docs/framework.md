@@ -331,7 +331,7 @@ that gets `{locked}` opens again once. `desks.media` asks for the same `pass` fo
 Unsent files are capped at 50 MB and 20 together and go after a day, but for those of an answer not read yet, also on a desk that is off. A file counts when a signed-in `ask` or `answer` names it in `files: [upload]`, 4 at most. A question's
 files move at once, an answer's when the orchestrator reads it, so Undo keeps them back: to `attachments/<item>/<upload>.<ext>` in the orchestrator's folder. The event
 or answer has `files: [{path, name, type, bytes}]`, and `filesInSessions: {session: [path]}` for the copies in `files/` of the item's sessions'
-artifact folders; `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
+artifact folders (`filesNotInSessions: [session]`: those that could not take them); `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
 the card's record have `files: [{id, name, type, size}]`, which `desks.media` serves by that id.
 The page action `draft.set {box, text, files: [{id, name}], gone}` (signed-in, else ignored) keeps what a box holds, as its frame has no storage; `desks.attach
 {drafts: true}` gives them back. `box` is `ask <desk>`, `ask <desk> <key>` or `reply <desk> <key>@<card>`; sending clears it, and a reply to a card that was answered is not kept again. An answer given through a label sends none of it, so it stays.
@@ -355,8 +355,10 @@ that a person did. The desk commands carry no caller: any agent that reaches the
 After that it makes a card (`Worker.propose_rules`) on an item with `rules: true`, one at a time, a later put replacing it. The
 card holds the full text (`rules`, which the page does not get) and its `diff` from the text in use; `card.put` takes neither
 field. When the orchestrator reads an answer with Approve (`take_answer`), the text of that card is saved (a version `by: "you"` or
-`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An answer to the cards of a label
-never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused. A Restore withdraws the card, as it was made from the text
+`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An Approve from a page
+counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
+never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one
+that changes no line (a last newline, say) changes nothing and makes no card; such a card in an older store is dropped at start. A Restore withdraws the card, as it was made from the text
 before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and

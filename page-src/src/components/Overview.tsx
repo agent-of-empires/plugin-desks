@@ -55,18 +55,21 @@ const ASKS: Partial<Record<NonNullable<DeskRow["state"]>, [(title: string) => st
 // the card last scrolled into view: the one that opens by itself after an answer may be further down the column
 let scrolled = "";
 
-function Line({ first, second, end, onClick, disabled, flat, here, ...rest }: {
+function Line({ first, second, end, onClick, disabled, flat, here, tabIndex, ...rest }: {
   first: ReactNode; second: ReactNode; end?: ReactNode; onClick: () => void; disabled?: boolean; "data-key"?: string; "data-asks"?: string;
   /** in the column of a wide frame */
   flat?: boolean;
   /** its card is the one beside it */
   here?: boolean;
+  /** 0 for the tab stop of the column's rows */
+  tabIndex?: number;
 }) {
   return (
     <li>
       <button
         type="button"
         disabled={disabled}
+        tabIndex={tabIndex}
         onClick={onClick}
         ref={(el) => {
           const key = here && rest["data-key"];
@@ -99,12 +102,15 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
   // the rest: cards past what fits the page's entry, and desks on another part of the list
   const rest = (desks?.need || 0) - waiting.length - asking.length - designs.length;
   const open = flat && inAll(d.s) ? selOf(d.s).key : "";
+  // whether the open card is one of the rendered rows; if not, the first row keeps a tab stop
+  const openRendered = !!open && waiting.some((c) => c.desk === d.s.desk && c.key === open);
   const name = (id: string) => of.get(id)?.title || id;
-  const card = (c: WaitingCard) => (
+  const card = (c: WaitingCard, i: number) => (
     <Line
       key={`${c.desk}:${c.key}`}
       flat={flat}
       here={!!open && c.desk === d.s.desk && c.key === open}
+      tabIndex={!flat || !open || (c.desk === d.s.desk && c.key === open) || (!openRendered && i === 0) ? 0 : -1}
       data-key={`${c.desk}:${c.key}`}
       disabled={isShut(d.s, c.desk)}
       onClick={() => d.dispatch({ type: "card", desk: c.desk, key: c.key, fromAll: true })}
@@ -131,6 +137,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
           key={r.id}
           flat={flat}
           data-asks={r.id}
+          tabIndex={0}
           disabled={isShut(d.s, r.id)}
           onClick={() => d.openDesk(r.id)}
           first={
@@ -152,6 +159,7 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
           key={i}
           flat={flat}
           data-asks="design"
+          tabIndex={0}
           disabled={d.ro}
           onClick={() => d.openDesk(MANAGE)}
           first={

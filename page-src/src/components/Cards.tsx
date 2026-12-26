@@ -360,7 +360,7 @@ function Labeled({ label, at, children, ...rest }: ComponentProps<"div"> & { lab
 
 /** The issue of an item with a PR, whose link the line under the title has, unless where it came from links it already. */
 const issueOf = ({ context: x, prUrl, url }: Item) => (prUrl && !(x?.origin && x.originUrl === url) ? url : undefined);
-const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || c.due || c.waits || issueOf(c));
+const hasContext = (c: Item) => !!(c.context?.about || c.context?.origin || c.context?.now || arr(c.context?.sessions).length || c.due || c.waits || issueOf(c));
 
 /** The context where no column beside the card has it: once it is opened, or with nothing else there to read. */
 const OPENED = "mt-3 border-l-2 border-surface-700 pl-3";
@@ -409,6 +409,7 @@ function Context({ d, c, className }: { d: Desk; c: Item; className?: string }) 
               <p key={s.id} data-ctx-session={s.id} className="m-0 text-text-secondary">
                 {ROLE[s.role || ""] || "Session"} <span className="font-mono text-xs">{s.id.slice(0, 8)}</span>
                 {s.status ? `: ${s.status}` : ""}
+                {s.archived || s.state === "archived" ? " · archived" : ""}
               </p>
             ))}
           </Labeled>
@@ -668,6 +669,10 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
     });
 }
 
+/** The height of a reply's text over its buttons, and over its files: they stay in sight in a bar that may not grow. */
+const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]";
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]";
+
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const { s: st, ro } = d;
@@ -680,6 +685,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
   const only = !qs.length && !buttonsOf(c).length;
   const speech = useSpeech(field);
   const attach = { files: d.files, box: replyBox(st.desk, dk) };
+  const { any } = useAttached(d.files, attach.box);
   const put = (text: string) => d.dispatch({ type: "draft", key: dk, text });
   const line = "max-w-[46rem] short:basis-full";
   return (
@@ -707,20 +713,20 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           key={field}
           field={field}
           attach={attach}
-          inline
+          inline={!only}
           put={put}
           hints={[titleOf(c), c.repo || ""].filter(Boolean)}
           // "Send", or "Send reply only"; with questions it is one part of the answer
           onSend={qs.length ? undefined : () => void d.answer(k)}
           value={reply}
-          rows={only ? 2 : 1}
+          rows={1}
           placeholder={only ? "Write your reply" : qs.length ? "Add a note (optional)" : "Reply in your own words (optional)"}
           aria-label={`Reply on ${refOf(c)}`}
           data-reply={k}
           disabled={ro}
-          wrap="max-w-[46rem] min-w-0 short:flex-1"
+          wrap="max-w-[46rem] min-w-0 short:min-w-56 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content max-h-40 supports-[field-sizing:content]:resize-none! phone:max-h-24", !speech.busy && !only && "min-h-9.5! tap:min-h-12!")}
+          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
@@ -784,7 +790,7 @@ function Actions({ d, c }: { d: Desk; c: Item }) {
   );
   return (
     <>
-      <div ref={row} data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 short:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
+      <div ref={row} data-actions className={clsx("flex min-h-9.5 flex-wrap items-center gap-2 short:landscape:max-w-[70%]", !phone && "sticky bottom-0 bg-surface-900 pb-2.5")}>
         {qs.length > 0
           ? btn("Submit answers", true, "submit", undefined, ok)
           : bs.length
@@ -1114,7 +1120,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
     <article ref={all} aria-label={`${refOf(s)} ${titleOf(s)}`} className="@container flex min-h-0 flex-1 flex-col">
       <About d={d} />
       <header className="flex-none border-b border-surface-700 px-5 pt-2.5 pb-1.5">
-        <h3 title={titleOf(s)} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+        <h3 title={titleOf(s)} tabIndex={-1} className="m-0 line-clamp-3 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
         <Facts d={d} s={s} c={c} context={!beside && folds} />
       </header>
       <div className="flex min-h-0 flex-1">
@@ -1197,7 +1203,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
     <div ref={ref} className="scroll-box min-h-0 flex-1 px-5 pt-4 pointer-fine:[scrollbar-gutter:stable] max-sm:px-4">
       <article aria-label={`${refOf(s)} ${titleOf(s)}`} className="flex flex-col pb-4">
         <header>
-          <h3 className="m-0 text-base leading-snug font-semibold text-text-primary select-text">{titleOf(s)}</h3>
+          <h3 tabIndex={-1} className="m-0 text-base leading-snug font-semibold text-text-primary outline-none select-text">{titleOf(s)}</h3>
           <Facts d={d} s={s} c={c} context={folds} />
           <Notes d={d} s={s} c={c} />
         </header>

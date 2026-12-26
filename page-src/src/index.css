@@ -44,6 +44,10 @@
   }
 }
 
+/* The text sheet of a phone on its side: one row. Not by orientation: over a keyboard an upright phone's frame is wider
+   than it is high too. */
+@custom-variant low (&:is([data-low], [data-low] *));
+
 /* The notes beside a card (components/Cards.tsx): no boxes, and labels over what they label. */
 @custom-variant aside (&:is([data-aside] *));
 

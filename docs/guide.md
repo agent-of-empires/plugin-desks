@@ -44,7 +44,9 @@ Its head says whether anything needs you, and under what waits are the desks, ea
 time has none until it moves on. Parked items are last, as *Left for now* with the day you were last asked about them, at most three
 of a desk. *2 done today* opens to the titles and their results. The dots: teal works, amber needs you, grey is idle, hollow is left for now.
 On a wide frame the card that has waited longest opens by itself beside the page; the arrow keys go from
-card to card. *Ask* on each desk asks its orchestrator something (below), as do, with no card open, the keys `1` to `9` in the order of the desks; a card
+card to card. The keyboard also takes `j` and `k` for the next and
+previous card, `gg` or `G` (or `Cmd`/`Ctrl` with the up and down arrows) for the first and last, `Esc` to close a card on
+a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to. *Ask* on each desk asks its orchestrator something (below), as do, with no card open, the keys `1` to `9` in the order of the desks; a card
 that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, each desk is
 a box with up to three jobs and *Ask*; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
@@ -150,7 +152,7 @@ question about that card, or about the item's last card when none is open, witho
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
-**Attach files.** The paper clip in a question to the orchestrator, a question about a card and a card's reply takes up to 4
+**Attach files.** The plus at the lower left of the box, in a question to the orchestrator, a question about a card and a card's reply, takes up to 4
 files of 10 MB each: pictures, PDFs and text files. On a phone it opens the phone's own menu, with the camera; on a desktop you can also
 paste a picture into the text or drop files on the box. Tap a picture to see it large. *Send* waits until all files have arrived; one that does not
 keeps its place, with *Retry*. A picture is drawn anew before it leaves the browser, at most 4 million pixels, so where it was taken is not in it; of
