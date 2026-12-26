@@ -729,7 +729,7 @@ class Orchestrator:
         if self.paused():
             return {"state": "paused", **here}
         if stall:
-            return {"state": "failed", "reason": ADDRESS.sub("…", stall["line"]), "hint": "open its session to see it", **here}
+            return {"state": "failed", "reason": stall["line"], "hint": "open its session to see it", **here}
         return {"state": "starting", **({"since": st["lastCreate"]} if sid or self.creating else {}), **here}
 
     def worked(self):

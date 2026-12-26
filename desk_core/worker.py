@@ -31,7 +31,7 @@ from .config import (DISK_FLOOR_GB, ORCH_SETTINGS, QUOTA_FLOOR, Config, aoe_app_
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
-from .orchestrator import Orchestrator, clip, folder_name
+from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
 from .rpc import HostError, log
 from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
@@ -1432,12 +1432,12 @@ class Worker:
             self.store.data["orchStall"] = None
 
     def orch_stall(self):
-        """The orchestrator's stall to show: the current session's, and not an error one while a failed prompt is retried
-        (the unavailable notice says so)."""
+        """The orchestrator's stall to show, without an address its line has: the current session's, and not an error one while
+        a failed prompt is retried (the unavailable notice says so)."""
         st = self.store.data.get("orchStall")
         if not st or st.get("session") != self.store.data["orch"]["session"]:
             return None
-        return None if st["kind"] == "error" and self.orch.retrying() else st
+        return None if st["kind"] == "error" and self.orch.retrying() else {**st, "line": ADDRESS.sub("…", st["line"])}
 
     def orch_view(self):
         """The view the running orchestrator was started in, from the settings it was started with."""

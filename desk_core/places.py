@@ -120,13 +120,13 @@ def warnings(w):
     if o["status"] == "unavailable":
         out.append(("Orchestrator unavailable" + ("" if w.paused() else " · retrying"), f"{(o['reason'] or 'No reason given').rstrip('.')}.", False))
     stall = w.orch_stall() if o["session"] else None
-    if stall:
+    if stall and not (step and step["state"] == "failed"):
         quota = stall["kind"] == "quota"
         out.append(("Orchestrator stalled on " + ("a usage or billing limit" if quota else "an error"),
                     f"Its pane shows: “{stall['line']}”. It reads no events until it works again; " + (
                         "check the harness's subscription or usage, or wait for the limit to reset, then send it a line." if quota else
                         "open its session and retry the turn."), True))
-    elif o["status"] == "waiting":
+    elif o["status"] == "waiting" and not stall:
         out.append(("The orchestrator shows a prompt and waits for your answer.", "", True))
     if o["status"] == "unsent":
         out.append((o["reason"] or "Your unsent text in the orchestrator is holding the desk's messages.", "", True))
