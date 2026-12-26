@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.0...v0.22.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* give the All page's buttons a border ([#222](https://github.com/agent-of-empires/plugin-desks/issues/222)) ([edd1b05](https://github.com/agent-of-empires/plugin-desks/commit/edd1b05e9d1afc5337fea9297efd7fc121b74da1))
+* let an item drop its pr or issue number ([#221](https://github.com/agent-of-empires/plugin-desks/issues/221)) ([02e2f87](https://github.com/agent-of-empires/plugin-desks/commit/02e2f870533df7ec11a158b6299bc1ddf609d120))
+
 ## [0.22.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.1...v0.22.0) (2026-12-26)
 
 
