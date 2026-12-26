@@ -1206,30 +1206,12 @@ class Worker:
                 s["files"][f.name] = at
                 ev = {"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}
                 if f.name == "posted":
-                    ev["posted"] = self.posted(sid, s, path, folder)
+                    ev["posted"] = self.posted(sid, s, folder, path)
                 self.event(ev, urgent=f.urgent)
 
-    def posted(self, sid, s, *args, path=None, folder=None):
+    def posted(self, sid, s, folder, path):
         """Links from an optional posted.json: each new one goes on its item's feed, as a report
         on the latest answered card relayed to that session."""
-        # accept folder/path in either order
-        for a in args:
-            if a is None:
-                continue
-            p = a if isinstance(a, Path) else Path(a)
-            if isinstance(p, Path) and (p.name == "posted.json" or p.suffix == ".json"):
-                path = p
-            elif folder is None:
-                folder = p if isinstance(p, Path) else Path(p)
-        if folder is None:
-            if path is not None:
-                folder = Path(path).parent
-            else:
-                folder = self.session_dir(sid)
-        if path is None:
-            path = (folder / "posted.json") if folder is not None else None
-        if folder is None or path is None:
-            return []
         try:
             got = folders.read_json(folder, path.name)
         except (OSError, ValueError):
@@ -1248,8 +1230,8 @@ class Worker:
                 continue
             candidates.append({"what": clip(" ".join(str((r or {}).get("what") or "").split()) or "posted", 120),
                               "url": url})
-        # build the report at complete-link boundaries; only links that fit are reported
-        # and marked seen, so an omitted link can be reported on a later rewrite
+        # build the report at complete-link boundaries; the first link that does not fit stops the report.
+        # Remaining links are only reported if posted.json is rewritten (its mtime changes).
         prefix = "Posted: "
         sep = "; "
         included = []
@@ -1265,7 +1247,7 @@ class Worker:
         for c in included:
             seen.append(c["url"])
         del seen[:-POSTED_KEEP]
-        new = [{"what": c["what"], "url": c["url"]} for c in candidates]
+        new = [{"what": c["what"], "url": c["url"]} for c in included]
         it = self.store.items.get(s.get("key") or "")
         if included and it:
             line = current

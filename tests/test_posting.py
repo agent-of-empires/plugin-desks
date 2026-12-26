@@ -87,3 +87,80 @@ class Posting(Case):
         self.assertNotIn("deciding review", review.RULES)
         for want in ("GitHub watch", "session_stalled", '"replies": true'):
             self.assertIn(want, RULES)
+
+    def test_watch_files_posted_json(self):
+        """Test watch_files for posted.json: feed entry, card report, rewrite adds nothing, 51-URL rewrite does not re-report, long report not cut mid-link, relay record carries head."""
+        self.started()
+        self.w.orch.take()
+        
+        # Create an answered card so the report goes to its answer record too
+        out = self.run_("card.put", key="w1", body="Open the PR as drafted?", session="S1",
+                        buttons=["Post as drafted", "Hold"], rec="Post as drafted")
+        self.answer(button="Post as drafted", text="Ship the wording.")
+        self.run_("events")
+        
+        # posted.json with two links — both should appear in feed and in the answer record
+        self.write_file("posted", {"posted": [{"what": "the PR", "url": "https://example.com/first"},
+                                       {"what": "the review", "url": "https://example.com/second"}]})
+        self.w.watch_files()
+        it = self.item()
+
+        # 1. Feed has a "Posted:" entry with both links
+        feed_entries = [e for e in it.get("feed", []) if "Posted:" in (e.get("text") or "")]
+        self.assertGreaterEqual(len(feed_entries), 1)
+        line = feed_entries[0]["text"]
+        self.assertIn("[the PR](https://example.com/first)", line)
+        self.assertIn("[the review](https://example.com/second)", line)
+
+        # 2. The answer record gets the report too
+        rec = next((h for h in reversed(it.get("history") or []) if h.get("session") == "S1" and h.get("answer")), None)
+        self.assertIsNotNone(rec, "should find answered card's record in history")
+        self.assertIn("Posted:", rec["reports"][0]["text"])
+        self.assertEqual(len(rec["reports"]), 1)
+
+        # 3. The session_file event carries the posted links
+        (ev,) = [e for e in self.events()["events"] if e["type"] == "session_file" and e["file"] == "posted"]
+        self.assertEqual(ev["posted"],
+                         [{"what": "the PR", "url": "https://example.com/first"},
+                          {"what": "the review", "url": "https://example.com/second"}])
+
+        # --- test: rewrite adds nothing ---
+        n_feed = len(it.get("feed", []))
+        self.write_file("posted", {"posted": [{"what": "the PR", "url": "https://example.com/first"},
+                                       {"what": "the review", "url": "https://example.com/second"}]})
+        self.w.watch_files()
+        self.assertEqual(len(self.item().get("feed", [])), n_feed,
+                         "rewriting with same content adds nothing new")
+
+        # --- test: 51-URL rewrite does not re-report ---
+        rows = [{"what": f"link {i}", "url": f"https://example.com/l{i}"} for i in range(51)]
+        self.write_file("posted", {"posted": rows})
+        self.w.watch_files()
+        it = self.item()
+        feed_texts = " | ".join(e.get("text", "") for e in it.get("feed", []) if "Posted:" in e.get("text", ""))
+        self.assertNotIn("https://example.com/l0", feed_texts)  # dropped from the last-50 window
+        self.assertIn("https://example.com/l1", feed_texts)
+
+        # --- test: long report not cut mid-link ---
+        # Two long-ish links that together would exceed LINE_MAX
+        rows = [{"what": "w" * 120, "url": "https://example.com/" + "x" * 400},
+                {"what": "y" * 120, "url": "https://example.com/" + "y" * 400}]
+        self.write_file("posted", {"posted": rows})
+        self.w.watch_files()
+        it = self.item()
+        posted_lines = [e.get("text", "") for e in it.get("feed", []) if "Posted:" in e.get("text", "")]
+        self.assertGreaterEqual(len(posted_lines), 1)
+        last = posted_lines[-1]  # the latest "Posted:" line
+        self.assertIn("[w" + "w" * 119 + "]", last)  # first link included
+        self.assertNotIn("y" * 120, last)  # second link not included (doesn't fit)
+
+        # --- test: relay record carries head ---
+        self.run_("card.put", key="w1", body="Approve the merge?", session="S1",
+                  head="abc123def4567890", buttons=["Approve", "Hold"], rec="Approve")
+        self.answer(button="Approve", text="Ship it.")
+        self.w.relay_soon = lambda: None  # keep relays in list
+        self.w.provider_call("provider.build.events", {})  # trigger take_answer
+        relays = self.w.store.data["relays"]
+        head_relays = [r for r in relays if r.get("head")]
+        self.assertTrue(head_relays, "relay record should carry head")
+        self.assertEqual(head_relays[0]["head"], "abc123def4567890")
