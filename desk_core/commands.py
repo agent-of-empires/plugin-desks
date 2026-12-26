@@ -27,6 +27,7 @@ CONCISE = 3  # entries of an item's feed, history and findings that state with "
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
+PAGES = {"issue": "issues", "pr": "pull"}  # where GitHub shows each number of an item
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
 BRIEF_MAX = 8000  # characters of a plan's "brief"
@@ -268,6 +269,10 @@ def stage_of(p):
     return v
 
 
+def gh_link(repo, k, n):
+    return f"https://github.com/{repo}/{PAGES[k]}/{n}"
+
+
 def item_fields(p, it):
     """What an item is about: a title and, when there are, a repository, issue, PR, branch and link."""
     out = {}
@@ -301,7 +306,7 @@ def item_fields(p, it):
     repo = out.get("repo") or it.get("repo")
     n = out.get("pr") or out.get("issue")
     if repo and n and not out.get("url") and not it.get("url"):
-        out["url"] = f"https://github.com/{repo}/{'pull' if out.get('pr') else 'issues'}/{n}"
+        out["url"] = gh_link(repo, "pr" if out.get("pr") else "issue", n)
     if n and not it.get("num"):
         out["num"] = n
     if stage_of(p):
@@ -388,9 +393,38 @@ def live_item(w, p):
     return it
 
 
+def taken_off(p, it, said):
+    """The numbers ("issue", "pr") that "" takes off the item. Refused for a PR that its other PRs or its open card need."""
+    gone = [k for k in PAGES if p.get(k) == "" and it.get(k)]
+    if "pr" in gone:
+        if said.get("otherPrs", it.get("otherPrs")):
+            raise CommandError('pr: the item still has "otherPrs"; send one of them as "pr", or "otherPrs": [] with this; nothing changed')
+        card, own = it.get("card") or {}, f"{it.get('repo')}#{it['pr']}"
+        reviews = any(r.get("kind") and r.get("pr") == int(it["pr"]) for r in card.get("replies") or [])
+        if reviews or (card.get("head") and card.get("headOf", own) == own):
+            raise CommandError(f"pr: the open card {card['n']} is about PR #{it['pr']}; replace it with card.put or "
+                               "take it down with card.drop first; nothing changed")
+    return gone
+
+
+def take_off(it, gone, before, said):
+    """Drop those numbers and what came from them: a PR's last read, and the item's link and number, which
+    become those of the number that stays. A link sent with them is kept."""
+    for k in (*gone, *(("watch", "watches") if "pr" in gone else ())):
+        it.pop(k, None)
+    stays = next((k for k in PAGES if it.get(k)), None)
+    for k in gone:
+        link = re.escape(gh_link(before.get("repo"), k, before[k])) + r"(?!\d)"
+        if "url" not in said and re.match(link, before.get("url") or "", re.I):
+            it["url"] = gh_link(it["repo"], stays, it[stays]) if stays else None
+        if str(before.get("num")) == str(before[k]):
+            it["num"] = it[stays] if stays else None
+
+
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    "" as pr or issue takes that number off an item.
     settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
@@ -398,13 +432,15 @@ def put_item(w, p):
     if p.get("key"):
         it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
+        gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
                 watch.settle(it, p["settled"])
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
-        was = staged(it)
+        was, before = staged(it), dict(it)
         it.update({**said, "updatedAt": w.stamp()})
+        take_off(it, gone, before, said)
         apply_parked(it, flag)
         moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),

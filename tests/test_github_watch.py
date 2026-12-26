@@ -611,6 +611,43 @@ class OtherPrs(Watched):
         self.assertEqual(watch.line(self.item())["state"], "not read yet")
 
 
+class TakenOff(Watched):
+    def test_an_issues_number_sent_as_pr_comes_off_and_is_read_no_more(self):
+        key = self.run_("item.put", title="Fix the cache", repo=REPO, issue=7899, pr=7899)["key"]
+        self.assertEqual(self.item(key)["url"], f"https://github.com/{REPO}/pull/7899")
+        real = self.gh.get_cached
+
+        def get(path, etag=None):
+            if "/7899" in path:
+                self.gh.reads.append((path, 404))
+                raise GhError("gh: Not Found (HTTP 404)", 404)
+            return real(path, etag)
+        with mock.patch.object(self.gh, "get_cached", side_effect=get):
+            self.assertEqual([(e["key"], e["new"][0]["what"]) for e in self.poll()], [(key, "unread")])
+            self.assertTrue(self.run_("item.put", key=key, pr="")["ok"])
+            self.gh.reads.clear()
+            self.assertEqual(self.poll(), [])
+        self.assertEqual([p for p, _ in self.gh.reads if "/pulls/7899" in p], [])
+        it = self.item(key)
+        self.assertEqual((it["url"], it["num"], it["issue"]), (f"https://github.com/{REPO}/issues/7899", 7899, 7899))
+        self.assertEqual([k for k in ("pr", "watch") if k in it], [])
+
+    def test_a_number_stays_when_null_is_sent_or_something_needs_the_pr(self):
+        self.poll()
+        review = {"n": 1, "replies": [{"i": 0, "kind": "review", "pr": 12, "body": "Add a test."}]}
+        for name, on_item, sent, why in (
+                ("null", {}, {"pr": None, "issue": None}, None),
+                ("other PRs", {"otherPrs": [{"repo": REPO, "pr": 13}]}, {"pr": ""}, 'or "otherPrs": [] with this'),
+                ("a review of it", {"card": review}, {"pr": ""}, "card 1 is about PR #12"),
+                ("a card at its head", {"card": {"n": 2, "head": "h1"}}, {"pr": "", "note": "x"}, "card.drop first")):
+            with self.subTest(name):
+                self.item().update({"issue": 7, "otherPrs": [], "card": None, **on_item})
+                before = json.dumps({**self.item(), "updatedAt": ""})
+                out = self.run_("item.put", key="w1", **sent)
+                self.assertIn(why, out["error"]) if why else self.assertTrue(out["ok"], out)
+                self.assertEqual(json.dumps({**self.item(), "updatedAt": ""}), before)
+
+
 class Login(Watched):
     def test_a_pr_read_before_the_login_was_known_is_read_again_as_theirs(self):
         self.w.cfg["maintainer"] = ""
