@@ -89,7 +89,8 @@ class View(Shown):
         self.w.store.items.clear()
         self.w.store.items.update({
             "p": {"key": "p", "title": "Old links", "state": "active", "parked": True, "history": [{"n": 1, "at": "2026-11-23T12:00:00Z"}]},
-            "a": {"key": "a", "num": 5746, "title": "Split view", "state": "active", "stage": "running tests", "stageAt": ago(minutes=8)},
+            "a": {"key": "a", "num": 5746, "title": "Split view", "state": "active", "stage": "running tests", "stageAt": ago(minutes=8),
+                  "asks": {"text": "DONE-tests 7dcaf77", "session": "S1"}},  # a report: the stage stays
             "b": {"key": "b", "title": "From before", "state": "active", "stage": "build"}})
         self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": "a", "lastStatus": "Running"}
         desk = self.view()["sections"][0]
@@ -222,6 +223,10 @@ class View(Shown):
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
         self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
+        self.w.store.items[self.key]["asks"]["text"] = "DONE-APPROVE2 d7b4418b"  # a report to the orchestrator
+        (row,) = [r for r in self.view()["sections"][0]["rows"] if r["open"]["key"] == self.key]
+        self.assertNotIn("aside", row)
+        self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

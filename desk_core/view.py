@@ -30,7 +30,7 @@ from collections import Counter
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
-from .state import asks_note, waits_note
+from .state import asks_note, is_question, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
@@ -282,7 +282,9 @@ def card(w, it, href):
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
-        top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
+        asks = is_question(it["asks"])
+        top.append({"text": f"{when(it['asks'].get('at'))} Its session {'asks' if asks else 'says'}: {it['asks']['text']}".strip(),
+                    "style": "warn" if asks else "dim"})
     if f.get("due"):
         late = f"; {age(f['due']['at'])} late" if f["due"].get("late") else ""
         top.append({"text": f"{f['due']['what']} by {when(f['due']['at'])}{late}", "style": "warn" if late else "dim"})

@@ -80,9 +80,14 @@ def group_of(it, desk=None):
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
 
 
+def is_question(asks):
+    """Whether the line a session stopped with asks for something; DONE-, SLOT- and READY only report to the orchestrator."""
+    return asks["text"].startswith(("NEED-", "PLAN-", "QUESTION"))
+
+
 def asks_note(it):
-    """What the item's session said it stopped for, as a row's note shows it (noteOf in model.ts)."""
-    return f"Asks: {it['asks']['text']}" if it.get("asks") else ""
+    """What the item's session asks, as a row's note shows it (asksOf in model.ts)."""
+    return f"Asks: {it['asks']['text']}" if it.get("asks") and is_question(it["asks"]) else ""
 
 
 def waits_note(it):
@@ -90,11 +95,11 @@ def waits_note(it):
 
 
 def job_status(it, labels):
-    """The one status of an item in progress, and since when. What its session stopped for or waits for says more than its
+    """The one status of an item in progress, and since when. What its session asks or it waits for says more than its
     stage; an item with no stage has its note. One stored before `stageAt` was has no time until it moves."""
     if it.get("state") == "answered":
         return {"status": "Answer sent", "at": (it.get("answer") or {}).get("at")}
-    if it.get("asks"):
+    if asks_note(it):
         return {"status": asks_note(it), "at": it["asks"].get("at")}
     if it.get("waits"):
         return {"status": waits_note(it), "at": it["waits"].get("since")}

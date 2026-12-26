@@ -51,10 +51,13 @@ const manageOf = (body: unknown): ManageBody | null => ((body as ManageBody | nu
 export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
-/** An item's note in a list: what its session said it stopped for, else what it waits for, else the desk's note
+/** What the item's session asks, if the line it stopped with is a question (is_question in state.py). */
+export const asksOf = (it: Item) => (it.asks && /^(NEED-|PLAN-|QUESTION)/.test(it.asks.text) ? it.asks : undefined);
+
+/** An item's note in a list: what its session asks, else what it waits for, else the desk's note
  *  (asks_note and waits_note in state.py). */
 export const noteOf = (it: Item) =>
-  it.asks ? `Asks: ${it.asks.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
+  asksOf(it) ? `Asks: ${it.asks!.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
 
 export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
