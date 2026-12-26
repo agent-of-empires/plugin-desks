@@ -1233,6 +1233,22 @@ class Worker:
         from .slots import needs_you
         return needs_you(self.store.items, self.store.data["orch"]["order"])
 
+    def contradictions(self):
+        """Items that break the desk's invariants: a needs-you item (state open) or an asked item with no
+        open card. Reported, not thrown, so an old store still loads."""
+        out = []
+        for it in self.store.items.values():
+            if it.get("state") in ENDED:
+                continue
+            what = []
+            if it.get("state") == "open" and not it.get("card"):
+                what.append("needs you with no open card")
+            if str(it.get("stage") or "").lower() == "asked" and not it.get("card"):
+                what.append("asked with no open card")
+            if what:
+                out.append({"key": it["key"], "what": what})
+        return out
+
     def under_way(self):
         """The items in progress, the late ones first: sent answers too; parked ones and those in a stage with a group
         of its own not."""
@@ -1586,11 +1602,40 @@ class Worker:
                 x[f] = True
         return out
 
+    def _slot_released(self, item, session):
+        """Whether a tracked session no longer counts against the desk's budget: its item is waiting,
+        needs you or queued, and the session is not actively running. The item, branch and PR stay."""
+        if item is None:
+            return False
+        if item.get("state") == "open":  # needs you
+            released = True
+        else:
+            stage = str(item.get("stage") or "").lower()
+            released = (stage in ("waiting", "queued", "needs you", "needs_you", "needs-you")
+                        or self.desk.stage_group(stage) in ("waiting", "queued"))
+        if not released:
+            return False
+        # actively running sessions keep counting
+        if session.get("state") == "running" or state.session_state(session) == "running":
+            return False
+        if session.get("lastStatus") == WORKS and self.session_is_live(session):
+            return False
+        return True
+
     def counted_sessions(self):
         """Sessions the orchestrator counts when its instructions name a number: every one the desk started until
-        it is purged, trashed ones too; archived and snoozed ones and the orchestrator do not count."""
-        n = sum(1 for sid in self.store.data["sessions"] if not self.parked.get(sid))
+        it is purged, trashed ones too; archived and snoozed ones and the orchestrator do not count. A session whose
+        item is waiting, needs you or queued stops counting once it is not actively running, without purging it."""
+        n = 0
+        for sid, s in self.store.data["sessions"].items():
+            if self.parked.get(sid):  # archived or snoozed: already off the count
+                continue
+            it = self.store.items.get(s.get("key"))
+            if self._slot_released(it, s):
+                continue
+            n += 1
         return n + len(self.store.data["trashed"])
+
 
     def purge_cmd(self, sid):
         """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never
