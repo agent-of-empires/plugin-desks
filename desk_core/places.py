@@ -149,6 +149,11 @@ def warnings(w):
     return out
 
 
+def warned(w):
+    """The same in the list: a line each, which opens the desk."""
+    return [{"text": text, "style": "warn", "open": {"desk": w.desk.id, "key": DESK}} for text, _, _ in warnings(w)]
+
+
 def sentence(text):
     text = text.strip().rstrip(".")
     return f"{text[:1].upper()}{text[1:]}."
@@ -337,7 +342,7 @@ def added(host):
         n = r["questions"]
         at = "waits" if r["state"] == "waits" else "paused" if r.get("paused") else "setup"
         out.append({"title": r["title"], "note": "Didn't start" if r.get("step") == "failed" else STATES[at], "open": {"desk": did, "key": DESK}, "rows": [
-            to(did, f"[ Set up {r['title']} ]", DESK),
+            *warned(host.workers[did]), to(did, f"[ Set up {r['title']} ]", DESK),
             {"text": "1 question. You can skip it." if n == 1 else f"{n or 'A few'} questions, one at a time. You can skip any.", **UNDER}]})
     return [*out, {"rows": [to(MANAGE, "Add or manage desks", MANAGE)]}]
 

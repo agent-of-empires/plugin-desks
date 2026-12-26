@@ -357,6 +357,7 @@ function DesksAdded({ d }: { d: Desk }) {
                   <Setup r={r} />
                 </div>
                 {r.about && <p className="m-0 wrap-anywhere">{r.about}</p>}
+                {r.step === "failed" && r.why && <p className="m-0 pt-1.5 wrap-anywhere text-status-error-text">{r.why}</p>}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-12 phone:grid phone:grid-cols-[minmax(0,1fr)] phone:pl-0">

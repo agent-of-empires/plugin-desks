@@ -630,13 +630,15 @@ test.describe("tabs in aoe's own header", () => {
 for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }])
   test(`${size.name}: while every desk is still to be set up, All is a card for each`, async ({ page }) => {
     const at = (step: string, questions: number) => ({ state: "setup", step, questions, about: "What it does." });
-    const desks = { why: { build: at("starting", 12), review: at("failed", 0) } };
+    const desks = { why: { build: at("starting", 12), review: { ...at("failed", 0), why: "The session could not be created." } } };
     const { frame, errors } = await open(page, { ...size, desk: null, payload: "starting", desks, extra: { review: { payload: payloadFor("starting"), full: {} } } });
     const all = frame.getByRole("main", { name: "All desks" });
     await expect(all.getByRole("heading", { level: 2 })).toHaveText("2 desks added");
     await expect(all.getByRole("region", { name: "Build desk" })).toContainText("Needs setup");
     await expect(all.getByRole("region", { name: "Build desk" })).toContainText("12 questions, one at a time.");
     await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Didn't start");
+    await expect(all.getByRole("region", { name: "Review desk" })).toContainText("The session could not be created.");
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/added-failed-${size.name}.png` });
     await expect(all.getByRole("region", { name: "Review desk" })).toContainText("A few questions, one at a time.");
     if (size.name === "phone") for (const b of await all.getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await pageFrame(page).evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

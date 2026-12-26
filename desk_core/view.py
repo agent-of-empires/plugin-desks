@@ -119,7 +119,7 @@ def listed(host, by_time=False):
         row, w = host.desk_row(did), host.workers.get(did)
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
-            rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
+            rows += places.warned(w)
             which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             mine = grouped(w, waits)
             if by_time:
