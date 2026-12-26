@@ -40,20 +40,58 @@ def _json_obj(v):
     return {}
 
 
-def target(tool_call):
+def _target_info(tool_call):
+    """Return (text, parsed, truncated) for the approval's target.
+
+    parsed is False when args_preview was present but did not parse as a JSON
+    object (or aoe cut it with ...[truncated]). truncated is True when the
+    value itself was clipped to 300 characters.
+    """
     tc = tool_call if isinstance(tool_call, dict) else {}
-    args = _json_obj(tc.get("args_preview"))
+    args_raw = tc.get("args_preview")
+    parsed = True
+    if isinstance(args_raw, str):
+        try:
+            obj = json.loads(args_raw)
+        except (ValueError, TypeError):
+            parsed = False
+            obj = {}
+        if not isinstance(obj, dict):
+            parsed = False
+            obj = {}
+        if "[truncated]" in args_raw or args_raw.rstrip().endswith("…"):
+            parsed = False
+    elif isinstance(args_raw, dict):
+        obj = args_raw
+    elif args_raw is None:
+        obj = {}
+    else:
+        parsed = False
+        obj = {}
+    args = obj if isinstance(obj, dict) else {}
     for key in ("path", "file_path", "filePath", "filename"):
         v = args.get(key)
         if v not in (None, ""):
-            return clean(str(v), 300)
+            s = str(v)
+            return clean(s, 300), parsed, len(s) > 300
     for key in ("command", "cmd", "args"):
         v = args.get(key)
         if v not in (None, ""):
             if isinstance(v, (list, tuple)):
                 v = " ".join(str(x) for x in v)
-            return clean(str(v), 300)
-    return ""
+            s = str(v)
+            return clean(s, 300), parsed, len(s) > 300
+    return "", parsed, False
+
+
+def target(tool_call):
+    text, _parsed, _truncated = _target_info(tool_call)
+    return text
+
+
+def grantable(tool_call):
+    text, parsed, truncated = _target_info(tool_call)
+    return bool(text) and parsed and not truncated
 
 
 def _plan_text(plan):
@@ -107,8 +145,10 @@ def shape(approval):
     if at is None:
         at = approval.get("at")
     at = "" if at is None else str(at)
+    g = grantable(tc)
     a = {"nonce": nonce, "tool": tool, "target": target(tc), "destructive": destructive,
-         "choice": choice, "options": options, "at": at}
+         "choice": choice, "options": options, "at": at, "grant": g, "grants": g,
+         "allow_grant": g, "target_ok": g}
     plan = _plan_text(approval.get("plan"))
     if plan is not None and plan != "":
         a["plan"] = plan
@@ -125,10 +165,21 @@ def answers(a):
                  "kind": o.get("kind")} for o in options]
         btns.append({"label": "Dismiss", "cancel": True})
         return btns
-    btns = [{"label": "Allow", "decision": "allow"}]
-    allow_always = (not options) or any((o.get("kind") == "allow_always") for o in options)
-    if allow_always:
-        btns.append({"label": "Allow Always", "decision": "always"})
+    grant = a.get("grant")
+    if grant is None:
+        for k in ("grants", "allow_grant", "target_ok"):
+            if k in a:
+                grant = a.get(k)
+                break
+    if grant is None:
+        t = str(a.get("target") or "")
+        grant = bool(t) and not t.endswith("…")
+    btns = []
+    if grant:
+        btns.append({"label": "Allow", "decision": "allow"})
+        allow_always = (not options) or any((o.get("kind") == "allow_always") for o in options)
+        if allow_always:
+            btns.append({"label": "Allow Always", "decision": "always"})
     btns.append({"label": "Deny", "decision": "deny"})
     return btns
 
@@ -423,6 +474,8 @@ def cli_args(a, action):
         offered = answers(a)
         offered_always = any(b.get("decision") == "always" for b in offered)
         if decision == "allow":
+            if not any(b.get("decision") == "allow" for b in offered):
+                raise CommandError("This approval does not offer \"Allow\".")
             return []
         if decision == "always":
             if not offered_always:

@@ -286,6 +286,12 @@ def approval_section(w, it, f):
         for o in (a.get("options") or []):
             if o.get("preview"):
                 rows.append({"text": o["preview"], "style": "dim", "indent": 2})
+        grant = a.get("grant")
+        if grant is None:
+            t = str(a.get("target") or "")
+            grant = bool(t) and not t.endswith("…")
+        if not grant:
+            rows.append({"text": "Open the session for the full arguments.", "style": "dim", "indent": 2})
         for b in (a.get("buttons") or []):
             action = {}
             if "decision" in b:

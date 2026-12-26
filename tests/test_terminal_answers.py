@@ -469,8 +469,8 @@ class Places(unittest.TestCase):
         self.assertIn("w9 Later", "\n".join(self.draw()))  # another desk's is as that desk keeps it
 
 
-APPROVAL_VIEW = {"ok": True, "head": "1 needs you", "page": "/desks?link=build.w1", "sections": [{"rows": [
-    {"text": "Bash: rm -rf /", "open": {"act": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow", "title": "Approve Bash?", "say": ["Allow: Bash: rm -rf /"]}}]}]}
+APPROVAL_VIEW = {'ok': True, 'head': '1 needs you', 'page': '/plugins/agent-of-empires.desks/desks?link=build.w1', 'sections': [{'rows': [{'text': 'widgets#75 Faster picker', 'style': 'title'}, {'text': 'Build desk · Queued · Needs you', 'style': 'dim'}, {'text': 'https://github.com/acme/widgets/issues/75', 'open': {'url': 'https://github.com/acme/widgets/issues/75'}}]}, {'title': 'Waiting for your approval', 'rows': [{'text': 'Bash: rm -rf / · destructive', 'style': 'warn'}, {'text': 'S1', 'style': 'dim', 'indent': 2}, {'text': '[ Allow ]', 'open': {'act': 'approval', 'desk': 'build', 'key': 'w1', 'session': 'S1', 'nonce': 'n1', 'decision': 'allow', 'say': ['Allow: Bash: rm -rf /'], 'title': 'Send this approval answer? widgets#75 Faster picker'}}, {'text': '[ Allow Always ]', 'open': {'act': 'approval', 'desk': 'build', 'key': 'w1', 'session': 'S1', 'nonce': 'n1', 'decision': 'always', 'say': ['Allow Always: Bash: rm -rf /'], 'title': 'Send this approval answer? widgets#75 Faster picker'}}, {'text': '[ Deny ]', 'open': {'act': 'approval', 'desk': 'build', 'key': 'w1', 'session': 'S1', 'nonce': 'n1', 'decision': 'deny', 'say': ['Deny: Bash: rm -rf /'], 'title': 'Send this approval answer? widgets#75 Faster picker'}}]}, {'rows': [{'text': 'Ask about this item', 'open': {'act': 'ask', 'desk': 'build', 'key': 'w1', 'title': 'Ask about this item', 'max': 20000, 'hint': 'The answer comes in the updates here.'}}]}, {'title': 'About', 'rows': [{'text': 'A change the maintainer asked for, built in a session.'}, {'text': 'From: Your message'}]}, {'title': 'Sessions', 'rows': [{'text': 'S1', 'open': {'session': 'S1'}}]}]}
+
 
 
 class ApprovalTerminal(unittest.TestCase):
@@ -513,9 +513,9 @@ class ApprovalTerminal(unittest.TestCase):
     def test_an_approval_button_opens_a_confirm_and_sends(self):
         shown = "\n".join(self.draw())
         self.assertIn("Bash: rm -rf /", shown)
-        self.click("Bash: rm -rf /")
+        self.click("[ Allow ]")
         shown = "\n".join(self.draw())
-        self.assertIn("Approve Bash?", shown)
+        self.assertIn("Send this approval answer?", shown)
         self.assertIn("Allow: Bash: rm -rf /", shown)
         self.type("y")
         self.assertEqual(self.sent(), {"method": "approval", "desk": "build", "key": "w1", "session": "S1", "nonce": "n1", "decision": "allow"})

@@ -54,14 +54,14 @@ class CleanTargetShapeAnswers(unittest.TestCase):
         self.assertIn("buttons", a)
 
     def test_answers_non_choice(self):
-        a = permissions.shape(make_approval())
+        a = permissions.shape(make_approval(args={"command": "x"}))
         btns = permissions.answers(a)
         labels = [b["label"] for b in btns]
         self.assertEqual(labels, ["Allow", "Allow Always", "Deny"])
         self.assertTrue(any(b.get("decision") == "always" for b in btns))
 
     def test_answers_allow_once_only_no_always(self):
-        a = permissions.shape(make_approval(options=[{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}]))
+        a = permissions.shape(make_approval(args={"command": "x"}, options=[{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}]))
         # non-choice (choice False) with options but no allow_always kind -> no Always? Actually allow_always if options empty OR kind allow_always.
         # Here options non-empty and no allow_always -> no Always.
         labels = [b["label"] for b in permissions.answers(a)]
@@ -77,6 +77,16 @@ class CleanTargetShapeAnswers(unittest.TestCase):
         a = permissions.shape(make_approval(args={"path": "x" * 500}))
         p = permissions.public(a)
         self.assertLessEqual(len(p["target"]), 301)
+
+    def test_answers_drop_grants_when_target_empty_cut_or_unparsed(self):
+        cases = [
+            make_approval(tool="WebFetch", args={"url": "https://example.com"}),
+            make_approval(args={"command": "x" * 301}),
+            {"nonce": "n1", "tool_call": {"name": "Write", "kind": "edit", "args_preview": "{not json"}},
+        ]
+        for ap in cases:
+            a = permissions.shape(ap)
+            self.assertEqual([b["label"] for b in permissions.answers(a)], ["Deny"], ap)
 
 
 class FoldTests(unittest.TestCase):
@@ -148,22 +158,22 @@ class CliArgsTests(unittest.TestCase):
             permissions.cli_args(self.a, {"decision": "allow"})
 
     def test_nonchoice_allow(self):
-        a = permissions.shape(make_approval())
+        a = permissions.shape(make_approval(args={"command": "x"}))
         self.assertEqual(permissions.cli_args(a, {"decision": "allow"}), [])
         self.assertEqual(permissions.cli_args(a, {"decision": "deny"}), ["--deny"])
 
     def test_always_refused_when_not_offered(self):
-        a = permissions.shape(make_approval(options=[{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}]))
+        a = permissions.shape(make_approval(args={"command": "x"}, options=[{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}]))
         # non-choice with options no allow_always -> no always button
         with self.assertRaises(permissions.CommandError):
             permissions.cli_args(a, {"decision": "always"})
 
     def test_always_accepted_when_offered(self):
-        a = permissions.shape(make_approval())
+        a = permissions.shape(make_approval(args={"command": "x"}))
         self.assertEqual(permissions.cli_args(a, {"decision": "always"}), ["--always"])
 
     def test_invalid_action(self):
-        a = permissions.shape(make_approval())
+        a = permissions.shape(make_approval(args={"command": "x"}))
         with self.assertRaises(permissions.CommandError):
             permissions.cli_args(a, {"foo": "bar"})
 
@@ -192,7 +202,7 @@ class FetchRefreshPollTests(Case):
         return rec
 
     def test_first_read_uses_since_0(self):
-        rec = self._setup_acp(highest=5, frames=[{"seq": 3, "event": {"ApprovalRequested": {"approval": make_approval()}}}])
+        rec = self._setup_acp(highest=5, frames=[{"seq": 3, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}])
         # ensure acp false initially
         rec.pop("acp", None)
         rec.pop("acpApprovalSeq", None)
@@ -228,7 +238,7 @@ class FetchRefreshPollTests(Case):
         self.assertIsNone(permissions.fetch(self.w, "S1"))
 
     def test_lost_warning_rereads_from_0(self):
-        rec = self._setup_acp(highest=5, frames=[{"seq": 3, "event": {"ApprovalRequested": {"approval": make_approval()}}}], err="warning: lost events")
+        rec = self._setup_acp(highest=5, frames=[{"seq": 3, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}], err="warning: lost events")
         rec["acp"] = True
         rec["acpApprovalSeq"] = 2
         changed = permissions.refresh(self.w, "S1")
@@ -294,7 +304,7 @@ class WorkerFlowTests(Case):
 
     def test_status_changed_to_waiting_fills_approvals(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         calls = self._make_fake(sid, 1, frames)
         # trigger changed
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
@@ -305,7 +315,7 @@ class WorkerFlowTests(Case):
 
     def test_state_full_contains_approvals(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         f = state.full(self.item(), self.w.store.data["sessions"], self.w.desk)
@@ -313,7 +323,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_resolved_clears(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}},
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}},
                   {"seq": 2, "event": {"ApprovalResolved": {"nonce": "n1"}}}]
         self._make_fake(sid, 2, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
@@ -322,7 +332,7 @@ class WorkerFlowTests(Case):
 
     def test_archive_clears(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         self.w.handle("session.lifecycle.changed", {"session_id": sid, "kind": "archived"})
@@ -331,7 +341,7 @@ class WorkerFlowTests(Case):
 
     def test_item_end_clears(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         self.run_("item.end", key="w1", **{"as": "done", "why": "done"})
@@ -340,7 +350,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_action_dashboard_accepted(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         # action
@@ -353,7 +363,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_action_terminal_accepted(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         self._make_fake(sid, 1, frames)
@@ -363,7 +373,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_action_unsigned_refused(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         before = [dict(x) for x in self.w.store.data["sessions"][sid].get("approvals") or []]
@@ -373,7 +383,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_ended_item_refused(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         self.run_("item.end", key="w1", **{"as": "done", "why": "done"})
@@ -384,7 +394,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_stale_nonce_reports_already_answered(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         # remove approval manually to simulate answered
@@ -396,7 +406,7 @@ class WorkerFlowTests(Case):
 
     def test_approval_cli_failure_keeps_approval(self):
         sid = self._attach_session()
-        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval()}}}]
+        frames = [{"seq": 1, "event": {"ApprovalRequested": {"approval": make_approval(args={"command": "x"})}}}]
         self._make_fake(sid, 1, frames)
         self.w.handle("session.status.changed", {"session_id": sid, "to": "Waiting"})
         self._make_fake(sid, 1, frames, approve_code=1, approve_err="boom failure")
@@ -462,7 +472,7 @@ class ViewApprovalTests(Case):
         sid = "S1"
         self.w.store.items["w1"] = {"key": "w1", "title": "Add a thing", "state": "open"}
         self.w.store.data.setdefault("sessions", {})
-        ap = permissions.shape(make_approval())
+        ap = permissions.shape(make_approval(args={"command": "x"}))
         self.w.store.data["sessions"][sid] = {"session": sid, "key": "w1", "approvals": [ap], "lastStatus": "Waiting"}
         f = state.full(self.w.store.items["w1"], self.w.store.data["sessions"], self.w.desk)
         sec = permissions.approval_section if hasattr(permissions, "approval_section") else None
