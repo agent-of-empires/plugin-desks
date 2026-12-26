@@ -154,8 +154,9 @@ question about that card, or about the item's last card when none is open, witho
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
-**Attach files.** The plus at the lower left of the box, in a question to the orchestrator, a question about a card and a card's reply, takes up to 4
-files of 10 MB each: pictures, PDFs and text files. On a phone it opens the phone's own menu, with the camera; on a desktop you can also
+**Attach files.** The plus at the lower left of the open box, in a question to the orchestrator, a question about a card and a card's reply, takes up to 4
+files of 10 MB each: pictures, PDFs and text files. A reply box shows the plus while you are in it, on a phone
+once you tap the box; what is attached stays in sight. On a phone the plus opens the phone's own menu, with the camera; on a desktop you can also
 paste a picture into the text or drop files on the box. Tap a picture to see it large. *Send* waits until all files have arrived; one that does not
 keeps its place, with *Retry*. A picture is drawn anew before it leaves the browser, at most 4 million pixels, so where it was taken is not in it; of
 a moving picture the first frame goes. PDFs and text files go as they are. The orchestrator gets the files with your words once you send them, and
