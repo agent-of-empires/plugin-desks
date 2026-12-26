@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, payloadFor } from "../harness/fixtures";
 import type { Item } from "../src/types";
-import { DESK_META, deskPage, DRAFT, drafts, loaded, open, pageFrame, STARTERS, tap, type Opts } from "./harness";
+import { DESK_META, deskPage, deskTabs, DRAFT, drafts, loaded, open, pageFrame, sentActions, STARTERS, tap, type Opts } from "./harness";
 import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"]), [contenteditable]';
@@ -58,6 +58,9 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   },
 ];
 
+/** A foldable phone, unfolded on its side and folded. */
+const OPENED = { width: 951, height: 620 };
+const CLOSED = { width: 466, height: 678 };
 const PHONE = { ...UPRIGHT, extra: { strip: true } };
 const sheet = (frame: FrameLocator) => frame.locator("[data-sheet]").getByRole("dialog");
 const drawn = (page: Page) => pageFrame(page).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -233,6 +236,79 @@ for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] a
     await expect(reply).toHaveValue("Looks good.");
     expect(errors).toEqual([]);
   });
+
+for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] as [string, Opts][])
+  for (const keys of [0, 290])
+    for (const [way, from, to] of [["folded", OPENED, CLOSED], ["unfolded", CLOSED, OPENED]] as const)
+      test(`${on}: a phone ${way} while typing${keys ? ", the keyboard up," : ""} keeps Ask and the reply open`, async ({ page }) => {
+        const size = (s: typeof OPENED, up: number) => turn(page, { ...s, height: s.height - up });
+        const { frame, errors } = await open(page, { ...from, touch: true, ...opts });
+        if (on === "All" && from === CLOSED) await tap(page, frame.locator("[data-key]").first());
+        const main = await loaded(frame);
+
+        await tap(page, main.getByRole("button", { name: /^Ask / }));
+        const ask = frame.locator("[data-ask-about], [data-sheet]").getByRole("textbox");
+        await size(from, keys);
+        await page.keyboard.type("Why ");
+        await frame.locator("[data-ask-about], [data-sheet]").locator('input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
+        await expect(frame.getByRole("button", { name: /^Remove notes/ })).toBeVisible();
+        await ask.focus();
+        await size(to, keys);
+        await expect(ask).toBeFocused();
+        await page.keyboard.type("now?");
+        await expect(ask).toHaveValue("Why now?");
+        await expect(ask).toBeInViewport({ ratio: 1 });
+        await expect(frame.getByRole("button", { name: /^Remove notes/ })).toBeVisible();
+        await tap(page, frame.getByRole("button", { name: "Send", exact: true }).and(frame.locator("[data-ask-about] *, [data-sheet] *")));
+        await expect(ask).toHaveCount(0);
+        await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "ask").map((a) => a.params?.text)).toEqual(["Why now?"]);
+        await size(from, 0);
+
+        const reply = main.getByRole("textbox", { name: /^Reply on/ });
+        await tap(page, reply);
+        await size(from, keys);
+        await page.keyboard.type("Looks ");
+        await size(to, keys);
+        await expect(sheet(frame).getByRole("textbox")).toBeFocused();
+        await page.keyboard.type("good.");
+        await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+        await expect(sheet(frame)).toHaveCount(0);
+        await size(to, 0);
+        await expect(reply).toHaveValue("Looks good.");
+        // the layout is the new size's again
+        await expect(frame.locator("[data-card-bar]")).toHaveCount(to === CLOSED ? 1 : 0);
+        expect(errors).toEqual([]);
+      });
+
+for (const hidden of [false, true])
+  test(`a phone folded with the box that asks a desk open, the list ${hidden ? "hidden" : "shown"}, keeps the box in view`, async ({ page }) => {
+    const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
+    await loaded(frame);
+    if (hidden) await page.keyboard.press("[");
+    await tap(page, frame.getByRole("button", { name: "Ask the Build orchestrator" }));
+    await turn(page, CLOSED);
+    const ask = frame.getByRole("textbox", { name: "Your question to the Build orchestrator" });
+    await expect(ask).toBeFocused();
+    await expect(ask).toBeInViewport({ ratio: 1 });
+  });
+
+test("a reply typed beside the list as the phone is folded: its card is what shows after Done", async ({ page }) => {
+  const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
+  await loaded(frame);
+  const reply = frame.getByRole("textbox", { name: "Reply on widgets#74" });
+  // back on a desk the list is the view, with the card beside it; the desk that is left shows its own box until then
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
+  await expect(frame.getByRole("textbox", { name: "Reply on widgets#17" })).toBeVisible();
+  await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
+  await expect(reply).toBeVisible();
+  await tap(page, reply);
+  await turn(page, CLOSED);
+  await page.keyboard.type("Looks good.");
+  await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+  await expect(sheet(frame)).toHaveCount(0);
+  await expect(reply).toHaveValue("Looks good.");
+  await expect(reply).toBeVisible();
+});
 
 for (const [what, size, act] of [
   ["a click on a desktop", { width: 1440, height: 420 }, (_: Page, on: Locator) => on.click()],
