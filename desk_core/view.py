@@ -4,7 +4,7 @@ decided here; the program draws what it gets and knows no desk.
 
 {ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for, or how it ended. `style` is title, head, dim, code, warn, add or del.
+on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for, where the answer to the maintainer's message is, or how it ended. `style` is title, head, dim, code, warn, add or del.
 `more`: the row goes with the one above. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
 does. `open` is what Enter does: {desk, key} a card or a place; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
@@ -30,7 +30,7 @@ from collections import Counter
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
-from .state import asks_note, is_question, waits_note
+from .state import asks_note, is_question, message, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
@@ -148,8 +148,9 @@ def listed(host, by_time=False):
 
 
 def jobs(w, row):
-    """The desk's jobs as the page's All has them: the title, and under it one status with its time."""
-    shown, _ = w.progress(LEFT_ROWS)
+    """The desk's jobs as the page's All has them: the title, and under it one status with its time.
+    A message whose card is open is left to that card's row, which says so too."""
+    shown = [x for x in w.progress(LEFT_ROWS)[0] if not x.get("open")]
     out = []
     for x in shown:
         since = f"asked {day(x['asked'])}" if x.get("asked") else age(x.get("at"))
@@ -200,7 +201,8 @@ def grouped(w, waits):
     live = {s.get("key") for s in w.store.data["sessions"].values()
             if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        aside = " · ".join(x for x in (asks_note(it), answer_note(it), waits_row(it)) if x)
+        yours = message(it) if not (it.get("asks") or it.get("waits")) else None
+        aside = " · ".join(x for x in (asks_note(it), yours and f"{yours['status']} · {age(yours['at'])}", answer_note(it), waits_row(it)) if x)
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)
         if g == "need":

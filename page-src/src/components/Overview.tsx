@@ -2,7 +2,7 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is the
 // card open; else the page is one column at the left.
 import clsx from "clsx";
-import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, MessageCircle, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
 import { age, arr, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
@@ -183,20 +183,13 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
   );
 }
 
-// the desks can be at the foot of a long column: the box opens with its Send in sight
-const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
-
 /** Under a desk's line: the box for a question, and what became of the last one, and of the last press to its
  *  orchestrator. Beside a card that is over the card, always in view (App.tsx). */
 function OrchSays({ d, r, box }: { d: Desk; r: DeskRow; box: boolean }) {
   return (
     <>
-      {box && (
-        <div ref={intoView}>
-          <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />
-        </div>
-      )}
-      {!inAll(d.s) && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
+      {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
+      {!inAll(d.s) && <AskSaid d={d} desk={r.id} listed className="px-3 pb-2" />}
       {!inAll(d.s) && <OrchSaid d={d} desk={r.id} className="px-3 pb-2" />}
     </>
   );
@@ -348,9 +341,10 @@ export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) => 
 function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string; as?: "row" | "wraps" }) {
   const rows = arr(p?.rows).slice(0, max);
   const left = rows.filter((x) => x.left).length;
-  const more = (r.way || 0) - (rows.length - left);
+  const way = rows.filter((x) => !x.left && !x.open).length;
+  const more = (r.way || 0) - way;
   const moreLeft = (r.left || 0) - left;
-  const rest = [more > 0 && (rows.length > left ? `+${more} more` : `${more} in progress`), moreLeft > 0 && `${left ? "+" : ""}${moreLeft} left for now`].filter(Boolean);
+  const rest = [more > 0 && (way ? `+${more} more` : `${more} in progress`), moreLeft > 0 && `${left ? "+" : ""}${moreLeft} left for now`].filter(Boolean);
   const here = inAll(d.s) && d.s.desk === r.id ? selOf(d.s).key : "";
   if (!rows.length && !rest.length) return null;
   return (
@@ -383,7 +377,11 @@ function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgres
             >
               <span className={clsx("flex gap-2 text-note", as ? "items-start" : "items-center")}>
                 <span className={clsx("flex flex-none items-center", as && "h-5")}>
-                  <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
+                  {x.you ? (
+                    <MessageCircle size={14} aria-hidden data-you className={clsx("-mx-[3px] flex-none", x.open ? "text-status-warning" : x.live ? "text-accent-500" : "text-text-secondary")} />
+                  ) : (
+                    <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
+                  )}
                 </span>
                 {x.live && <span className="sr-only">Its session works: </span>}
                 {as !== "wraps" && num}

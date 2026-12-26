@@ -198,6 +198,16 @@ describe("the desk", () => {
     expect(screen.getByText("+1 more on the desk")).toBeTruthy();
   });
 
+  it("a message to the desk has a speech bubble and where its answer is, in place of its stage", async () => {
+    const p = deskPayload();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at } } : it));
+    await setup(p);
+    expect(row("w8").querySelector("[data-you]")).toBeTruthy();
+    expect(row("w8").querySelector("[data-stage]")).toBeNull();
+    expect(row("w8").querySelector("[data-row-note]")!.textContent).toBe("You asked · answering · 3m");
+  });
+
   it("what was done today stays when the last work ends, and a number of no known repository keeps the names of the others", async () => {
     const p = deskPayload();
     p.items = p.items!.filter((it) => it.group !== "wait");

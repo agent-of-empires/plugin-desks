@@ -789,9 +789,12 @@ const bodyOf = (s: DeskState, desk: string) => (s.bodies[desk] as Payload | unde
 
 /** A desk's orchestrator session to open: none while the split pane shows it, or the worker had no room for the desk. */
 export const orchToOpen = (s: DeskState, desk = "") => {
-  const id = bodyOf(s, desk)?.orch?.session;
+  const id = bodyOf(s, desk)?.orch?.session || arr(s.desks?.rows).find((r) => r.id === desk)?.orch;
   return id && id !== s.pane.session ? id : undefined;
 };
+
+/** The keys that send, as this machine names them. */
+export const SEND_KEYS = /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
 
 /** What stands beside Ask for a desk's orchestrator: its session to open (none yet while it starts), its set up, or Retry
  *  once it stopped. None where there is nothing to open: the desk is off, the split pane shows it, no body came for it. */
@@ -812,7 +815,7 @@ const keptOf = (s: DeskState, desk: string) => (desk === s.desk ? s : s.kept[des
 export function orchSaid(s: DeskState, desk: string) {
   const p = bodyOf(s, desk);
   const retry = desk === s.desk ? "" : keptOf(s, desk)?.msgs?.retry || p?.ctx?.msgs?.retry;
-  return { name: askOf(s, desk).name, said: s.msgs[`open:${p?.orch?.session}`] || retry || "" };
+  return { name: askOf(s, desk).name, said: s.msgs[`open:${p?.orch?.session || orchToOpen(s, desk)}`] || retry || "" };
 }
 
 /** The orchestrator's state beside its button, which has its name: "Orchestrator waits" is "Waits". */

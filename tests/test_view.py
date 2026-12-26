@@ -232,6 +232,15 @@ class View(Shown):
             self.assertNotIn("aside", row)
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
 
+    def test_a_message_to_the_desk_says_where_its_answer_is_on_all_and_in_the_desks_list(self):
+        self.w.handle("ask", {"text": "Which PRs wait on CI?", "origin": "dashboard", "desk": "build"})
+        (key,) = [k for k, it in self.w.store.items.items() if it.get("stage") == "asked"]
+        for want in ("You asked · answering · 0m", "You asked · answered in a card · 0m"):
+            for how in ({}, {"desk": "build", "key": "desk"}):
+                rows = [r for s in self.view(**how)["sections"] for r in s["rows"]]
+                self.assertEqual([want in (r["text"], r.get("aside")) for r in rows].count(True), 1, how)
+            self.put("card.put", key=key, body="None do.", buttons=["Got it"])
+
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}
         for x, want in (({"ci": "failure"}, True), ({"conflict": True}, True), ({"changes": 1}, True), ({"changes": 0, "ci": "success"}, False),

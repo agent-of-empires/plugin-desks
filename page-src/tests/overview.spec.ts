@@ -1,7 +1,7 @@
 // All: what waits on every desk, where the page starts with more than one, and the desks: on a wide frame under nothing that
 // waits, else on a narrow one; the way from card to card over them; and the tabs in aoe's own header where it takes them. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
-import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
 import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
@@ -402,6 +402,29 @@ for (const size of [NARROW[0], WIDE[1]])
     expect(errors).toEqual([]);
   });
 
+for (const size of [NARROW[0], WIDE[1]])
+  test(`${size.name}: your messages are first, each with where its answer is, and the orchestrator opens beside Ask`, async ({ page }) => {
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const rows = [
+      { key: "w8", title: "PRs that wait on CI", you: true, status: "You asked · answering", at: ago(3) },
+      { key: "w2", title: "Old links", you: true, open: true, status: "You asked · answered in a card", at: ago(6) },
+      { key: "w9", title: "Docs", status: "Build", at: ago(20) },
+    ];
+    const { frame, errors } = await open(page, { ...size, ...calm(2), desk: null, desks: { progress: { build: { rows, done: undefined } }, way: { build: { way: 2 } } } });
+    const box = all(frame).getByRole("region", { name: "Build desk" });
+    await expect(box.locator("[data-job-status]")).toHaveText(["You asked · answering · 3m", "You asked · answered in a card · 6m", "Build · 20m"]);
+    await expect(box.locator("[data-you]")).toHaveCount(2);
+    await expect(box.locator("[data-more-way]")).toHaveCount(0); // the one with a card is not counted as in progress
+    const session = box.getByRole("button", { name: "Open the Build orchestrator" });
+    const [a, b] = [(await session.boundingBox())!, (await box.locator("[data-orch]").boundingBox())!];
+    expect(b.x + b.width <= a.x && Math.abs(a.y - b.y) < 2).toBe(true);
+    if (size.touch) expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44);
+    await shot(page, `all-yours-${size.width}`);
+    await session.click();
+    expect(await opened(page)).toEqual(["orch-2"]);
+    expect(errors).toEqual([]);
+  });
+
 test("phone: a folded box counts every late item, also those it has no row for", async ({ page }) => {
   const rows = ["Collect", "Notes", "Check", "Tag"].map((t) => ({ key: t, title: t, status: "Work", late: "2026-12-14T09:00:00Z" }));
   const { frame } = await open(page, {
@@ -410,6 +433,42 @@ test("phone: a folded box counts every late item, also those it has no row for",
     meta: two.meta, on: two.on,
   });
   await expect(all(frame).getByRole("region", { name: "Release desk" })).toContainText("4 late · 4 under way");
+});
+
+for (const width of [1440, 768])
+  test(`${width} px: the open box has its hint, Dictate, Cancel and Send along its lower edge`, async ({ page }) => {
+    const { frame } = await open(page, { width, height: 900, ...calm(2), desk: null, extra: { ...CALM.extra, speech: {} } });
+    await all(frame).getByRole("button", { name: "Ask the Build orchestrator" }).click();
+    const box = (await frame.locator("[data-attach]").boundingBox())!;
+    const at = async (l: Locator) => (await l.boundingBox())!;
+    const ask = frame.locator("[data-ask-desk]");
+    const text = await at(ask.getByRole("textbox"));
+    const row = [ask.getByText("Any reply comes back as a card on this desk."), ...["Dictate", "Cancel", "Send"].map((name) => ask.getByRole("button", { name }))];
+    let end = box.x;
+    for (const l of row) {
+      const b = await at(l);
+      expect(b.x).toBeGreaterThanOrEqual(end);
+      expect(b.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height);
+      end = b.x + b.width;
+    }
+    expect(box.x + box.width - end).toBeLessThan(12);
+    await shot(page, `all-composer-${width}`);
+    await page.keyboard.type("Half");
+    await page.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+  });
+
+test("beside an open card, under many that wait, the Ask box opens whole, and grows with its text", async ({ page }) => {
+  const { frame } = await open(page, { width: 1100, height: 700, desk: null });
+  await frame.getByRole("navigation", { name: "What waits" }).getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const ask = frame.locator("[data-ask-desk]");
+  await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  const text = ask.getByRole("textbox");
+  const low = (await text.boundingBox())!.height;
+  await text.fill("One more line\n".repeat(12));
+  expect((await text.boundingBox())!.height).toBeGreaterThan(low);
+  await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
 });
 
 for (const size of [...NARROW, ...WIDE])

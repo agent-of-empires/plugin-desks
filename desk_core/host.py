@@ -857,7 +857,7 @@ class Host:
         word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
                 else "paused" if w.paused() else "busy" if st["status"] in ("thinking", "starting") else None)
         why = word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
-        return {**row, **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
+        return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),

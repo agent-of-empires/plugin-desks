@@ -313,7 +313,8 @@ the reply has `answered` (how the question begins). The page asks about the open
 With no `key` the question is asked of the desk (`ask {text}`, refused while the desk is not set up): the worker makes an item
 for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
-`card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
+`card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code ends the item on *Got it*: the brief has the orchestrator do it.
+While the item is at stage `asked`, its summary has `message {status, at}`, worked out from the feed line and the card, nothing stored: where the answer is and when they last wrote.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The *This card* / *Anything else* switch over a card beside a session goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
@@ -502,7 +503,7 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
 (`rev` counts what was sent).
 
-- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
+- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
   `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one, `late` how many of them are late; `live` counts its sessions at work and `left` its parked items. `named` has the
   token of a page's rename (`by`) with why it was not taken, or "".
@@ -510,8 +511,8 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
 - `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, back?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo: `n` cards answered, or `back` taken back.
-- `progress: {<desk>: {rows?: [{key, num?, title, status?, at?, live?, late?, left?, asked?}], done?: {n, rows: [{key, title, result?}], titles}}}` (`titles` again, for a page still open from before 0.20) has the jobs of
-  the desks in `desks.rows`: those in progress, `live` while a session of the item works, then up to three that are parked (`left`, with when
+- `progress: {<desk>: {rows?: [{key, num?, title, status?, at?, live?, late?, left?, asked?, you?, open?}], done?: {n, rows: [{key, title, result?}], titles}}}` (`titles` again, for a page still open from before 0.20) has the jobs of
+  the desks in `desks.rows`: the maintainer's messages to the desk (`you`, the last one first; `open` with the answer's card open, not counted in `way`), those in progress, `live` while a session of the item works, then up to three that are parked (`left`, with when
   their last card `asked`), and what was finished today (the machine's day). `status` is the one thing to say of a job, `at` since when: for a stage the item's `stageAt`,
   which moves only when the stage or `parked` does. Every desk's first job and its count of done ones go first, then each one's next; `way` and `left` of the desk's row less the rows is what was cut. It is at most
   10 KiB, and is shortened to 6 or 3 KiB, without results and with a short status, before a desk's body is cut or left out for it.

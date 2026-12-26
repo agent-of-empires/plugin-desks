@@ -16,6 +16,7 @@ from .watch import quote
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
 ENDED = ("done", "dropped")
+ASKED = "asked"  # the stage of an item that is a message of the maintainer's to the desk, until its answer starts work
 SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "asks", "result",
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
@@ -111,6 +112,19 @@ def job_status(it, labels):
     return {"status": it.get("note") or "In progress", "at": it.get("stageAt")}
 
 
+def message(it):
+    """Where the answer to a message the maintainer sent the desk is, and when they last wrote: a reply on its card is
+    the next question. None for any other item, and once the answer started work (another stage)."""
+    asked = next((x for x in reversed(it.get("feed") or []) if x.get("ask") and x.get("of") == "desk"), None)
+    if not asked or str(it.get("stage") or "").lower() != ASKED or it.get("state") in ENDED:
+        return None
+    answers = [a for a in (*(h.get("answer") for h in it.get("history") or []), it.get("answer")) if a]
+    replies = [a for a in answers if a.get("button") != "Got it" or a.get("text")]
+    read = answers and answers[-1] not in replies
+    return {"status": f"You asked · {'answered in a card' if read or it.get('state') == 'open' else 'answering'}",
+            "at": replies[-1].get("at") if replies else asked["at"]}
+
+
 def left_status(it):
     """A parked item's: when its last card asked the maintainer, else since when it is parked."""
     asked = next((h["at"] for h in reversed(it.get("history") or []) if h.get("at")), None)
@@ -148,6 +162,8 @@ def summary(it, short=SHORT, desk=None):
         if k in out:
             out[k] = clip(out[k], n)
     out.update(due_public(it))
+    if said := message(it):
+        out["message"] = said
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
     if hold := hold_ms(it):
