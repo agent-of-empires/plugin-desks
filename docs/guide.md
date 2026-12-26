@@ -60,7 +60,7 @@ card. A card that comes or changes while the label is open is not ticked. *Undo*
 it, and says which cards were read already.
 
 The desks are tabs in aoe's header, each with how many of its cards need you and an icon when it is off, paused, stopped or not set
-up. **Manage desks** on All is where desks are added, removed and brought back. With one desk there are no tabs: its page is the overview.
+up. **Manage desks** on All has a row for each desk, with how many cards need you or else what it is doing. *⋯* there pauses the desk, opens its settings or removes it. A Build or Review desk you don't have is added there, and one of your own; a removed desk is brought back there. With one desk there are no tabs: its page is the overview.
 
 A desk's own list has the stage of what is in progress. On a desktop it also says how long each card has waited, what
 was done today, and shows a green dot while an item's session works. There the card's buttons stay in view while you
@@ -88,7 +88,7 @@ that desk alone stops, and its page says what is wrong with which file.
 **Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
 commands, while their orchestrators would run on. Their data stays.
 
-**Removing a desk** asks first. Its orchestrator session is archived, and its folder moves whole to
+**Removing a desk** (*⋯* on its row under **Manage desks**) asks first. Its orchestrator session is archived, and its folder moves whole to
 `removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,
 and starts a new orchestrator session with the desk's memory.

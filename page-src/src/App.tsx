@@ -186,7 +186,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       const typing = !!t?.matches?.("textarea,input,select,[contenteditable]");
-      const inDialog = !!t?.closest?.('[role="dialog"]');
+      const inDialog = !!t?.closest?.('[role="dialog"], [role="menu"]');
       const modal = () => !!document.querySelector("[data-sheet],[data-media-full],[data-shortcuts]");
       const send = (a: Action) => {
         const before = store.get();

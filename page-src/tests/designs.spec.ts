@@ -38,7 +38,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", icon: "rocket" };
     await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
     // the form is empty for the next one
-    await all.getByRole("checkbox", { name: /Build your own/ }).check();
+    await all.getByRole("button", { name: "Add a desk of your own" }).click();
     await expect(all.getByLabel("Name")).toHaveValue("");
     expect(errors).toEqual([]);
   });

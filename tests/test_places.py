@@ -2,6 +2,7 @@
 a click on the page sends."""
 
 import json
+from unittest import mock
 from desk_core import definition, roster, view
 from desk_core.designer import ICONS
 from desk_core.worker import DESIGN_ACTIONS
@@ -77,6 +78,12 @@ class Places(Designs):
             before = json.dumps(self.w.store.data, sort_keys=True, default=str)
             self.host.handle(method, {"desk": "build", "origin": "dashboard", **p})
             self.assertEqual(json.dumps(self.w.store.data, sort_keys=True, default=str), before)
+
+    def test_manage_desks_says_one_status_for_each_desk_and_what_it_is_for(self):
+        (rows,) = [s["rows"] for s in self.view("manage", "manage")["sections"] if s.get("title") == "Your desks"]
+        self.assertEqual((rows[0]["text"], rows[0]["note"], rows[1]["text"]), ("Build desk", "Idle", self.w.desk.about))
+        with mock.patch.object(self.host, "desk_row", lambda did: {"id": did, "need": 2, "state": "busy"}):  # what waits wins
+            self.assertEqual(self.view("manage", "manage")["sections"][1]["rows"][0]["note"], "2 need you")
 
     def test_all_desks_pause_and_resume(self):
         self.assertEqual(self.press("manage", "manage", "Pause all"), "ok")
@@ -197,7 +204,7 @@ class Places(Designs):
         self.assertEqual(self.press("manage", "manage", "Bring back the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
         self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
-        self.assertEqual(self.press("manage", "manage", "Start the Build desk"), "ok")
+        self.assertEqual(self.press("manage", "manage", "Add the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
         self.assertIn("remove the one that is there first", "".join(self.texts("manage", "manage", "Removed")))
         self.assertEqual(len(roster.removed(self.root, self.host.templates)), 1)
