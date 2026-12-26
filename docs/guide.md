@@ -38,16 +38,16 @@ history. The Build and Review desks have none: their text comes with the plugin.
 
 **The page.** One page, *Desks*, has every desk (a row in the desktop sidebar under New session and
 Search, and in the command palette). It opens on **All**: every card that needs you, from all the desks, the longest
-waiting first, after any desk that is stopped or not set up; then the desks, each with its status. Answer a card and,
-once the answer has waited its two seconds (below), the next one opens, whatever desk it is from. On a wide frame what waits is a column that stays,
-and beside it is what is in progress: a box per desk with each item's stage and note, a green dot while its session works, and
-what the desk finished today. A card opens in that place, with All still selected; the cross, Escape or the last answer
-brings the progress back, and the arrow keys go from card to card. The keyboard also takes `j` and `k` for the next and
+waiting first, after any desk that is stopped or not set up. Answer a card and the next one opens, whatever desk it is from.
+On a wide frame what waits is a column, and beside it the card that has waited longest opens by itself; the arrow keys go from
+card to card, and the desks are the tabs. The keyboard also takes `j` and `k` for the next and
 previous card, `gg` or `G` (or `Cmd`/`Ctrl` with the up and down arrows) for the first and last, `Esc` to close a card on
-All or a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to. The speech bubble on each
-desk asks its orchestrator something (below), as do the keys `1` to `9` in the order of the desks. On a phone, and in a narrow window, the boxes are
-under what waits, with up to three items each and buttons to ask, open the orchestrator's session, and pause (it asks first) or
-resume; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
+a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to.
+With no card waiting the page has the work instead, one desk under the other: its
+status, each item in progress with its stage and note, a green dot while a session works on it, and what the desk finished today.
+There *Ask* on each desk asks its orchestrator something (below), as do the keys `1` to `9` in the order of the desks; a card
+that comes meanwhile opens once your question is sent or cancelled. On a phone, and in a narrow window, the desks are always
+under what waits, a box each with up to three items and *Ask*; while more than four wait, the boxes start folded. On a phone the bar under the card leads back, and
 to the previous and the next card.
 
 **Labels.** The orchestrator can put short labels on a card, in its own words and always in lower case. A label that two cards or
@@ -151,8 +151,9 @@ question about that card, or about the item's last card when none is open, witho
 answers under your question in the card's Updates, and the card stays open. With the desk's notifications on, the
 answer is told on your phone too.
 
-**Attach files.** The plus at the lower left of the box, in a question to the orchestrator, a question about a card and a card's reply, takes up to 4
-files of 10 MB each: pictures, PDFs and text files. On a phone it opens the phone's own menu, with the camera; on a desktop you can also
+**Attach files.** The plus at the lower left of the open box, in a question to the orchestrator, a question about a card and a card's reply, takes up to 4
+files of 10 MB each: pictures, PDFs and text files. A reply box shows the plus while you are in it, on a phone
+once you tap the box; what is attached stays in sight. On a phone the plus opens the phone's own menu, with the camera; on a desktop you can also
 paste a picture into the text or drop files on the box. Tap a picture to see it large. *Send* waits until all files have arrived; one that does not
 keeps its place, with *Retry*. A picture is drawn anew before it leaves the browser, at most 4 million pixels, so where it was taken is not in it; of
 a moving picture the first frame goes. PDFs and text files go as they are. The orchestrator gets the files with your words once you send them, and

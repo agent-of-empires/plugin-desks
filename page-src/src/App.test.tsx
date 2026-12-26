@@ -1484,10 +1484,9 @@ describe("one page for every desk", () => {
     const q = t.store.get().waiting.map((c) => `${c.desk}:${c.key}`);
     expect(open()).toEqual([q[0]]);
     expect(screen.queryByRole("main", { name: "All desks" })).toBeNull();
-    await t.user.keyboard("{ArrowDown}");
+    await t.user.keyboard("{ArrowDown}{Escape}[[1");
     expect(open()).toEqual([q[1]]);
-    await t.user.keyboard("{Escape}[[1");
-    expect(open()).toEqual([q[0]]);
+    expect(t.store.get().asking).toBeNull(); // nor does a box wait for the last answer
     expect(screen.queryByRole("textbox", { name: /question/ })).toBeNull(); // the digits are the desks' while they are listed
     expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
   });

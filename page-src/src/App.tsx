@@ -161,7 +161,7 @@ export default function App({ store }: { store: DeskStore }) {
     const it = sel.entry?.item;
     if (statusRef.current) statusRef.current.textContent = it ? `Selected card: ${refOf(it)} ${titleOf(it)}` : "";
   }, [store]);
-  // arrows, j/k, g g and G, and Cmd/Ctrl+arrows move through the cards; `?` lists the shortcuts; Esc goes back.
+  // arrows, j/k, g g and G, and Cmd/Ctrl+arrows move through the cards; `?` lists the shortcuts; Esc leaves a phone's card and Instructions.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // no key is for the card behind it, wherever the focus is
@@ -220,7 +220,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
-      if (/^[1-9]$/.test(e.key) && (store.get().desk === ALL || inAll(store.get())) && !store.get().group) {
+      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
         if (isPhone() || inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
         const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
         if (!id) return;
@@ -257,7 +257,7 @@ export default function App({ store }: { store: DeskStore }) {
       }
       if (e.key === "Escape") {
         const st = store.get();
-        if (inAll(st) || (isPhone() && st.page === "desk" && st.view === "card")) {
+        if (isPhone() && st.page === "desk" && st.view === "card") {
           e.preventDefault();
           send({ type: "back" });
         }

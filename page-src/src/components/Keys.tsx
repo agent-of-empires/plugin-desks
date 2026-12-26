@@ -22,7 +22,7 @@ const SHORTCUTS: Group[] = [
       [`${MOD}Enter`, "Send the card's main answer or button"],
       ["u", "Take back the answer the card shows"],
       [`${MOD}Z`, "Take back the answer, outside a text field"],
-      ["Esc", "Close a card on All or a phone"],
+      ["Esc", "Close a card on a phone"],
     ],
   },
   {
@@ -30,7 +30,7 @@ const SHORTCUTS: Group[] = [
     rows: [
       ["← / →", "Move between desk tabs (when a tab has focus)"],
       ["[", "Hide or show the card list"],
-      ["1–9", "Ask or open a desk's orchestrator, from All"],
+      ["1–9", "Ask a desk's orchestrator, while All lists the desks"],
       ["? ", "Show these shortcuts"],
       ["Esc", "Close a menu or dialog; leave Instructions"],
     ],

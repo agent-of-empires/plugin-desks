@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.1...v0.21.0) (2026-12-26)
+
+
+### Features
+
+* **page:** keyboard navigation with focus follow and shortcut help ([#113](https://github.com/agent-of-empires/plugin-desks/issues/113)) ([a90119e](https://github.com/agent-of-empires/plugin-desks/commit/a90119ee8e0091b31df4b917530b231972f27081))
+
+
+### Bug Fixes
+
+* derive session lifecycle state and keep item.session on the newest live session ([#138](https://github.com/agent-of-empires/plugin-desks/issues/138)) ([#152](https://github.com/agent-of-empires/plugin-desks/issues/152)) ([bf664de](https://github.com/agent-of-empires/plugin-desks/commit/bf664debecf8e6628637a8e1bed62b59c1c60124))
+* **page:** keep the open card on All when Escape is pressed ([#205](https://github.com/agent-of-empires/plugin-desks/issues/205)) ([3fbe8b1](https://github.com/agent-of-empires/plugin-desks/commit/3fbe8b169fac5574035b48268866b8dbc0754f7d))
+* show each row's last answer and time in both views ([#132](https://github.com/agent-of-empires/plugin-desks/issues/132)) ([#148](https://github.com/agent-of-empires/plugin-desks/issues/148)) ([480e8bb](https://github.com/agent-of-empires/plugin-desks/commit/480e8bb2048a7f91cc12f4d0a1fe5781c15a73ac))
+
 ## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
 
 

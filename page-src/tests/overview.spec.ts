@@ -238,7 +238,7 @@ test("desktop: a card opens beside what waits, then the next one from any desk, 
   expect(errors).toEqual([]);
 });
 
-test("desktop: the keys go through what waits; Escape closes a picture, then the card on All", async ({ page }) => {
+test("desktop: the keys go through what waits; Escape closes a picture and leaves the card", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, desk: null });
   const keys = await needs(frame).evaluateAll((l) => l.map((x) => (x as HTMLElement).dataset.key));
   await column(frame).getByRole("heading", { level: 2 }).click(); // a key reaches the frame that was clicked
@@ -260,9 +260,7 @@ test("desktop: the keys go through what waits; Escape closes a picture, then the
   await expect(frame.getByRole("dialog")).toHaveCount(0);
   await expect(card(frame)).toBeVisible();
   await page.keyboard.press("Escape");
-  // on All Escape closes the card and the overview opens the longest waiting one by its own rule
-  await expect(marked(frame)).toHaveAttribute("data-key", keys[0]!);
-  await expect(card(frame)).toBeVisible();
+  await expect(marked(frame)).toHaveAttribute("data-key", "build:w3");
   // the draft is the desk's: there too
   await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="w3"]').click();
