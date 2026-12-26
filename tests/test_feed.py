@@ -37,7 +37,7 @@ class Feed(Case):
     def test_a_message_kept_from_before_the_update_still_shows_and_reaches_the_orchestrator(self):
         key = self.run_("item.put", title="Add a thing", **CONTEXT)["key"]
         at = "2026-12-14T10:00:00Z"
-        commands.add_feed(self.item(key).setdefault("feed", []), {"at": at, "by": "you", "text": "Use the v2 parser."})
+        commands.add_feed(self.item(key), {"at": at, "by": "you", "text": "Use the v2 parser."})
         self.w.store.data["orch"]["events"] = [{"type": "message", "key": key, "title": "Add a thing",
                                                 "text": "Use the v2 parser.", "at": at, "now": True}]
         out = self.run_("events")
@@ -218,10 +218,11 @@ class Questions(Case):
         self.ask_desk("Which PRs wait on CI?")
         (it,) = self.w.store.items.values()
         said = lambda: self.w.progress()[0][0]
+        asked = it["feed"][0]["at"] = "2026-12-01T08:00:00Z"
         for i in range(40):
             self.run_("item.update", key=it["key"], text=f"Line {i}")
-        self.assertEqual((len(it["feed"]), it["feed"][-1]["text"], said()["status"]), (30, "Line 39", "You asked · answering"))
-        it["feed"][0]["at"] = "2026-12-01T09:00:00Z"
+        self.assertEqual([x["text"] for x in it["feed"]], [f"Line {i}" for i in range(10, 40)])  # the last 30, as the brief says
+        self.assertEqual((said()["status"], said()["at"]), ("You asked · answering", asked))
         self.run_("card.put", key=it["key"], body="None.", buttons=["Got it"])
         self.answer(it["key"], text="And tomorrow?")
         self.read()

@@ -115,14 +115,14 @@ def job_status(it, labels):
 def message(it):
     """Where the answer to a message the maintainer sent the desk is, and when they last wrote: a reply on its card is
     the next question. None for any other item, and once the answer started work (another stage)."""
-    asked = next((x for x in reversed(it.get("feed") or []) if x.get("ask") and x.get("of") == "desk"), None)
+    asked = it.get("askedAt") or next((x["at"] for x in reversed(it.get("feed") or []) if x.get("ask") and x.get("of") == "desk"), None)
     if not asked or str(it.get("stage") or "").lower() != ASKED or it.get("state") in ENDED:
         return None
     answers = [a for a in (*(h.get("answer") for h in it.get("history") or []), it.get("answer")) if a]
     replies = [a for a in answers if a.get("button") != "Got it" or a.get("text")]
     read = answers and answers[-1] not in replies
     return {"status": f"You asked · {'answered in a card' if read or it.get('state') == 'open' else 'answering'}",
-            "at": replies[-1].get("at") if replies else asked["at"]}
+            "at": replies[-1].get("at") if replies else asked}
 
 
 def left_status(it):

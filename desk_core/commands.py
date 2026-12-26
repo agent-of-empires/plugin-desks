@@ -444,11 +444,14 @@ def feed_line(text):
     return text
 
 
-def add_feed(feed, entry):
-    """A message's own first line stays, whatever comes after it: it makes the item the maintainer's (state.message)."""
+def add_feed(item, entry):
+    """The last lines stay. Of a message's own the time does, on the item: it makes that the maintainer's (state.message)."""
+    feed = item.setdefault("feed", [])
     feed.append(entry)
-    first = int(feed[0].get("of") == "desk")
-    del feed[first:first - FEED_MAX]
+    for old in feed[:-FEED_MAX]:
+        if old.get("of") == "desk":
+            item["askedAt"] = old["at"]
+    del feed[:-FEED_MAX]
 
 
 def update_item(w, p):
@@ -473,7 +476,7 @@ def update_item(w, p):
         if not (asked and asked.get("ask") and asked.get("card") == n):
             rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
     answers = asked["at"] if asked and asked.get("ask") and asked.get("card") == n else None
-    add_feed(feed, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
+    add_feed(item, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
     if answers:
         w.host.phone.answer(w, item, text)

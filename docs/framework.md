@@ -314,7 +314,7 @@ With no `key` the question is asked of the desk (`ask {text}`, refused while the
 for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
 `card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code ends the item on *Got it*: the brief has the orchestrator do it.
-While the item is at stage `asked`, its summary has `message {status, at}`, worked out from the feed line and the card, nothing stored: where the answer is and when they last wrote.
+While the item is at stage `asked`, its summary has `message {status, at}`, worked out from the feed line and the card (once that line is past the last 30, from its time, kept on the item as `askedAt`): where the answer is and when they last wrote.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The *This card* / *Anything else* switch over a card beside a session goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
