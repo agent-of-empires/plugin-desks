@@ -221,8 +221,18 @@ class Draft(Designs):
         self.do("desk.add", starters=[], forms=[FORM])
         self.ended(code=1, err="Error: use a different title")
         self.assertIn("Desk designer 2", self.ran[-1][0])  # aoe held the first one
-        self.ended(code=1, err="Error: no such agent")
-        self.assertEqual((self.designs(), self.all()["designs"][0]["why"]), ([(1, "failed")], "Error: no such agent"))
+        see = "Run aoe logs -n 50 on the computer that runs aoe to see why."
+        with mock.patch.object(designer, "log") as log:
+            self.ended(code=1, err="Error: on_create hook failed: export GH_TOKEN=ghp_FAKE\noutput:\nghp_FAKE")
+        self.assertEqual((self.designs(), self.all()["designs"][0]["why"]), ([(1, "failed")], f"An on_create hook of aoe failed. {see}"))
+        file = self.root / "designs.json"
+        self.assertNotIn("FAKE", file.read_text() + str(log.mock_calls))
+        self.restart()
+        self.assertIn("hook", self.host.designer.designs[0]["why"])
+        file.write_text(file.read_text().replace("An on_create hook", "Error: ghp_FAKE"))  # as an older version kept it
+        self.restart()
+        self.assertEqual(self.host.designer.designs[0]["why"], f"The session could not be created. {see}")
+        self.assertNotIn("FAKE", file.read_text())
         self.do("design.redo", n=1)
         self.ended(sid="D2")
         self.assertEqual((self.designs(), len(self.told("D2"))), ([(1, "working")], 1))

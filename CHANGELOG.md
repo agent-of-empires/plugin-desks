@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.21.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.1...v0.21.0) (2026-12-26)
+
+
+### Features
+
+* **page:** keyboard navigation with focus follow and shortcut help ([#113](https://github.com/agent-of-empires/plugin-desks/issues/113)) ([a90119e](https://github.com/agent-of-empires/plugin-desks/commit/a90119ee8e0091b31df4b917530b231972f27081))
+
+
+### Bug Fixes
+
+* derive session lifecycle state and keep item.session on the newest live session ([#138](https://github.com/agent-of-empires/plugin-desks/issues/138)) ([#152](https://github.com/agent-of-empires/plugin-desks/issues/152)) ([bf664de](https://github.com/agent-of-empires/plugin-desks/commit/bf664debecf8e6628637a8e1bed62b59c1c60124))
+* **page:** keep the open card on All when Escape is pressed ([#205](https://github.com/agent-of-empires/plugin-desks/issues/205)) ([3fbe8b1](https://github.com/agent-of-empires/plugin-desks/commit/3fbe8b169fac5574035b48268866b8dbc0754f7d))
+* show each row's last answer and time in both views ([#132](https://github.com/agent-of-empires/plugin-desks/issues/132)) ([#148](https://github.com/agent-of-empires/plugin-desks/issues/148)) ([480e8bb](https://github.com/agent-of-empires/plugin-desks/commit/480e8bb2048a7f91cc12f4d0a1fe5781c15a73ac))
+
+## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* give the text in a message box its full width ([#192](https://github.com/agent-of-empires/plugin-desks/issues/192)) ([fa766ab](https://github.com/agent-of-empires/plugin-desks/commit/fa766abdeee6722434310ecbaace43132176b13b))
+
+## [0.20.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.1...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* answer a question card at its foot, with numbered questions and a count ([#190](https://github.com/agent-of-empires/plugin-desks/issues/190)) ([b7033b8](https://github.com/agent-of-empires/plugin-desks/commit/b7033b83f59d1959c0ec643079a3910cb84a2918))
+* attach files to a question or a reply ([#188](https://github.com/agent-of-empires/plugin-desks/issues/188)) ([fde0867](https://github.com/agent-of-empires/plugin-desks/commit/fde08676b762e6230dd0b81f926d504a198761cb))
+* put the plus and the microphone in soft circles ([#191](https://github.com/agent-of-empires/plugin-desks/issues/191)) ([bc02ecd](https://github.com/agent-of-empires/plugin-desks/commit/bc02ecd63ee443488c22cc105a0b04197dbe9990))
+
+## [0.19.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.19.0...v0.19.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* approve new desk instructions only on a page that shows the change ([#184](https://github.com/agent-of-empires/plugin-desks/issues/184)) ([cf7a871](https://github.com/agent-of-empires/plugin-desks/commit/cf7a8710494d185cc55c68ace81e91ed318b8c49))
+* keep and show none of what aoe printed of a failed create ([#185](https://github.com/agent-of-empires/plugin-desks/issues/185)) ([a62d988](https://github.com/agent-of-empires/plugin-desks/commit/a62d98846fb2d9fb51d5dc5ec970c352e07153b4))
+
+
+### Performance
+
+* **desks:** page the state reply, slim ended items and compact desk.json ([#140](https://github.com/agent-of-empires/plugin-desks/issues/140)) ([e84f33f](https://github.com/agent-of-empires/plugin-desks/commit/e84f33fb31136a277e25b4e1771060bbb2cf7b65))
+
 ## [0.19.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.18.0...v0.19.0) (2026-12-23)
 
 

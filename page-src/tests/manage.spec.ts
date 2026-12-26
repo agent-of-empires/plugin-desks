@@ -48,6 +48,8 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     await expect(menu.getByRole("menuitem")).toHaveText(["Pause desk", "Desk settings", "Remove desk…"]);
     await expect(menu.getByRole("menuitem", { name: "Pause desk" })).toBeFocused();
     await shot(page, `manage-menu-${size.width}`);
+    await page.keyboard.press("?"); // the page's shortcuts stay quiet in it
+    await expect(frame.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
     await page.keyboard.press("ArrowUp");
     await expect(menu.getByRole("menuitem", { name: "Remove desk…" })).toBeFocused();
     await page.keyboard.press("Escape");
@@ -91,6 +93,16 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     expect(errors).toEqual([]);
   });
 }
+
+for (const [width, from] of [[1440, 24], [900, 24], [390, 12]])
+  test(`at ${width}px the page starts ${from}px in, and is at most 720px wide`, async ({ page }) => {
+    const { frame } = await open(page, { width, height: 844, desk: "manage", desks: { starters: STARTERS } });
+    const box = (await frame.getByRole("region", { name: "Your desks" }).boundingBox())!;
+    const at = (await page.locator("iframe").first().boundingBox())!;
+    expect(box.x - at.x).toBe(from);
+    expect(box.width).toBeLessThanOrEqual(720);
+    if (width === 1440) expect(box.width).toBe(720);
+  });
 
 test("a refused click says why, and the choice stays", async ({ page }) => {
   const { frame } = await open(page, { ...NEW, extra: { allRefused: "Refused: Choose desks from the dashboard, signed in." } });

@@ -30,7 +30,7 @@ from collections import Counter
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
-from .state import asks_note, message, waits_note
+from .state import asks_note, is_question, message, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
@@ -158,7 +158,7 @@ def jobs(w, row):
                  **({"note": f"{age(x['late'])} late"} if x.get("late") else {}), **({"live": True} if x.get("live") else {})},
                 {"text": " · ".join(y for y in (state.clip(x["status"], 140), since) if y), "style": "dim", "indent": 4, "more": True}]
     more = row.get("left", 0) - sum("left" in x for x in shown)
-    return [*out, *([{"text": f"+{more} left for now", "style": "dim"}] if more > 0 else [])]
+    return [*out, *([{"text": f"+{more} left for now", "style": "dim", "open": {"desk": w.desk.id, "key": DESK}}] if more > 0 else [])]
 
 
 def mark(r):
@@ -198,11 +198,12 @@ def label(key, rows, press):
 def grouped(w, waits):
     """The desk's items, a row each, by their group."""
     out = {g: [] for g in state.GROUPS}
-    live = {s.get("key") for s in w.store.data["sessions"].values() if s.get("lastStatus") == "Running"}
+    live = {s.get("key") for s in w.store.data["sessions"].values()
+            if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if (aside := asks_note(it) or waits_row(it)) else {})}
-        if (said := message(it)) and not (it.get("asks") or it.get("waits")):
-            line["aside"] = f"{said['status']} · {age(said['at'])}"
+        yours = message(it) if not (it.get("asks") or it.get("waits")) else None
+        aside = " · ".join(x for x in (asks_note(it), yours and f"{yours['status']} · {age(yours['at'])}", answer_note(it), waits_row(it)) if x)
+        line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)
         if g == "need":
             r = waits.get((w.desk.id, it["key"])) or {}
@@ -221,6 +222,16 @@ def due_note(it):
     """An item's promise at the end of its row: how late it is, or its time."""
     d = it.get("due") or {}
     return f"{age(d['at'])} late" if d.get("late") else f"by {when(d['at'])}" if d else ""
+
+
+def answer_note(it):
+    """The item's last answer and when it was given, for its row; none for an ended item."""
+    a = state.last_answer(it)
+    if not a:
+        return ""
+    word = "Sending" if state.hold_ms(it) else "Sent" if it.get("state") == "answered" else "Answered"
+    ago = age(a.get("at"))
+    return f"{word} {ago} ago: {a['summary']}" if ago else f"{word}: {a['summary']}"
 
 
 def waits_row(it):
@@ -273,7 +284,9 @@ def card(w, it, href):
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
-        top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
+        asks = is_question(it["asks"])
+        top.append({"text": f"{when(it['asks'].get('at'))} Its session {'asks' if asks else 'says'}: {it['asks']['text']}".strip(),
+                    "style": "warn" if asks else "dim"})
     if f.get("due"):
         late = f"; {age(f['due']['at'])} late" if f["due"].get("late") else ""
         top.append({"text": f"{f['due']['what']} by {when(f['due']['at'])}{late}", "style": "warn" if late else "dim"})
@@ -297,9 +310,11 @@ def card(w, it, href):
     why = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),
            *([{"text": ctx["originUrl"], "open": {"url": ctx["originUrl"]}}] if web(ctx.get("originUrl")) else [])]
     out += [{"title": "Now", "rows": text_rows(ctx.get("now"))}, {"title": "About", "rows": why}]
+    sessions = sorted(w.item_sessions(it), key=lambda s: not w.session_is_live(s))
     out.append({"title": "Sessions", "rows": [
-        {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else ""), "open": session(w, s["session"])}
-        for s in w.item_sessions(it)]})
+        {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
+         + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
+        for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
     history = (it.get("history") or [])[-state.HISTORY_SHOWN:]  # not f's, which cuts the answers to a line
     old = {h["n"]: h for h in history if h.get("n") is not None}
     news = [x for x in f["feed"] if x.get("text") and not recorded(x, old.get(x.get("card")))]

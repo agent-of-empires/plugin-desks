@@ -22,8 +22,8 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
   const attach = { files: d.files, box: askBox(desk) };
   const { any, waits } = useAttached(d.files, attach.box);
   const root = useRef<HTMLDivElement>(null);
-  // the field takes the focus and is scrolled to alone, which can leave the buttons under it out of view
-  useEffect(() => void root.current?.scrollIntoView?.({ block: "nearest" }), []);
+  // the desks can be at the foot of a long column: Send stays in sight as the box opens and as it grows
+  useEffect(() => void root.current?.scrollIntoView?.({ block: "nearest" }), [text]);
   const send = async () => {
     if ((text.trim() || any) && !waits && !tooMany(text) && !sending && !speech.busy) done(await d.askDesk(desk, text.trim()));
   };
@@ -36,7 +36,7 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         onSend={() => void send()}
         autoFocus
         value={text}
-        rows={2}
+        rows={5}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -47,7 +47,8 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
           }
         }}
         aria-label={`Your question to the ${name}`}
-        className="min-h-12 font-[inherit]"
+        // room for a long question; under it the files and the buttons stay in sight
+        className="max-h-[clamp(4rem,calc(100vh-20rem),24rem)]! font-[inherit]"
         foot={{
           hint: "Any reply comes back as a card on this desk.",
           end: (

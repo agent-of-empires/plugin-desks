@@ -104,6 +104,7 @@ for (const { how, act } of [
     await main.getByRole("button", { name: "Ask about this card" }).click();
     const box = main.getByRole("textbox", { name: /^Your question about / });
     await box.fill("Why?");
+    await page.keyboard.press("Tab"); // Attach files
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     const stop = page.getByRole("button", { name: "Stop dictating" });
@@ -164,7 +165,7 @@ test("desktop, by mouse: in a draft come back to, the words go to its end; Escap
   await heard(page, "done", "and new");
   await expect(question).toHaveValue("Old and new");
   await page.keyboard.press("Escape");
-  await reply.click({ position: { x: 42, y: 16 } });
+  await reply.click({ position: { x: 7, y: 16 } });
   expect(await reply.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBeLessThan(3);
   expect(errors).toEqual([]);
 });
@@ -221,6 +222,7 @@ test("desktop: with a question open, the shortcut from outside its box never ans
   const main = await loaded(frame);
   await main.getByRole("button", { name: "Ask about this card" }).click();
   await main.getByRole("textbox", { name: /^Your question about / }).fill("Why?");
+  await page.keyboard.press("Tab"); // Attach files
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Stop dictating" }).focus();
@@ -307,6 +309,32 @@ test("desktop: the arrow of aoe's row sends the reply alone once the final text 
   await expect(page.getByRole("button", { name: "Stop dictating" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop and send" })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("phone: the arrow of a reply waits for its file: the sheet stays, and says so", async ({ page }) => {
+  const { frame } = await open(page, { ...UPRIGHT, link: "w2", extra: { strip: true, speech: {}, attachHeld: true } });
+  await tap(page, (await loaded(frame)).getByRole("textbox", { name: /^Reply on/ }));
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  const arrow = async (words: string) => {
+    await tap(page, sheet.getByRole("button", { name: "Dictate" }));
+    await heard(page, "recording", words);
+    await tap(page, page.getByRole("button", { name: "Stop and send" }));
+    await heard(page, "done", words);
+  };
+  await sheet.locator('input[type="file"]').setInputFiles({ name: "build.log", mimeType: "text/plain", buffer: Buffer.from("step 3 failed") });
+  await page.waitForFunction(() => "__letGo" in window);
+  await arrow("Look at this.");
+  await expect(sheet.getByRole("textbox")).toHaveValue("Look at this.");
+  await expect(sheet.locator("[data-attach-line]")).toContainText("Send waits for it.");
+  await page.evaluate(() => {
+    const w = window as never as { __HARNESS: { attachHeld: boolean }; __letGo: () => void };
+    w.__HARNESS.attachHeld = false;
+    w.__letGo();
+  });
+  await expect(sheet.locator("[data-tile=ready]")).toHaveCount(1);
+  await arrow("Thanks.");
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => actions(page, "answer")).toMatchObject([{ text: "Look at this. Thanks.", files: [expect.any(String)] }]);
 });
 
 test("phone: the arrow sends the reply straight from the text sheet, and a question too", async ({ page }) => {
