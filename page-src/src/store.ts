@@ -459,6 +459,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     if (!summary(key) || isReadOnly(state)) return;
     dispatch({ type: "msg", key, text: null });
     await send(key, "approval", { key, session, nonce, ...action }, "approval");
+    dispatch({ type: "busy", key, busy: null, desk: state.desk });
   };
 
   const undo = async (key: string) => {

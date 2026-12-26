@@ -427,12 +427,6 @@ class Plain(Case):
             self.assertLess(time.perf_counter() - start, 0.5, text)
 
 
-class Approvals(Case):
-    def test_card_approval_section_title_and_buttons(self):
-        import json
-        self.host.start() if hasattr(self, "host") else None
-
-
 class ApprovalView(Shown):
     def test_approval_section_on_card(self):
         it = self.w.store.items[self.key]

@@ -155,8 +155,6 @@ def public(a):
     out["buttons"] = answers(out)
     return out
 
-state_approval = public
-
 
 def fold(old, frames):
     old = [dict(x) for x in (old or []) if isinstance(x, dict)]
@@ -165,12 +163,23 @@ def fold(old, frames):
     if not isinstance(frames, (list, tuple)):
         frames = [frames] if frames is not None else []
     for frame in frames:
+        if isinstance(frame, str):
+            if "SessionCleared" in frame or "SessionContextReset" in frame:
+                result = []
+            continue
         if not isinstance(frame, dict):
             continue
         ev = frame.get("event")
-        if not isinstance(ev, dict):
+        if ev is None:
             ev = frame
+        if isinstance(ev, str):
+            if ev in ("SessionCleared", "SessionContextReset") or "SessionCleared" in ev or "SessionContextReset" in ev:
+                result = []
+            continue
         if not isinstance(ev, dict):
+            # a frame may carry the event name as a top-level key
+            if "SessionCleared" in frame or "SessionContextReset" in frame:
+                result = []
             continue
         if "ApprovalRequested" in ev:
             payload = ev["ApprovalRequested"]
@@ -196,7 +205,8 @@ def fold(old, frames):
                         nonce = ap.get("nonce")
             if isinstance(nonce, str) and nonce:
                 result = [x for x in result if x.get("nonce") != nonce]
-        elif "SessionCleared" in ev or "SessionContextReset" in ev:
+        elif (isinstance(ev, dict) and ("SessionCleared" in ev or "SessionContextReset" in ev)) or \
+              "SessionCleared" in frame or "SessionContextReset" in frame:
             result = []
     return result
 
@@ -215,7 +225,7 @@ def _parse_history(out):
             obj = json.loads(line)
         except (ValueError, TypeError):
             continue
-        if isinstance(obj, dict):
+        if isinstance(obj, (dict, str)):
             frames.append(obj)
     return frames
 
@@ -276,7 +286,7 @@ def fetch(w, sid):
     return (frames, highest, lost)
 
 
-def refresh(w, sid, force=False):
+def refresh(w, sid):
     rec = (w.store.data.get("sessions") or {}).get(sid)
     if not isinstance(rec, dict):
         return False
@@ -302,14 +312,14 @@ def refresh(w, sid, force=False):
                 highest = max(highest or 0, max(seqs))
             rec["approvals"] = approvals
             rec["acpApprovalSeq"] = highest if isinstance(highest, int) else (rec.get("acpApprovalSeq") or 0)
-            rec["acp"] = True
             return approvals != before
         # keep last known
         return False
     approvals = fold(list(rec.get("approvals") or []), frames)
     rec["approvals"] = approvals
     rec["acpApprovalSeq"] = highest if isinstance(highest, int) else (rec.get("acpApprovalSeq") or 0)
-    rec["acp"] = True
+    if (isinstance(highest, int) and highest > 0) or approvals:
+        rec["acp"] = True
     return approvals != before
 
 
@@ -332,6 +342,14 @@ def changed(w, sid, to):
     except Exception as e:
         from .rpc import log
         log(f"permissions.changed {sid}: {e}")
+    try:
+        w.save()
+    except Exception:
+        pass
+    try:
+        w.push()
+    except Exception:
+        pass
 
 
 def poll(w):
@@ -446,7 +464,7 @@ def answer(w, params):
     nonce = params.get("nonce")
     a = next((x for x in approvals if isinstance(x, dict) and x.get("nonce") == nonce), None)
     if a is None:
-        refresh(w, sid, force=True)
+        refresh(w, sid)
         rec = (w.store.data.get("sessions") or {}).get(sid) or {}
         approvals = rec.get("approvals") or []
         a = next((x for x in approvals if isinstance(x, dict) and x.get("nonce") == nonce), None)
@@ -481,7 +499,7 @@ def answer(w, params):
     if code != 0:
         err_text = " ".join((err or out or "").split())
         if re.search(r"404|no pending approval|UnknownNonce|not found", err_text, re.I):
-            refresh(w, sid, force=True)
+            refresh(w, sid)
             w.msg(key, "That approval is already answered or is gone.")
         else:
             w.msg(key, clip(err_text or f"exit {code}", 200))
@@ -501,11 +519,3 @@ def answer(w, params):
     w.save()
     w.push()
 
-
-def note_for(it):
-    return None
-
-
-def approval_section(w, it, f):
-    # helper for view.py (defined there) but keep for compatibility
-    return None

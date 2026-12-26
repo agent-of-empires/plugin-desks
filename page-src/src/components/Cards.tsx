@@ -198,8 +198,9 @@ export function Approvals({ d, s }: { d: Desk; s: Item }) {
                 const action = b.decision ? { decision: b.decision } : b.option ? { option: b.option } : b.cancel ? { cancel: true } : {};
                 const allowKind = b.decision === "allow" || b.decision === "always" || (b.option !== undefined && (b.kind === "allow_once" || b.kind === "allow_always" || (typeof b.kind === "string" && b.kind.startsWith("allow"))));
                 const allowDestructive = !!a.destructive && allowKind;
+                const confirmThis = allowDestructive || b.decision === "always" || b.kind === "allow_always";
                 const key = `${a.nonce}-${i}`;
-                if (allowDestructive && confirming === key) {
+                if (confirmThis && confirming === key) {
                   return (
                     <span key={key} className="flex flex-wrap gap-2">
                       <Button
@@ -223,7 +224,7 @@ export function Approvals({ d, s }: { d: Desk; s: Item }) {
                     key={key}
                     data-approval-button={b.label}
                     disabled={off}
-                    onClick={() => (allowDestructive ? setConfirming(key) : void d.approval(k, session, a.nonce, action))}
+                    onClick={() => (confirmThis ? setConfirming(key) : void d.approval(k, session, a.nonce, action))}
                   >
                     {b.label}
                   </Button>

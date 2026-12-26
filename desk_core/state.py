@@ -161,11 +161,14 @@ TAGS = re.compile(r"<[^>]+>|[*_`#>]+")
 def waiting(did, it, sessions=None):
     """An item that waits for the maintainer, in a line for the overview: which, since when, and what it asks.
     None for an item that does not wait: an answered or ended item is not in the waiting list."""
-    if (it.get("state") or "open") != "open":
+    st = it.get("state") or "open"
+    approvals = item_approvals(it, sessions)
+    if st not in ("open", "active"):
+        return None
+    if st == "active" and not approvals:
         return None
     c = it.get("card") or {}
     q = next((q.get("text") for q in c.get("questions") or []), None)
-    approvals = item_approvals(it, sessions)
     ask = q or it.get("note") or next((x for x in (TAGS.sub(" ", x).strip() for x in (c.get("body") or "").splitlines()) if x), "")
     at = c.get("at") or it.get("updatedAt")
     if (not c or not ask) and approvals:

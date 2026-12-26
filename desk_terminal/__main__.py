@@ -147,6 +147,8 @@ class App:
             self.note = note or f"Sent to {len(params['cards'])}."
         elif params["method"] == "answer":
             draft.sent, self.note = draft.state() == self.went, "Sent. n goes to the next card."
+        elif params["method"] == "approval":
+            self.note = note or "Sent."
         elif do["act"] == "do":
             for to, name in (do.get("fields") or {}).items():
                 if draft.fields.get(name) == params[to]:
@@ -558,7 +560,8 @@ class App:
             action = {k: do[k] for k in ("decision", "option", "cancel") if k in do}
             params = {"method": "approval", "desk": do["desk"], "key": do["key"], "session": do["session"], "nonce": do["nonce"], **action}
             say = [x for text in do.get("say") or [] for x in rows(text)]
-            self.box = Confirm(do, say, params, self.clock())
+            ans = params.get("decision") or params.get("option") or ("cancel" if params.get("cancel") else "approval")
+            self.box = Confirm({**do, "title": f"{do.get('title', 'Send this approval answer?')} — {ans}"}, say, params, self.clock())
         elif form:
             do = {**do, "title": do.get("send") or do["title"]}
             params = {**draft.answer(form, do.get("button")), **to}

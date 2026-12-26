@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Approvals } from "./components/Cards";
 import type { Item } from "./types";
+import type { Desk } from "./useDesk";
 
 afterEach(cleanup);
 
 const desk = (busy: Record<string, boolean> = {}, ro = false, connected = true) =>
-  ({ s: { busy, connected }, ro, approval: vi.fn() } as unknown as never)
+  ({ s: { busy, connected }, ro, approval: vi.fn() } as unknown as Desk)
 
 describe("approval card on the page", () => {
   it("renders with an approval present", () => {

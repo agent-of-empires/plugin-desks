@@ -19,7 +19,7 @@ PAGE = f"/plugins/{PLUGIN_ID}/{PAGE_ID}"
 
 def needs_you(items, order, sessions=None):
     from .state import group_of
-    return [it for it in ordered(items, order) if group_of(it, None, sessions) == "need"]
+    return [it for it in ordered(items, order) if isinstance(it, dict) and it.get("key") is not None and group_of(it, None, sessions) == "need"]
 
 
 def link_value(key):

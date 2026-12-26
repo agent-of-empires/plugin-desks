@@ -48,6 +48,7 @@ def plain(md):
 
 def asks(card):
     """What a card asks: its first question, else the first one in its body, else how the body begins."""
+    card = card or {}
     qs = card.get("questions") or []
     if qs:
         more = len(qs) - 1

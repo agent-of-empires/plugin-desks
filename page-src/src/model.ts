@@ -1,7 +1,7 @@
 // What the page knows about the desk, from the payload alone: groups, rows, the selection and
 // the params of an answer. No desk's own words live here; they come in payload.desk and on
 // each card.
-import type { Approval, CardReply, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, HistoryRecord, Item, LabelCard, ManageBody, MediaItem, Payload, PayloadCtx, Press, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
+import type { CardReply, DeskList, DeskOffBody, DeskProgress, DeskRow, DraftBody, FeedEntry, FormAnswer, Frame, HistoryRecord, Item, LabelCard, ManageBody, MediaItem, Payload, PayloadCtx, Press, PrWatch, ReplyEdit, RulesVersion, Tab, WaitingCard } from "./types";
 
 export const INSTRUCTIONS = "instructions";
 /** The plugin's one page entry (the manifest's). */
@@ -1393,24 +1393,6 @@ export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
     };
   };
   return { tabs: [all, ...rows.map(of)], selected: desk === MANAGE ? ALL : desk };
-}
-
-/** What an approval asks for, as a heading (mirrors aoe's approvalLabel). */
-export function approvalTitle(a: Approval): string {
-  if (a.destructive) return "Destructive action";
-  if (a.choice) return "Question";
-  return "Approval needed";
-}
-
-/** The worker action params for one approval button. */
-export function approvalParams(a: Approval, b: { decision?: string; option?: string; cancel?: boolean }, key?: string): Record<string, unknown> {
-  const action: Record<string, unknown> = {};
-  if (b.decision) action.decision = b.decision;
-  if (b.option) action.option = b.option;
-  if (b.cancel) action.cancel = true;
-  const out: Record<string, unknown> = { session: a.session, nonce: a.nonce, ...action };
-  if (key !== undefined) out.key = key;
-  return out;
 }
 
 /** Desks beyond these are on the overview alone: aoe's header takes 50 tabs. */
