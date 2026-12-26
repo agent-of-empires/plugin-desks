@@ -123,8 +123,8 @@ status changes are `session_status` events. On a change to Idle or Waiting the w
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
 the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
-session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
-on its card; nothing acts on it. The worker reads and writes in that folder only through
+session works again or the item ends (`desk_core.requests`). The page and the terminal show it on its card, and in place of the item's
+note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
