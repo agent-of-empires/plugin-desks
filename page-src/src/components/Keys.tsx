@@ -22,7 +22,7 @@ const SHORTCUTS: Group[] = [
       [`${MOD}Enter`, "Send the card's main answer or button"],
       ["u", "Take back the answer the card shows"],
       [`${MOD}Z`, "Take back the answer, outside a text field"],
-      ["Esc", "Close a card on All or a phone"],
+      ["Esc", "Close a card on a phone"],
     ],
   },
   {

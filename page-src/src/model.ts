@@ -919,7 +919,7 @@ function opens(s: DeskState): DeskState {
   return first ? { ...openCard(s, first.desk, first.key, true), armed: { key: first.key, at: Date.now() } } : s;
 }
 
-/** The card after or before the open one on All; with none open, the first (or last). */
+/** The card after or before the open one on All, or the first or last. */
 function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
   const q = queueOf(s).filter((c) => !isShut(s, c.desk));
   if (!q.length) return s;
@@ -929,8 +929,8 @@ function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
     return openCard(s, last.desk, last.key, true);
   }
   const by = to === "prev" ? -1 : 1;
-  const at = s.desk === ALL ? -1 : placeIn(q, s.desk, selOf(s).key);
-  const next = at < 0 ? (by > 0 ? q[0] : undefined) : q[at + by];
+  const at = placeIn(q, s.desk, selOf(s).key);
+  const next = at < 0 ? undefined : q[at + by];
   return next ? openCard(s, next.desk, next.key, true) : s;
 }
 
@@ -1168,7 +1168,7 @@ function step(s: DeskState, a: Action): DeskState {
     }
     case "go": {
       if (s.group?.shown) return s;
-      if (inAll(s) || (s.wide && s.desk === ALL)) return nextInAll(s, a.to);
+      if (inAll(s)) return nextInAll(s, a.to);
       const list = entries(s.payload, s.folded);
       if (!list.length) return s;
       const at = list.findIndex((e) => e.key === selOf(s).key);
