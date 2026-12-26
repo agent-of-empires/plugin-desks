@@ -203,6 +203,10 @@ class View(Shown):
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
         self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
+        self.w.store.items[self.key]["asks"]["text"] = "DONE-APPROVE2 d7b4418b"  # a report to the orchestrator
+        (row,) = [r for r in self.view()["sections"][0]["rows"] if r["open"]["key"] == self.key]
+        self.assertNotIn("aside", row)
+        self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

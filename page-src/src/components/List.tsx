@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
 import type { CSSProperties } from "react";
 import { toggleList } from "../listLayout";
-import { age, arr, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
+import { age, arr, asksOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
@@ -106,7 +106,7 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
           {note && (
             <>
               {((!way && stage) || by || said) && " · "}
-              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
+              <span data-row-note className={clsx(!asksOf(it) && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
         </span>

@@ -80,9 +80,14 @@ def group_of(it, desk=None):
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
 
 
+def is_question(asks):
+    """Whether the line a session stopped with asks for something; DONE-, SLOT- and READY only report to the orchestrator."""
+    return asks["text"].startswith(("NEED-", "PLAN-", "QUESTION"))
+
+
 def asks_note(it):
-    """What the item's session said it stopped for, as a row's note shows it (noteOf in model.ts)."""
-    return f"Asks: {it['asks']['text']}" if it.get("asks") else ""
+    """What the item's session asks, as a row's note shows it (asksOf in model.ts)."""
+    return f"Asks: {it['asks']['text']}" if it.get("asks") and is_question(it["asks"]) else ""
 
 
 def waits_note(it):
