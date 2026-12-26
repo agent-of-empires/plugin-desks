@@ -193,6 +193,20 @@ test("set up: the next failure doesn't ask again whether to remove the desk, and
   await expect(settings).toBeFocused();
 });
 
+test("set up: with several desks, one that has cards leads to its setup from its list", async ({ page }) => {
+  const p = payloadFor("desk");
+  p.ctx = { ...p.ctx!, setup: true, step: payloadFor("failed").ctx!.step };
+  const { frame } = await open(page, { data: { payload: p, full: FULL } });
+  await expect(frame.getByRole("main", { name: "Card" })).toBeVisible();
+  await expect(frame.locator("[data-setup]")).toHaveCount(0);
+  const home = frame.getByRole("button", { name: "Home Set up" });
+  await shot(page, "setup-with-cards");
+  await home.click();
+  await expect(frame.locator('[data-setup="failed"]')).toBeVisible();
+  await expect(home).toHaveAttribute("aria-current", "true");
+  await shot(page, "setup-with-cards-home");
+});
+
 test("set up: a chosen folder without git gets one quiet line, while it starts and once it is ready", async ({ page }) => {
   const note = "scratch is not a git repository: sessions work directly in the folder, without branches or a diff view.";
   for (const state of ["starting", "ready"] as const) {
