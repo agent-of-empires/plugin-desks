@@ -290,6 +290,16 @@ test("a phone folded with the box that asks a desk open keeps the box in view", 
   await expect(ask).toBeInViewport({ ratio: 1 });
 });
 
+test("All on a wide touch screen: what waits stays beside the card with the keyboard up", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...OPENED, touch: true, desk: null });
+  const main = await loaded(frame);
+  await tap(page, main.getByRole("textbox", { name: /^Reply on/ }));
+  await turn(page, { ...OPENED, height: 330 });
+  await expect(main).toBeVisible();
+  await expect(frame.getByRole("navigation", { name: "What waits" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a reply typed beside the list as the phone is folded: its card is what shows after Done", async ({ page }) => {
   const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
   await loaded(frame);
