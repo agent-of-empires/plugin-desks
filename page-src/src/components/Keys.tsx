@@ -9,6 +9,7 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navi
 type Row = [keys: string, what: string];
 type Group = { name: string; rows: Row[] };
 
+const ASKS = "1–9";
 const SHORTCUTS: Group[] = [
   {
     name: "Cards",
@@ -29,7 +30,7 @@ const SHORTCUTS: Group[] = [
     name: "Lists and desks",
     rows: [
       ["← / →", "Move between desk tabs (when a tab has focus)"],
-      ["1–9", "Ask a desk's orchestrator, from All while no card is open"],
+      [ASKS, "Ask a desk's orchestrator, from All while no card is open"],
       ["? ", "Show these shortcuts"],
       ["Esc", "Close a menu or dialog; leave Instructions"],
     ],
@@ -38,8 +39,8 @@ const SHORTCUTS: Group[] = [
 
 const KBD = "inline-flex min-w-7 items-center justify-center rounded-md border border-surface-700 bg-surface-850 px-1.5 py-0.5 font-mono text-xs text-text-primary";
 
-/** The shortcuts dialog. Mounted only while open, so its cleanup puts focus back where it was. */
-export function Shortcuts({ onClose }: { onClose: () => void }) {
+/** The shortcuts dialog. Mounted only while open, so its cleanup puts focus back where it was. `asks`: 1 to 9 work now. */
+export function Shortcuts({ asks, onClose }: { asks: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
@@ -106,7 +107,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
             <section key={g.name} aria-label={g.name}>
               <h3 className="m-0 mb-1.5 text-xs font-medium text-text-secondary">{g.name}</h3>
               <dl className="m-0 grid gap-1.5">
-                {g.rows.map(([keys, what]) => (
+                {g.rows.filter(([keys]) => asks || keys !== ASKS).map(([keys, what]) => (
                   <div key={keys} className="flex items-baseline gap-3">
                     <dt className="w-32 flex-none">
                       <kbd className={KBD}>{keys.trim()}</kbd>

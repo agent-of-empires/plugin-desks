@@ -24,7 +24,7 @@ import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
-import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action } from "./model";
+import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -32,6 +32,13 @@ import { UndoRow, UndoStatus } from "./components/UndoBanner";
 import { useAnswered } from "./components/timing";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
+
+/** The desk that the key `n` asks now, if any: on All with no card or label open, where the desks are listed. */
+function askedBy(s: DeskState, n: number) {
+  if (s.desk !== ALL || s.group || isPhone()) return;
+  const id = arr(s.desks?.rows)[n - 1]?.id;
+  return id && askOf(s, id).asks ? id : undefined;
+}
 
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
  *  card, the card's session, and the card before and after. */
@@ -226,10 +233,9 @@ export default function App({ store }: { store: DeskStore }) {
       }
       // 1 to 9 ask a desk's orchestrator from All while no card is open, in the order of the desks; also from its tab, just clicked
       if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
-        if (isPhone() || inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
-        const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
+        if (inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+        const id = askedBy(store.get(), +e.key);
         if (!id) return;
-        if (!askOf(store.get(), id).asks) return;
         e.preventDefault();
         dispatch.current({ type: "asking", at: { desk: id, at: "list" } });
         return;
@@ -371,7 +377,7 @@ export default function App({ store }: { store: DeskStore }) {
         )}
       </div>
       <TextSheet />
-      {shortcuts && <Shortcuts onClose={closeShortcuts} />}
+      {shortcuts && <Shortcuts asks={[1, 2, 3, 4, 5, 6, 7, 8, 9].some((n) => askedBy(s, n))} onClose={closeShortcuts} />}
     </ImagesCtx>
   );
 }
