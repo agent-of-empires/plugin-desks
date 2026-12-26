@@ -12,7 +12,7 @@ import type { Desk } from "../useDesk";
 import { useBeside, useStacked } from "../usePhone";
 import { Place } from "./Cards";
 import { ListPane } from "./List";
-import { DeskHead } from "./Status";
+import { DeskHead, HeadRow } from "./Status";
 import { Button } from "./ui";
 
 const STEP = 16;
@@ -177,12 +177,13 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   const w = live ?? width;
   if (line)
     return (
-      <div key="line" ref={goOn} data-list-line {...focus} className="flex flex-none items-center gap-2 px-1 pt-1">
-        <DeskHead d={d} />
-        {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
-        <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
-          All cards
-        </Button>
+      <div key="line" ref={goOn} data-list-line {...focus} className="flex-none px-1 pt-1">
+        <HeadRow d={d} className="gap-2">
+          {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
+          <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
+            All cards
+          </Button>
+        </HeadRow>
       </div>
     );
   const style = w !== null ? ({ "--list-w": `${w}px` } as CSSProperties) : undefined;

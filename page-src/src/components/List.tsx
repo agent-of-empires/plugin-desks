@@ -10,7 +10,7 @@ import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { Labels } from "./Labels";
 import { SetUp } from "./SetUp";
-import { DeskHead } from "./Status";
+import { HeadRow } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
 /** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
@@ -151,8 +151,7 @@ function Items({ d }: { d: Desk }) {
   const firstKey = d.list[0]?.key;
   return (
     <>
-      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
-        <DeskHead d={d} />
+      <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page">
         {!phone && (
           <button
             type="button"
@@ -167,7 +166,7 @@ function Items({ d }: { d: Desk }) {
             <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
           </button>
         )}
-      </div>
+      </HeadRow>
       {/* with one desk this is its overview; with more, All is */}
       {!phone && !manyDesks(s) && (
         <button
