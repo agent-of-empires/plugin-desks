@@ -48,7 +48,7 @@ def run(*argv, text=None):
 
 
 def aoe(*args):
-    return run(os.environ.get("AOE_BIN") or "aoe", "--no-autostart", *args)
+    return run(os.environ.get("AOE_BIN") or "aoe", *args)
 
 
 def called(name, params):

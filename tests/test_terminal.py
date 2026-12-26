@@ -496,11 +496,10 @@ class Aoe(unittest.TestCase):
         asked = []
 
         def run(*argv):
-            self.assertEqual(argv[1], "--no-autostart")
-            asked.append(argv[2:])
-            if argv[3] == "explain":
-                return {"theme.name": 'theme.name = "light"\n  source: user', "theme.color_mode": 'theme.color_mode = "palette"'}[argv[4]]
-            Path(argv[6]).write_text('accent = "#c96442"\n')
+            asked.append(argv[1:])
+            if argv[2] == "explain":
+                return {"theme.name": 'theme.name = "light"\n  source: user', "theme.color_mode": 'theme.color_mode = "palette"'}[argv[3]]
+            Path(argv[5]).write_text('accent = "#c96442"\n')
         with mock.patch.object(aoe, "run", run):
             self.assertEqual(aoe.theme(), ({"accent": "#c96442"}, True))
         self.assertEqual(asked[1][:4], ("theme", "export", "light", "-o"))
@@ -585,7 +584,7 @@ class Aoe(unittest.TestCase):
             self.assertEqual(aoe.attach("abcdef123456", "work"), "")
             self.assertEqual([c.args for c in run.call_args_list[-2:]],
                              [("tmux", "set-window-option", "-t", "=aoe_plan_abcdef12:", "window-size", "latest"),
-                              (os.environ.get("AOE_BIN") or "aoe", "--no-autostart", "-p", "work", "session", "attach", "abcdef123456")])
+                              (os.environ.get("AOE_BIN") or "aoe", "-p", "work", "session", "attach", "abcdef123456")])
 
     def test_a_structured_session_opens_with_acp_attach_and_any_other_refusal_stays(self):
         refused = aoe.Failed("structured view sessions are managed by `aoe serve`; cannot `aoe session attach`")
@@ -606,12 +605,12 @@ class Aoe(unittest.TestCase):
                 return out, [c.args[1:] for c in run.call_args_list if c.args[0] != "tmux"]
         opened = []
         out, seen = calls(refused)
-        self.assertEqual((out, seen), ("", [("--no-autostart", "-p", "work", "session", "attach", "abcdef123456")]))  # then a tmux window, below
+        self.assertEqual((out, seen), ("", [("-p", "work", "session", "attach", "abcdef123456")]))  # then a tmux window, below
         (window,) = opened
         self.assertEqual(window[:4], ("tmux", "new-window", "-n", "acp-abcdef12"))
         self.assertEqual(shlex.split(window[4]), [os.environ.get("AOE_BIN") or "aoe", "--no-autostart", "-p", "work", "acp", "attach", "abcdef123456"])
         out, seen = calls(aoe.Failed("session not found"))
-        self.assertEqual((str(out), seen), ("session not found", [("--no-autostart", "-p", "work", "session", "attach", "abcdef123456")]))
+        self.assertEqual((str(out), seen), ("session not found", [("-p", "work", "session", "attach", "abcdef123456")]))
 
 
 class Whisper(unittest.TestCase):
