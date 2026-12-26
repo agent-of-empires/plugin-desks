@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.0...v0.21.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **page:** always show a card's whole text ([#213](https://github.com/agent-of-empires/plugin-desks/issues/213)) ([e848259](https://github.com/agent-of-empires/plugin-desks/commit/e84825999933b0c7492932be9fbc27da1b168ce9))
+* **page:** keep the box you type in when the phone is folded or unfolded ([#206](https://github.com/agent-of-empires/plugin-desks/issues/206)) ([c996fcf](https://github.com/agent-of-empires/plugin-desks/commit/c996fcfd7a54c895ab762df4ed394db1bda164ef))
+* **page:** keep the desk's top row on one line and drop the hide-list button ([#211](https://github.com/agent-of-empires/plugin-desks/issues/211)) ([96743a7](https://github.com/agent-of-empires/plugin-desks/commit/96743a73c65ae65d326d33fbdc4af47af441318b))
+* **page:** let message boxes grow with their text and give the Ask box more room ([#208](https://github.com/agent-of-empires/plugin-desks/issues/208)) ([af45db9](https://github.com/agent-of-empires/plugin-desks/commit/af45db9c99d343d49fe1a02aae1708be1a0ed6e7))
+* **page:** open a desk's orchestrator in one press ([#210](https://github.com/agent-of-empires/plugin-desks/issues/210)) ([829cd3b](https://github.com/agent-of-empires/plugin-desks/commit/829cd3b634c81521d56387075462357fdc7b802f))
+* **page:** show the attach button only while a text box is open ([#207](https://github.com/agent-of-empires/plugin-desks/issues/207)) ([19dc851](https://github.com/agent-of-empires/plugin-desks/commit/19dc8514acdcc7bbef5c032d00a4ac2767b8b356))
+* show "Asks" on a row only for a question ([#212](https://github.com/agent-of-empires/plugin-desks/issues/212)) ([3f627c2](https://github.com/agent-of-empires/plugin-desks/commit/3f627c20a0e0deac1cbdb633f286ad1ea90d1c0d))
+
 ## [0.21.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.1...v0.21.0) (2026-12-26)
 
 
