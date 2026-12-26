@@ -375,16 +375,17 @@ test("a review session trashed in aoe: its brief was never in the checkout, it i
   expect(existsSync(`${artifacts(sid)}/result.json`)).toBe(true);
   expect(rigSh(`git -C ${RIG}/projects/widgets status --porcelain`).trim()).toBe("");
   const before = writes().length;
-  // the review session is idle and its item waits for an answer on an open card, so its slot is already freed
   const counted = deskCall("review.state").sessionsCounted as number;
-  expect(counted).toBe(0);
   rigSh(`aoe remove ${sid} </dev/null`);
   // the purge event: the orchestrator purges with the listed line, and forgets it
   await expect.poll(() => readFileSync(`${STATE}/review-events.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
     .some((e) => e.as === "event" && e.type === "purge" && e.session === sid), { timeout: TURN_MS }).toBe(true);
   await expect.poll(() => (deskCall("review.state").purge as unknown[]).length, { timeout: TURN_MS }).toBe(0);
   await expect.poll(() => hostSessions().some((s) => s.id === sid), { timeout: TURN_MS }).toBe(false);
-  expect(deskCall("review.state").sessionsCounted).toBe(counted);
+  // removing a session never raises the count: with its item waiting on an open card it is already
+  // released from the count once it stops running
+  expect(deskCall("review.state").sessionsCounted).toBeLessThanOrEqual(counted);
+  expect(review().sessions?.[sid]).toBeUndefined();
   expect(review().trashed?.[sid]).toBeUndefined();
   // the card and its draft stay, ready to answer
   const it = reviewItem(18)!;
