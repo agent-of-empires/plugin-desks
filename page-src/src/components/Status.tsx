@@ -84,7 +84,7 @@ function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
   return (
     <>
       {bare ? button : <span className="@container flex min-w-9 flex-1 tap:min-w-11">{button}</span>}
-      <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="w-[21rem] p-2.5">
+      <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="scroll-box w-[34rem] p-2.5">
         <AskBox d={d} desk={d.s.desk} close={back} />
       </Popover>
     </>

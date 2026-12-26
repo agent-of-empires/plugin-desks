@@ -210,7 +210,7 @@ export function TextSheet() {
           inputMode={was.numeric ? "numeric" : undefined}
           enterKeyHint={line ? "done" : undefined}
           aria-label={field.asks}
-          className="h-full min-h-0! touch-pan-y resize-none! overscroll-contain"
+          className="h-full max-h-none! min-h-0! touch-pan-y resize-none! overscroll-contain"
         />
       </div>
     </div>,
