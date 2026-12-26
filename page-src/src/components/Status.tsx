@@ -33,9 +33,8 @@ const SPARES = ["ask", "more", "who", "arrow", "warnings", "end"];
 /** The label without whose it is: "Thinking". */
 const shortOf = (label: string) => label.replace(/^(Orchestrator|GitHub) (.)/, (_, _who, c: string) => c.toUpperCase());
 
-/** What the open desk is doing now, at the top of its cards (`bare`: its dot alone, beside the hidden list). A click
- *  opens the desk's own page, and one more goes back to the card. */
-function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
+/** What the open desk is doing now, at the top of its cards. A click opens the desk's own page, and one more goes back to the card. */
+function Status({ d, p }: { d: Desk; p: Payload }) {
   const st = deskStatus(p);
   const open = d.s.page === "about";
   const words = `${st.label}${st.sub ? `, ${st.sub}` : ""}`;
@@ -54,21 +53,19 @@ function Status({ d, p, bare }: { d: Desk; p: Payload; bare?: boolean }) {
       )}
     >
       <StatusDot tone={st.tone} />
-      {!bare && (
-        <span className="min-w-0 truncate font-medium text-text-primary">
-          <span className={clsx(short !== st.label && "group-data-[spared~=who]/head:hidden")}>{st.label}</span>
-          {short !== st.label && <span className="hidden group-data-[spared~=who]/head:inline">{short}</span>}
-        </span>
-      )}
-      {!bare && st.sub && <span className="flex-none text-xs whitespace-nowrap text-text-secondary group-data-[spared~=more]/head:hidden">{st.sub}</span>}
-      {!bare && <ChevronRight size={13} aria-hidden className="flex-none text-text-muted group-data-[spared~=arrow]/head:hidden" />}
+      <span className="min-w-0 truncate font-medium text-text-primary">
+        <span className={clsx(short !== st.label && "group-data-[spared~=who]/head:hidden")}>{st.label}</span>
+        {short !== st.label && <span className="hidden group-data-[spared~=who]/head:inline">{short}</span>}
+      </span>
+      {st.sub && <span className="flex-none text-xs whitespace-nowrap text-text-secondary group-data-[spared~=more]/head:hidden">{st.sub}</span>}
+      <ChevronRight size={13} aria-hidden className="flex-none text-text-muted group-data-[spared~=arrow]/head:hidden" />
     </button>
   );
 }
 
-/** The desk's orchestrator, asked in a box under the button or the phone's sheet. An icon alone beside the hidden list
- *  (`bare`), and where the rest of the row leaves no room. */
-function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
+/** The desk's orchestrator, asked in a box under the button or the phone's sheet. An icon alone where the row has no
+ *  room for the word. */
+function AskOrch({ d }: { d: Desk }) {
   const [open, setOpen] = useState(false);
   const phone = usePhone();
   const at = useRef<HTMLButtonElement>(null);
@@ -91,10 +88,9 @@ function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
         aria-haspopup={phone ? undefined : "dialog"}
         aria-expanded={phone ? undefined : open}
         onClick={act}
-        className={clsx(bare && "w-8 px-0! tap:w-11")}
       >
         <MessageSquare size={14} aria-hidden />
-        {!bare && <span className="group-data-[spared~=ask]/head:hidden">Ask</span>}
+        <span className="group-data-[spared~=ask]/head:hidden">Ask</span>
       </Button>
       <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="scroll-box w-[34rem] p-2.5">
         <AskBox d={d} desk={d.s.desk} close={back} />
@@ -131,22 +127,22 @@ export function HeadRow({ d, className, children }: { d: Desk; className?: strin
 }
 
 /** The status, the warnings that pass by themselves, and the orchestrator. */
-export function DeskHead({ d, bare }: { d: Desk; bare?: boolean }) {
+function DeskHead({ d }: { d: Desk }) {
   const p = d.s.payload;
   if (!p) return null;
   // with one desk there is no All to say that a draft waits
   const drafts = (!manyDesks(d.s) && d.s.desks?.drafts) || 0;
   return (
     <>
-      <Status d={d} p={p} bare={bare} />
-      <WarningBadge warnings={warningsOf(d).filter((w) => w.badge)} short={bare} onClick={() => d.dispatch({ type: "page", page: "about" })} />
+      <Status d={d} p={p} />
+      <WarningBadge warnings={warningsOf(d).filter((w) => w.badge)} onClick={() => d.dispatch({ type: "page", page: "about" })} />
       {drafts > 0 && (
         <Button small aria-label={draftsText(drafts)} title={draftsText(drafts)} disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
           <Sparkles size={14} aria-hidden />
           {drafts}
         </Button>
       )}
-      <AskOrch key={`ask:${d.s.desk}`} d={d} bare={bare} />
+      <AskOrch key={`ask:${d.s.desk}`} d={d} />
     </>
   );
 }

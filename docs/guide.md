@@ -187,8 +187,8 @@ any desk. An answer you sent counts until the orchestrator read it, so an Undo s
 address says, not on the card you had open. An older aoe does not tell the page: reload it.
 
 **The card list.** The items are in groups: Needs you, In progress, then Waiting (on someone else), Queued (nobody
-started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it, or hide it with the
-button beside the status (or `[`); each desk remembers its width and whether it is hidden. When the page is
+started it), Parked and Done, which start folded and are not in the in-progress count. On a desktop, drag the list's right edge to resize it;
+each desk remembers its width. When the page is
 narrower than 720 px, as it is next to a pane, the list sits above the card.
 
 **Items.** Each job is an **item** (`w12` on the Build desk, `j12` on the Review desk, whose

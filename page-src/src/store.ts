@@ -86,7 +86,7 @@ export interface DeskStore {
   setFold(group: GroupName, folded: boolean): void;
   /** the card list's width (null: the default) or hidden state, kept per desk; `later` waits
    *  that many ms for more changes before saving (keyboard steps) */
-  setLayout(l: { width?: number | null; collapsed?: boolean }, later?: number): void;
+  setLayout(l: { width: number | null }, later?: number): void;
   /** History: show this version's diff (null: none); `before`: and the text it replaced */
   showVersion(id: number | null, before?: boolean): void;
   restoreInstructions(id: number): Promise<void>;
@@ -764,9 +764,9 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "layout", ...l });
       if (isReadOnly(state)) return;
       const { desk } = state;
-      const { width, collapsed } = state.layout;
+      const { width } = state.layout;
       const save = () => {
-        act("layout.set", { listWidth: width, listCollapsed: collapsed }, desk).catch(() => {});
+        act("layout.set", { listWidth: width }, desk).catch(() => {});
       };
       clearTimeout(layoutTimer);
       if (later) layoutTimer = setTimeout(save, later);

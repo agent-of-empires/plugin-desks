@@ -1,9 +1,8 @@
 // The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
+import { ChevronRight, House } from "lucide-react";
 import type { CSSProperties } from "react";
-import { toggleList } from "../listLayout";
 import { age, arr, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
@@ -151,22 +150,7 @@ function Items({ d }: { d: Desk }) {
   const firstKey = d.list[0]?.key;
   return (
     <>
-      <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page">
-        {!phone && (
-          <button
-            type="button"
-            data-list-hide
-            aria-label="Hide the card list"
-            aria-keyshortcuts="["
-            title="Hide the card list ( [ )"
-            onClick={() => toggleList(d)}
-            className="ml-auto grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
-          >
-            <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
-            <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
-          </button>
-        )}
-      </HeadRow>
+      <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page" />
       {/* with one desk this is its overview; with more, All is */}
       {!phone && !manyDesks(s) && (
         <button

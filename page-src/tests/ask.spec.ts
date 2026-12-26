@@ -39,10 +39,7 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
   await box.fill("And the docs?");
   await page.keyboard.press("Escape");
   await expect(ask).toBeFocused();
-  // the list hidden: an icon in its strip, and the text is kept
-  await page.keyboard.press("[");
-  await expect(ask).toHaveCount(1);
-  await expect(ask).toHaveText("");
+  // the text is kept
   await ask.click();
   await expect(box).toHaveValue("And the docs?");
   await frame.getByRole("dialog", { name: "Ask the Build orchestrator" }).getByRole("button", { name: "Send" }).click();
@@ -126,20 +123,6 @@ for (const [on, link, title, hint, params] of [
     await expect.poll(() => actions(page, "ask")).toEqual([{ ...params, text: QUESTION }]);
     expect(errors).toEqual([]);
   });
-
-test("the list at its narrowest: an icon with its name, and the row's buttons stay apart", async ({ page }) => {
-  const payload = payloadFor("thinking");
-  payload.ctx = { ...payload.ctx, layout: { listWidth: 224 } };
-  const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
-  const row = ["Desk status: ", "Ask the Build orchestrator", "Hide the card list"].map((n) => frame.getByRole("button", { name: n }));
-  await expect(row[1]).toBeVisible();
-  await expect(row[1].getByText("Ask")).toBeHidden();
-  const at = await Promise.all(row.map(async (b) => (await b.boundingBox())!));
-  expect(at[0].x + at[0].width).toBeLessThanOrEqual(at[1].x);
-  expect(at[1].x + at[1].width).toBeLessThanOrEqual(at[2].x);
-  const nav = (await frame.getByRole("navigation", { name: "Cards" }).boundingBox())!;
-  expect(at[2].x + at[2].width).toBeLessThanOrEqual(nav.x + nav.width);
-});
 
 test("a session that does not open says so on the desk's page", async ({ page }) => {
   const { frame } = await open(page, { readOnly: true, link: "w1", extra: { goneSessions: ["orch-2"] } });

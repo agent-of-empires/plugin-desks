@@ -1069,7 +1069,7 @@ export function Place({ d, k, className }: { d: Desk; k: string; className?: str
  *  opens over it. */
 function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
   const [asking, setAsking] = useState(false);
-  const folded = useBeside(d) && !d.s.layout.collapsed; // the line over the card has its place
+  const folded = useBeside(d); // the line over the card has its place
   const onAll = inAll(d.s);
   const n = askedAbout(c);
   const refused = msgOf(d.s, `ask:${s.key}`);

@@ -459,14 +459,12 @@ a time, the list or the card. Stack: the list above the card, when the page is n
 with a mouse, as next to a pane; beside a session an open card folds the list to a line, until *All cards*. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
-from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
-double-click goes back to the default width. "Hide the card list" beside the status folds it to a strip
-with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
-64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
-field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
-listCollapsed?}` saves the layout in the worker's store per desk (bounded; null goes back to the
-default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
-Stacked, the list can be hidden but not resized; on a phone neither control shows.
+from 224 px to half the frame (at most 960 px); a double-click goes back to the default width. The
+edge is a focusable separator: arrows resize it (Shift for 64 px steps), Home and End go to the
+bounds. The page's frame has no storage, so the page action `layout.set {listWidth: px or null}`
+saves the width in the worker's store per desk (bounded; null goes back to the default) and the
+payload carries it in `ctx.layout`, as `folds.set` does for the list's folds. A `listCollapsed` there
+is from before, when the list could be hidden, and is not read. Stacked and on a phone the edge does not show.
 
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to

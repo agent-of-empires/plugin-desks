@@ -450,13 +450,11 @@ export interface Busy {
   action?: string;
 }
 
-/** The card list's width bounds in px (the worker's LIST_WIDTH), and the drag width below which
- *  the list hides. */
+/** The card list's width bounds in px (the worker's LIST_WIDTH). */
 export const LIST_MIN = 224;
 export const LIST_MAX = 960;
-export const LIST_SNAP = 160;
 
-export type ListLayout = { width: number | null; collapsed: boolean };
+export type ListLayout = { width: number | null };
 
 /** The widest the list may be in a frame this wide: half of it, within the bounds. */
 export const listMax = (frame: number) => Math.round(Math.max(LIST_MIN, Math.min(LIST_MAX, frame / 2)));
@@ -601,7 +599,7 @@ export const initialState: DeskState = {
   idx: 0,
   fromNeed: true,
   folded: DEFAULT_FOLDS,
-  layout: { width: null, collapsed: false },
+  layout: { width: null },
   view: "list",
   pane: { session: null },
   aside: "",
@@ -673,7 +671,7 @@ export type Action =
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
-  | { type: "layout"; width?: number | null; collapsed?: boolean }
+  | { type: "layout"; width: number | null }
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: DeskState["page"] }
   | { type: "reread"; n: number }
@@ -1134,7 +1132,7 @@ function step(s: DeskState, a: Action): DeskState {
       // the saved layout likewise, so a change made here stays until the worker sends it back
       const lay = p.ctx?.layout || {};
       if (!s.payload || JSON.stringify(lay) !== JSON.stringify(s.payload.ctx?.layout || {}))
-        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null, collapsed: !!lay.listCollapsed } };
+        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null } };
       let { busy, lastRev } = s;
       if (rev !== lastRev) {
         lastRev = rev;
@@ -1192,13 +1190,7 @@ function step(s: DeskState, a: Action): DeskState {
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":
-      return {
-        ...s,
-        layout: {
-          width: a.width === undefined ? s.layout.width : a.width,
-          collapsed: a.collapsed === undefined ? s.layout.collapsed : a.collapsed,
-        },
-      };
+      return { ...s, layout: { width: a.width } };
     case "view":
       return s.view === a.view ? s : { ...s, view: a.view };
     case "page":

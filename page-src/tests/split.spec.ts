@@ -92,13 +92,6 @@ for (const width of [500, 600, 700])
     const at = nav(frame).locator("[aria-current]");
     await expect(at).not.toHaveAttribute("data-key", "w1");
     await expect(at).toBeInViewport();
-    await page.keyboard.press("[");
-    await expect(nav(frame)).toBeHidden();
-    const rail = (await frame.locator("[data-list-rail]").boundingBox())!;
-    expect(rail.height).toBeLessThanOrEqual(40);
-    expect(rail.width).toBeGreaterThan(width - 30);
-    await frame.getByRole("button", { name: "Show the card list" }).click();
-    await expect(nav(frame)).toBeVisible();
     expect(errors).toEqual([]);
   });
 

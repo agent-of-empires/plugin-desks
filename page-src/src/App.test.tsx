@@ -328,8 +328,6 @@ describe("the desk", () => {
     expect(latest.map((b) => b.getAttribute("aria-label"))).toEqual(p.latest!.map((x) => expect.stringContaining(x.text)));
     expect(home.getByRole("region", { name: "Ended lately" })).toBeTruthy();
     expect(home.queryByRole("region", { name: "In progress" })).toBeNull(); // the list has it
-    await t.user.keyboard("[[");
-    expect(home.getByRole("region", { name: "In progress" })).toBeTruthy();
     await t.user.click(latest[0]);
     expect(await main().findByText(FULL[p.latest![0].key].title!)).toBeTruthy();
   });
@@ -526,21 +524,6 @@ describe("the card list's layout", () => {
   const sep = () => screen.getByRole("separator", { name: "Resize the card list" });
   const nav = () => screen.getByRole("navigation", { name: "Cards", hidden: true });
 
-  it("Hide and Show: the strip counts what needs you, and the worker keeps it", async () => {
-    const t = await setup(deskPayload());
-    const need = within(screen.getByRole("region", { name: "Needs you" })).getAllByRole("listitem").length;
-    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
-    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
-    expect(nav().className).toMatch(/(^| )hidden/);
-    expect(screen.queryByRole("separator")).toBeNull();
-    const show = screen.getByRole("button", { name: "Show the card list" });
-    expect(show.parentElement!.querySelector("[data-rail-need]")!.textContent).toBe(`Needs you: ${need}`);
-    await t.user.click(show);
-    expect(sent(t.calls, "layout.set").at(-1)).toEqual({ listWidth: null, listCollapsed: false });
-    expect(nav().className).not.toMatch(/(^| )hidden/);
-    expect(sep()).toBeTruthy();
-  });
-
   it("the edge resizes from the keyboard, saved once the steps stop, and never moves the selection", async () => {
     const t = await setup(deskPayload());
     await main().findByText(FULL.w1.title!);
@@ -557,46 +540,29 @@ describe("the card list's layout", () => {
     expect(main().getByText(FULL.w1.title!)).toBeTruthy(); // the arrows stayed on the edge
     expect(sent(t.calls, "layout.set")).toEqual([]);
     await act(() => new Promise((r) => setTimeout(r, 350)));
-    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: 288, listCollapsed: false }]);
+    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: 288 }]);
     await t.user.keyboard("{End}");
     expect(sep().getAttribute("aria-valuenow")).toBe(String(Math.round(window.innerWidth / 2)));
     await t.user.keyboard("{Home}");
     expect(sep().getAttribute("aria-valuenow")).toBe("224");
     await t.user.dblClick(sep());
     expect(nav().style.getPropertyValue("--list-w")).toBe("");
-    sep().focus();
-    await t.user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
   });
 
-  it("[ hides and shows the list, except while typing", async () => {
-    const t = await setup(deskPayload("w2"), { link: "w2" });
-    await act(() => t.store.poll());
-    const box = await main().findByRole("textbox", { name: /Reply on/ });
-    await t.user.type(box, "[[x]");
-    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
-    expect((box as HTMLTextAreaElement).value).toBe("[x]");
-    (document.activeElement as HTMLElement).blur();
-    await t.user.keyboard("[[");
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
-    await t.user.keyboard("[[");
-    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
-    expect(sent(t.calls, "layout.set").map((l) => l.listCollapsed)).toEqual([true, false]);
-  });
-
-  it("opens as the worker kept it", async () => {
+  it("opens with the width the worker kept", async () => {
     const p = deskPayload();
-    p.ctx = { ...p.ctx, layout: { listWidth: 300, listCollapsed: true } };
+    p.ctx = { ...p.ctx, layout: { listWidth: 300 } };
     await setup(p);
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
     expect(nav().style.getPropertyValue("--list-w")).toBe("300px");
     expect(nav().className).toContain("w-[min(var(--list-w),50vw)]");
   });
 
-  it("read-only: the list still hides, nothing is saved", async () => {
+  it("read-only: the edge still resizes, nothing is saved", async () => {
     const t = await setup(deskPayload(), { readOnly: true });
-    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+    sep().focus();
+    await t.user.keyboard("{Home}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("224");
+    await act(() => new Promise((r) => setTimeout(r, 350)));
     expect(sent(t.calls, "layout.set")).toEqual([]);
   });
 });
@@ -1477,18 +1443,17 @@ describe("one page for every desk", () => {
     expect(document.querySelectorAll("[data-given]")).toHaveLength(1);
   });
 
-  it("All opens the longest waiting card by itself; Escape and [ leave it", async () => {
+  it("All opens the longest waiting card by itself; Escape leaves it", async () => {
     const t = twoDesks({ link: "all" });
     await screen.findByRole("list", { name: "Needs you" });
     const open = () => waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key);
     const q = t.store.get().waiting.map((c) => `${c.desk}:${c.key}`);
     expect(open()).toEqual([q[0]]);
     expect(screen.queryByRole("main", { name: "All desks" })).toBeNull();
-    await t.user.keyboard("{ArrowDown}{Escape}[[1");
+    await t.user.keyboard("{ArrowDown}{Escape}1");
     expect(open()).toEqual([q[1]]);
     expect(t.store.get().asking).toBeNull(); // nor does a box wait for the last answer
     expect(screen.queryByRole("textbox", { name: /question/ })).toBeNull(); // the digits are the desks' while they are listed
-    expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
   });
 
   it("a card that comes leaves a question and a message being written alone", async () => {
