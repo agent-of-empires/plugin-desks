@@ -1,8 +1,8 @@
-// The head of a page over the desks, and the column it starts: at the left, 720px wide, 48px from aoe's sidebar.
+// The head of a page over the desks, and the column it starts: at the left, 720px wide, 24px from the frame's edge.
 import type { ReactNode } from "react";
 
-/** The column. With the page's own 8px and border, its padding makes the 48. */
-export const COLUMN = "max-w-[798px] px-[39px] py-8 max-lg:px-6 max-sm:px-3 max-sm:py-4";
+/** The column. With the page's own 8px and border, its padding makes the 24. */
+export const COLUMN = "max-w-[750px] px-[15px] py-6 max-sm:px-3 max-sm:py-4";
 
 export function PageHead({ title, back, children }: {
   title: string;
