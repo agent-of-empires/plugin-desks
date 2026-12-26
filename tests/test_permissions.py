@@ -246,6 +246,16 @@ class FetchRefreshPollTests(Case):
         # ensure -p other was used
         self.assertTrue(any(c[:2] == ["-p", "other"] for c in self.aoe_calls))
 
+    def test_no_acp_flag_zero_status_leaves_acp_unset(self):
+        rec = self._setup_acp(highest=0, frames=[])
+        rec.pop("acp", None)
+        rec.pop("acpApprovalSeq", None)
+        self.aoe_calls.clear()
+        permissions.refresh(self.w, "S1")
+        hist = [c for c in self.aoe_calls if "history" in c]
+        self.assertEqual(hist, [])
+        self.assertNotIn("acp", rec)
+
     def _foreign_fake(self, args, timeout, rec):
         self.aoe_calls.append(list(args))
         if "status" in args:
