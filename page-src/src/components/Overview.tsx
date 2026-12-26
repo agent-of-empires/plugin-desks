@@ -328,7 +328,7 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
         className={
           calm
             ? "mx-auto flex w-full max-w-[46rem] flex-none flex-wrap items-center justify-between gap-3 px-5 pt-10 pb-4"
-            : "scroll-box min-h-0 w-[clamp(18rem,29%,26rem)] flex-none px-1 pt-2 pb-2 phone:w-full phone:not-has-data-ask-about:hidden" // folded, with a box open beside it or in it
+            : "scroll-box min-h-0 w-[clamp(18rem,29%,26rem)] flex-none px-1 pt-2 pb-2 max-[720px]:w-full max-[720px]:not-has-data-ask-about:hidden" // folded, with a box open beside it or in it; not low, as over a keyboard
         }
       >
         <Labels d={d} className={calm ? "w-full" : "mb-3"} />

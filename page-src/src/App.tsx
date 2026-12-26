@@ -156,7 +156,7 @@ export default function App({ store }: { store: DeskStore }) {
     if (inAll(st)) {
       const key = `${st.desk}:${sel.key}`;
       target = [...document.querySelectorAll<HTMLElement>('nav[aria-label="What waits"] [data-key]')].find((el) => el.dataset.key === key) ?? null;
-    } else if (!st.layout.collapsed && !(phone && st.view === "card")) {
+    } else if (!(phone && st.view === "card")) {
       target = [...document.querySelectorAll<HTMLElement>('nav[aria-label="Cards"] [data-key]')].find((el) => el.dataset.key === sel.key) ?? null;
     }
     // a list folded to its line (beside a session) keeps the focus that line was given
@@ -250,16 +250,6 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       if (e.metaKey || e.ctrlKey) return;
-      // [ hides or shows the card list on a desktop
-      if (e.key === "[") {
-        if (isPhone() || !store.get().payload || inAll(store.get())) return;
-        e.preventDefault();
-        if (e.repeat) return;
-        const hide = !store.get().layout.collapsed;
-        store.setLayout({ collapsed: hide });
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(hide ? "[data-list-show]" : "[data-list-hide]")?.focus({ preventScroll: true }));
-        return;
-      }
       if (e.key === "Escape") {
         const st = store.get();
         if (isPhone() && st.page === "desk" && st.view === "card") {

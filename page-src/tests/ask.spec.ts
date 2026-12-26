@@ -39,12 +39,7 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
   await box.fill("And the docs?");
   await page.keyboard.press("Escape");
   await expect(ask).toBeFocused();
-  // the list hidden: an icon in its strip, and the text is kept
-  await page.keyboard.press("[");
-  await expect(ask).toHaveCount(1);
-  await expect(ask).toHaveText("");
-  await expect(toSession(frame)).toHaveText(""); // its terminal alone
-  await expect(toSession(frame).locator("[data-orch-icon]")).toBeVisible();
+  // the text is kept
   await ask.click();
   await expect(box).toHaveValue("And the docs?");
   await frame.getByRole("dialog", { name: "Ask the Build orchestrator" }).getByRole("button", { name: "Send" }).click();
@@ -134,7 +129,7 @@ for (const [listWidth, name, badge] of [[224, "desk", false], [288, "desk", fals
     await expect(toSession(frame)).toHaveText("Orchestrator");
     await expect(frame.locator("[data-warning-badge]")).toHaveCount(badge ? 1 : 0);
     const nav = (await frame.getByRole("navigation", { name: "Cards" }).boundingBox())!;
-    const row = frame.locator("[data-status], [data-warning-badge], [data-ask-orch], [data-open-orch], [data-list-hide]");
+    const row = frame.locator("[data-status], [data-warning-badge], [data-ask-orch], [data-open-orch]");
     const at = await Promise.all((await row.all()).map(async (b) => (await b.boundingBox())!));
     for (const [i, a] of at.entries()) {
       expect(a.x + a.width).toBeLessThanOrEqual(nav.x + nav.width);

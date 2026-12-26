@@ -227,7 +227,7 @@ test("keyboard: j/k and gg/G move the card and its focus, ? lists shortcuts, Esc
   expect(errors).toEqual([]);
 });
 
-test("the card list: dragged wider and hidden, the worker keeps both across a reload", async ({ page }) => {
+test("the card list: dragged wider, the worker keeps it across a reload", async ({ page }) => {
   const { frame, errors } = await openDesk(page);
   const nav = frame.getByRole("navigation", { name: "Cards" });
   const edge = frame.getByRole("separator", { name: "Resize the card list" });
@@ -241,13 +241,6 @@ test("the card list: dragged wider and hidden, the worker keeps both across a re
   const saved = store().listLayout!.listWidth!;
   await page.reload();
   await expect.poll(async () => Math.round((await nav.boundingBox())?.width ?? 0), { timeout: 30_000 }).toBe(saved);
-  await nav.getByRole("button", { name: "Hide the card list" }).click();
-  await expect.poll(() => store().listLayout?.listCollapsed, { timeout: 15_000 }).toBe(true);
-  await page.reload();
-  await expect(frame.getByRole("button", { name: "Show the card list" })).toBeVisible({ timeout: 30_000 });
-  await expect(nav).toBeHidden();
-  await shot(page, "desktop-6-list-hidden");
-  await frame.getByRole("button", { name: "Show the card list" }).click();
-  await expect.poll(() => store().listLayout?.listCollapsed, { timeout: 15_000 }).toBe(false);
+  await shot(page, "desktop-6-list-wider");
   expect(errors).toEqual([]);
 });
