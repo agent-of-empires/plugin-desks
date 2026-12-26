@@ -78,6 +78,16 @@ test("a row: ref, title, stage, author and the orchestrator's note; Sent for an 
   await expect(frame.locator('nav [data-key="w6"] [data-ref]')).toHaveText("w6");
 });
 
+test("a row shows the last answer and when it was given, also after it was read", async ({ page }) => {
+  const { frame } = await open(page);
+  await expect(frame.locator('nav [data-key="w8"] [data-last-answer]')).toHaveText(/^Answered .+ ago: Approve plan$/);
+  await expect(frame.locator('nav [data-key="w4"] [data-last-answer]')).toHaveText(/^Sent .+ ago: Merge$/);
+  await expect(frame.locator('nav [data-key="w2"] [data-last-answer]')).toHaveCount(0);
+  const done = frame.getByRole("region", { name: "Done" });
+  await done.getByRole("button", { name: /Done/ }).click();
+  await expect(done.locator('[data-key="w11"] [data-last-answer]')).toHaveCount(0); // ended: history keeps it
+});
+
 test("arrows move through the list", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
   await loaded(frame);
@@ -177,7 +187,7 @@ test("the status details, and the orchestrator's session", async ({ page }) => {
   await status.click(); // and back to the card
   await expect(card(frame)).toBeVisible();
   await status.click();
-  await toSession(frame).click();
+  await toSession(frame).last().click(); // in the bar of the desk's page
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
@@ -309,12 +319,12 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
     expect(errors).toEqual([]);
   });
 
-test("warnings: the orchestrator stalled on a usage limit, with Open orchestrator", async ({ page }) => {
+test("warnings: the orchestrator stalled on a usage limit, with the way to it", async ({ page }) => {
   const payload = payloadFor("desk");
   payload.orch = { ...payload.orch, stall: { kind: "quota", line: "You can't use your Claude subscription with this tool right now.", at: "2026-12-10T13:59:00Z" } };
   const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w).toContainText("Orchestrator stalled on a usage or billing limit");
-  await w.getByRole("button", { name: "Open orchestrator" }).click();
+  await w.getByRole("button", { name: "Orchestrator" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });

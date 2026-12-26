@@ -127,6 +127,7 @@ class Attachments:
         self.drafts_file = Path(host.root) / "drafts.json"
         self.lock = threading.RLock()  # a slice does not wait for the desks' own
         self._drafts = None
+        self.unsaved = False  # the last write of the drafts failed: the next tick tries again
         self.passes = []
 
     # who may --------------------------------------------------------------------------------
@@ -254,6 +255,8 @@ class Attachments:
     def sweep(self):
         """Uploads nobody sent go after a day."""
         with self.lock:
+            if self.unsaved:
+                self.save()
             metas = self.metas()
             old = {fid for fid, m in metas.items() if time.time() - m["at"] > DAY}
             for fid in old - self.held() if old else ():
@@ -281,7 +284,7 @@ class Attachments:
         lost = [(m or {}).get("name") or "a file" for m in metas if not (m or {}).get("type")]
         if lost:
             return [], f"Nothing sent: {', '.join(lost)} is not here any more; {AGAIN}."
-        if sum(f["size"] for it in w.store.items.values() for f in it.get("files") or []) + sum(m["bytes"] for m in metas) > KEPT_MAX:
+        if sum(f["size"] for it in w.store.items.values() for x in (it, it.get("answer") or {}) for f in x.get("files") or []) + sum(m["bytes"] for m in metas) > KEPT_MAX:
             return [], "Nothing sent: this desk holds 200 MB of attached files. They go with their items, 14 days after those end; send it without the files."
         return [{"id": i, "name": m["name"], "type": m["type"], "size": m["bytes"]} for i, m in zip(ids, metas)], None
 
@@ -297,8 +300,13 @@ class Attachments:
                     folders.remove(w.orch.home, rel(it, f))
                 raise
             it.setdefault("files", []).extend(files)
-            for f in files:
-                self.drop(f["id"])
+            w.claimed += [f["id"] for f in files]
+
+    def saved(self, w):
+        """The store on disk has the items with their files: their uploads go. A worker that stops before that needs them again."""
+        with self.lock:
+            while w.claimed:
+                self.drop(w.claimed.pop())
 
     # drafts ------------------------------------------------------------------------------------
     def drafts(self):
@@ -313,7 +321,7 @@ class Attachments:
         out = {}
         for box, d in self._drafts.items():
             if now - d["at"] < DRAFT_DAYS * DAY:
-                files = [{**f, **({k: m[k] for k in ("type", "size") if k in m} if (m := self.meta(f["id"])) else {"gone": True})} for f in d["files"]]
+                files = [{**f, **({"size": m.get("bytes", m["size"]), **({"type": m["type"]} if "type" in m else {})} if (m := self.meta(f["id"])) else {"gone": True})} for f in d["files"]]
                 out[box] = {**d, "files": files}
         return out
 
@@ -368,7 +376,9 @@ class Attachments:
         self._drafts = kept
         try:
             write_json(self.drafts_file, kept)
+            self.unsaved = False
         except OSError as e:
+            self.unsaved = True
             log(f"the unsent texts were not saved: {e}")
 
 
@@ -406,14 +416,21 @@ def into_sessions(w, it, files):
 
 
 def for_event(w, it, files):
-    """What a question's event says of its files."""
+    """What a question's event, or an answer, says of its files."""
     where = into_sessions(w, it, files)
-    return {**({"files": for_orchestrator(w, it, files)} if files else {}), **({"filesInSessions": where} if where else {})}
+    missed = [s["session"] for s in w.item_sessions(it) if s["session"] not in where] if files else []
+    return {**({"files": for_orchestrator(w, it, files)} if files else {}), **({"filesInSessions": where} if where else {}),
+            **({"filesNotInSessions": missed} if missed else {})}
 
 
 def said(paths):
     """The line that tells a session of its files."""
     return f"The maintainer attached: {', '.join(paths)}. {DATA}"
+
+
+def unsaid(files):
+    """The line that tells a session of files that it did not get."""
+    return f"The maintainer attached {', '.join(f['name'] for f in files)}, but it did not reach this session; the orchestrator was told."
 
 
 def words(files):

@@ -48,7 +48,7 @@ WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
 # and for the jobs on them: bytes in all, and the characters of a title, of a status and of a result, the fullest first.
 # The last one is always sent; a longer one only when no desk's body has to make way for it.
 PROGRESS = ((10 * 1024, 120, 140, 80), (6 * 1024, 90, 70, 0), (3 * 1024, 60, 40, 0))
-PROGRESS_ROWS = 8  # of a desk, at most
+PROGRESS_ROWS = 24  # of a desk, at most
 DONE_SHOWN = 5  # of what a desk finished today
 PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
@@ -871,7 +871,8 @@ class Host:
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
         without the question when they are many, so that none is missing while other desks' bodies do not fit.
         whole: all of them as they are, for the terminal view, which has no such limit."""
-        rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
+        rows = [r for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()
+                if (r := state.waiting(did, it))]
         rows.sort(key=lambda r: r.get("at") or "~")
         if whole or state.size(rows) <= WAITING_BYTES:
             return rows

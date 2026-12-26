@@ -3,13 +3,14 @@ import { askBox } from "./drafts";
 import { askOf, type AskAt } from "./model";
 import { openSheet } from "./sheet";
 import type { Desk } from "./useDesk";
-import { usePhone } from "./usePhone";
+import { useKeepLayout, usePhone } from "./usePhone";
 
 export const ASK_HINT = "Your question. The answer comes back as a card.";
 
-/** Closes a question's box once its question is sent, unless the box is gone by then: another one may be open in its place. */
+/** For a question's box: keeps the layout it is in, and closes it once its question is sent, unless the box is gone by then: another one may be open in its place. */
 export function useCloseSent(close: () => void) {
   const here = useRef(false);
+  useKeepLayout();
   useEffect(() => {
     here.current = true;
     return () => void (here.current = false);

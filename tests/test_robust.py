@@ -232,9 +232,11 @@ class Blocked(unittest.TestCase):
         self.w.start = Worker.start.__get__(self.w)
         self.w.identify = lambda: None
         self.w.refresh = lambda force: None
-        self.w.start()
         o = self.w.store.data["orch"]
+        o["failure"] = {"code": "create_failed", "reason": "Error: ghp_FAKE", "hint": "x"}  # as an older version kept it
+        self.w.start()
         self.assertEqual((o["blocked"], o["fails"], o["status"]), (None, 0, "starting"))
+        self.assertNotIn("FAKE", self.w.store.path.read_text())
 
 
 class Settings(unittest.TestCase):

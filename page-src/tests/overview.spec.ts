@@ -82,7 +82,7 @@ for (const size of NARROW)
 
 for (const size of WIDE) {
   for (const n of [2, 12])
-    test(`${size.name}, ${n} desks: the card that waits the longest is open beside what waits, over the desks`, async ({ page }) => {
+    test(`${size.name}, ${n} desks: the card that waits the longest is open beside what waits, with the desks under it`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...size, ...desks(n), desk: null });
       const count = n === 2 ? 7 : 10;
       await expect(status(frame)).toHaveText(`${count} need you`);
@@ -114,6 +114,9 @@ for (const size of WIDE) {
     await expect(build.getByRole("list", { name: "Done today" })).toContainText(FULL.w11.title!);
     const at = await Promise.all((await rows.all()).map(async (b) => (await b.boundingBox())!));
     for (const [i, a] of at.slice(1).entries()) expect([a.x, a.y >= at[i].y + at[i].height]).toEqual([at[i].x, true]);
+    expect((await status(frame).boundingBox())!.x - (await page.locator("#page").boundingBox())!.x).toBe(24); // under aoe's first tab
+    const [name, word] = await Promise.all([build.getByTitle(FULL.w8.title!), build.locator('[data-way="w8"] [data-job-status]')].map(async (x) => (await x.boundingBox())!));
+    expect([word.x >= name.x + name.width, word.y < name.y + name.height]).toEqual([true, true]); // in one line
     expect(await fits(page)).toBe(true);
     expect((await sentActions(page)).map((a) => a.method)).toEqual([]); // there is nothing to ask the worker for
     await shot(page, `all-none-${size.width}`);
@@ -156,7 +159,7 @@ for (const size of [...NARROW, ...WIDE])
     expect(errors).toEqual([]);
   });
 
-test("desktop: 1 to 9 ask a desk's orchestrator, while All lists the desks, and nothing beside a card", async ({ page }) => {
+test("desktop: 1 to 9 ask a desk's orchestrator, while no card is open", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...calm(12), desk: null });
   await page.locator("#page").focus(); // a key reaches the frame that has the focus
   const box = frame.locator("[data-ask-desk]");
@@ -400,7 +403,7 @@ for (const size of [NARROW[0], WIDE[1]])
   });
 
 for (const size of [NARROW[0], WIDE[1]])
-  test(`${size.name}: your messages are first, each with where its answer is, and the session opens beside Ask`, async ({ page }) => {
+  test(`${size.name}: your messages are first, each with where its answer is, and the orchestrator opens beside Ask`, async ({ page }) => {
     const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
     const rows = [
       { key: "w8", title: "PRs that wait on CI", you: true, status: "You asked · answering", at: ago(3) },
@@ -412,9 +415,9 @@ for (const size of [NARROW[0], WIDE[1]])
     await expect(box.locator("[data-job-status]")).toHaveText(["You asked · answering · 3m", "You asked · answered in a card · 6m", "Build · 20m"]);
     await expect(box.locator("[data-you]")).toHaveCount(2);
     await expect(box.locator("[data-more-way]")).toHaveCount(0); // the one with a card is not counted as in progress
-    const session = box.getByRole("button", { name: "Open the Build orchestrator's session" });
+    const session = box.getByRole("button", { name: "Open the Build orchestrator" });
     const [a, b] = [(await session.boundingBox())!, (await box.locator("[data-orch]").boundingBox())!];
-    expect(a.x + a.width <= b.x && Math.abs(a.y - b.y) < 2).toBe(true);
+    expect(b.x + b.width <= a.x && Math.abs(a.y - b.y) < 2).toBe(true);
     if (size.touch) expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44);
     await shot(page, `all-yours-${size.width}`);
     await session.click();
@@ -456,25 +459,52 @@ for (const width of [1440, 768])
     await expect(ask).toHaveCount(0);
   });
 
-test("beside an open card, under many that wait, the Ask box opens whole, and can be made taller", async ({ page }) => {
+test("beside an open card, under many that wait, the Ask box opens whole, and grows with its text", async ({ page }) => {
   const { frame } = await open(page, { width: 1100, height: 700, desk: null });
   await frame.getByRole("navigation", { name: "What waits" }).getByRole("button", { name: "Ask the Build orchestrator" }).click();
   const ask = frame.locator("[data-ask-desk]");
   await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
-  await expect(ask.getByRole("textbox")).toHaveCSS("resize", "vertical");
+  const text = ask.getByRole("textbox");
+  const low = (await text.boundingBox())!.height;
+  await text.fill("One more line\n".repeat(12));
+  expect((await text.boundingBox())!.height).toBeGreaterThan(low);
+  await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
 });
+
+for (const size of [...NARROW, ...WIDE])
+  test(`${size.name}: one press on All opens a desk's orchestrator, or retries one that stopped`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...desks(5), desk: null });
+    const lines = frame.locator("[data-open-orch]");
+    await expect(lines).toHaveText(["Orchestrator", "Orchestrator", "Set up", "Retry", "Orchestrator"].slice(0, await lines.count()));
+    for (const b of await lines.all()) {
+      const at = (await b.boundingBox())!;
+      if (size.touch) expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+      expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    }
+    const cut = (e: HTMLElement) => e.scrollWidth > e.clientWidth;
+    for (const name of ["Build desk", "Review desk", "Release desk"]) expect(await frame.locator("[data-desk] b").filter({ hasText: name }).evaluate(cut)).toBe(false);
+    await frame.getByRole("button", { name: "Open the Build orchestrator" }).click();
+    await expect.poll(() => opened(page)).toEqual(["orch-2"]);
+    await frame.getByRole("button", { name: "Retry the Docs and translations orchestrator" }).click();
+    await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "orch.retry").map((a) => a.params)).toEqual([{ desk: "docs" }]);
+    expect(await fits(page)).toBe(true);
+    await onAll(page);
+    expect(errors).toEqual([]);
+  });
 
 test("phone, two cards wait: a box per desk with three of its jobs, and Ask in its line", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
   const box = all(frame).getByRole("region", { name: "Release desk" });
   await expect(box.locator("[data-way]")).toHaveCount(3);
   await expect(box.locator("[data-more-way]")).toHaveText("+2 more");
-  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "", "Ask", /Collect/, /Notes/, /Check/, "1 done today"]);
+  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask", "Orchestrator", /Collect/, /Notes/, /Check/, "+2 more", "1 done today"]);
   for (const b of await all(frame).getByRole("button").all()) {
     const at = (await b.boundingBox())!;
     expect(Math.min(at.width, at.height), await b.innerText()).toBeGreaterThanOrEqual(44);
   }
   await shot(page, "all-two-390");
+  await box.getByRole("button", { name: "+2 more" }).click();
+  await title(frame, "Release desk");
   expect(errors).toEqual([]);
 });
 

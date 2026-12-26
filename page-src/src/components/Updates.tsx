@@ -35,7 +35,7 @@ function Line({ d, e, waits, open }: { d: Desk; e: FeedEntry; waits?: boolean; o
         ) : (
           <Markdown text={e.text} />
         )}
-        <SentFiles d={d} files={e.files} />
+        <SentFiles key={e.files?.[0]?.id} d={d} files={e.files} />
       </div>
       {waits && (
         <p data-waits className="m-0 mt-1 ml-3 text-xs text-text-secondary">

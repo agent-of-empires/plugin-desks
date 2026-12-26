@@ -4,7 +4,7 @@
 import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
-export type WarningAction = { label: string; onClick: () => void; pending?: boolean; disabled?: boolean };
+export type WarningAction = { label: string; /** it opens the orchestrator */ orch?: boolean; onClick: () => void; pending?: boolean; disabled?: boolean };
 
 export interface Warning {
   key: string;
@@ -28,7 +28,7 @@ export function warningsOf(d: Desk): Warning[] {
   const f = p?.orch?.failure;
   const fix = f?.hint ? ` Fix: ${f.hint}.`.replace(/\.\.$/, ".") : "";
   const step = p?.ctx?.step;
-  const retry = { label: "Retry", onClick: d.retryOrch, pending: !!s.busy.retry, disabled: d.ro || !s.connected };
+  const retry = { label: "Retry", onClick: () => void d.retryOrch(), pending: !!s.busy.retry, disabled: d.ro || !s.connected };
   const blocked = p?.orch?.status === "blocked";
   if (step?.state === "failed")
     out.push({
@@ -66,7 +66,7 @@ export function warningsOf(d: Desk): Warning[] {
     });
   const sid = p?.orch?.session;
   // nothing to open while the split pane shows it
-  const open = sid && s.pane.session !== sid ? { label: "Open orchestrator", onClick: () => d.openSession(sid) } : undefined;
+  const open = sid && s.pane.session !== sid ? { label: "Orchestrator", orch: true, onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
   if (stall && sid && step?.state !== "failed") {
     out.push({

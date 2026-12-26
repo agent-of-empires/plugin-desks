@@ -28,7 +28,11 @@ function make() {
     state = { ...state, typed: { build: { text } } };
     drafts.changed();
   };
-  return { sent, net, type, drafts, drop: (id: string) => (gone = [id]) };
+  const set = (a: Partial<DeskState>) => {
+    state = { ...state, ...a };
+    drafts.changed();
+  };
+  return { sent, net, type, set, drafts, drop: (id: string) => (gone = [id]) };
 }
 
 test("a save that failed goes again by itself, with the files taken out, also one that empties the box", async () => {
@@ -61,4 +65,17 @@ test("what was typed while the page could not save goes once it can", async () =
   drafts.changed();
   await vi.advanceTimersByTimeAsync(1000);
   expect(sent).toMatchObject([{ text: "offline words" }]);
+});
+
+test("a reply typed just before another desk is opened is kept, and cleared once it went out there", async () => {
+  const { sent, net, set } = make();
+  net.up = true;
+  set({ drafts: { "w1@2": "half a re" } });
+  await vi.advanceTimersByTimeAsync(100);
+  set({ desk: "review", drafts: {}, kept: { build: { drafts: { "w1@2": "half a reply" } } } });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sent).toMatchObject([{ box: "reply build w1@2", text: "half a reply" }]);
+  set({ kept: { build: { drafts: {} } } });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sent.slice(1)).toMatchObject([{ box: "reply build w1@2", text: "" }]);
 });

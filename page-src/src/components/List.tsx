@@ -1,16 +1,15 @@
 // The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, MessageCircle, PanelLeftClose, PanelTopClose } from "lucide-react";
+import { ChevronRight, House, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import { toggleList } from "../listLayout";
-import { age, arr, GROUPS, HOME, homeOf, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, type Entry } from "../model";
+import { age, arr, asksOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { Labels } from "./Labels";
 import { SetUp } from "./SetUp";
-import { DeskHead } from "./Status";
+import { HeadRow } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
 /** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
@@ -35,16 +34,19 @@ let scrolled = "";
 
 /** `at`: since when it waits for the maintainer. `live`: whether a session of it works, for a row in progress beside
  *  the card, which has its stage on the right. `bare`: its number alone, where every row is of one repository. */
-function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; at?: string; live?: boolean; bare?: boolean }) {
+function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boolean; tab: boolean; at?: string; live?: boolean; bare?: boolean }) {
   const phone = usePhone();
   const it = e.item;
   const way = live !== undefined;
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
-  const said = it.asks || it.waits ? undefined : it.message;
-  const stage = said ? "" : stageLabel(d.s.payload, it.stage);
+  const yours = it.asks || it.waits ? undefined : it.message;
+  const stage = yours ? "" : stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
-  const note = (said ? `${said.status} · ${age(said.at)}` : noteOf(it)) || (e.group === "done" ? it.result || "" : "");
+  const said = yours ? "" : lastAnswerNote(it);
+  const note = yours
+    ? [`${yours.status} · ${age(yours.at)}`, lastAnswerNote(it)].filter(Boolean).join(" · ")
+    : noteOf(it) || (e.group === "done" ? it.result || "" : "");
   return (
     <li>
       <button
@@ -57,6 +59,7 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
         }}
         aria-current={sel || undefined}
         data-key={e.key}
+        tabIndex={tab ? 0 : -1}
         onClick={() => d.dispatch({ type: "select", key: e.key, view: true })}
         className={clsx(
           "block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11 tap:py-2.5",
@@ -96,10 +99,16 @@ function Row({ d, e, sel, at, live, bare }: { d: Desk; e: Entry; sel: boolean; a
               <span data-author>{by}</span>
             </>
           )}
-          {note && (
+          {said && (
             <>
               {((!way && stage) || by) && " · "}
-              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
+              <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
+            </>
+          )}
+          {note && (
+            <>
+              {((!way && stage) || by || said) && " · "}
+              <span data-row-note className={clsx(!asksOf(it) && it.waits?.old && "text-status-warning")}>{note}</span>
             </>
           )}
         </span>
@@ -140,31 +149,18 @@ function Items({ d }: { d: Desk }) {
   const works = new Set(arr(p.sessions).filter((x) => x.live).map((x) => x.key));
   const bare = !phone && oneRepo(p);
   const done = s.progress[s.desk]?.done;
+  const hasSel = d.list.some((e) => e.key === sel.key);
+  const firstKey = d.list[0]?.key;
   return (
     <>
-      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
-        <DeskHead d={d} />
-        {!phone && (
-          <button
-            type="button"
-            data-list-hide
-            aria-label="Hide the card list"
-            aria-keyshortcuts="["
-            title="Hide the card list ( [ )"
-            onClick={() => toggleList(d)}
-            className="ml-auto grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
-          >
-            <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
-            <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
-          </button>
-        )}
-      </div>
+      <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page" />
       {/* with one desk this is its overview; with more, All is */}
       {!phone && !manyDesks(s) && (
         <button
           type="button"
           aria-current={home || undefined}
           data-key={HOME}
+          tabIndex={0}
           onClick={() => d.dispatch({ type: "select", key: HOME, view: true })}
           className={clsx(
             "mb-2 flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 tap:min-h-11",
@@ -195,6 +191,7 @@ function Items({ d }: { d: Desk }) {
                 d={d}
                 e={e}
                 sel={!phone && !about && e.key === sel.key}
+                tab={e.key === sel.key || (!home && !hasSel && e.key === firstKey)}
                 at={!phone && name === "need" ? waits.get(e.key) : undefined}
                 live={!phone && name === "wait" ? works.has(e.key) : undefined}
                 bare={bare}

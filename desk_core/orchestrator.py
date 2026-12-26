@@ -231,7 +231,7 @@ Each answers at once in JSON, with "ok" false and the reason when it refuses, an
 """
 
 SETUP = """\
-The desk is not set up yet: it has no instructions, so it starts no sessions. Your first job is to set it up with the maintainer, here in this session (the page's "Set up with the orchestrator" button opens it).
+The desk is not set up yet: it has no instructions, so it starts no sessions. Your first job is to set it up with the maintainer, here in this session (the page's "Answer questions" button opens it).
 
 Until they agree to the instructions: run no GitHub searches, start no sessions and change nothing on GitHub. {P}.session.plan refuses until instructions are saved. You may run {P}.state to see their registered aoe projects, each with its GitHub repository, if it has one. One with "git": false is a plain folder: for it, leave out what is about branches, PRs and merging in the questions and in the instructions.
 
@@ -445,6 +445,11 @@ def create_error(out, err):
     return next(((why, hint) for line, why, hint in CREATE_ERRORS if re.search(line, said, re.I)), (CREATE_FAILED, LOGS_HINT))
 
 
+def create_errors():
+    """Each (why, what to do) that create_error can give."""
+    return [*((why, hint) for _, why, hint in CREATE_ERRORS), (CREATE_FAILED, LOGS_HINT)]
+
+
 def archive_argv(cfg, sid):
     return [*cli(cfg), "session", "archive", sid]
 
@@ -656,9 +661,9 @@ class Orchestrator:
     def forget_output(self):
         """A failed create from before create_error has a line that aoe printed."""
         f = self.st.get("failure") or {}
-        if f.get("code") == "create_failed" and f.get("hint") not in {LOGS_HINT, *(hint for _, _, hint in CREATE_ERRORS)}:
+        if f.get("code") == "create_failed" and (f.get("reason"), f.get("hint")) not in create_errors():
             self.st["failure"] = {"code": f["code"], "reason": CREATE_FAILED, "hint": LOGS_HINT, "at": f.get("at")}
-            if self.st["reason"].startswith(f["code"]):
+            if (self.st.get("reason") or "").startswith(f["code"]):
                 self.st["reason"] = f"{f['code']}: {CREATE_FAILED}".rstrip(".")
 
     def retry(self):

@@ -50,6 +50,7 @@ export interface Files {
   refused(box: string): string;
   /** Send has to wait: one is on its way, or did not arrive */
   waits(box: string): boolean;
+  /** one is not at the worker yet: it would be lost with the page */
   busy(): boolean;
   /** the message with these files went out: they are gone from the box */
   sent(box: string, ids: string[]): void;
@@ -282,7 +283,7 @@ export function createFiles(o: {
     },
     refused: (box) => why.get(box) || "",
     waits: (box) => list(box).some((f) => f.stage !== "ready"),
-    busy: () => all().some(({ f }) => f.stage === "waiting" || f.stage === "uploading"),
+    busy: () => all().some(({ f }) => f.stage !== "ready" && !!f.file),
     sent(box, ids) {
       free(out.get(box));
       why.delete(box);

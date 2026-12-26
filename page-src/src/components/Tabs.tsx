@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { createElement } from "react";
 import { iconOf } from "../icons";
-import { deskWord, needText, stateOf } from "../model";
+import { besideOrch, deskWord, needText, stateOf } from "../model";
 import type { DeskList, DeskRow } from "../types";
 import type { Desk } from "../useDesk";
 import { Button } from "./ui";
@@ -10,12 +10,12 @@ import { Button } from "./ui";
 export const DeskIcon = ({ name, size = 14, className }: { name?: string; size?: number; className?: string }) =>
   createElement(iconOf(name), { size, "aria-hidden": true, className: clsx("flex-none", className) });
 
-/** A desk's one status: how many of its cards need the maintainer, else what it does. */
-export function RowState({ r }: { r: DeskRow }) {
+/** A desk's one status: how many of its cards need the maintainer, else what it does. `orch`: beside its orchestrator's button. */
+export function RowState({ r, orch }: { r: DeskRow; orch?: boolean }) {
   const w = stateOf(r);
   return (
     <span data-status className={clsx("text-xs whitespace-nowrap", r.need || w?.waits ? "text-status-warning" : "text-text-secondary")}>
-      {r.need ? needText(r.need) : deskWord(r)}
+      {r.need ? needText(r.need) : orch ? besideOrch(deskWord(r)) : deskWord(r)}
     </span>
   );
 }

@@ -15,7 +15,7 @@ from .card import WORDS_MAX, too_long
 from .config import ORCH_SETTINGS, Config, aoe_app_dir, aoe_bin, aoe_profile, orch_settings
 from .desk import SHARED, setup_parts
 from .fields import shown
-from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip, create_error
+from .orchestrator import ADDED, GONE, PROMPTED, add_argv, archive_argv, clip, create_error, create_errors
 from .rpc import HostError, log
 from .store import set_aside, write_json
 
@@ -126,8 +126,7 @@ def kept(x):
     return x
 
 
-def create_words(out, err):
-    why, hint = create_error(out, err)
+def create_words(why, hint):
     return f"{why} {hint[0].upper()}{hint[1:]}."
 
 
@@ -157,8 +156,13 @@ class Designer:
         for x in self.designs:
             if x["state"] == "starting":
                 self.failed(x, RESTARTED)
-            elif x["state"] == "failed" and not x.get("session") and x.get("why") != RESTARTED:
-                x["why"] = create_words("", "")  # from before create_error it is a line that aoe printed
+        # one that never had a session failed as its create did, and before create_error that was a line aoe printed
+        old = [x for x in self.designs if x["state"] == "failed" and not x.get("session")
+               and x.get("why") not in {RESTARTED, *(create_words(*e) for e in create_errors())}]
+        for x in old:
+            x["why"] = create_words(*create_error("", ""))
+        if old:
+            self.save()
 
     def save(self):
         try:
@@ -265,7 +269,7 @@ class Designer:
             elif here and code != 0 and tries > 1 and "different title" in f"{err}{out}":
                 self.add(x, tries - 1)
             elif here and (code != 0 or not m):
-                self.failed(x, create_words(out, err))
+                self.failed(x, create_words(*create_error(out, err)))
             elif here:
                 self.brief(x, m[1])
             self.save()

@@ -4,13 +4,14 @@
 import clsx from "clsx";
 import { ArrowLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchToOpen, pauseOf, when } from "../model";
+import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
 import type { Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { EditDesk } from "./Designs";
 import { Every } from "./Every";
+import { OrchButton } from "./OrchButton";
 import { useRename } from "./Rename";
 import { StatusDot } from "./Status";
 import { Button, Msg } from "./ui";
@@ -158,12 +159,11 @@ export function DeskPage({ d }: { d: Desk }) {
   const stopped = o?.status === "blocked";
   const inert = d.ro || !d.s.connected;
   const { paused, busy, refused } = pauseOf(d.s, desk);
-  const orch = orchToOpen(d.s, desk);
   const rename = useRename(d, desk, title);
   const [change, setChange] = useState(!!typed(d, `edit:${desk}`));
   const low = warningsOf(d).filter((w) => w.badge);
   const noted = d.s.msgs[MANAGE] || p.ctx?.msgs?.[MANAGE];
-  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orch && d.s.msgs[`open:${orch}`], deskRow(d.s)?.own ? "" : noted].filter(Boolean);
+  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orchSaid(d.s, desk).said, deskRow(d.s)?.own ? "" : noted].filter(Boolean);
   const facts = [
     ...(o?.genStarted ? [["Session", `${o.gen}, started ${age(o.genStarted)} ago`], ["Messages from the desk", `${o.turns || 0}`]] : []),
     ...(o?.at ? [["Last command", when(o.at)]] : []),
@@ -262,11 +262,7 @@ export function DeskPage({ d }: { d: Desk }) {
             >
               {paused ? "Resume" : "Pause"}
             </Button>
-            {orch && (
-              <Button small onClick={() => d.openSession(orch)}>
-                Open orchestrator
-              </Button>
-            )}
+            <OrchButton d={d} desk={desk} any />
           </>
         )}
       </footer>

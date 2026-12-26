@@ -145,7 +145,7 @@ export interface ItemContext {
   /** what has happened and what the session does now */
   now?: string;
   /** the item's sessions and their aoe status */
-  sessions?: { id: string; role?: string; status?: string }[];
+  sessions?: { id: string; role?: string; status?: string; state?: string; archived?: boolean }[];
 }
 
 /** One reviewer's latest deciding review, as the watch stored it. */
@@ -208,6 +208,9 @@ export interface Item {
   updatedAt?: string;
   /** how long its answer still waits before the orchestrator hears of it, in ms when this came */
   holdMs?: number;
+  /** its last answer and when it was given, for the list row, also once the orchestrator read it;
+   *  absent on an ended item: its history keeps the answer */
+  lastAnswer?: { at?: string; summary: string };
   session?: string;
   closedAt?: string;
   sessionGone?: boolean;
@@ -390,7 +393,7 @@ export interface PayloadCtx {
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
-  layout?: { listWidth?: number; listCollapsed?: boolean };
+  layout?: { listWidth?: number };
   /** what the maintainer types to the orchestrator is not about the focused card */
   aside?: boolean;
   /** whether each new card on this desk sends a notification */

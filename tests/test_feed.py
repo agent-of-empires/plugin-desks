@@ -71,6 +71,26 @@ class Feed(Case):
         tight = state.build(data, latest=lines, recent=["w1"], limit=state.size(full) - 1)
         self.assertEqual((list(tight["details"]), "latest" in tight), (["w1"], False))  # a card's details come first
 
+    def test_the_focused_items_last_answer_drops_before_any_row(self):
+        focus = {"key": "w1", "title": "Focus", "state": "active", "updatedAt": "2026-12-01T00:00:00Z",
+                 "answer": {"button": "Start", "at": "2026-12-01T00:00:00Z"}}
+        items = {focus["key"]: focus}
+        for i in range(20):
+            items[f"w{i + 2}"] = {"key": f"w{i + 2}", "title": f"Item {i}", "state": "active",
+                                    "updatedAt": f"2026-12-01T00:00:{i:02d}Z"}
+        data = {"items": items, "orch": {"order": list(items.keys())}, "sessions": {}}
+        full_size = state.size(state.build(data, focus_key="w1", limit=10_000_000))
+        found = None
+        for limit in range(full_size, full_size - 500, -1):
+            page = state.build(data, focus_key="w1", limit=limit)
+            if page["omitted"] == 0 and "lastAnswer" not in page["focus"]:
+                found = limit
+                break
+        self.assertIsNotNone(found, "no limit drops the focused marker without dropping a row")
+        page = state.build(data, focus_key="w1", limit=found)
+        self.assertEqual(page["omitted"], 0)
+        self.assertEqual(len(page["items"]), len(items))
+
 class Viewing(Case):
     """<prefix>.state "viewing": the stored focus, when it is an item."""
 
