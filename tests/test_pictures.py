@@ -166,6 +166,19 @@ class Warned(CardCase):
         self.assertIn("changed while its media was read", out["error"])
         self.assertEqual((self.item()["card"]["n"], self.item()["answer"]["button"]), (1, "Go"))
 
+    def test_a_pr_taken_off_while_the_files_were_read_refuses_the_card(self):
+        (self.d / "a.png").write_bytes(png())
+        self.run_("item.put", key="w1", pr=12)
+        real = media.prepare
+
+        def prepare(*a):
+            self.assertTrue(self.run_("item.put", key="w1", pr="")["ok"])
+            return real(*a)
+        with mock.patch.object(media, "prepare", prepare):
+            out = self.run_("card.put", key="w1", body="Merge it?", buttons=["Merge"], media=[{"file": "a.png"}])
+        self.assertIn("its PRs changed while the card's media was read", out["error"])
+        self.assertIsNone(self.item().get("card"))
+
     def test_one_that_fails_after_the_reply_is_an_event(self):
         (self.d / "a.png").write_bytes(png())
         with mock.patch.object(media, "convert", side_effect=media.Bad("no sharp picture could be made of it")):
