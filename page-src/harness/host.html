@@ -251,7 +251,6 @@ function setLayout(p, q, id) {
   const lay = { ...(p.ctx.layout || {}) };
   if ("listWidth" in q && q.listWidth === null) delete lay.listWidth;
   else if (typeof q.listWidth === "number") lay.listWidth = Math.round(Math.min(Math.max(q.listWidth, 224), 960));
-  if (typeof q.listCollapsed === "boolean") lay.listCollapsed = q.listCollapsed;
   p.ctx.layout = lay;
   sessionStorage.setItem(layoutKey(id), JSON.stringify(lay));
   p.ctx.rev += 1;

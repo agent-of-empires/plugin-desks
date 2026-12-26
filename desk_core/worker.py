@@ -1166,16 +1166,13 @@ class Worker:
         self.push()
 
     def set_layout(self, params):
-        """The card list's width in px (null: back to the default) and whether it is hidden (the
-        page's desktop layout)."""
+        """The card list's width in px (null: back to the default) on a desktop page."""
         lay = dict(self.store.data["listLayout"])
         width = params.get("listWidth")
         if "listWidth" in params and width is None:
             lay.pop("listWidth", None)
         elif isinstance(width, (int, float)) and not isinstance(width, bool) and width == width:
             lay["listWidth"] = int(min(max(width, LIST_WIDTH[0]), LIST_WIDTH[1]))
-        if isinstance(params.get("listCollapsed"), bool):
-            lay["listCollapsed"] = params["listCollapsed"]
         if lay != self.store.data["listLayout"]:
             self.store.data["listLayout"] = lay
             self.save()

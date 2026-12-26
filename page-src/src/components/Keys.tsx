@@ -29,8 +29,7 @@ const SHORTCUTS: Group[] = [
     name: "Lists and desks",
     rows: [
       ["← / →", "Move between desk tabs (when a tab has focus)"],
-      ["[", "Hide or show the card list"],
-      ["1–9", "Ask or open a desk's orchestrator, from All"],
+      ["1–9", "Ask a desk's orchestrator, from All while no card is open"],
       ["? ", "Show these shortcuts"],
       ["Esc", "Close a menu or dialog; leave Instructions"],
     ],

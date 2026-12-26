@@ -2,7 +2,7 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is the
 // card open; else the page is one column at the left.
 import clsx from "clsx";
-import { ChevronDown, ChevronUp, MessageSquare, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
 import { age, arr, askOf, day, DESK_WORDS, inAll, isShut, MANAGE, needText, refOf, selOf, titleOf } from "../model";
@@ -15,7 +15,8 @@ import { useScroll } from "../useScroll";
 import { AskBox, AskSaid } from "./AskDesk";
 import { Labels } from "./Labels";
 import { MessageDesks } from "./MessageDesks";
-import { COLUMN, PageHead } from "./PageHead";
+import { OrchButton, OrchSaid } from "./OrchButton";
+import { PageHead } from "./PageHead";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, DoneToday, DueChip, Note } from "./ui";
 
@@ -182,15 +183,27 @@ function Waits({ d, flat, className }: { d: Desk; flat?: boolean; className: str
   );
 }
 
-/** Under a desk's line: the box for a question, and what became of the last one. */
-function OrchSays({ d, r, box, said = true }: { d: Desk; r: DeskRow; box: boolean; said?: boolean }) {
+// the desks can be at the foot of a long column: the box opens with its Send in sight
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
+/** Under a desk's line: the box for a question, and what became of the last one, and of the last press to its
+ *  orchestrator. Beside a card that is over the card, always in view (App.tsx). */
+function OrchSays({ d, r, box }: { d: Desk; r: DeskRow; box: boolean }) {
   return (
     <>
-      {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
-      {said && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
+      {box && (
+        <div ref={intoView}>
+          <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />
+        </div>
+      )}
+      {!inAll(d.s) && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
+      {!inAll(d.s) && <OrchSaid d={d} desk={r.id} className="px-3 pb-2" />}
     </>
   );
 }
+
+/** The buttons of a desk's line are words, so that a list of desks is no wall of buttons. */
+const QUIET = "border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!";
 
 /** The button in a desk's line that asks its orchestrator something. `keyed`: the key that does the same. */
 function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: string; className?: string }) {
@@ -207,9 +220,8 @@ function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: st
       aria-keyshortcuts={keyed}
       title={keyed ? `${label} ( ${keyed} )` : label}
       onClick={act}
-      className={clsx("border-transparent! bg-transparent! text-text-secondary! hover:text-text-primary!", className)}
+      className={clsx(QUIET, className)}
     >
-      <MessageSquare size={14} aria-hidden />
       Ask
     </Button>
   );
@@ -218,24 +230,24 @@ function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: st
 /** A desk's icon, its name, and what it does. */
 const DeskName = ({ r }: { r: DeskRow }) => (
   <>
-    <DeskIcon name={r.icon} size={14} className="text-text-secondary" />
+    <DeskIcon name={r.icon} size={14} className="text-text-secondary @max-[19rem]:hidden" />
     <span className="flex min-w-0 flex-wrap items-center gap-x-2">
       <b title={r.title} className="max-w-full truncate text-note font-semibold text-text-primary">{r.title}</b>
       <span className="inline-flex items-center gap-1.5">
         <Dot is={dotOf(r)} />
-        <RowState r={r} />
+        <RowState r={r} orch />
       </span>
     </span>
   </>
 );
 
-/** A desk on a wide frame: a line, which opens it, the button that asks, and its jobs, a line each with no card beside them. `at` is its place in the list, which is
- *  its key (App.tsx); beside a card the keys are the card's, and what became of a question is said over it. */
+/** A desk on a wide frame: a line, which opens it, its buttons, and its jobs, a line each with no card beside
+ *  them. `at` is its place in the list, which is its key while no card is open (App.tsx). */
 function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgress; at: number; beside: boolean }) {
   const { asks, open } = askOf(d.s, r.id);
   return (
     <section aria-label={r.title} data-box={r.id}>
-      <div className="flex items-center">
+      <div className="@container flex items-center gap-1">
         <button
           type="button"
           data-desk={r.id}
@@ -245,9 +257,10 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
         >
           <DeskName r={r} />
         </button>
-        <AskButton d={d} r={r} keyed={!beside && at < 9 ? String(at + 1) : undefined} className="ml-1" />
+        <AskButton d={d} r={r} keyed={at < 9 && !inAll(d.s) ? String(at + 1) : undefined} className="@max-[19rem]:px-1.5!" />
+        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "@max-[19rem]:px-1.5!")} />
       </div>
-      <OrchSays d={d} r={r} box={asks && open === "list"} said={!beside} />
+      <OrchSays d={d} r={r} box={asks && open === "list"} />
       <Jobs d={d} r={r} p={p} as={beside ? "wraps" : "row"} line={beside ? "rounded-lg px-2 py-1.5" : "rounded-lg py-2 pr-2 pl-[11px]"} />
       {p?.done && <DoneToday done={p.done} open={openJob(d, r)} className="py-1 px-2" />}
     </section>
@@ -277,9 +290,6 @@ function Head({ d, phone }: { d: Desk; phone: boolean }) {
   );
 }
 
-/** One list, wide enough for a title and its status in a line. */
-const LIST = "max-w-[66rem] px-4 py-8";
-
 /** The page. `boxes`: the phone's and the narrow frame's, a box per desk. `beside`: a card is open next to it. It stays the same
  *  element, so that a message being written in it stays open when a card comes. */
 function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; beside?: boolean }) {
@@ -291,9 +301,14 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
       ref={ref}
       role={beside ? "navigation" : "main"}
       aria-label={beside ? "What waits" : "All desks"}
-      className={clsx("scroll-box min-h-0 min-w-0", beside ? "w-[clamp(17rem,33%,30rem)] flex-none px-4 pt-3 pb-2" : "scroll-end flex-1")}
+      className={clsx(
+        "scroll-box min-h-0 min-w-0",
+        beside
+          ? "w-[clamp(18rem,33%,30rem)] flex-none px-4 pt-3 pb-2 max-[720px]:w-full max-[720px]:not-has-data-ask-about:hidden" // folded, with a box open beside it or in it; not low, as over a keyboard
+          : "scroll-end flex-1",
+      )}
     >
-      <div className={clsx("grid grid-cols-[minmax(0,1fr)] content-start", beside ? "gap-4" : [boxes ? COLUMN : LIST, "gap-5"])}>
+      <div className={clsx("grid grid-cols-[minmax(0,1fr)] content-start", beside ? "gap-4" : ["gap-5 px-4 py-6 max-sm:px-3 max-sm:py-4", boxes ? "max-w-[47rem]" : "max-w-[66rem]"])}>
         <Head d={d} phone={boxes} />
         <Labels d={d} />
         {need > 0 &&
@@ -420,13 +435,14 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
       data-desk={r.id}
       disabled={isShut(d.s, r.id)}
       onClick={() => d.openDesk(r.id)}
-      className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left hover:bg-surface-850 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11 phone:pr-0"
     >
       <DeskName r={r} />
       {!whole && !!r.way && (
         <span className="ml-auto flex-none text-xs text-text-muted">
-          {late > 0 && <b className="font-medium text-status-error-text">{late} late · </b>}
-          {r.way} under way
+          {late > 0 && <b className="font-medium text-status-error-text">{late} late</b>}
+          {/* a phone's line has no room for it beside the buttons */}
+          <span className="phone:hidden">{late > 0 && " · "}{r.way} under way</span>
         </span>
       )}
     </button>
@@ -435,7 +451,8 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
       <div className="flex items-center">
         {open}
-        <AskButton d={d} r={r} className={folds ? undefined : "mr-1"} />
+        <AskButton d={d} r={r} className="tap:min-w-11 tap:px-2!" />
+        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "tap:px-1.5!", !folds && "mr-1")} />
         {folds && (
           <Button
             small

@@ -2,9 +2,9 @@
 // the buttons it named, or a reply alone) with a reply box, the orchestrator's updates and the
 // closed cards. Every word on the card is the payload's.
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pencil, Undo2, Unplug } from "lucide-react";
 import { flushSync } from "react-dom";
-import { useLayoutEffect, useState, useRef, type ComponentProps, type ReactNode } from "react";
+import { useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
 import {
   asksOf,
@@ -54,7 +54,7 @@ import type { CardReply, FormQuestion, HistoryRecord, Item, PrWatch } from "../t
 import { useCloseSent } from "../useAsk";
 import type { Desk } from "../useDesk";
 import { hasFolds } from "../sanitize";
-import { isPhone, useBeside, useHover, usePhone, useRoom } from "../usePhone";
+import { useBeside, useHover, usePhone, useRoom } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { type Folds, Markdown } from "./Markdown";
 import { OpenSession } from "./OpenSession";
@@ -195,63 +195,12 @@ function Body({ d, k, text, most, what, className = "mt-3 text-sm" }: {
   );
 }
 
-/** The least of the scrolled card that a cut text keeps. */
-const TEXT_SHARE = 0.4;
-/** Show all with the gap over it; a text that is over the room by little more is not cut for it. */
-const SHOW_ALL = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 52 : 36;
-const NOT_WORTH = 2 * SHOW_ALL;
-
-/** The card's own text: whole where the card has the room for it, else cut at the room there is, with Show all. The room
- *  is what the scrolled card has left beside the rest of it, down to the end of its answer. */
+/** The card's own text, always whole: the card scrolls, and its answer bar stays in view. */
 function CardText({ d, k, text }: { d: Desk; k: string; text: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [most, setMost] = useState<number | null>(null);
-  const key = `${k}:more`;
-  const all = !!d.s.open[key];
-  const folds = hasFolds(text); // it has folds of its own
-  const none = !text.trim();
-  useLayoutEffect(() => {
-    const el = box.current;
-    const pane = el?.closest<HTMLElement>(".scroll-box");
-    if (!el || !pane || folds || typeof ResizeObserver === "undefined") return;
-    const inner = el.firstElementChild as HTMLElement;
-    const measure = () => {
-      if (!pane.clientHeight) return;
-      const text = el.parentElement!; // with Show all, where it stands already
-      const end = pane.querySelector("[data-answer-end]") || text;
-      const rest = end.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + pane.scrollTop - text.offsetHeight;
-      // on a desktop the bar is at the pane's foot, under that end; else the card's lower edge is
-      const bar = pane.querySelector<HTMLElement>("[data-answer-bar]");
-      const under = bar && !isPhone() ? bar.offsetHeight : 16;
-      const room = Math.max(pane.clientHeight - rest - under, pane.clientHeight * TEXT_SHARE);
-      setMost(inner.offsetHeight - room <= NOT_WORTH ? null : Math.floor(room - SHOW_ALL));
-    };
-    measure();
-    // not the answer: the text must not fold while one is typed
-    const o = new ResizeObserver(measure);
-    o.observe(pane);
-    o.observe(inner);
-    // what stands over the text, such as its Context, which can be folded
-    for (let x = el.parentElement!.previousElementSibling; x; x = x.previousElementSibling) o.observe(x);
-    return () => o.disconnect();
-  }, [folds, none, text]);
-  if (none) return null;
-  const cut = most !== null && !folds;
-  const open = () => d.dispatch({ type: "toggle", key, open: true });
+  if (!text.trim()) return null;
   return (
     <div data-body className="card-brief mt-3 text-sm select-text">
-      <div
-        ref={box}
-        style={cut && !all ? { maxHeight: most } : undefined}
-        className={clsx(cut && !all && "fade-last overflow-hidden")}
-        // a link in the hidden part, reached by Tab
-        onFocus={(e) => cut && !all && e.target.getBoundingClientRect().bottom > e.currentTarget.getBoundingClientRect().bottom && open()}
-      >
-        <div className="flow-root">
-          <Markdown text={text} folds={foldsOf(d, `${k}:body`)} />
-        </div>
-      </div>
-      {cut && <ShowAll all={all} onClick={() => d.dispatch({ type: "toggle", key, open: !all })} className="mt-2" />}
+      <Markdown text={text} folds={foldsOf(d, `${k}:body`)} />
     </div>
   );
 }
@@ -585,7 +534,7 @@ function Reply({ c, r, e, off, set, grouped }: {
           onBlur={() => (pressed ? addEventListener("click", () => setEditing(false), { once: true }) : setEditing(false))}
           aria-label={name}
           data-reply-body={r.i}
-          className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", r.kind && "field-sizing-content max-h-[60vh]")}
+          className={clsx(FIELD, "mt-1.5 max-h-[60vh]! font-[inherit]")}
         />
       ) : (
         <div className="mt-1.5">
@@ -671,8 +620,8 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
 }
 
 /** The height of a reply's text over its buttons, and over its files: they stay in sight in a bar that may not grow. */
-const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]";
-const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]";
+const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]!";
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]!";
 
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
@@ -727,7 +676,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           disabled={ro}
           wrap="max-w-[46rem] min-w-0 short:min-w-56 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
+          className={clsx("phone:max-h-24!", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
@@ -1066,11 +1015,20 @@ export function Place({ d, k, className }: { d: Desk; k: string; className?: str
   );
 }
 
+/** In place of the card's button to its work session, once that was removed. */
+export const SessionGone = ({ s, className }: { s: Item; className?: string }) =>
+  s.sessionGone && (
+    <span data-session-gone title="The session that worked on this was removed" className={clsx("inline-flex items-center gap-1.5 text-xs text-text-muted", className)}>
+      <Unplug size={13} aria-hidden className="flex-none" />
+      Work session gone
+    </span>
+  );
+
 /** Under the card beside the list, as under the phone's (App.tsx): its place, and what can be done with it. A question
  *  opens over it. */
 function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }) {
   const [asking, setAsking] = useState(false);
-  const folded = useBeside(d) && !d.s.layout.collapsed; // the line over the card has its place
+  const folded = useBeside(d); // the line over the card has its place
   const onAll = inAll(d.s);
   const n = askedAbout(c);
   const refused = msgOf(d.s, `ask:${s.key}`);
@@ -1092,13 +1050,11 @@ function FootBar({ d, s, c, full }: { d: Desk; s: Item; c: Item; full: boolean }
               </Button>
             )}
             {s.session && !s.sessionGone && (
-              <OpenSession d={d} id={s.session} newTab label="Open session">
-                <span>
-                  <span className="hidden @[40rem]:inline">Open </span>
-                  <span className="@max-[40rem]:capitalize">session</span>
-                </span>
+              <OpenSession d={d} id={s.session} newTab>
+                Work session
               </OpenSession>
             )}
+            <SessionGone s={s} className="px-2" />
           </div>
         </UndoRow>
       </footer>
@@ -1129,8 +1085,7 @@ function WideCard({ d, s }: { d: Desk; s: Item }) {
           <div ref={left} className="scroll-box min-h-0 flex-1 px-5 [scrollbar-gutter:stable]">
             <div className="flex min-h-full flex-col pb-4 *:max-w-[46rem] has-data-answer-bar:pb-0 *:data-answer-bar:max-w-none">
               <Notes d={d} s={s} c={c} />
-              {/* a place that is always there: the cut text watches what stands over it */}
-              <div>{F && !beside && context && <Context d={d} c={F} className={OPENED} />}</div>
+              {F && !beside && context && <Context d={d} c={F} className={OPENED} />}
               {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
               {F?.card?.diff && <Change text={F.card.diff} />}
               {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
@@ -1208,7 +1163,7 @@ function PhoneCard({ d, s }: { d: Desk; s: Item }) {
           <Facts d={d} s={s} c={c} context={folds} />
           <Notes d={d} s={s} c={c} />
         </header>
-        <div>{F && context && <Context d={d} c={F} className={OPENED} />}</div>
+        {F && context && <Context d={d} c={F} className={OPENED} />}
         {F && <CardText d={d} k={s.key} text={F.card?.body || ""} />}
         {F?.card?.diff && <Change text={F.card.diff} />}
         {shown && <Pictures key={`${s.key} ${shown.n}`} d={d} k={s.key} card={shown} />}
@@ -1266,7 +1221,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
         placeholder={`Your question about ${refOf(c)}`}
-        className="min-h-12 font-[inherit]"
+        className="font-[inherit]"
       />
       <SpokenProblem field={field} />
       <TooLong text={text} />

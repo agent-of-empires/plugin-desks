@@ -90,7 +90,7 @@ describe("groups", () => {
     expect(entries(p).map((e) => e.group).slice(0, 4)).toEqual(["need", "need", "late", "wait"]);
     expect([dueText(a.due!.at, true), noteOf(b)]).toEqual(["3h late", "Waits for dana's review · 5h"]);
     const said = (text: string) => noteOf({ ...b, asks: { text, session: "s1" } });
-    expect(["DONE-APPROVE2 d7b4418b", "SLOT-wait tests", "READY"].map(said)).toEqual(Array(3).fill(noteOf(b))); // reports, no questions
+    expect(["DONE-APPROVE2 d7b4418b", "SLOT-wait tests", "READY", "NEED-rust-slot: 40 min"].map(said)).toEqual(Array(4).fill(noteOf(b))); // for the orchestrator
     expect(said("NEED-push which branch?")).toBe("Asks: NEED-push which branch?");
     expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
   });
@@ -411,18 +411,18 @@ describe("selection", () => {
   it("takes the saved layout from the worker, and keeps a change made here until it comes back", () => {
     const p = deskPayload();
     let s = withPayload(structuredClone(p));
-    expect(s.layout).toEqual({ width: null, collapsed: false });
+    expect(s.layout).toEqual({ width: null });
     p.ctx!.layout = { listWidth: 320 };
     s = withPayload(structuredClone(p), s);
-    expect(s.layout).toEqual({ width: 320, collapsed: false });
-    s = reducer(s, { type: "layout", collapsed: true });
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    expect(s.layout).toEqual({ width: 320 });
+    s = reducer(s, { type: "layout", width: 400 });
+    expect(s.layout).toEqual({ width: 400 });
     // a push from before the save carries the old layout: the change stays
     s = withPayload({ ...structuredClone(p), ctx: { ...p.ctx, rev: 9 } }, s);
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
-    p.ctx!.layout = { listWidth: 320, listCollapsed: true };
+    expect(s.layout).toEqual({ width: 400 });
+    p.ctx!.layout = { listWidth: 400 };
     s = withPayload(structuredClone(p), s);
-    expect(s.layout).toEqual({ width: 320, collapsed: true });
+    expect(s.layout).toEqual({ width: 400 });
     s = reducer(s, { type: "layout", width: null });
     expect(s.layout.width).toBeNull();
   });
