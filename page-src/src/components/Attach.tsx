@@ -179,7 +179,10 @@ export function Tiles({ attach, small, className }: { attach: Attach; small?: bo
     flushSync(() => files.remove(box, id));
     if (!keys) return;
     const next = [...around.querySelectorAll<HTMLElement>("[data-remove]")];
-    (next[Math.min(i, next.length - 1)] ?? around.querySelector<HTMLElement>("[data-attach-button]"))?.focus();
+    const to = next[Math.min(i, next.length - 1)] ?? around.querySelector<HTMLElement>("[data-attach-button]");
+    to?.focus();
+    // a closed box shows no button
+    if (document.activeElement !== to) around.querySelector("textarea")?.focus();
   };
   return (
     <ul ref={row} aria-label="Attached files" className={clsx("m-0 flex min-w-0 list-none flex-wrap gap-3 p-0 pt-2 pr-2 tap:gap-x-4", className)}>
