@@ -75,7 +75,8 @@ class Draft(Designs):
         page = self.do("desk.add", starters=[], forms=[FORM])
         self.assertEqual((page["designs"], page["acks"]["tab.1"]), ([{"n": 1, "title": "Release desk", "icon": "rocket", "state": "starting"}], "manage"))
         ((argv, _),) = self.ran
-        self.assertEqual(argv[1:] if argv[1] == "add" else argv[3:], [
+        self.assertEqual(argv[1], "--no-autostart")
+        self.assertEqual(argv[argv.index("add"):], [
             "add", str(self.root / "designer"), "-t", "Desk designer 1", "-g", "Desks", "--terminal-view", "--no-sandbox", "--tool", "claude",
             "--extra-args", "--permission-mode auto --model opus", "-l"])
         self.ended()
@@ -403,7 +404,7 @@ class Own(Designs):
         self.assertIn(key, w.store.items)
         self.assertEqual((w.store.data["orch"]["session"], w.orch.title()), ("O1", "Shipping orchestrator"))
         (ev,) = [e for e in w.store.data["orch"]["events"] if e["type"] == "desk_changed"]
-        self.assertIn('desk.brief --params \'{"desk": "release"}\'', ev["note"])
+        self.assertIn('desk.brief --no-autostart --params \'{"desk": "release"}\'', ev["note"])
         self.set("release", False)
         self.set("release", True)  # said once
         self.assertEqual(sum(e["type"] == "desk_changed" for e in self.host.workers["release"].store.data["orch"]["events"]), 1)

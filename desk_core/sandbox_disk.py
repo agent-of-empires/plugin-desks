@@ -142,7 +142,7 @@ class SandboxDisk:
             self.changed()
 
     def setting(self, key):
-        _code, out, _err = run([self.aoe(), "settings", "explain", key])
+        _code, out, _err = run([self.aoe(), "--no-autostart", "settings", "explain", key])
         line = next((x for x in out.splitlines() if x.startswith(f"{key} = ")), None)
         try:
             return json.loads(line.split(" = ", 1)[1]) if line else None
@@ -152,7 +152,7 @@ class SandboxDisk:
     def read(self, name):
         """From a container of its own, so that no session's is touched. --pull=never: aoe pulls the image, not the desk."""
         own = self.setting("sandbox.default_image")
-        tags = [own.strip()] if isinstance(own, str) and own.strip() else images(run([self.aoe(), "--version"])[1])
+        tags = [own.strip()] if isinstance(own, str) and own.strip() else images(run([self.aoe(), "--no-autostart", "--version"])[1])
         for image in tags:
             code, out, err = run([name, "run", "--rm", "--network=none", "--pull=never", f"--label={LABEL}", "--entrypoint=df", image, "-Pk", "/"])
             if code == 0:

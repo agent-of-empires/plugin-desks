@@ -70,6 +70,9 @@ CHANGES = [
 - A project with "git": false in {P}.state is a plain folder without git: plan with it as "project"; its sessions work in the folder itself, with no worktree, branch, diff or PR, so leave -w, -b and --base-branch out of its `aoe add`, and start one session at a time there unless their files are apart.""", None),
     (50, """\
 - A wrong number comes off an item with {P}.item.put {{"key", "pr": ""}}, or "issue": "" for an issue's: the desk then stops reading that PR, and a link and number the item had from it become those of the number that stays. null still changes nothing. For an "unread" PR that does not exist, such as an issue's number sent as "pr", do this.""", None),
+    (51, """\
+- A command that says no Daemon is running (`no local daemon is running; start one with aoe serve --core-only`, or `Local daemon autostart is disabled; ...`) or that the local daemon is not ready means aoe is restarting. Ignore its hint: never run `aoe serve` or `aoe daemon`. Wait 30 s and run the same command again; after 10 minutes, say so in one line here and stop.
+- Pass --no-autostart to every aoe command you run, also in lines you kept from before. A desk command is now `aoe plugin call agent-of-empires.desks {P}.<name> --no-autostart --params ...`, with your -p as before.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

@@ -134,12 +134,12 @@ class Batches(Case):
         self.assertEqual([(a["card"], a["again"]) for a in out["answers"]], [(1, True)])
 
     def test_the_line_it_is_sent_names_the_ack_once_there_is_a_batch(self):
-        self.assertIn("--params '{}'", self.w.orch.events_cmd())
+        self.assertIn("--no-autostart --params '{}'", self.w.orch.events_cmd())
         self.ask("Go")
         batch, _ = self.got()
         self.assertIn('--params \'{"ack": <the batch of your last events reply>}\'', self.w.orch.events_cmd())
         self.got(ack=batch)
-        self.assertIn("--params '{}'", self.w.orch.events_cmd())
+        self.assertIn("--no-autostart --params '{}'", self.w.orch.events_cmd())
 
     def test_what_is_kept_for_an_orchestrator_that_never_acknowledges_is_bounded(self):
         for i in range(3 * MAX_EVENTS):
@@ -207,7 +207,7 @@ class Update(Case):
         w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(path))
         w.orch.upgrade()
         w.orch.host_status = "Idle"
-        self.assertIn("build.events --params '{}'", w.orch.message())
+        self.assertIn("build.events --no-autostart --params '{}'", w.orch.message())
         out = commands.run(w, "build.events", {})  # as its brief of version 6 says
         self.assertEqual(([a["button"] for a in out["answers"]], [(m["type"], m["text"]) for m in out["events"]], out["notes"]),
                          (["Merge"], [("message", "Hi")], ["n"]))

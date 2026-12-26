@@ -355,7 +355,7 @@ changes; then read the new card, choose again, and find your earlier words under
 JSON in a quoted heredoc, so that an apostrophe in it cannot break the line:
 
 ```sh
-{ aoe plugin call agent-of-empires.desks build.item.update --params "$(cat)"; } <<'JSON'
+{ aoe plugin call agent-of-empires.desks build.item.update --no-autostart --params "$(cat)"; } <<'JSON'
 {"key": "w1", "text": "CI is green; it's ready."}
 JSON
 ```

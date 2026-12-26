@@ -32,7 +32,7 @@ class Own(Desks):
         for at in re.finditer("<<'JSON'\n", brief):
             self.assertTrue(brief[at.end():].startswith('{"desk": "release"'))
         self.assertIn('- Show the notes with desk.card.put {"desk": "release", "key", "body"}', brief)
-        self.assertIn('''--params '{"desk": "release"}\'''', self.w.orch.events_cmd())
+        self.assertIn('''--no-autostart --params '{"desk": "release"}\'''', self.w.orch.events_cmd())
 
     def test_its_orchestrator_hears_once_that_the_definition_changed(self):
         def heard():
@@ -46,7 +46,7 @@ class Own(Desks):
         self.assertEqual(heard(), [])
         self.define(rules="- New rules.")
         (note,) = heard()
-        self.assertIn('desk.brief --params \'{"desk": "release"}\'', note)
+        self.assertIn('desk.brief --no-autostart --params \'{"desk": "release"}\'', note)
         self.assertEqual(len(heard()), 1)
         self.assertNotIn("definition", self.host.workers["build"].store.data["orch"])  # a starter's store is as it was
 

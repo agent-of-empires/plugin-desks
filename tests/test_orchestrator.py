@@ -95,7 +95,7 @@ class SetUp(Desk):
         self.w.orch.nudge()
         (brief,) = self.sent()
         self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
-                                "agent-of-empires.desks build.brief --params '{}' and follow it.")
+                                "agent-of-empires.desks build.brief --no-autostart --params '{}' and follow it.")
 
     def test_a_desk_with_instructions_gets_the_full_brief(self):
         self.w.orch.refresh()
@@ -129,13 +129,13 @@ class Create(Desk):
     def test_the_default_create_is_a_terminal_claude_in_the_desks_folder(self):
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv, ["/bin/aoe", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
+        self.assertEqual(argv, ["/bin/aoe", "--no-autostart", "-p", "work", "add", self.w.orch.home, "-t", "Build orchestrator", "-g",
                                 "Build desk", "--terminal-view", "--no-sandbox", "--tool", "claude", "--extra-args",
                                 "--permission-mode auto", "-l"])
         self.assertEqual((self.o["session"], self.o["gen"], self.o["status"]), ("O1", 1, "thinking"))
         (brief,) = self.sent()
         self.assertEqual(brief, "You are the build desk orchestrator. Run aoe -p work plugin call "
-                                "agent-of-empires.desks build.brief --params '{}' and follow it.")
+                                "agent-of-empires.desks build.brief --no-autostart --params '{}' and follow it.")
         self.assertTrue(self.o["briefed"])
 
     def test_another_agent_gets_no_claude_flags(self):
@@ -479,7 +479,7 @@ class Mode(Desk):
         self.history = ('{"seq": 1, "ConfigOptionsUpdated": {"config_options": [{"id": "mode", "current_value": "bypassPermissions"}]}}\n'
                         'not json\n{"seq": 2, "CurrentModeChanged": {"current_mode_id": "auto"}}\n')
         self.idle()
-        self.assertEqual(self.aoe_calls[0], ["-p", "work", "acp", "set-option", "O1", "mode", "auto", "--no-autostart"])
+        self.assertEqual(self.aoe_calls[0], ["-p", "work", "acp", "set-option", "O1", "mode", "auto"])
         self.assertEqual((self.o["session"], self.o["failure"], self.o["fails"]), ("O1", None, 0))
         self.assertTrue(self.o["briefed"])
         self.status("Running")
@@ -932,7 +932,7 @@ class Status(Desk):
         self.assertEqual(self.w.orch.public()["at"], self.o["seen"])
 
 
-EV = "Run aoe -p work plugin call agent-of-empires.desks build.events --params '{}'."
+EV = "Run aoe -p work plugin call agent-of-empires.desks build.events --no-autostart --params '{}'."
 
 
 class Messages(Desk):
@@ -1128,7 +1128,7 @@ class Commands(Desk):
             text = f.read()
         for needle in ("GitHub user alice", "pass `-p work` to every desk command", "PRs requesting alice",
                        "Alice wants short notes.", "How the Build desk works", "build.session.plan", "build.view.set",
-                       "aoe -p work plugin call agent-of-empires.desks build.events --params '{}'"):
+                       "aoe -p work plugin call agent-of-empires.desks build.events --no-autostart --params '{}'"):
             self.assertIn(needle, text)
         self.assertNotIn("{p}", text)
         self.assertEqual(out["bytes"], len(text.encode()))

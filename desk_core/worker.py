@@ -533,7 +533,7 @@ class Worker:
         sandbox = self.sandboxed(opts)
         tool = opts.get("tool") or opts.get("agent")
         acp = self.view() == "acp"
-        add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", project,
+        add = ["aoe", *(["-p", self.cfg["profile"]] if self.cfg.get("profile") else []), "add", "--no-autostart", project,
                "-t", title, "-g", self.desk.group, "--structured-view" if acp else "--terminal-view",
                *(["--tool", tool] if tool else []),
                # one on the host says so: aoe's own default can be a sandbox
@@ -1479,7 +1479,7 @@ class Worker:
         if known is None and (self.store.data["sessions"].get(sid) or {}).get("acp"):
             known = self.acp_known[(prof, sid)] = True  # its record says so: a failed probe after a restart must not read its pane
         if known is None:
-            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
+            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--json"], timeout=20)
             try:
                 seq = json.loads(out)["highest_seq"] if code == 0 else 0
             except (ValueError, KeyError, TypeError):
@@ -1499,7 +1499,7 @@ class Worker:
         """A structured session's stall, from its transcript in place of a pane: an error notice among the last
         entries (stall.scan_acp). A stall dict, None for no stall, False when the history could not be read
         (any failure of aoe), so that the caller keeps what it knew, as with a failed pane capture."""
-        base = [*(["-p", prof] if prof else []), "acp", "history", sid, "--no-autostart"]
+        base = [*(["-p", prof] if prof else []), "acp", "history", sid]
         code, notices, _err = self.run_aoe([*base, "--role", "notice"], timeout=20)
         if code != 0:
             return False
@@ -1522,7 +1522,7 @@ class Worker:
         if since is not None:
             since = max(since - 1, 0)  # the frame itself must come back, or its stall would read as cleared
         else:
-            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--no-autostart", "--json"], timeout=20)
+            code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "acp", "status", sid, "--json"], timeout=20)
             try:
                 since = max(json.loads(out)["highest_seq"] - 40, 0) if code == 0 else None
             except (ValueError, KeyError, TypeError):
@@ -1586,7 +1586,7 @@ class Worker:
         rec["stall"] = {**hit, "at": at}
         if acp:
             self.acp_said[mark] = n
-        how = (f"acp history {sid} --last 20" if acp else f"session capture {sid} -n 40 --strip-ansi")
+        how = (f"acp history --no-autostart {sid} --last 20" if acp else f"session capture --no-autostart {sid} -n 40 --strip-ansi")
         self.event({"type": "session_stalled", "key": rec.get("key"), "session": sid, "stall": hit["kind"], "line": hit["line"],
                     "capture": f"aoe {self.spflag(sid)}{how}"}, urgent=True)
 
@@ -1675,7 +1675,7 @@ class Worker:
         """The purge line for a session: --delete-worktree only for a worktree aoe made for it, never
         for a session in a project's own checkout (a taken-on one), where it would remove that checkout."""
         rec = self.store.data["sessions"].get(sid) or self.store.data["trashed"].get(sid) or {}
-        return f"aoe {self.spflag(sid)}remove --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
+        return f"aoe {self.spflag(sid)}remove --no-autostart --purge {'--delete-worktree ' if rec.get('worktree') else ''}{sid}"
 
     def to_purge(self):
         """The sessions to purge as things stand, never kept as an order: those in aoe's trash, those of an
@@ -1722,10 +1722,10 @@ class Worker:
         return f"-p {profile} " if profile else ""
 
     def run_aoe(self, args, timeout=60):
-        """The aoe CLI, with the state lock given up; (code, stdout, stderr)."""
+        """The aoe CLI, never starting a Daemon, with the state lock given up; (code, stdout, stderr)."""
         with self.lock.released():
             try:
-                r = subprocess.run([self.cfg.get("aoe") or "aoe", *args], capture_output=True, text=True,
+                r = subprocess.run([self.cfg.get("aoe") or "aoe", "--no-autostart", *args], capture_output=True, text=True,
                                    timeout=timeout, stdin=subprocess.DEVNULL)
                 return r.returncode, r.stdout, r.stderr
             except (OSError, subprocess.TimeoutExpired) as e:
@@ -1907,7 +1907,7 @@ class Worker:
         """(status, highest_seq) of the orchestrator's history (its last 60 frames, all of a fresh session's), (None, None) when aoe can not be read."""
         sid, prof = self.store.data["orch"]["session"], self.cfg.get("profile")
         base = [*(["-p", prof] if prof else []), "acp"]
-        code, out, _err = self.run_aoe([*base, "status", sid, "--no-autostart", "--json"], timeout=20)
+        code, out, _err = self.run_aoe([*base, "status", sid, "--json"], timeout=20)
         try:
             seq = json.loads(out)["highest_seq"] if code == 0 else None
         except (ValueError, KeyError, TypeError):
@@ -1917,7 +1917,7 @@ class Worker:
         o = self.store.data["orch"]
         # a fresh session is read from its first frame: only then can its startup count as Idle (stall.acp_status)
         since = 0 if not o["turns"] and not o["briefed"] else max(seq - 60, 0)
-        code, out, _err = self.run_aoe([*base, "history", sid, "--no-autostart", "--json", "--since", str(since)], timeout=20)
+        code, out, _err = self.run_aoe([*base, "history", sid, "--json", "--since", str(since)], timeout=20)
         try:
             return (stall.acp_status(out, whole=since == 0) if code == 0 else None), seq
         except ValueError:

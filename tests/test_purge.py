@@ -111,7 +111,7 @@ class Orchestrators(Case):
 
     def test_a_failed_orchestrator_session_is_listed_until_purged(self):
         (ev,) = self.read()["events"]
-        self.assertEqual(ev, {"type": "purge", "session": "O1", "run": "aoe remove --purge O1",
+        self.assertEqual(ev, {"type": "purge", "session": "O1", "run": "aoe remove --no-autostart --purge O1",
                               "why": "an earlier orchestrator session, replaced since"})
         self.assertEqual(self.purges(), ["O1"])
         self.listed.pop(0)
@@ -140,8 +140,8 @@ class Update(Case):
                        "items": {"w1": {"key": "w1", "title": "a", "state": "active", "session": None}},
                        "trashed": {"S1": {"at": "2026-12-15T09:00:00Z", "key": "w1", "title": "w1: a", "worktree": True}},
                        "orch": {"events": [
-                           {"type": "purge", "key": "w1", "session": "S1", "run": "aoe remove --purge --delete-worktree S1"},
-                           {"type": "purge", "key": "w1", "session": "S0", "run": "aoe remove --purge --delete-worktree S0"},
+                           {"type": "purge", "key": "w1", "session": "S1", "run": "aoe remove --no-autostart --purge --delete-worktree S1"},
+                           {"type": "purge", "key": "w1", "session": "S0", "run": "aoe remove --no-autostart --purge --delete-worktree S0"},
                            {"type": "message", "key": "w1", "title": "a", "text": "Hi"}]}}, f)
         w = Worker(DESK, io.StringIO(), io.StringIO(), gh=self.gh, store=Store(path))
         w.call = lambda m, p=None, **kw: {"sessions": rows} if m == "sessions.list" else {}

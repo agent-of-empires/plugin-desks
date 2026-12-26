@@ -272,7 +272,7 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
+        self.assertEqual(argv[1:], ["--no-autostart", "add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--terminal-view",
                                     "--no-sandbox", "--tool", "claude", "--extra-args", "--permission-mode auto --model opus", "-l"])
 
     def test_add_argv_structured_when_acp_setting_on(self):
@@ -280,7 +280,7 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.w.orch.refresh()
         (argv,) = self.spawned
-        self.assertEqual(argv[1:], ["add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
+        self.assertEqual(argv[1:], ["--no-autostart", "add", self.w.orch.home, "-t", "Build orchestrator", "-g", "Build desk", "--structured-view",
                                     "--no-sandbox", "--tool", "claude", "--model", "opus", "-l"])
         self.assertEqual(self.w.view(), "acp")
         self.assertIn("--structured-view", self.w.suggest_add("/p", "T", branch="b")["aoe add"])

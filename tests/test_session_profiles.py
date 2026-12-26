@@ -45,13 +45,13 @@ class OtherProfile(Case):
         self.assertEqual((s["profile"], s["tool"], s["sandbox"]), ("aoe", "codex", True))
         self.assertIn(["profile", "list"], self.aoe_calls)
         self.assertIn(["-p", "aoe", "list", "--json"], self.aoe_calls)
-        self.assertTrue(out["send"].startswith("aoe -p aoe send S1 'Read /aoe/artifacts/brief.md"))
-        self.assertEqual(out["capture"], "aoe -p aoe session capture S1 -n 40 --strip-ansi")
-        self.assertEqual(out["status"], "aoe -p aoe session show S1 --json")
-        self.assertEqual(out["purge"], "aoe -p aoe remove --purge --delete-worktree S1")
+        self.assertTrue(out["send"].startswith("aoe -p aoe send --no-autostart S1 'Read /aoe/artifacts/brief.md"))
+        self.assertEqual(out["capture"], "aoe -p aoe session capture --no-autostart S1 -n 40 --strip-ansi")
+        self.assertEqual(out["status"], "aoe -p aoe session show --no-autostart S1 --json")
+        self.assertEqual(out["purge"], "aoe -p aoe remove --no-autostart --purge --delete-worktree S1")
         (line,) = [x for x in self.run_("state")["sessions"] if x["id"] == "S1"]
         self.assertEqual((line["profile"], line["tool"], line["purge"]),
-                         ("aoe", "codex", "aoe -p aoe remove --purge --delete-worktree S1"))
+                         ("aoe", "codex", "aoe -p aoe remove --no-autostart --purge --delete-worktree S1"))
 
     def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
         attach = self.run_("session.plan", key=self.work_item(), role="work")["plan"]["attach"]
@@ -80,12 +80,12 @@ class OtherProfile(Case):
         self.assertFalse([p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "S1"])
         self.w.end(self.item(), "dropped", "Dropped.")
         (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
-        self.assertEqual(ev["run"], "aoe -p aoe remove --purge --delete-worktree S1")
+        self.assertEqual(ev["run"], "aoe -p aoe remove --no-autostart --purge --delete-worktree S1")
         # trashed there: still counted, and its purge line keeps the profile
         self.aoe["aoe"][0]["state"] = "trashed"
         self.w.sync_sessions()
         self.assertEqual([(p["id"], p["run"]) for p in self.w.to_purge()],
-                         [("S1", "aoe -p aoe remove --purge --delete-worktree S1")])
+                         [("S1", "aoe -p aoe remove --no-autostart --purge --delete-worktree S1")])
         self.assertEqual(self.w.counted_sessions(), 1)
         self.aoe["aoe"] = []  # purged
         self.w.sync_sessions()
@@ -114,14 +114,14 @@ class OtherProfile(Case):
         self.w.cfg["profile"] = "work"
         plan, out = self.started()  # no profile at attach
         self.assertNotIn("profile", self.w.store.data["sessions"]["S1"])
-        self.assertTrue(out["send"].startswith("aoe -p work send S1 "))
-        self.assertEqual(out["purge"], "aoe -p work remove --purge --delete-worktree S1")
+        self.assertTrue(out["send"].startswith("aoe -p work send --no-autostart S1 "))
+        self.assertEqual(out["purge"], "aoe -p work remove --no-autostart --purge --delete-worktree S1")
         self.assertEqual(self.aoe_calls, [])  # the host's own list, no CLI
         # a session stored before profiles were recorded
         self.w.store.data["sessions"]["OLD"] = {"session": "OLD", "key": "w9", "role": "work", "state": "running",
                                                 "files": {}, "sandbox": False}
         self.assertEqual((self.w.profile_of("OLD"), self.w.purge_cmd("OLD")),
-                         ("work", "aoe -p work remove --purge OLD"))  # no worktree known: none deleted
+                         ("work", "aoe -p work remove --no-autostart --purge OLD"))  # no worktree known: none deleted
         self.w.tell("OLD", "go on", "note")
         (send,) = [p for m, p in self.calls if m == "sessions.message.send" and p["session_id"] == "OLD"]
         self.assertIn("go on", (self.w.aoe_dir / "artifacts" / "OLD" / "answers" / "1-note.md").read_text())
@@ -201,8 +201,8 @@ class Harnesses(Case):
         # the work's end purges both, each in its own profile
         self.w.end(self.item(), "dropped", "Dropped.")
         runs = sorted(e["run"] for e in self.run_("events")["events"] if e["type"] == "purge")
-        self.assertEqual(runs, ["aoe -p aoe remove --purge S2",  # taken on: aoe made it no worktree
-                                "aoe remove --purge --delete-worktree S1"])
+        self.assertEqual(runs, ["aoe -p aoe remove --no-autostart --purge S2",  # taken on: aoe made it no worktree
+                                "aoe remove --no-autostart --purge --delete-worktree S1"])
 
     def test_when_the_first_session_goes_another_on_the_item_takes_its_place(self):
         self.started()
@@ -222,35 +222,35 @@ class SaferPurge(Case):
         self.listed.append({"id": "J1", "title": "a job", "tool": "claude", "status": "Idle",
                             "project_path": "/home/me/plugin-desks"})  # no worktree: the checkout itself
         out = self.run_("session.attach", key=key, session="J1")
-        self.assertEqual(out["purge"], "aoe remove --purge J1")
+        self.assertEqual(out["purge"], "aoe remove --no-autostart --purge J1")
         self.assertIs(self.w.store.data["sessions"]["J1"]["worktree"], False)
         self.w.orch.take()
         self.assertEqual(self.run_("item.end", key=key, **{"as": "done", "why": "done"})["purge"],
-                         [{"session": "J1", "run": "aoe remove --purge J1"}])
+                         [{"session": "J1", "run": "aoe remove --no-autostart --purge J1"}])
 
     def test_a_worktree_aoe_does_not_manage_is_not_deleted_either(self):
         key = self.work_item()
         self.listed.append({"id": "J1", "title": "a job", "tool": "claude", "status": "Idle",
                             "worktree": {"branch": "mine", "main_repo_path": "/p", "managed_by_aoe": False}})
-        self.assertEqual(self.run_("session.attach", key=key, session="J1")["purge"], "aoe remove --purge J1")
+        self.assertEqual(self.run_("session.attach", key=key, session="J1")["purge"], "aoe remove --no-autostart --purge J1")
 
     def test_a_worktree_session_keeps_the_flag_through_the_trash_and_a_sync_fills_in_old_records(self):
         self.started()
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --purge --delete-worktree S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --no-autostart --purge --delete-worktree S1")
         del self.w.store.data["sessions"]["S1"]["worktree"]  # a record from before the field
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --purge S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --no-autostart --purge S1")
         self.w.sync_sessions()  # aoe lists its worktree
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --purge --delete-worktree S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe remove --no-autostart --purge --delete-worktree S1")
         self.listed[0]["trashed"] = True
         self.w.sync_sessions()
-        self.assertEqual([p["run"] for p in self.w.to_purge()], ["aoe remove --purge --delete-worktree S1"])
+        self.assertEqual([p["run"] for p in self.w.to_purge()], ["aoe remove --no-autostart --purge --delete-worktree S1"])
 
     def test_another_profile_reads_the_worktree_from_aoe_list(self):
         self.started(profile="aoe", worktree=False)
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --purge S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --no-autostart --purge S1")
         self.aoe["aoe"][0]["worktree"] = {"branch": "b", "main_repo_path": "/p", "managed_by_aoe": True}
         self.w.sync_sessions()
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --purge --delete-worktree S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --no-autostart --purge --delete-worktree S1")
         self.w.run_aoe = lambda args, timeout=60: (1, "", "daemon down")  # aoe can't say: kept as known
         self.w.sync_sessions()
-        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --purge --delete-worktree S1")
+        self.assertEqual(self.w.purge_cmd("S1"), "aoe -p aoe remove --no-autostart --purge --delete-worktree S1")

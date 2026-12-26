@@ -77,7 +77,7 @@ class Stall(Case):
         evs = self.w.store.data["orch"]["events"]
         (ev,) = [e for e in evs if e["type"] == "session_stalled"]
         self.assertEqual((ev["key"], ev["session"], ev["stall"], ev.get("now")), ("w1", "S1", "quota", True))
-        self.assertEqual(ev["capture"], "aoe session capture S1 -n 40 --strip-ansi")
+        self.assertEqual(ev["capture"], "aoe session capture --no-autostart S1 -n 40 --strip-ansi")
         self.assertIn(["session", "capture", "S1", "-n", "30", "--strip-ansi"], self.aoe_calls)
         self.w.orch.take()
         self.w.refresh(force=True)  # the same line at the refresh: told already
@@ -99,7 +99,7 @@ class Stall(Case):
         self.aoe_status["S1"] = "idle"
         self.w.refresh(force=True)  # still Idle: the refresh reads it again
         (ev,) = [e for e in self.w.orch.take()["events"] if e["type"] == "session_stalled"]
-        self.assertEqual((ev["stall"], ev["capture"]), ("error", "aoe -p aoe session capture S1 -n 40 --strip-ansi"))
+        self.assertEqual((ev["stall"], ev["capture"]), ("error", "aoe -p aoe session capture --no-autostart S1 -n 40 --strip-ansi"))
 
     def test_a_capture_that_fails_raises_nothing(self):
         self.started()
@@ -191,7 +191,7 @@ class AcpStall(Case):
         self.acp()
         self.w.session_status("S1", "Idle")
         (ev,) = [e for e in self.w.orch.take()["events"] if e["type"] == "session_stalled"]
-        self.assertEqual((ev["stall"], ev["capture"]), ("error", "aoe acp history S1 --last 20"))
+        self.assertEqual((ev["stall"], ev["capture"]), ("error", "aoe acp history --no-autostart S1 --last 20"))
         self.assertTrue(self.history_calls())
         self.assertFalse(any("capture" in a for a in self.aoe_calls), self.aoe_calls)
 
@@ -236,7 +236,7 @@ class AcpStall(Case):
         self.panes["S1"] = QUOTA_PANE
         self.w.session_status("S1", "Idle")
         (ev,) = [e for e in self.w.orch.take()["events"] if e["type"] == "session_stalled"]
-        self.assertEqual(ev["capture"], "aoe session capture S1 -n 40 --strip-ansi")
+        self.assertEqual(ev["capture"], "aoe session capture --no-autostart S1 -n 40 --strip-ansi")
         self.assertFalse(self.history_calls())
 
     def test_a_notice_still_in_the_history_after_a_recovery_is_not_raised_again(self):
@@ -509,7 +509,7 @@ class AcpStall(Case):
         self.panes["S1"] = QUOTA_PANE
         self.w.session_status("S1", "Idle")
         (ev,) = [e for e in self.w.orch.take()["events"] if e["type"] == "session_stalled"]
-        self.assertEqual(ev["capture"], "aoe session capture S1 -n 40 --strip-ansi")
+        self.assertEqual(ev["capture"], "aoe session capture --no-autostart S1 -n 40 --strip-ansi")
         self.assertFalse(self.history_calls())
         self.assertEqual(self.w.acp_known, {})
 
@@ -533,7 +533,7 @@ class AcpStall(Case):
             self.acp(**({} if view == "structured" else {"status_out": NO_EVENTS}))
             _plan, out = self.started(profile="other")
             self.assertEqual((out["capture"], out["history"], "approve" in out),
-                             ("aoe -p other session capture S1 -n 40 --strip-ansi", "aoe -p other acp history S1 --last 20", False), view)
+                             ("aoe -p other session capture --no-autostart S1 -n 40 --strip-ansi", "aoe -p other acp history --no-autostart S1 --last 20", False), view)
 
     def test_scan_acp_reads_a_signed_out_agent_as_an_auth_stall(self):
         n = "[notice] Agent startup error: Authentication required"

@@ -166,7 +166,7 @@ def pflag(cfg):
 def command(cfg, desk, name, params="{}"):
     if desk.own:
         params = named(desk, params)
-    return f"aoe {pflag(cfg)}plugin call {PLUGIN_ID} {desk.prefix}.{name} --params '{params}'"
+    return f"aoe {pflag(cfg)}plugin call {PLUGIN_ID} {desk.prefix}.{name} --no-autostart --params '{params}'"
 
 
 def named(desk, params):
@@ -179,7 +179,7 @@ def named(desk, params):
 # a command whose JSON no quote in it can break. The heredoc stays outside "$( )": some shells misread an
 # apostrophe in one that is inside
 HEREDOC = """\
-{ aoe {p}plugin call {id} {P}.%s --params "$(cat)"; } <<'JSON'
+{ aoe {p}plugin call {id} {P}.%s --no-autostart --params "$(cat)"; } <<'JSON'
 %s
 JSON"""
 CARD_CALL = HEREDOC % ("card.put", '''{{"key": "w1", "body": "I can't sign in to the registry. Can you?", "buttons": ["Done", "Can't do it"]}}''')
@@ -264,7 +264,7 @@ Writing cards that can be answered from the page alone:
 - Text you will post (a PR body, a reply, a comment): show it on the card under a fold as it will post (GitHub renders them too), and post it unchanged unless the answer changes it. What a session drafted in replies.json, or as a PR review in result.json, goes on the card with "replies" or "review" instead."""
 
 
-CALL = re.compile(r"""(\{P\}\.[a-z.]+(?: | --params "\$\(cat\)"; \} <<'JSON'\n)\{\{)(\}\})?""")
+CALL = re.compile(r"""(\{P\}\.[a-z.]+(?: | --no-autostart --params "\$\(cat\)"; \} <<'JSON'\n)\{\{)(\}\})?""")
 
 
 def fill(text, cfg, desk):
@@ -283,7 +283,11 @@ def brief_text(cfg, desk, memory):
              + (f"Your aoe profile is {cfg['profile']}: pass `-p {cfg['profile']}` to every desk command, or you reach "
                 "another profile's desk. " if cfg.get("profile") else "Your aoe profile is the default one: pass no -p "
                 "to desk commands. ")
-             + "A session's own aoe commands take the -p of the profile it runs in: use the lines the desk gives for it. ")
+             + "A session's own aoe commands take the -p of the profile it runs in: use the lines the desk gives for it. "
+             + "A command that says no Daemon is running (`no local daemon is running; start one with aoe serve --core-only`, "
+             "or `Local daemon autostart is disabled; ...`) or that the local daemon is not ready means aoe is restarting. "
+             "Ignore its hint: never run `aoe serve` or `aoe daemon`. Wait 30 s and run the same command again; after 10 "
+             "minutes, say so in one line here and stop. Pass --no-autostart to every aoe command you run. ")
     if desk.own:
         shell += f'Every {desk.prefix}.* command takes "desk": "{desk.id}", also where a line below leaves it out. '
     if not cfg["desk_instructions"].strip():
@@ -423,7 +427,7 @@ def capped(evs, keep=kept):
 
 
 def cli(cfg):
-    return [cfg.get("aoe") or aoe_bin(), *(["-p", cfg["profile"]] if cfg.get("profile") else [])]
+    return [cfg.get("aoe") or aoe_bin(), "--no-autostart", *(["-p", cfg["profile"]] if cfg.get("profile") else [])]
 
 
 def add_argv(cfg, s, home, title, group):
@@ -814,9 +818,9 @@ class Orchestrator:
         mode, confirmed = None, False
         self.checking = True
         try:
-            self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
+            self.run_aoe([*base, "set-option", sid, "mode", MODE], timeout=20)
             for i in range(MODE_READS):
-                code, out, _err = self.run_aoe([*base, "history", sid, "--json", "--no-autostart"], timeout=20)
+                code, out, _err = self.run_aoe([*base, "history", sid, "--json"], timeout=20)
                 if self.st["session"] != sid:
                     return False  # the lock was free meanwhile: it was retired or replaced
                 mode = last_mode(out) if code == 0 else None
@@ -824,7 +828,7 @@ class Orchestrator:
                     self.st["modeSet"] = True
                     return True
                 if mode != MODE and confirmed:  # a late startup frame took the mode back: ask again
-                    self.run_aoe([*base, "set-option", sid, "mode", MODE, "--no-autostart"], timeout=20)
+                    self.run_aoe([*base, "set-option", sid, "mode", MODE], timeout=20)
                 confirmed = mode == MODE
                 if i < MODE_READS - 1:
                     self.sleep(1)

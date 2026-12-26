@@ -810,7 +810,7 @@ def session_in_profile(w, sid, p):
         if names is None:
             raise CommandError("aoe did not list its profiles; try again")
         if profile not in names:
-            raise CommandError(f"aoe has no profile {profile!r} (aoe profile list): attach with the profile you "
+            raise CommandError(f"aoe has no profile {profile!r} (aoe profile list --no-autostart): attach with the profile you "
                                "started the session in")
     row = w.session_row(sid, profile) if profile else w.session_row(sid)
     where = f" in profile {profile}" if profile else (f" in profile {w.cfg['profile']}" if w.cfg.get("profile")
@@ -838,10 +838,10 @@ def session_lines(w, sid, say):
     capture, and the history of the structured view (a fresh structured session shows no events, so the
     view cannot be told at attach time)."""
     f = w.spflag(sid)
-    return {**({"send": f"aoe {f}send {sid} {shlex.quote(say)}"} if say else {}),
-            "status": f"aoe {f}session show {sid} --json",
-            "capture": f"aoe {f}session capture {sid} -n 40 --strip-ansi",
-            "history": f"aoe {f}acp history {sid} --last 20",
+    return {**({"send": f"aoe {f}send --no-autostart {sid} {shlex.quote(say)}"} if say else {}),
+            "status": f"aoe {f}session show --no-autostart {sid} --json",
+            "capture": f"aoe {f}session capture --no-autostart {sid} -n 40 --strip-ansi",
+            "history": f"aoe {f}acp history --no-autostart {sid} --last 20",
             "purge": w.purge_cmd(sid)}
 
 

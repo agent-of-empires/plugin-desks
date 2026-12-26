@@ -112,7 +112,7 @@ class Adopt(Case):
         folder = str(self.w.aoe_dir / "artifacts" / "A1")
         self.assertEqual((out["key"], out["tool"], out["role"], out["folder"]), ("w1", "mytool", "job", folder))
         self.assertEqual(out["results"], {n: f"{folder}/{n}.json" for n in ("question", "result", "reply", "replies")})
-        self.assertTrue(out["send"].startswith("aoe -p other send A1 "), out["send"])
+        self.assertTrue(out["send"].startswith("aoe -p other send --no-autostart A1 "), out["send"])
         self.assertIn("question.json, result.json", out["send"])
         s = self.w.store.data["sessions"]["A1"]
         self.assertEqual((s["key"], s["profile"], s["tool"], s["role"], s.get("adopted")), ("w1", "other", "mytool", "job", True))
@@ -125,7 +125,7 @@ class Adopt(Case):
         self.assertEqual((ev["type"], ev["key"], ev["session"], ev["file"]), ("session_file", "w1", "A1", "result"))
         self.w.end(self.item(), "done", "Released.")
         (ev,) = [e for e in self.run_("events")["events"] if e["type"] == "purge"]
-        self.assertTrue(ev["run"].startswith("aoe -p other remove --purge"), ev["run"])
+        self.assertTrue(ev["run"].startswith("aoe -p other remove --no-autostart --purge"), ev["run"])
 
     def test_with_a_title_it_makes_the_item(self):
         out = self.adopt(title="Rerun CI on main", sandbox=True)
