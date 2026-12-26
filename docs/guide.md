@@ -66,9 +66,10 @@ read, and a card with room has what led to it, the updates and the history besid
 With no card open, a desktop shows what happened last on the desk, what ended lately and what is set aside, beside the list.
 
 **A desk's own page.** The status at the top of a desk's cards opens it, in the place of the open card: how the desk is and why, its
-orchestrator session, its name, notifications and Instructions, *Change this desk*, Turn off, and in the bar at the foot **Open
-orchestrator** and Pause, or Retry when it stopped. With one desk it also leads to Manage desks. A click on the status or on a card goes
-back. **Name** gives any desk another name to read, also the Build and Review desks; its cards, commands, folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
+orchestrator session, its name, notifications, its orchestrator agent and model, and Instructions, *Change this desk*, Turn off, and in
+the bar at the foot **Open orchestrator** and Pause, or Retry when it stopped. With one desk it also leads to Manage desks. A click on the
+status or on a card goes back. **Name** gives any desk another name to read, also the Build and Review desks; its cards, commands,
+folder and orchestrator session stay as they are, and the name outlives plugin updates. Each desk keeps its open card, its scroll position and the text you did not send
 while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a row per desk that needs you, with how many cards wait or why else, and a tap
@@ -392,6 +393,12 @@ still finds its folder.
 
 A saved change that a session is started with replaces the orchestrator's session when it is next Idle. Choosing a default
 yourself, such as `claude` where nothing was set, changes nothing.
+
+Each desk can also override **agent** and **model** on its own page, opened from its status: *Agent* and *Model*, below
+its notifications. Or in its menu in the terminal, under *Orchestrator session*. Blank uses the global setting; blanking a set override returns to it. A desk that sets an agent but no model
+uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
+chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
+model change leaves a desk that overrides it alone. Running work sessions are untouched.
 
 ## The desk instructions
 

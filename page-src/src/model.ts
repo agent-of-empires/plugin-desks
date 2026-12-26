@@ -1153,6 +1153,16 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "notify") {
             if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
+          } else if (k === "orch") {
+            const own = (p.ctx?.orchSession?.own ?? {}) as Record<string, string | undefined>;
+            let saved: Record<string, string>;
+            try {
+              saved = JSON.parse(b.state ?? "{}") as Record<string, string>;
+            } catch {
+              saved = {};
+            }
+            const done = Object.keys(saved).length > 0 && Object.entries(saved).every(([fld, v]) => (own[fld] ?? "") === v);
+            if (said(k) || old || done) delete busy[k];
           } else {
             const c = summaryOf(p, k);
             if (!c || c.state !== b.state || c.updatedAt !== b.updatedAt || said(k) || old) delete busy[k];

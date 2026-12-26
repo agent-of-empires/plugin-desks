@@ -374,6 +374,14 @@ export interface PayloadCtx {
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
   notify?: boolean;
+  /** this desk's orchestrator agent/model override, the global values it falls back to, what runs now and the saved target */
+  orchSession?: {
+    own: { agent?: string; model?: string };
+    global: { agent: string; model: string };
+    running?: boolean;
+    now: { agent: string; model: string } | null;
+    target: { agent: string; model: string };
+  };
   /** minutes between two batches of them, 0 right away; null: as all desks (`everyAll`) */
   every?: number | null;
   everyAll?: number;

@@ -311,6 +311,125 @@ class Settings(unittest.TestCase):
         self.w.read_settings()
         self.assertEqual(self.w.settings["orchestrator_model"], "big-2")
 
+    def test_per_desk_overrides_resolve_over_global_settings(self):
+        from desk_core.config import orch_effective, orch_overrides
+        glob = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big", "orchestrator_acp": True}
+        self.assertEqual(orch_effective(glob, {}), {"agent": "omp", "model": "omp-big", "acp": True})
+        self.assertEqual(orch_effective(glob, {"agent": "pi", "model": "aoe-free"}), {"agent": "pi", "model": "aoe-free", "acp": True})
+        self.assertEqual(orch_effective(glob, {"agent": "pi"}), {"agent": "pi", "acp": True})
+        self.assertEqual(orch_effective(glob, {"model": "small"}), {"agent": "omp", "model": "small", "acp": True})
+        self.assertEqual(orch_effective({}, {"agent": "pi"}), {"agent": "pi"})
+        self.assertEqual(orch_overrides({"agent": " pi ", "model": " ", "other": "x"}), {"agent": "pi"})
+
+    def test_a_per_desk_override_is_stored_used_and_cleared(self):
+        self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.read_settings()
+        self.w.orch.refresh()
+        first = self.spawned[0]
+        self.assertEqual(first[first.index("--tool") + 1], "omp")
+        self.w.orch.host_status = "Idle"
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": " pi ", "model": " aoe-free "})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "pi", "model": "aoe-free"})
+        second = self.spawned[1]
+        self.assertEqual(second[second.index("--tool") + 1], "pi")
+        self.assertIn("--model aoe-free", second)
+        self.w.orch.host_status = "Idle"
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "", "model": ""})
+        self.assertEqual(self.w.store.data["orchestrator"], {})
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "omp", "model": "omp-big"})
+
+    def test_a_desk_agent_does_not_inherit_the_global_model(self):
+        self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.read_settings()
+        self.w.orch.refresh()
+        self.w.orch.host_status = "Idle"
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi"})
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "pi"})
+        argv = self.spawned[1]
+        self.assertEqual(argv[argv.index("--tool") + 1], "pi")
+        self.assertNotIn("--model", argv)
+
+    def test_a_global_change_leaves_a_desk_that_overrides_it_alone(self):
+        self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.read_settings()
+        self.w.orch.refresh()
+        self.w.orch.host_status = "Idle"
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi", "model": "aoe-free"})
+        self.assertEqual(len(self.spawned), 2)
+        self.w.orch.host_status = "Idle"
+        self.values.update({"orchestrator_agent": "codex", "orchestrator_model": "gpt-5"})
+        pages = lambda: [page_of(p["payload"]) for m, p in self.calls
+                         if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")]
+        before = len(pages())
+        self.w.handle("plugin.settings.changed", {"revision": 2, "changed_keys": ["orchestrator_agent", "orchestrator_model"]})
+        self.assertEqual(len(self.spawned), 2)
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "pi", "model": "aoe-free"})
+        self.assertGreater(len(pages()), before)
+        page = pages()[-1]
+        self.assertEqual(page["ctx"]["orchSession"]["global"], {"agent": "codex", "model": "gpt-5"})
+        self.assertEqual(page["ctx"]["orchSession"]["now"], {"agent": "pi", "model": "aoe-free"})
+
+    def test_orch_set_refuses_a_non_dashboard_click_and_bad_values(self):
+        self.w.handle("orch.set", {"origin": "token", "agent": "pi", "model": "aoe-free"})
+        self.assertEqual(self.w.store.data["orchestrator"], {})
+        for bad in ({"agent": "two words"}, {"model": "-x"}, {"agent": "x" * 81}, {"agent": 5}):
+            with self.subTest(bad=bad):
+                self.w.msgs.clear()
+                self.w.handle("orch.set", {"origin": "dashboard", **bad})
+                self.assertEqual(self.w.store.data["orchestrator"], {})
+                self.assertIn("orch", self.w.msgs)
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi"})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
+        self.assertNotIn("orch", self.w.msgs)
+        self.w.msgs.clear()
+        self.w.handle("orch.set", {"origin": "dashboard", "model": "fast", "base": {"agent": ""}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
+        self.assertIn("changed since you saw", self.w.msgs["orch"][0])
+        self.w.msgs.clear()
+        self.w.handle("orch.set", {"origin": "dashboard", "model": "fast", "base": {"agent": "pi"}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "fast"})
+        self.assertNotIn("orch", self.w.msgs)
+
+    def test_a_save_while_aoe_is_creating_archives_the_older_launch_and_starts_the_saved_target(self):
+        self.values = {"orchestrator_agent": "omp"}
+        self.w.read_settings()
+        pending = []
+        self.w.orch.spawn = lambda argv, done: pending.append((argv, done))
+        self.w.orch.refresh()
+        ((argv, done),) = pending
+        self.assertEqual(argv[argv.index("--tool") + 1], "omp")
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi", "model": "aoe-free", "base": {}})
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(len(pending), 1)
+        def spawn(a, d):
+            self.spawned.append(a)
+            d(*((0, "ID: O2", "") if "add" in a else (0, "", "")))
+        self.w.orch.spawn = spawn
+        done(0, "ID: O1", "")
+        o = self.w.store.data["orch"]
+        self.assertEqual((o["session"], o["settings"], o["old"]), ("O2", {"agent": "pi", "model": "aoe-free"}, []))
+        self.assertEqual(self.spawned[0][-3:], ["session", "archive", "O1"])
+        self.assertEqual(self.spawned[1][self.spawned[1].index("--tool") + 1], "pi")
+        self.assertEqual([p["session_id"] for m, p in self.calls if m == "sessions.message.send"], ["O2"])
+
+    def test_payload_reports_the_running_session_and_the_saved_target(self):
+        self.values = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.read_settings()
+        self.w.store.data["orchestrator"] = {"agent": "pi", "model": "aoe-free"}
+        self.w.store.data["orch"].update({"session": "O1", "settings": {"agent": "omp", "model": "omp-big"}})
+        got = self.w.payload(60_000)["ctx"]["orchSession"]
+        self.assertEqual(got, {"own": {"agent": "pi", "model": "aoe-free"},
+                               "global": {"agent": "omp", "model": "omp-big"},
+                               "running": True,
+                               "now": {"agent": "omp", "model": "omp-big"},
+                               "target": {"agent": "pi", "model": "aoe-free"}})
+        self.w.store.data["orch"].update({"session": None, "settings": {}})
+        got = self.w.payload(60_000)["ctx"]["orchSession"]
+        self.assertFalse(got["running"])
+        self.assertIsNone(got["now"])
+        self.assertEqual(got["target"], {"agent": "pi", "model": "aoe-free"})
+
 
 class AoeDir(unittest.TestCase):
     """aoe 1.28's data folder, which holds each session's artifact folder."""

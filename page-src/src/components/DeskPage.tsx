@@ -13,7 +13,8 @@ import { EditDesk } from "./Designs";
 import { Every } from "./Every";
 import { useRename } from "./Rename";
 import { StatusDot } from "./Status";
-import { Button, Msg } from "./ui";
+import { Button, FIELD, Msg } from "./ui";
+import { useUnsent } from "../useUnsent";
 
 const LABEL = "text-note text-text-primary phone:text-title";
 const MORE = "text-xs text-text-secondary phone:text-note";
@@ -137,6 +138,137 @@ function TurnOff({ d, p }: { d: Desk; p: Payload }) {
   );
 }
 
+type OrchDraft = {
+  agent: string;
+  model: string;
+  savedAgent: string;
+  savedModel: string;
+  /** the saved values the fields' words were typed against: a save names them, so an outdated one is refused */
+  baseAgent: string;
+  baseModel: string;
+};
+
+const ORCH_FIELD = `${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`;
+
+/** This desk's orchestrator agent and model; blank uses the global setting. A change reaches the running session at its
+ *  next idle moment. A field you did not edit follows a change saved elsewhere; a save the worker finds outdated is
+ *  refused, and its reason shows under the fields. */
+function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
+  const info = p.ctx!.orchSession!;
+  const sent = d.s.busy.orch;
+  const savedAgent = info.own.agent ?? "";
+  const savedModel = info.own.model ?? "";
+  const [form, setForm] = useState<OrchDraft>(() => ({
+    agent: savedAgent, model: savedModel, savedAgent, savedModel, baseAgent: savedAgent, baseModel: savedModel,
+  }));
+  const [confirm, setConfirm] = useState(false);
+
+  if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
+    setConfirm(false);
+    setForm((f) => {
+      // A field you did not edit follows the change saved elsewhere. One you edited keeps its words and the values they
+      // were typed against, so the worker refuses a save the maintainer was not shown.
+      const step = (words: string, base: string, saved: string) =>
+        words.trim() === base || words.trim() === saved ? { words: saved, base: saved } : { words, base };
+      const a = step(f.agent, f.baseAgent, savedAgent);
+      const m = step(f.model, f.baseModel, savedModel);
+      return { agent: a.words, model: m.words, savedAgent, savedModel, baseAgent: a.base, baseModel: m.base };
+    });
+  }
+
+  const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
+  const off = d.ro || !d.s.connected || !!sent;
+  const changes: { agent?: string; model?: string } = {};
+  if (form.agent.trim() !== savedAgent) changes.agent = form.agent.trim();
+  if (form.model.trim() !== savedModel) changes.model = form.model.trim();
+  const dirty = "agent" in changes || "model" in changes;
+  useUnsent(dirty || confirm);
+  const now = info.now ? `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}` : null;
+  const targetInfo = info.target ?? info.now ?? { agent: "", model: "" };
+  const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
+  // what the words in the form would switch to, by the same inheritance the worker uses: a blank agent is the global
+  // agent, and a blank model is the agent's default as soon as the desk sets an agent
+  const plainAgent = form.agent.trim() || info.global.agent || "claude (default)";
+  const plainModel = form.model.trim() || (form.agent.trim() ? "" : info.global.model || "");
+  const want = `${plainAgent}${plainModel ? ` / ${plainModel}` : ""}`;
+  const switchTo = (to: string) =>
+    now !== null && to !== now
+      ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
+      : "It restarts at its next idle moment. Running sessions are untouched.";
+  const edit = (fld: "agent" | "model", value: string) => {
+    setConfirm(false);
+    setForm((f) => (fld === "agent" ? { ...f, agent: value } : { ...f, model: value }));
+  };
+  return (
+    // Ctrl/Cmd+Enter in here is not for the open card's button
+    <div data-orch-session onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
+      <Row
+        label="Agent"
+        more={`Blank uses the global agent (${info.global.agent || "claude (default)"}). ${
+          now === null ? "No orchestrator session is running." : `Now: ${now}.`
+        }`}
+        end={
+          <input
+            id="orch-agent"
+            aria-label="Orchestrator agent"
+            value={form.agent}
+            placeholder={info.global.agent || "claude (default)"}
+            disabled={off}
+            onChange={(e) => edit("agent", e.target.value)}
+            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
+          />
+        }
+      />
+      <Row
+        label="Model"
+        more="Blank uses the global model, or the agent's default when this desk sets an agent."
+        end={
+          <input
+            id="orch-model"
+            aria-label="Orchestrator model"
+            value={form.model}
+            placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
+            disabled={off}
+            onChange={(e) => edit("model", e.target.value)}
+            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
+          />
+        }
+      />
+      <Row
+        label={confirm ? "Change the orchestrator session?" : "Orchestrator session changes"}
+        more={switchTo(confirm ? want : target)}
+        end={
+          confirm ? (
+            <span className="flex gap-2">
+              <Button
+                small
+                main
+                disabled={off}
+                onClick={() => {
+                  setConfirm(false);
+                  void d.setOrchSettings(changes, { agent: form.baseAgent, model: form.baseModel }).then((own) => {
+                    // A save the worker refused leaves words typed against values the desk no longer has. It says why
+                    // under the fields; the next save names the values it has now, to look over and save again.
+                    if (own) setForm((f) => ({ ...f, baseAgent: own.agent ?? "", baseModel: own.model ?? "" }));
+                  });
+                }}
+              >
+                Change the session
+              </Button>
+              <Button small onClick={() => setConfirm(false)}>Cancel</Button>
+            </span>
+          ) : (
+            <Button small disabled={off || !dirty} onClick={() => setConfirm(true)}>
+              Save orchestrator session
+            </Button>
+          )
+        }
+      />
+      {msg && <Msg className="pb-2">{msg}</Msg>}
+    </div>
+  );
+}
+
 /** Why it stopped, with what to do about it: the banner over the cards has the same, and makes way for this. */
 function Stopped({ p }: { p: Payload }) {
   const f = p.orch?.failure;
@@ -215,6 +347,7 @@ export function DeskPage({ d }: { d: Desk }) {
               {p.ctx?.notify && p.ctx.every !== undefined && (
                 <Row label="When they come" more="Together, on the clock, or right away" end={<Every key={desk} d={d} desk={desk} value={p.ctx.every} all={p.ctx.everyAll} />} />
               )}
+              {p.ctx?.orchSession && !p.ctx.setup && <Orchestrator d={d} p={p} />}
               <Row label="Instructions" onClick={() => d.dispatch({ type: "page", page: "instructions" })} />
               {deskRow(d.s)?.own && (
                 <div>

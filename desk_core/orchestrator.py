@@ -312,6 +312,7 @@ def empty_state():
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
         "batch": 0, "sent": [],
         "old": [], "order": [],
+        "archiving": [],  # sessions the desk made but did not keep, until aoe confirms the archive
         "home": "",  # the name of its folder, chosen once: a renamed desk keeps it, and Claude Code's memory with it;
                      # only "orchestrator" is renamed (migrate_home), before the next session is created
         # {code, reason, hint, at}: the last create or session that failed, until one works
@@ -465,6 +466,7 @@ class Orchestrator:
         self.save = lambda: None
         self.nothing_to_watch = lambda: None  # a reason no session can do anything, or None
         self.session_settings = lambda: {}  # config.orch_settings of the maintainer's settings
+        self.overrides = lambda: {}  # this desk's orchestrator agent/model overrides
         self.title = lambda: desk.orch_title if desk else TITLE
         self.home = ""  # the folder a session starts in
         # where Claude Code keeps a folder's memory: under CLAUDE_CONFIG_DIR when aoe sets it, else ~/.claude
@@ -475,6 +477,9 @@ class Orchestrator:
         self.prompted = lambda: False  # the worker's: its pane shows a prompt or an error now, or can't be read
         self.wake = self.nudge  # the worker's: a nudge asked for off its main loop goes there
         self.creating = False
+        self.sending = False  # a sessions.message.send is outstanding; do not retire its session meanwhile
+        self.archive_inflight = set()
+        self.archive_next = {}  # sid -> when to retry a failed archive
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
         self.assumed = False
@@ -577,7 +582,8 @@ class Orchestrator:
     def ensure(self):
         """A session to talk to: create one when there is none, or replace one created with
         settings the maintainer has since changed, at a quiet moment."""
-        if self.paused() or self.st.get("blocked") or self.creating:
+        self.retry_archives()
+        if self.paused() or self.st.get("blocked") or self.creating or self.sending:
             return
         if self.st["session"]:
             if self.runs(self.st.get("settings")) != self.runs(self.session_settings()) and self.host_status in ("Idle", "Stopped"):
@@ -617,13 +623,29 @@ class Orchestrator:
         if code != 0 and "different title" in f"{err}{out}" and not self.numbered:
             self.numbered = True
             log("orchestrator: aoe refused the title an earlier session holds; numbering it")
-            self.create()
+            self.st.update({"status": "starting", "reason": "", "lastCreate": None})
+            self.save()
+            self.ensure()
+            return
+        sid = m.group(1) if code == 0 and m else None
+        if self.ran is not None and self.runs(self.ran) != self.runs(self.session_settings()):
+            # The settings changed while aoe was creating this session: it belongs to a superseded target.
+            # Never adopt or brief it, and do not let its failure count against the current target.
+            if sid:
+                log(f"orchestrator session {sid} came after its settings changed; archiving it")
+                self.st["gen"] = self.st.get("gen", 0) + 1  # its title is spent; number the replacement on
+                self.archive(sid)
+            else:
+                log("orchestrator: a create with superseded settings failed; trying the current settings")
+            self.st.update({"status": "starting", "reason": "", "lastCreate": None})
+            self.save()
+            self.ensure()
             return
         if code != 0 or not m:
             why, hint = create_error(out, err)
-            self.failed({"code": "create_failed", "reason": why, "hint": hint})
+            self.failed({"code": "create_failed", "reason": why, "hint": self.create_hint(hint)})
             return
-        sid, name, self.numbered = m.group(1), self.session_name(), False
+        sid, name, self.numbered = sid, self.session_name(), False
         self.st.update({"session": sid, "onHost": sid, "gen": self.st["gen"] + 1, "genStarted": iso(self.clock()),
                         "title": name, "settings": self.ran, "status": "starting",
                         "reason": "", "turns": 0, "briefed": False, "nudged": None, "pendingRefresh": False,
@@ -633,6 +655,46 @@ class Orchestrator:
         log(f"orchestrator session {sid} created (session {self.st['gen']})")
         self.save()
         self.nudge()
+
+    def archive(self, sid):
+        """Archive a session the desk made but does not keep, and keep its id until aoe confirms."""
+        if sid in self.archive_inflight:
+            return
+        pending = self.st.setdefault("archiving", [])
+        if sid not in pending:
+            pending.append(sid)
+            self.save()
+        self.archive_inflight.add(sid)
+        def done(code, out, err):
+            self.archive_inflight.discard(sid)
+            if code:
+                said = f"{err or ''} {out or ''}"
+                if any(g in said.lower() for g in GONE) or "not found" in said.lower() or "already archived" in said.lower():
+                    self.archive_done(sid)
+                    return
+                self.archive_next[sid] = self.clock() + CREATE_GAP
+                log(f"orchestrator: archive {sid} failed ({clip(err or out, 200)}); will retry")
+                return
+            self.archive_done(sid)
+        self.spawn(archive_argv(self.cfg, sid), done)
+
+    def archive_done(self, sid):
+        if sid in (self.st.get("archiving") or []):
+            self.st["archiving"].remove(sid)
+            self.archive_next.pop(sid, None)
+            self.save()
+
+    def retry_archives(self):
+        now = self.clock()
+        for sid in list(self.st.get("archiving") or []):
+            if now >= self.archive_next.get(sid, now):
+                self.archive(sid)
+
+    def create_hint(self, hint):
+        """What to do about a failed create, and when this desk sets its own session, to look there too."""
+        own = self.overrides() or {}
+        names = " and ".join(f"Orchestrator {fld}" for fld in ("agent", "model") if fld in own)
+        return f"{hint}, and check this desk's {names} in the desk's menu on the page or in the terminal" if names else hint
 
     def unwanted(self, code, out, err, spawn):
         """`aoe add` ended after the desk was turned off: the session it made was told nothing, and is archived."""
@@ -904,7 +966,7 @@ class Orchestrator:
         return bool(self.st["session"] and self.assumed)
 
     def nudge(self):
-        if self.paused() or not self.st["session"] or self.creating or self.checking or self.st.get("modeSet") is False:
+        if self.paused() or not self.st["session"] or self.creating or self.sending or self.checking or self.st.get("modeSet") is False:
             return  # a structured session is briefed only once its mode is auto
         if self.check_error():
             return
@@ -924,19 +986,27 @@ class Orchestrator:
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
         urgent, last = any(e.get("now") for e in self.unread()), ts(self.st.get("nudged"))
+        self.sending = True
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
+            error = None
         except HostError as e:
-            if e.kind in PROMPTED:
-                self.st.update({"status": "waiting", "reason": clip(f"{WAITING} ({e.kind})", 400)})
-            elif e.kind == UNSENT:
+            error = e
+        finally:
+            self.sending = False
+        if error is not None:
+            if error.kind in PROMPTED:
+                self.st.update({"status": "waiting", "reason": clip(f"{WAITING} ({error.kind})", 400)})
+            elif error.kind == UNSENT:
                 self.st.update({"status": "unsent", "reason": UNSENT_WHY})  # the next tick tries again
-            elif e.kind in GONE:
-                self.gone(e.kind)
-            elif e.kind in ("session_transient", "session_not_running", "timeout"):
-                log(f"orchestrator {kind} message not sent yet ({e}); the next status or tick sends it")
+            elif error.kind in GONE:
+                self.gone(error.kind)
+            elif error.kind in ("session_transient", "session_not_running", "timeout"):
+                log(f"orchestrator {kind} message not sent yet ({error}); the next status or tick sends it")
             else:
-                self.st.update({"status": "unavailable", "reason": clip(f"Could not reach the orchestrator: {e}", 400)})
+                self.st.update({"status": "unavailable", "reason": clip(f"Could not reach the orchestrator: {error}", 400)})
+            if self.st["session"] == sid and self.runs(self.st.get("settings")) != self.runs(self.session_settings()):
+                self.ensure()
             return
         if self.st["session"] != sid:
             return

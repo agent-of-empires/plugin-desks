@@ -50,7 +50,7 @@ test("phone: a refusal of the worker stays in place", async ({ page }) => {
   await expect(frame.getByRole("textbox", { name: /^Another name/ })).toHaveValue("Workshop");
   await shot(page, "rename-refused-390");
   await allowed(page);
-  await tap(page, frame.getByRole("button", { name: "Save" }));
+  await tap(page, frame.getByRole("button", { name: "Save", exact: true }));
   await expect(deskTabs(page).getByRole("tab", { name: /^Workshop/ })).toBeVisible();
   await expect(frame.getByRole("textbox", { name: /^Another name/ })).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -94,6 +94,13 @@ export interface DeskStore {
   setPaused(paused: boolean, desk?: string): Promise<void>;
   /** Whether each new card on this desk sends a notification. */
   setNotify(on: boolean): Promise<void>;
+  /** This desk's changed orchestrator agent/model overrides; omitted fields stay as saved, blank clears.
+   *  `base` is the saved pair they were based on, so the worker can refuse a stale confirmation. Resolves with the
+   *  overrides the desk has once the save has settled. */
+  setOrchSettings(
+    changes: { agent?: string; model?: string },
+    base?: { agent?: string; model?: string },
+  ): Promise<{ agent?: string; model?: string } | undefined>;
   /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
   setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
@@ -130,7 +137,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   // tell the worker which card is shown, so it publishes that card in full; the Instructions
   // view focuses "instructions", so the worker publishes the text only while it is shown; Home
-  // focuses nothing, so the orchestrator never reads a card that is no longer open
+  // and Settings focus nothing, so the orchestrator never reads a card that is no longer open
   const syncFocus = () => {
     if (!state.payload || !state.desk || isReadOnly(state)) return;
     if (focusDesk !== state.desk) {
@@ -700,6 +707,33 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async setOrchSettings(changes, base) {
+      const { desk } = state;
+      const key = "orch";
+      if (state.busy[key] || isReadOnly(state)) return;
+      const sent: { agent?: string; model?: string } = {};
+      if ("agent" in changes) sent.agent = (changes.agent ?? "").trim();
+      if ("model" in changes) sent.model = (changes.model ?? "").trim();
+      if (!("agent" in sent) && !("model" in sent)) return;
+      dispatch({ type: "msg", key, text: null });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: JSON.stringify(sent) } });
+      const payload: { agent?: string; model?: string; base?: { agent?: string; model?: string } } = { ...sent };
+      if (base) {
+        const seen: { agent?: string; model?: string } = {};
+        if (base.agent?.trim()) seen.agent = base.agent.trim();
+        if (base.model?.trim()) seen.model = base.model.trim();
+        payload.base = seen;
+      }
+      try {
+        await act("orch.set", payload);
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
+        return;
+      }
+      await follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+      return state.payload?.ctx?.orchSession?.own;
     },
     async setEvery(every, desk) {
       dispatch({ type: "msg", key: MANAGE, text: null });

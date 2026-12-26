@@ -345,6 +345,22 @@ describe("one page, several desks", () => {
     expect(entry(s, build(deskPayload())).busy.power).toBeUndefined(); // its revisions start over
   });
 
+  it("Notifications are busy until the desk saves them, refuses, or 15 seconds have passed", () => {
+    const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "notify", busy: { at: 0, state: String(on) } });
+    const on = entry(onBuild, build(deskPayload()));
+    const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
+    let s = press(on, true);
+    expect(entry(s, build(rev(7))).busy.notify).toBeTruthy(); // a push from before the click was handled
+    expect(entry(s, build(rev(7, { msgAt: { notify: 5 } }))).busy.notify).toBeUndefined();
+    s = entry(s, build(rev(8, { notify: true })));
+    expect(s.busy.notify).toBeUndefined();
+    s = entry(press(s, false), build(rev(8, { notify: true })));
+    expect(s.busy.notify).toBeTruthy();
+    expect(entry(s, build(rev(9, { notify: false, msg: "Refused.", msgAt: { notify: 5 } }))).busy.notify).toBeUndefined();
+    expect(reducer(s, { type: "entry", body: build(rev(9, { notify: true })), err: "", now: 15_001 }).busy.notify).toBeUndefined();
+    expect(entry(s, build(deskPayload())).busy.notify).toBeUndefined(); // its revisions start over
+  });
+
   it("no entry yet: an error, and the payload stays", () => {
     let s = entry(onBuild, build(deskPayload()));
     s = entry(s, undefined);

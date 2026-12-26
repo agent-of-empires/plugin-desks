@@ -392,6 +392,9 @@ class Places(unittest.TestCase):
         self.type("\x1b")
         self.click("tag")
         self.click("bug")
+        self.click("bug")
+        self.assertEqual(self.app.draft(do).fields, {"name": "Release desk"})
+        self.click("bug")
         shown = "\n".join(self.draw())
         self.assertIn("Name: Release desk", shown)
         self.assertIn("(•) bug", shown)
@@ -410,6 +413,111 @@ class Places(unittest.TestCase):
         self.assertEqual(self.app.draft(do).fields, {"name": "Release desks"})
         self.app.sent(do, {**sent, "name": "Release desks"}, "")
         self.assertEqual(self.app.unsent(), [])
+
+    def test_a_prefilled_field_and_save_defaults_send_the_untouched_override(self):
+        to = {"desk": "build", "key": "desk"}
+        agent = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi"}
+        model = {"act": "field", **to, "name": "model", "title": "Orchestrator model", "max": 80, "hint": "", "value": "aoe-free"}
+        do = {"act": "do", **to, "method": "orch.set", "title": "Change the orchestrator session?", "say": [],
+              "fields": {"agent": "agent", "model": "model"}, "defaults": {"agent": "pi", "model": "aoe-free"},
+              "params": {"base": {"agent": "pi", "model": "aoe-free"}}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": agent}, {"text": "Orchestrator model", "open": model},
+                                  {"text": "[ Save orchestrator session ]", "open": do}])
+        shown = "\n".join(self.draw())
+        self.assertIn("Orchestrator agent: pi", shown)
+        self.assertIn("Orchestrator model: aoe-free", shown)
+        self.click("Orchestrator model")
+        self.type("\x1b")
+        self.assertEqual(self.app.draft(do).fields, {})
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi", "model": "aoe-free"},
+                                       "agent": "pisuffix", "model": "aoe-free"})
+
+    def test_a_field_draft_keeps_the_baseline_from_before_a_refresh(self):
+        to = {"desk": "build", "key": "desk"}
+        def rows(own):
+            base = {"agent": own}
+            return [{"text": "Orchestrator agent", "open": {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": own}},
+                    {"text": "Orchestrator model", "open": {"act": "field", **to, "name": "model", "title": "Orchestrator model", "max": 80, "hint": "", "value": ""}},
+                    {"text": "[ Save orchestrator session ]", "open": {"act": "do", **to, "method": "orch.set", "title": "Change?", "say": [],
+                                                                       "fields": {"agent": "agent", "model": "model"}, "defaults": {"agent": own, "model": ""},
+                                                                       "params": {"base": base}}}]
+        self.at("build", "desk", rows("pi"))
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        self.app.took(("build", "desk"), self.app.list, {"ok": True, "head": "1 needs you", "page": "/desks", "sections": [{"rows": rows("omp")}]}, "")
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi"},
+                                       "agent": "pisuffix", "model": ""})
+
+    def test_a_stale_save_can_be_reviewed_and_sent_again_from_the_new_baseline(self):
+        to = {"desk": "build", "key": "desk"}
+
+        def rows(own):
+            return [{"text": "Orchestrator agent", "open": {"act": "field", **to, "name": "agent", "title": "Orchestrator agent",
+                                                             "max": 80, "hint": "", "value": own, "base": {"agent": own}}},
+                    {"text": "Orchestrator model", "open": {"act": "field", **to, "name": "model", "title": "Orchestrator model",
+                                                             "max": 80, "hint": "", "value": "", "base": {"agent": own}}},
+                    {"text": "[ Save orchestrator session ]", "open": {"act": "do", **to, "method": "orch.set", "title": "Change?",
+                                                                       "say": [], "fields": {"agent": "agent", "model": "model"},
+                                                                       "defaults": {"agent": own, "model": ""}, "params": {"base": {"agent": own}}}}]
+
+        self.at("build", "desk", rows("pi"))
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        save = rows("pi")[-1]["open"]
+        self.app.sent(save, {"method": "orch.set", "desk": "build", "base": {"agent": "pi"}, "agent": "pisuffix", "model": ""},
+                      "Not changed: the desk's orchestrator settings changed since you saw them. Look at them again.")
+        self.at("build", "desk", rows("omp"))
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "omp"}, "agent": "pisuffix", "model": ""})
+
+    def test_an_orchestrator_field_captures_its_baseline_beside_another_form_field(self):
+        to = {"desk": "build", "key": "desk"}
+        row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": row}])
+        draft = self.app.draft(row)
+        draft.fields["name"] = "Renamed"
+        self.click("Orchestrator agent")
+        self.type("suffix")
+        self.type("\x1b")
+        self.assertEqual((draft.fieldBase, draft.fields), ({"agent": "pi"}, {"name": "Renamed", "agent": "pisuffix"}))
+
+    def test_an_unsaved_clear_counts_as_a_pending_field_draft(self):
+        to = {"desk": "build", "key": "desk"}
+        row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": row}])
+        self.click("Orchestrator agent")
+        self.type("\x7f\x7f")
+        self.type("\x1b")
+        self.assertEqual(self.app.draft(row).fields, {"agent": ""})
+        self.assertEqual(self.app.unsent(), ["desk"])
+        self.click("Orchestrator agent")
+        self.type("\x1b")
+        self.assertEqual(self.app.draft(row).fields, {"agent": ""})
+
+    def test_a_cleared_override_the_worker_refused_is_still_unsent(self):
+        to = {"desk": "build", "key": "desk"}
+        row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
+        save = {"act": "do", **to, "method": "orch.set", "title": "Change?", "say": [], "fields": {"agent": "agent", "model": "model"},
+                "defaults": {"agent": "pi", "model": ""}, "params": {"base": {"agent": "pi"}}}
+        self.at("build", "desk", [{"text": "Orchestrator agent", "open": row}, {"text": "[ Save orchestrator session ]", "open": save}])
+        self.click("Orchestrator agent")
+        self.type("\x7f\x7f")
+        self.type("\x1b")
+        self.app.sent(save, {"method": "orch.set", "desk": "build", "base": {"agent": "pi"}, "agent": "", "model": ""},
+                      "Not changed: the desk's orchestrator settings changed since you saw them. Look at them again.")
+        draft = self.app.draft(row)
+        self.assertEqual((draft.fields, draft.fieldBase, draft.baseFields), ({"agent": ""}, None, {"agent"}))
+        self.assertEqual(self.app.unsent(), ["desk"])  # an update of the program would still lose the clear
 
     def test_esc_goes_back_the_way_it_came_and_the_worker_hears_which_card_is_open(self):
         self.assertEqual(self.app.quiet, [{"method": "focus", "desk": "build", "key": "w1"}])

@@ -4,6 +4,7 @@ Instructions, Manage and Designs; the words are theirs."""
 from datetime import datetime, timezone
 
 from . import rules
+from .config import AGENT, ORCH_VALUE_MAX, orch_overrides, orch_settings
 from .designer import ICONS, NAME_MAX, WORDS_MAX
 from .desk import setup_parts
 from .plain import raw
@@ -51,8 +52,9 @@ def do(did, key, text, method, title, *say, **more):
     return {"text": f"[ {text} ]", "open": {"act": "do", "desk": did, "key": key, "method": method, "title": title, "say": [x for x in say if x], **more}}
 
 
-def field(did, key, name, label, most, hint):
-    return {"text": label, "open": {"act": "field", "desk": did, "key": key, "name": name, "title": label, "max": most, "hint": hint}}
+def field(did, key, name, label, most, hint, value="", base=None):
+    return {"text": label, "open": {"act": "field", "desk": did, "key": key, "name": name, "title": label, "max": most, "hint": hint,
+                                    **({"value": value} if value else {}), **({"base": base} if base is not None else {})}}
 
 
 def to(did, text, key):
@@ -154,8 +156,32 @@ def desk(host, did, asks):
              "On the phone, turn on push notifications in aoe's settings first.")
     rows += [*renaming(d),
              do(did, DESK, f"Notifications: {'on' if on else 'off'}", "notify.set", "No more notifications?" if on else
-                "Notify your phone about each new card?", "" if on else about, params={"on": not on}),
-             to(did, "Instructions", INSTRUCTIONS)]
+                "Notify your phone about each new card?", "" if on else about, params={"on": not on})]
+    if not w.setting_up():  # a change of session retires the idle setup orchestrator and its conversation
+        eff, active, glob = w.effective_orch_settings(), w.active_orch_settings(), orch_settings(w.settings)
+        global_agent = glob.get("agent") or f"{AGENT} (default)"
+        global_model = glob.get("model") or "agent default"
+        target_agent, target_model = eff.get("agent") or AGENT, eff.get("model") or "agent default"
+        if active is None:
+            now_agent, now_model = "no session", "no session"
+        else:
+            now_agent, now_model = active.get("agent") or AGENT, active.get("model") or "agent default"
+            if (target_agent, target_model) != (now_agent, now_model):
+                rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
+        base = orch_overrides(w.store.data.get("orchestrator"))
+        rows += [
+            field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
+                  "Blank uses the global setting. A change restarts the orchestrator at its next idle moment.",
+                  base.get("agent", ""), base),
+            field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
+                  "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment.",
+                  base.get("model", ""), base),
+            do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
+               "The orchestrator restarts at its next idle moment. Running sessions are untouched.",
+               fields={"agent": "agent", "model": "model"}, defaults={"agent": base.get("agent", ""), "model": base.get("model", "")},
+               params={"base": base}),
+        ]
+    rows.append(to(did, "Instructions", INSTRUCTIONS))
     out.append({"title": "This desk", "rows": rows})
     if on:
         out.append(intervals(did, DESK, w.store.data["every"], host.phone.all))

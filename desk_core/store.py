@@ -44,6 +44,7 @@ def empty():
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "notify": False,  # whether the maintainer wants a notification for each new card
+        "orchestrator": {},  # {agent?, model?}: this desk's orchestrator session overrides over the global settings
         "every": None,    # minutes between two batches of them (times.EVERY); None: as all desks
         "batch": [],      # what waits for the next batch (phone.py): {kind, key, n, at, every, text?}
         "listFolds": {},

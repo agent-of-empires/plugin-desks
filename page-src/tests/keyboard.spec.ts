@@ -11,7 +11,6 @@ import { iphone, keysOf, SIDEWAYS, typed, UPRIGHT } from "./iphone";
 const TEXT = 'textarea, input:not([type="checkbox"], [type="radio"], [type="file"]), [contenteditable]';
 
 const OWN = { id: "releases", title: "Release desk", icon: "rocket", own: true };
-
 const labelled = (key: string): Item => ({ ...FULL[key], card: { ...FULL[key].card!, labels: ["docs"] } as Item["card"] });
 
 /** Picks Other in each question of the card, which opens its field. */
@@ -37,6 +36,14 @@ const PLACES: { on: string; fields: (string | RegExp)[]; opts: Opts; to?: (frame
   {
     on: "a designer's draft", fields: [/^Ask for a change/],
     opts: { desk: "manage", desks: { designs: [{ ...OWN, n: 1, state: "ready" }], design: { n: 1, rev: "r1", asked: 1, draft: DRAFT } } },
+  },
+  {
+    on: "the desk's page: its orchestrator agent and model",
+    fields: ["Orchestrator agent", "Orchestrator model"],
+    opts: {},
+    to: async (frame) => {
+      await frame.getByRole("button", { name: /^Desk status/ }).click();
+    },
   },
   {
     on: "another name for a desk", fields: [/^Another name/], opts: { desks: { renameRefused: "Another desk has that name." } },

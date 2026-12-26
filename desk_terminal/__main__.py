@@ -129,13 +129,18 @@ class App:
         cards = {(x["desk"], x["key"]) for x in self.waiting()}
         cards |= {(x["desk"], x["key"]) for s in (self.list or {}).get("sections") or [] for r in s["rows"] if (x := r.get("open") or {}).get("desk") == "all"}
         cards |= {self.open} if (self.cards.get(self.open) or {}).get("cards") else set()
-        return [key or desk for (desk, key), d in self.drafts.items() if d.question.strip() or any(map(str.strip, d.fields.values())) or (desk, key) in cards and d.unsent()]
+        # a field draft counts while it has words, and a cleared override too: blanking one is a change
+        return [key or desk for (desk, key), d in self.drafts.items()
+                if d.question.strip() or (d.fields and (d.baseFields or any(map(str.strip, d.fields.values()))))
+                or (desk, key) in cards and d.unsent()]
 
     def sent(self, do, params, error, lost=False, note=""):
         """What became of it."""
         self.sending = None
         draft = self.draft(do)
         if error:
+            if "settings changed since you saw them" in error:  # the values it was based on are gone; what was
+                draft.fieldBase = None  # typed stays, so an update of the program does not lose a cleared override
             self.note = f"It may not have arrived: {error}. Look before you send it again." if lost else error
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
@@ -150,7 +155,10 @@ class App:
         elif do["act"] == "do":
             for to, name in (do.get("fields") or {}).items():
                 if draft.fields.get(name) == params[to]:
-                    del draft.fields[name]
+                    draft.fields.pop(name, None)
+                    draft.baseFields.discard(name)
+            if not draft.baseFields:
+                draft.fieldBase = None
             self.note = note or "Done."
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()
@@ -481,6 +489,30 @@ class App:
             self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
             self.out.append((box.do, box.params))
 
+    def field_base(self, do):
+        """The saved overrides a field draft starts from, as the view before a refresh named them."""
+        if "base" in do:
+            return dict(do["base"])
+        views = [self.cards.get((do.get("desk"), do.get("key"))), self.list]
+        found = False
+        for view in views:
+            for s in (view or {}).get("sections") or []:
+                for r in s.get("rows") or []:
+                    o = r.get("open") or {}
+                    if o.get("act") == "do" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") \
+                            and do.get("name") in (o.get("fields") or {}).values() and "base" in (o.get("params") or {}):
+                        return dict(o["params"]["base"])
+        base = {}
+        for view in views:
+            for s in (view or {}).get("sections") or []:
+                for r in s.get("rows") or []:
+                    o = r.get("open") or {}
+                    if o.get("act") == "field" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") and "value" in o:
+                        found = True
+                        if o.get("value"):
+                            base[o["name"]] = o["value"]
+        return base if found else None
+
     def keep(self):
         """The field's words into the draft."""
         box, self.box = self.box, None
@@ -490,7 +522,18 @@ class App:
             draft.question = text
             return
         if do["act"] == "field":
-            draft.fields[do["name"]] = text
+            if text == do.get("value", ""):
+                draft.fields.pop(do["name"], None)
+                draft.baseFields.discard(do["name"])
+                if not draft.baseFields:
+                    draft.fieldBase = None
+            else:
+                base = self.field_base(do)
+                if base is not None:
+                    if draft.fieldBase is None:
+                        draft.fieldBase = base
+                    draft.baseFields.add(do["name"])
+                draft.fields[do["name"]] = text
             return
         draft.sent = False
         if do["act"] == "reply":
@@ -538,10 +581,14 @@ class App:
             params = {"method": "ask", **to, **({"card": do["card"]} if "card" in do else {}), "text": draft.question}
             self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
         elif do["act"] == "do":
-            words = {to: draft.fields.get(name, "") for to, name in (do.get("fields") or {}).items()}
+            defaults = do.get("defaults") or {}
+            words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
             say = [x for text in do.get("say") or [] for x in rows(text)] + [
                 x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
-            self.box = Confirm(do, say, {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}, self.clock())
+            params = {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}
+            if draft.fields and draft.fieldBase is not None:
+                params["base"] = dict(draft.fieldBase)
+            self.box = Confirm(do, say, params, self.clock())
         elif do["act"] == "press":
             on, words = draft.ticked(do), draft.reply.strip()
             if not words and "button" not in do:
@@ -583,11 +630,15 @@ class App:
         elif act == "unedit":
             draft.edits.pop(do["i"], None)
         elif act == "set":
-            draft.fields[do["name"]] = "" if draft.fields.get(do["name"]) == do["value"] else do["value"]
+            if draft.fields.get(do["name"]) == do["value"]:
+                draft.fields.pop(do["name"], None)
+            else:
+                draft.fields[do["name"]] = do["value"]
         elif act in ("send", "undo", "do", "press"):
             self.confirm(do)
         else:
-            text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""), "field": lambda: draft.fields.get(do["name"], ""),
+            text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""),
+                    "field": lambda: draft.fields.get(do["name"], do.get("value", "")),
                     "edit": lambda: draft.edits.get(do["i"]) or self.drafted(do)}[act]()
             self.box = Editor(do if act in ("ask", "field") else {**do, "card": draft.card}, text)
 

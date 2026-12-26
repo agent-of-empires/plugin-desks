@@ -32,7 +32,8 @@ class Places(Designs):
         self.assertIsNotNone(do, (button, self.texts(desk, key)))
         self.assertTrue(do["title"])
         self.assertIn(do["method"], view.ACTS)
-        words = {to: fields.get(name, "") for to, name in (do.get("fields") or {}).items()}
+        defaults = do.get("defaults") or {}
+        words = {to: fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
         out = by_terminal(self.host, {"method": do["method"], "desk": do["desk"], **do.get("params", {}), **words})
         return out.get("note", "ok") if out["ok"] else f"refused: {out['error']}"
 
@@ -66,7 +67,9 @@ class Places(Designs):
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"
         self.assertEqual(self.texts("build", "desk", "This desk"), [
-            "Open orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]", "Instructions"])
+            "Open orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]",
+            "Orchestrator agent (now claude, global claude (default))",
+            "Orchestrator model (now agent default, global agent default)", "[ Save orchestrator session ]", "Instructions"])
         self.assertEqual(self.texts("build", "desk")[-2:], ["[ Turn off ]", "[ Remove the desk ]"])
 
     def test_a_desk_has_no_limit_and_no_view_of_its_own(self):
@@ -77,6 +80,59 @@ class Places(Designs):
             before = json.dumps(self.w.store.data, sort_keys=True, default=str)
             self.host.handle(method, {"desk": "build", "origin": "dashboard", **p})
             self.assertEqual(json.dumps(self.w.store.data, sort_keys=True, default=str), before)
+
+    def test_orchestrator_agent_and_model_are_overridden_in_the_desk_menu(self):
+        self.w.settings = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        texts = "".join(self.texts("build", "desk"))
+        self.assertIn("Orchestrator agent (now no session, global omp)", texts)
+        self.assertIn("Orchestrator model (now no session, global omp-big)", texts)
+        do = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
+        self.assertIn("restarts at its next idle moment", " ".join(do["say"]))
+        self.assertIn("Running sessions are untouched", " ".join(do["say"]))
+        self.assertEqual(do["defaults"], {"agent": "", "model": ""})
+        self.assertEqual(self.press("build", "desk", "Save orchestrator session", agent="pi"), "ok")
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "pi"})
+        self.assertIn("Orchestrator agent (now no session, global omp)", "".join(self.texts("build", "desk")))
+        self.assertIn("Orchestrator model (now no session, global omp-big)", "".join(self.texts("build", "desk")))
+        # saving again prefills the saved agent, so an untouched agent stays
+        self.assertEqual(self.press("build", "desk", "Save orchestrator session", model="aoe-free"), "ok")
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(self.w.orch_session_settings(), {"agent": "pi", "model": "aoe-free"})
+        self.assertEqual(self.press("build", "desk", "Save orchestrator session", model="fast"), "ok")
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "fast"})
+        self.assertIn("Orchestrator model (now no session, global omp-big)", "".join(self.texts("build", "desk")))
+        self.assertIn("Not changed", self.press("build", "desk", "Save orchestrator session", agent="-x"))
+        self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi", "model": "fast"})
+        self.assertEqual(self.press("build", "desk", "Save orchestrator session", agent=""), "ok")
+        self.assertEqual(self.w.store.data["orchestrator"], {"model": "fast"})
+        self.assertEqual(self.press("build", "desk", "Save orchestrator session", model=""), "ok")
+        self.assertEqual(self.w.store.data["orchestrator"], {})
+
+    def test_the_terminal_menu_separates_running_and_pending_orchestrator_settings(self):
+        self.w.settings = {"orchestrator_agent": "omp", "orchestrator_model": "omp-big"}
+        self.w.store.data["orchestrator"] = {"agent": "pi", "model": "aoe-free"}
+        self.w.store.data["orch"].update({"session": "O1", "settings": {"agent": "omp", "model": "omp-big"}})
+        texts = "".join(self.texts("build", "desk"))
+        self.assertIn("Orchestrator agent (now omp, global omp)", texts)
+        self.assertIn("Orchestrator model (now omp-big, global omp-big)", texts)
+        self.assertIn("Orchestrator session changes to pi / aoe-free at its next idle moment.", texts)
+        rows = {r["text"]: r["open"] for r in flat(self.view("build", "desk")) if r.get("open", {}).get("act") == "field"}
+        self.assertEqual(rows["Orchestrator agent (now omp, global omp)"]["value"], "pi")
+        self.assertEqual(rows["Orchestrator model (now omp-big, global omp-big)"]["value"], "aoe-free")
+        self.assertEqual(rows["Orchestrator agent (now omp, global omp)"]["base"], {"agent": "pi", "model": "aoe-free"})
+        save = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
+        self.assertEqual(save["defaults"], {"agent": "pi", "model": "aoe-free"})
+        self.w.store.data["orch"].update({"session": None, "settings": {}})
+        texts = "".join(self.texts("build", "desk"))
+        self.assertIn("Orchestrator agent (now no session, global omp)", texts)
+        self.assertNotIn("Orchestrator session changes to", texts)
+
+    def test_no_orchestrator_rows_while_the_desk_is_set_up(self):
+        self.w.store.data["instructions"] = None
+        self.assertTrue(self.w.setting_up())
+        self.assertNotIn("orch.set", [r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r])
+        self.assertNotIn("Save orchestrator session", "".join(self.texts("build", "desk")))
 
     def test_all_desks_pause_and_resume(self):
         self.assertEqual(self.press("manage", "manage", "Pause all"), "ok")
@@ -241,10 +297,11 @@ class Places(Designs):
     def test_an_agent_s_token_still_does_none_of_it_through_the_page(self):
         before = (dict(self.host.registry), self.w.store.data["paused"])
         for method, p in (("desk.pause", {"paused": True}), ("desk.remove", {}), ("desk.set", {"enabled": False}), ("desk.rename", {"name": "x"}), ("desk.add", {"starters": ["review"]}),
-                          ("notify.set", {"on": True}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
+                          ("notify.set", {"on": True}), ("orch.set", {"agent": "pi", "model": "aoe-free"}), ("instructions.restore", {"id": 1}), *((m, {"n": 1}) for m in DESIGN_ACTIONS)):
             self.host.handle(method, {"desk": "build", "origin": "token", **p})
         self.assertEqual((dict(self.host.registry), self.w.store.data["paused"]), before)
         self.assertFalse(self.w.store.data["notify"])
+        self.assertEqual(self.w.store.data["orchestrator"], {})
 
     def test_the_groups_stay_as_the_desk_keeps_them(self):
         for i in range(2):
