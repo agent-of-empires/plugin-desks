@@ -300,13 +300,17 @@ describe("the desk", () => {
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
 
-  it("a row shows the last answer and when it was given, also after it was read", async () => {
-    await setup(deskPayload());
+  it("a row shows the last answer and when it was given, also after it was read, and before it what matters now", async () => {
+    const p = deskPayload();
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, waits: { for: "the CI run", since: "2026-12-10T12:00:00Z", old: true } } : it));
+    await setup(p);
     const said = (key: string) => row(key).querySelector("[data-last-answer]")?.textContent || "";
     expect(said("w8")).toMatch(/^Answered .+ ago: Approve plan$/); // orchestrator read it
     expect(said("w4")).toMatch(/^Sent .+ ago: Merge$/); // answer not read yet
     expect(row("w4").querySelector("[data-last-answer]")!.getAttribute("title")).toBeTruthy();
     expect(row("w2").querySelector("[data-last-answer]")).toBeNull();
+    expect(row("w8").textContent).toMatch(/Waits for the CI run · \w+ · Answered .+ ago: Approve plan$/);
+    expect(row("w8").querySelector("[data-row-note]")!.className).toContain("text-status-warning");
   });
 
   it("the list has no desk-wide conversation: messages go on an item", async () => {
