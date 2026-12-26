@@ -219,12 +219,26 @@ class Create(Desk):
         self.w.orch.refresh()
         self.assertEqual((self.w.setup_step()["state"], self.w.setup_step()["took"]), ("ready", 18))
 
-    def test_a_start_that_waited_for_a_pause_says_no_time(self):
-        self.w.store.data["instructions"], spawn = None, self.w.orch.spawn
-        self.w.orch.spawn = lambda argv, done: (self.clock.tick(hours=9), spawn(argv, done))
-        self.w.orch.refresh()
-        self.assertEqual(self.w.setup_step()["state"], "ready")
-        self.assertNotIn("took", self.w.setup_step())
+    def test_a_start_that_waited_says_no_time(self):
+        def pause():
+            for on in (True, False):
+                self.w.handle("desk.pause", {"paused": on, "origin": "dashboard"})
+                self.clock.tick(minutes=1)
+
+        def prompt():
+            self.refuse = {"kind": "agent_folder_not_trusted", "message": "trust?"}
+            self.w.orch.nudge()
+            self.refuse = {}
+        self.w.store.data["instructions"], self.w.refresh = None, lambda force: None
+        for wait in (pause, prompt, lambda: self.status("Waiting"), lambda: self.clock.tick(hours=9)):  # the last: the computer slept
+            self.refuse = {"kind": "session_not_running", "message": "not yet"}
+            self.o.update({"session": None, "lastCreate": None})
+            self.w.orch.ensure()
+            self.refuse = {}
+            wait()
+            self.clock.tick(seconds=5)
+            self.w.orch.nudge()
+            self.assertEqual((self.w.setup_step()["state"], self.w.setup_step().get("took")), ("ready", None))
 
     def test_a_line_aoe_printed_that_an_older_version_kept_is_gone_after_the_update(self):
         old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings", "log": ["ghp_FAKE"]}

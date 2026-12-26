@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 /** Copy text: the frame's permissions policy usually blocks the Clipboard API, so a
  *  selected off-screen textarea and execCommand go first. */
@@ -34,9 +34,11 @@ export type Copied = "" | "ok" | "no";
 /** How the last copy went, for a moment, and the copying itself. */
 export function useCopy(text: string): [Copied, () => Promise<void>] {
   const [done, setDone] = useState<Copied>("");
+  const timer = useRef(0);
   const copy = async () => {
     setDone((await copyText(text)) ? "ok" : "no");
-    window.setTimeout(() => setDone(""), 1500);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setDone(""), 1500);
   };
   return [done, copy];
 }

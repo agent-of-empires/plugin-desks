@@ -756,6 +756,11 @@ class Orchestrator:
             return False
         return stuck()  # the look gave up the lock
 
+    def waited(self):
+        """Its start waits for the maintainer or for the desk: how long it takes says nothing."""
+        if not self.st["briefed"]:
+            self.st["took"] = 0
+
     def on_status(self, status):
         """A status of the current session, from session.status.changed or sessions.list."""
         if not self.st["session"]:
@@ -771,6 +776,7 @@ class Orchestrator:
         if status == "Running":
             self.st.update({"status": "thinking", "reason": ""})
         elif status == "Waiting":
+            self.waited()
             self.st.update({"status": "waiting", "reason": WAITING})
         elif status == "Error" and self.kept_error():
             # a structured session's Error after its brief is a failed prompt (529, network): it stays usable
@@ -959,6 +965,8 @@ class Orchestrator:
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
         except HostError as e:
+            if e.kind in (*PROMPTED, UNSENT):
+                self.waited()
             if e.kind in PROMPTED:
                 self.st.update({"status": "waiting", "reason": clip(f"{WAITING} ({e.kind})", 400)})
             elif e.kind == UNSENT:
@@ -983,7 +991,7 @@ class Orchestrator:
             self.idle_at = None
             if since := ts(self.st.get("lastCreate")):
                 s = round((self.clock() - since).total_seconds())
-                self.st["took"] = s if 0 < s < TOOK_MAX else None  # longer, it waited: for a prompt, a pause or the desk to be on
+                self.st["took"] = s if self.st.get("took") is None and 0 < s < TOOK_MAX else None  # longer: the computer slept
             # set up meanwhile: the full brief is still to come (Worker.save_rules)
             self.st.update({"briefed": not (setup and self.cfg["desk_instructions"].strip()), "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":

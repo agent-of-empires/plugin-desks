@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Check, Circle, CircleDot, LoaderCircle, SquareArrowOutUpRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { arr, deskTitle, MANAGE, pauseOf } from "../model";
+import { deskTitle, MANAGE, pauseOf } from "../model";
 import type { SetupStep } from "../types";
 import { useCopy } from "../useCopy";
 import type { Desk } from "../useDesk";
@@ -39,7 +39,7 @@ function ChooseProject({ d, folders }: { d: Desk; folders: string[] }) {
   const said = d.s.msgs.project || d.s.payload?.ctx?.msgs?.project;
   return (
     <>
-      <p className={LINE}>Choose one; aoe adds it to its projects, and the orchestrator starts.</p>
+      <p className={LINE}>Choose one; aoe adds it to its projects{pauseOf(d.s, d.s.desk).paused ? "." : ", and the orchestrator starts."}</p>
       {folders.length > 0 && (
         <ul aria-label="Folders with sessions" className="m-0 list-none space-y-1 p-0">
           {folders.map((p) => (
@@ -161,11 +161,13 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
 
   const inert = d.ro || !d.s.connected;
   const open = { onClick: () => d.openSession(step.session!) };
+  const resume = { pending: pause.busy && ("sending" as const), disabled: inert, onClick: () => void d.setPaused(false), children: "Resume" };
+  const resumes = state === "paused" || !!step.paused;
   const go =
     state === "ready"
       ? { ...open, main: true, children: "Answer questions" }
-      : state === "paused" || step.paused
-        ? { main: true, pending: pause.busy && ("sending" as const), disabled: inert, onClick: () => void d.setPaused(false), children: "Resume" }
+      : resumes
+        ? { main: true, ...resume }
         : step.project
           ? null
           : (failed || slow) && step.session
@@ -180,7 +182,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
       ? "Opens the orchestrator's Session here."
       : state === "starting"
         ? slow ? "Taking longer than usual." : "Usually under 30 seconds."
-        : state === "paused"
+        : state === "paused" || (step.project && pause.paused)
           ? "The desk is paused: its orchestrator starts when you resume it."
           : step.paused
             ? "The desk is paused: it tries once more when you resume it."
@@ -233,6 +235,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
       <div className="grid gap-2">
         <div className="flex flex-wrap gap-2 empty:hidden phone:grid phone:grid-cols-2">
           {go && !shown && <Button ref={main} {...go} className="phone:col-span-2" />}
+          {pause.paused && !resumes && <Button {...resume} className="phone:col-span-2" />}
           {log && <CopyLog log={log} />}
           {failed && (
             <Button ref={remove} disabled={inert} aria-expanded={asks} onClick={() => setAsks(true)} className={clsx("ml-auto phone:ml-0", !log && "phone:col-span-2")}>
@@ -246,7 +249,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
       {failed && asks && (
         <RemoveDesk
           {...{ d, id: desk, title: deskTitle(p), where: "under Manage desks" }}
-          holds={[arr(p.items).filter((it) => it.state === "open").length, arr(p.sessions).filter((x) => x.role !== "orchestrator").length]}
+          holds={p.ctx?.holds}
           cancel={() => {
             setAsks(false);
             remove.current?.focus();

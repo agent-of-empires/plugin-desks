@@ -394,6 +394,8 @@ export interface PayloadCtx {
   setup?: boolean;
   /** how far the setup of a desk with no instructions is */
   step?: SetupStep;
+  /** its open cards and its work sessions, while it is set up */
+  holds?: [number, number];
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
