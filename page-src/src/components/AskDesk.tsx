@@ -33,7 +33,7 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         onSend={() => void send()}
         autoFocus
         value={text}
-        rows={2}
+        rows={5}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -45,7 +45,8 @@ export function AskBox({ d, desk, close, className }: { d: Desk; desk: string; c
         }}
         aria-label={`Your question to the ${name}`}
         placeholder={ASK_HINT}
-        className="min-h-12 font-[inherit]"
+        // room for a long question; under it the files and the buttons stay in sight
+        className="max-h-[clamp(4rem,calc(100vh-20rem),24rem)]! font-[inherit]"
       />
       <SpokenProblem field={key} />
       <TooLong text={text} />

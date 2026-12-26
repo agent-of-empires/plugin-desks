@@ -53,6 +53,30 @@ test("desktop: the desk is asked beside its status, with a card open or not; the
   expect(errors).toEqual([]);
 });
 
+test("desktop: a box grows with its text and has no handle; the desk's question keeps its files and Send in sight", async ({ page }) => {
+  const { frame, errors } = await open(page, { width: 1280, height: 600, link: "w1" });
+  const main = await loaded(frame);
+  const about = main.getByRole("textbox", { name: /^Your question about / });
+  await main.getByRole("button", { name: "Ask about this card" }).click();
+  await expect(about).toHaveCSS("resize", "none");
+  await expect(main.getByRole("textbox", { name: /^Reply on / })).toHaveCSS("resize", "none");
+  await frame.getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const panel = frame.getByRole("dialog", { name: "Ask the Build orchestrator" });
+  const box = panel.getByRole("textbox");
+  await expect(box).toHaveCSS("resize", "none");
+  const height = async () => (await box.boundingBox())!.height;
+  const empty = await height();
+  await box.fill("One more line.\n".repeat(8));
+  const some = await height();
+  expect(some).toBeGreaterThan(empty);
+  await box.fill("One more line.\n".repeat(60));
+  expect(await height()).toBeGreaterThan(some);
+  await panel.locator('input[type="file"]').setInputFiles({ name: "build.log", mimeType: "text/plain", buffer: Buffer.from("step 3 failed\n") });
+  await expect(panel.locator("[data-tile=ready]")).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 /** The ways to the orchestrator, for each way the page shows a desk: once each, and none to its session in a phone's card. */
 const WAYS: [string, Opts, string[]][] = [
   ["phone, the list", { ...UPRIGHT, extra: { strip: true } }, ["Ask", "Orchestrator"]],

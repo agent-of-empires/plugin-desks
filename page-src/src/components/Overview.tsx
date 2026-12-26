@@ -196,12 +196,19 @@ function StateWord({ r, className }: { r: DeskRow; className?: string }) {
   return <span className={clsx("flex-none text-xs", w?.waits ? "text-status-warning" : "text-text-secondary", className)}>{besideOrch(w?.word || "Idle")}</span>;
 }
 
+// the desks can be at the foot of a long column: the box opens with its Send in sight
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
 /** Under a desk's line: the box for a question, and what became of the last one, and of the last press to its
  *  orchestrator. Beside a card that is over the card, always in view (App.tsx). */
 function OrchSays({ d, r, box }: { d: Desk; r: DeskRow; box: boolean }) {
   return (
     <>
-      {box && <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />}
+      {box && (
+        <div ref={intoView}>
+          <AskBox d={d} desk={r.id} close={() => d.dispatch({ type: "asking", at: null })} className="px-3 pt-1 pb-3" />
+        </div>
+      )}
       {!inAll(d.s) && <AskSaid d={d} desk={r.id} className="px-3 pb-2" />}
       {!inAll(d.s) && <OrchSaid d={d} desk={r.id} className="px-3 pb-2" />}
     </>
@@ -321,7 +328,7 @@ export function AllDesks({ d, children }: { d: Desk; children?: ReactNode }) {
         className={
           calm
             ? "mx-auto flex w-full max-w-[46rem] flex-none flex-wrap items-center justify-between gap-3 px-5 pt-10 pb-4"
-            : "scroll-box min-h-0 w-[clamp(18rem,29%,26rem)] flex-none px-1 pt-2 pb-2"
+            : "scroll-box min-h-0 w-[clamp(18rem,29%,26rem)] flex-none px-1 pt-2 pb-2 phone:w-full phone:not-has-data-ask-about:hidden" // folded, with a box open beside it or in it
         }
       >
         <Labels d={d} className={calm ? "w-full" : "mb-3"} />

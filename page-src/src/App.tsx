@@ -123,6 +123,8 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   return (
     <main
       aria-label="Card"
+      // folding the phone then leaves the card, not the list
+      onClickCapture={() => d.dispatch({ type: "view", view: "card" })}
       className={clsx(
         "card-shadow flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-700 bg-surface-900",
         className,

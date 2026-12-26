@@ -23,7 +23,7 @@ const frameWidth = () => window.innerWidth;
 function Rail({ d }: { d: Desk }) {
   const need = d.all.filter((e) => e.group === "need").length;
   return (
-    <div data-list-rail className="flex w-10 flex-none flex-col items-center gap-2 pt-1 stack:w-full stack:flex-row stack:pt-0 phone:hidden">
+    <div data-list-rail className="flex w-10 flex-none flex-col items-center gap-2 pt-1 stack:w-full stack:flex-row stack:pt-0 phone:not-has-data-ask-about:hidden">
       <button
         type="button"
         data-list-show
@@ -204,6 +204,8 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
           w !== null ? "w-[min(var(--list-w),50vw)]" : "w-[clamp(18rem,28vw,24rem)]",
           collapsed && "hidden",
           cardOpen ? "phone:hidden" : "phone:block",
+          // folded with its box open: all of the frame, whatever else shows
+          "phone:has-data-ask-about:block! phone:has-data-ask-about:flex-none",
           snap && "opacity-50",
         )}
       />

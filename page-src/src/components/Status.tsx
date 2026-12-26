@@ -83,7 +83,7 @@ function AskOrch({ d, bare }: { d: Desk; bare?: boolean }) {
         <MessageSquare size={14} aria-hidden />
         {!bare && <span className="hidden @min-[21rem]:inline">Ask</span>}
       </Button>
-      <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="w-[21rem] p-2.5">
+      <Popover anchor={at} open={open && !phone} onClose={close} label={label} align="start" className="scroll-box w-[34rem] p-2.5">
         <AskBox d={d} desk={d.s.desk} close={back} />
       </Popover>
     </>

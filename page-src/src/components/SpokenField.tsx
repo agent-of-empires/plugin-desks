@@ -2,7 +2,7 @@
 // draws the row of its own message boxes (Cancel, the waveform, the time, Stop, and the arrow that sends).
 import clsx from "clsx";
 import { Mic } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent, type KeyboardEvent, type Ref } from "react";
 import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
 import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
 import { useAny } from "../useAttached";
@@ -123,13 +123,14 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
       <textarea
         ref={boxRef}
         {...rest}
+        style={{ "--rows": rest.rows } as CSSProperties}
         aria-readonly={busy || undefined}
         placeholder={busy ? "Listening…" : placeholder}
         onChange={(e) => put(edited(field, e.target.value))}
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && open && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && attach && open && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
       {run && <Spoken {...run} />}
       {row && <Row />}
