@@ -330,9 +330,20 @@ def shrink(f):
     f["history"] = [{**h, "body": clip(h.get("body"), 300)} for h in f["history"][-3:]]
     f["feed"] = [{**x, "text": clip(x.get("text"), 600)} for x in f["feed"][-8:]]
     if f.get("approvals"):
-        f["approvals"] = [{**a, "target": clip(a.get("target"), 120),
-                           "options": [{**o, "name": clip(o.get("name"), 60)} for o in (a.get("options") or [])]}
-                          for a in f["approvals"]]
+        new_approvals = []
+        for a in f["approvals"]:
+            a = dict(a)
+            old_target = a.get("target")
+            new_target = clip(old_target, 120)
+            a["target"] = new_target
+            a["options"] = [{**o, "name": clip(o.get("name"), 60)} for o in (a.get("options") or [])]
+            if str(old_target if old_target is not None else "") != str(new_target):
+                for k in ("grant", "grants", "allow_grant", "target_ok"):
+                    if k in a:
+                        a[k] = False
+                a["buttons"] = permissions.answers(a)
+            new_approvals.append(a)
+        f["approvals"] = new_approvals
 
 
 def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, status=None, recent=(), media=None, desk=None, latest=None):

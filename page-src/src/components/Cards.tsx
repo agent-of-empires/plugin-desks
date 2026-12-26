@@ -193,6 +193,13 @@ export function Approvals({ d, s }: { d: Desk; s: Item }) {
                 </p>
               ) : null,
             )}
+            {(() => {
+              const grant =
+                a.grant ?? (Boolean(a.target) && !String(a.target ?? "").endsWith("…"));
+              return !grant ? (
+                <p className="m-0 text-note text-text-secondary">Open the session for the full arguments.</p>
+              ) : null;
+            })()}
             <div className="flex flex-wrap gap-2">
               {arr(a.buttons).map((b, i) => {
                 const action = b.decision ? { decision: b.decision } : b.option ? { option: b.option } : b.cancel ? { cancel: true } : {};

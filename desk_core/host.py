@@ -447,6 +447,10 @@ class Host:
         for did in list(self.workers):
             if did not in want:
                 log(f"{did}: turned off")
+                try:
+                    self.workers[did].save()
+                except Exception as e:
+                    log(f"{did}: save on turn-off failed: {e}")
                 del self.workers[did]
         for did in want:
             if did not in self.workers:

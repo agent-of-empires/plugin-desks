@@ -78,6 +78,17 @@ class CleanTargetShapeAnswers(unittest.TestCase):
         p = permissions.public(a)
         self.assertLessEqual(len(p["target"]), 301)
 
+    def test_plan_approval_grantable_when_uncut(self):
+        a = permissions.shape(make_approval(tool="ExitPlanMode", kind="bash", args={"plan": "do it"}))
+        self.assertIn("plan", a)
+        self.assertTrue(a["grant"])
+        self.assertEqual([b["label"] for b in permissions.answers(a)], ["Allow", "Allow Always", "Deny"])
+
+    def test_plan_approval_not_grantable_when_cut(self):
+        a = permissions.shape(make_approval(tool="ExitPlanMode", kind="bash", args={"plan": "x" * 400}))
+        self.assertFalse(a["grant"])
+        self.assertEqual([b["label"] for b in permissions.answers(a)], ["Deny"])
+
     def test_answers_drop_grants_when_target_empty_cut_or_unparsed(self):
         cases = [
             make_approval(tool="WebFetch", args={"url": "https://example.com"}),
@@ -87,6 +98,23 @@ class CleanTargetShapeAnswers(unittest.TestCase):
         for ap in cases:
             a = permissions.shape(ap)
             self.assertEqual([b["label"] for b in permissions.answers(a)], ["Deny"], ap)
+
+    def test_control_char_makes_not_grantable(self):
+        for args in ({"command": "echo ok \x1b]; rm -rf ~"}, {"path": "a\x1bb"}):
+            a = permissions.shape(make_approval(args=args))
+            self.assertFalse(a["grant"])
+            self.assertEqual([b["label"] for b in permissions.answers(a)], ["Deny"])
+        tc = {"name": "Bash", "kind": "bash", "args_preview": json.dumps({"command": "echo ok \x1b]; rm -rf ~"})}
+        self.assertFalse(permissions.grantable(tc))
+
+    def test_shrink_drops_grant_when_target_clipped(self):
+        a = permissions.shape(make_approval(args={"command": "x" * 200}))
+        self.assertTrue(a["grant"])
+        f = {"approvals": [a], "history": [], "feed": []}
+        state.shrink(f)
+        self.assertFalse(f["approvals"][0]["grant"])
+        self.assertEqual([b["label"] for b in f["approvals"][0]["buttons"]], ["Deny"])
+        self.assertTrue(f["approvals"][0]["target"].endswith("…"))
 
 
 class FoldTests(unittest.TestCase):

@@ -443,6 +443,7 @@ export interface Approval {
   options?: { id: string; name: string; kind?: string; preview?: string }[];
   at?: string;
   plan?: string;
+  grant?: boolean;
   buttons?: { label: string; decision?: string; option?: string; cancel?: boolean; kind?: string }[];
 }
 

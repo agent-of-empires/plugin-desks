@@ -8,6 +8,7 @@ request and routes the maintainer's click back through aoe's own approval path.
 import json
 import random
 import re
+import unicodedata
 from datetime import datetime, timezone
 
 from .errors import CommandError
@@ -40,12 +41,22 @@ def _json_obj(v):
     return {}
 
 
+def _control_char(c):
+    """Whether c is a control or format character other than newline and tab."""
+    return unicodedata.category(c) in ("Cc", "Cf") and c not in ("\n", "\t")
+
+
+def _has_control(s):
+    return any(_control_char(c) for c in (s if isinstance(s, str) else str(s)))
+
+
 def _target_info(tool_call):
-    """Return (text, parsed, truncated) for the approval's target.
+    """Return (text, parsed, truncated, dirty) for the approval's target.
 
     parsed is False when args_preview was present but did not parse as a JSON
     object (or aoe cut it with ...[truncated]). truncated is True when the
-    value itself was clipped to 300 characters.
+    value itself was clipped to 300 characters. dirty is True when the raw
+    value holds a control or format character other than newline and tab.
     """
     tc = tool_call if isinstance(tool_call, dict) else {}
     args_raw = tc.get("args_preview")
@@ -73,25 +84,25 @@ def _target_info(tool_call):
         v = args.get(key)
         if v not in (None, ""):
             s = str(v)
-            return clean(s, 300), parsed, len(s) > 300
+            return clean(s, 300), parsed, len(s) > 300, _has_control(s)
     for key in ("command", "cmd", "args"):
         v = args.get(key)
         if v not in (None, ""):
             if isinstance(v, (list, tuple)):
                 v = " ".join(str(x) for x in v)
             s = str(v)
-            return clean(s, 300), parsed, len(s) > 300
-    return "", parsed, False
+            return clean(s, 300), parsed, len(s) > 300, _has_control(s)
+    return "", parsed, False, False
 
 
 def target(tool_call):
-    text, _parsed, _truncated = _target_info(tool_call)
+    text, *_ = _target_info(tool_call)
     return text
 
 
 def grantable(tool_call):
-    text, parsed, truncated = _target_info(tool_call)
-    return bool(text) and parsed and not truncated
+    text, parsed, truncated, dirty = _target_info(tool_call)
+    return bool(text) and parsed and not truncated and not dirty
 
 
 def _plan_text(plan):
@@ -107,6 +118,39 @@ def _plan_text(plan):
         return clean(str(plan), 2000)
 
 
+def _plan_raw_text(plan):
+    if plan is None:
+        return ""
+    if isinstance(plan, str):
+        return plan
+    try:
+        return json.dumps(plan)
+    except (TypeError, ValueError):
+        return str(plan)
+
+
+def _plan_uncut(plan):
+    if plan is None:
+        return False
+    if isinstance(plan, str):
+        lines = [clean(x, 300) for x in plan.splitlines()]
+        lines = [x for x in lines if x]
+        if not lines:
+            return len(plan) <= 2000 and not clean(plan, 2000).endswith("…")
+        if len(lines) > 40:
+            return False
+        for x in plan.splitlines():
+            cx = clean(x, 300)
+            if cx and cx.endswith("…"):
+                return False
+        return True
+    try:
+        raw = json.dumps(plan)
+    except (TypeError, ValueError):
+        raw = str(plan)
+    return len(raw) <= 300
+
+
 def shape(approval):
     if not isinstance(approval, dict):
         return None
@@ -116,6 +160,18 @@ def shape(approval):
     tc = approval.get("tool_call") or {}
     if not isinstance(tc, dict):
         tc = {}
+    # aoe may carry the plan inside the tool call's args instead of on the approval
+    tc_args = {}
+    args_raw = tc.get("args_preview") if isinstance(tc, dict) else None
+    if isinstance(args_raw, str):
+        try:
+            o = json.loads(args_raw)
+            if isinstance(o, dict):
+                tc_args = o
+        except (ValueError, TypeError):
+            tc_args = {}
+    elif isinstance(args_raw, dict):
+        tc_args = args_raw
     tool = tc.get("name")
     if tool is None:
         tool = approval.get("tool") or approval.get("name") or ""
@@ -146,11 +202,20 @@ def shape(approval):
         at = approval.get("at")
     at = "" if at is None else str(at)
     g = grantable(tc)
+    raw_plan = approval.get("plan")
+    if raw_plan is None and isinstance(tc_args, dict) and "plan" in tc_args:
+        raw_plan = tc_args.get("plan")
+    plan = _plan_text(raw_plan) if raw_plan is not None else None
+    # a plan approval is grantable when the plan is shown uncut and neither the
+    # plan nor the target carries a hidden control or format character
+    if plan not in (None, "") and _plan_uncut(raw_plan) and not _has_control(_plan_raw_text(raw_plan)):
+        _text, _parsed, _truncated, target_dirty = _target_info(tc)
+        if not target_dirty:
+            g = True
     a = {"nonce": nonce, "tool": tool, "target": target(tc), "destructive": destructive,
          "choice": choice, "options": options, "at": at, "grant": g, "grants": g,
          "allow_grant": g, "target_ok": g}
-    plan = _plan_text(approval.get("plan"))
-    if plan is not None and plan != "":
+    if plan not in (None, ""):
         a["plan"] = plan
     a["buttons"] = answers(a)
     return a
