@@ -3,7 +3,7 @@
 // above the card. harness/host.html stands in for aoe's split.
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { FULL } from "../harness/fixtures";
-import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
+import { actions, card, DESK_META, deskTabs, loaded, open, opened, pageFrame, toSession } from "./harness";
 
 const ORCH = "orch-2";
 const nav = (f: FrameLocator) => f.getByRole("navigation", { name: "Cards" });
@@ -21,17 +21,16 @@ const replaceOrch = (page: Page, session: string | null) =>
 
 // toggle: an aoe that still has its Split view button, turned on
 for (const [side, toggle] of [["below", false], ["beside", false], ["below", true]] as const) {
-  test(`${side}${toggle ? ", older aoe" : ""}: the desk's page puts the orchestrator in the pane; picking cards never changes it`, async ({ page }) => {
+  test(`${side}${toggle ? ", older aoe" : ""}: one press puts the orchestrator in the pane; picking cards never changes it`, async ({ page }) => {
     const { frame, errors } = await open(page, { link: "w1", height: 1000, extra: { split: { on: true, side, toggle } } });
     await loaded(frame);
     if (toggle) await expect(pane(page)).toHaveText("No session selected");
     else await expect(pane(page)).toBeHidden();
-    await deskPage(frame);
     await toSession(frame).click();
     await expect(pane(page)).toHaveText(ORCH);
     await expect(toSession(frame)).toHaveCount(0);
     for (const k of ["w2", "w3", "w1"]) await row(frame, k).click();
-    await (await loaded(frame)).getByRole("button", { name: "Open session" }).click();
+    await (await loaded(frame)).getByRole("button", { name: "Work session" }).click();
     await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
     await expect(pane(page)).toHaveText(ORCH);
     expect(await opened(page)).toEqual([ORCH]);
@@ -42,7 +41,6 @@ for (const [side, toggle] of [["below", false], ["beside", false], ["below", tru
 test("the pane follows a new orchestrator, and stays closed once the maintainer closes it", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", height: 1000, extra: { split: { on: true, side: "below" } } });
   await loaded(frame);
-  await deskPage(frame);
   await toSession(frame).click();
   await expect(pane(page)).toHaveText(ORCH);
   await replaceOrch(page, null);
@@ -60,7 +58,7 @@ test("the pane follows a new orchestrator, and stays closed once the maintainer 
 test("no split here: nothing opens by itself, and a work session still gets a tab", async ({ page }) => {
   const { frame } = await open(page, { link: "w1", extra: { split: { on: false } } });
   const main = await loaded(frame);
-  await main.getByRole("button", { name: "Open session" }).click();
+  await main.getByRole("button", { name: "Work session" }).click();
   await expect.poll(() => opened(page, true)).toEqual(["sess-w1"]);
   expect(await opened(page)).toEqual([]);
   await expect(ask(frame)).toBeVisible();
@@ -92,13 +90,6 @@ for (const width of [500, 600, 700])
     const at = nav(frame).locator("[aria-current]");
     await expect(at).not.toHaveAttribute("data-key", "w1");
     await expect(at).toBeInViewport();
-    await page.keyboard.press("[");
-    await expect(nav(frame)).toBeHidden();
-    const rail = (await frame.locator("[data-list-rail]").boundingBox())!;
-    expect(rail.height).toBeLessThanOrEqual(40);
-    expect(rail.width).toBeGreaterThan(width - 30);
-    await frame.getByRole("button", { name: "Show the card list" }).click();
-    await expect(nav(frame)).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -152,7 +143,6 @@ test("another desk's tab leaves the pane as it is, with a way to show its own or
   await page.evaluate(() => Object.assign((window as unknown as { __HARNESS: { review: { payload: { orch: object } } } }).__HARNESS.review.payload.orch, { session: "orch-r" }));
   await page.waitForTimeout(3300); // past a poll
   await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
-  await deskPage(frame);
   const show = toSession(frame);
   await expect(show).toBeVisible();
   await expect(pane(page)).toHaveText(ORCH);

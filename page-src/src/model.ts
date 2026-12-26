@@ -453,13 +453,11 @@ export interface Busy {
   action?: string;
 }
 
-/** The card list's width bounds in px (the worker's LIST_WIDTH), and the drag width below which
- *  the list hides. */
+/** The card list's width bounds in px (the worker's LIST_WIDTH). */
 export const LIST_MIN = 224;
 export const LIST_MAX = 960;
-export const LIST_SNAP = 160;
 
-export type ListLayout = { width: number | null; collapsed: boolean };
+export type ListLayout = { width: number | null };
 
 /** The widest the list may be in a frame this wide: half of it, within the bounds. */
 export const listMax = (frame: number) => Math.round(Math.max(LIST_MIN, Math.min(LIST_MAX, frame / 2)));
@@ -604,7 +602,7 @@ export const initialState: DeskState = {
   idx: 0,
   fromNeed: true,
   folded: DEFAULT_FOLDS,
-  layout: { width: null, collapsed: false },
+  layout: { width: null },
   view: "list",
   pane: { session: null },
   aside: "",
@@ -676,7 +674,7 @@ export type Action =
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
-  | { type: "layout"; width?: number | null; collapsed?: boolean }
+  | { type: "layout"; width: number | null }
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: DeskState["page"] }
   | { type: "reread"; n: number }
@@ -788,6 +786,31 @@ export const orchToOpen = (s: DeskState, desk = "") => {
   const id = bodyOf(s, desk)?.orch?.session;
   return id && id !== s.pane.session ? id : undefined;
 };
+
+/** What stands beside Ask for a desk's orchestrator: its session to open (none yet while it starts), its set up, or Retry
+ *  once it stopped. None where there is nothing to open: the desk is off, the split pane shows it, no body came for it. */
+export function orchWay(s: DeskState, desk: string): { way: "open" | "setup" | "retry"; name: string; session?: string; busy?: boolean } | undefined {
+  const state = arr(s.desks?.rows).find((r) => r.id === desk)?.state;
+  const p = bodyOf(s, desk);
+  const { name } = askOf(s, desk);
+  if (state === "off" || state === "held") return;
+  if (state === "stopped" || p?.orch?.status === "blocked") return { way: "retry", name, busy: !!keptOf(s, desk)?.busy?.retry };
+  const session = orchToOpen(s, desk);
+  if (!session && (p?.orch?.session || p?.orch?.status !== "starting")) return;
+  return { way: state === "setup" || p?.ctx?.setup ? "setup" : "open", name, session };
+}
+
+const keptOf = (s: DeskState, desk: string) => (desk === s.desk ? s : s.kept[desk]);
+
+/** Why a desk's orchestrator did not open, or could not be retried from All: the open desk says that in its banner. */
+export function orchSaid(s: DeskState, desk: string) {
+  const p = bodyOf(s, desk);
+  const retry = desk === s.desk ? "" : keptOf(s, desk)?.msgs?.retry || p?.ctx?.msgs?.retry;
+  return { name: askOf(s, desk).name, said: s.msgs[`open:${p?.orch?.session}`] || retry || "" };
+}
+
+/** The orchestrator's state beside its button, which has its name: "Orchestrator waits" is "Waits". */
+export const besideOrch = (label: string) => label.replace(/^Orchestrator (.)/, (_, c: string) => c.toUpperCase());
 
 /** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
 export const WORDS_MAX = 20_000;
@@ -1137,7 +1160,7 @@ function step(s: DeskState, a: Action): DeskState {
       // the saved layout likewise, so a change made here stays until the worker sends it back
       const lay = p.ctx?.layout || {};
       if (!s.payload || JSON.stringify(lay) !== JSON.stringify(s.payload.ctx?.layout || {}))
-        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null, collapsed: !!lay.listCollapsed } };
+        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null } };
       let { busy, lastRev } = s;
       if (rev !== lastRev) {
         lastRev = rev;
@@ -1195,13 +1218,7 @@ function step(s: DeskState, a: Action): DeskState {
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":
-      return {
-        ...s,
-        layout: {
-          width: a.width === undefined ? s.layout.width : a.width,
-          collapsed: a.collapsed === undefined ? s.layout.collapsed : a.collapsed,
-        },
-      };
+      return { ...s, layout: { width: a.width } };
     case "view":
       return s.view === a.view ? s : { ...s, view: a.view };
     case "page":

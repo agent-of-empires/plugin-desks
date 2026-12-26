@@ -187,9 +187,9 @@ export async function deskPage(frame: FrameLocator) {
   return frame.getByRole("main", { name: "This desk" });
 }
 
-/** The way to the orchestrator's session, on the desk's page. */
+/** The ways to the orchestrator's session: beside the desk's status, and in the bar of the desk's own page. */
 export const toSession = (frame: FrameLocator) =>
-  frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
+  frame.getByRole("button", { name: /^Open the .* orchestrator$/ });
 
 /** A finger's tap, on an `open` with touch: the tap of Playwright's own needs a context that has it. */
 export async function tap(page: Page, on: Locator) {

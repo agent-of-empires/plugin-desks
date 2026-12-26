@@ -138,7 +138,7 @@ test("the status details, and the orchestrator's session", async ({ page }) => {
   await status.click(); // and back to the card
   await expect(card(frame)).toBeVisible();
   await status.click();
-  await toSession(frame).click();
+  await toSession(frame).last().click(); // in the bar of the desk's page
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
@@ -270,12 +270,12 @@ for (const size of [{ name: "desktop", width: 1440 }, { name: "phone", width: 39
     expect(errors).toEqual([]);
   });
 
-test("warnings: the orchestrator stalled on a usage limit, with Open orchestrator", async ({ page }) => {
+test("warnings: the orchestrator stalled on a usage limit, with the way to it", async ({ page }) => {
   const payload = payloadFor("desk");
   payload.orch = { ...payload.orch, stall: { kind: "quota", line: "You can't use your Claude subscription with this tool right now.", at: "2026-12-10T13:59:00Z" } };
   const { frame } = await open(page, { data: { payload, full: structuredClone(FULL) } });
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w).toContainText("Orchestrator stalled on a usage or billing limit");
-  await w.getByRole("button", { name: "Open orchestrator" }).click();
+  await w.getByRole("button", { name: "Orchestrator" }).click();
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
