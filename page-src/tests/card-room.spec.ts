@@ -1,4 +1,4 @@
-// Where a card's text and its answer stand: the text whole where it fits; the buttons at the foot, on a desktop in one
+// Where a card's text and its answer stand: the text always whole; the buttons at the foot, on a desktop in one
 // place for every card, never out of sight; and no click that lands on something
 // else than it was meant for.
 import { expect, test, type Page } from "@playwright/test";
@@ -19,7 +19,7 @@ const lastLineClear = (page: Page) =>
     return document.querySelector("[data-answer-bar]")!.getBoundingClientRect().top - texts.getBoundingClientRect().bottom;
   });
 
-test("desktop: the buttons are in one place for every card and stay while it scrolls; a text is cut only where it does not fit", async ({ page }) => {
+test("desktop: the buttons are in one place for every card and stay while it scrolls", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, link: "short", data: kindsData() });
   const main = await loaded(frame);
   const first = main.locator("[data-actions] button").first();
@@ -38,19 +38,6 @@ test("desktop: the buttons are in one place for every card and stay while it scr
   expect(note.y + note.height).toBeLessThanOrEqual(places[0][1]);
   expect(ways.y - places[0][1]).toBeLessThan(80);
   expect(await lastLineClear(page)).toBeGreaterThanOrEqual(0);
-
-  await frame.locator('nav [data-key="long"]').click();
-  await expect(first).toHaveText("Approve plan");
-  const all = main.locator("[data-show-all]");
-  await expect(all).toHaveCount(0);
-  await page.setViewportSize({ width: 1440, height: 480 });
-  await expect(all).toHaveText("Show all");
-  await expect(all).toBeInViewport({ ratio: 1 });
-  await shot(page, "low-window");
-  await all.click();
-  await expect(all).toHaveText("Show less");
-  await page.setViewportSize(DESKTOP);
-  await expect(all).toHaveCount(0);
 });
 
 test("desktop: a double click answers one card once, and neither its Undo nor the next card takes the second click", async ({ page }) => {
@@ -94,15 +81,22 @@ test("phone: three questions; the count goes to each that is open, Submit stays 
   await expect(submit).toBeEnabled();
 });
 
-for (const [name, size, theme] of [["phone", PHONE, "light"], ["sideways", { width: 844, height: 390 }, "dark"]] as const)
-  test(`${name}: a long outdated card keeps its buttons in view, before and after Show all, and none of its text under them`, async ({ page }) => {
-    const { frame, errors } = await open(page, { ...size, theme, touch: true, link: "stale", data: kindsData(["short", "stale", "three"]) });
+for (const [name, size, theme] of [["phone", { ...PHONE, touch: true }, "light"], ["sideways", { width: 844, height: 390, touch: true }, "dark"], ["low desktop window", { width: 1440, height: 480, touch: false }, "dark"]] as const)
+  test(`${name}: a long outdated card starts at its top with its whole text, its buttons in view and none of its text under them`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, theme, link: "stale", data: kindsData(["short", "stale", "three"]) });
     const main = await loaded(frame);
     const approve = main.getByRole("button", { name: "Approve plan" });
     await expect(approve).toBeInViewport({ ratio: 1 });
     await expect(main.locator("[data-outdated]")).toBeInViewport({ ratio: 1 });
-    await main.locator("[data-show-all]").click();
     await expect(main.locator("[data-answer-bar]")).toHaveAttribute("data-held");
+    await expect(main.getByRole("button", { name: /^Show all/ })).toHaveCount(0);
+    const [top, shown, all, room] = await main.locator("[data-body]").evaluate((e) => {
+      const pane = e.closest(".scroll-box")!;
+      return [pane.scrollTop, e.clientHeight, e.scrollHeight, pane.clientHeight];
+    });
+    expect(top).toBe(0);
+    expect(shown).toBe(all);
+    expect(shown).toBeGreaterThan(room);
     await expect(approve).toBeInViewport({ ratio: 1 });
     await shot(page, `${name}-stale-all`);
     expect(await lastLineClear(page)).toBeGreaterThanOrEqual(0);
@@ -186,18 +180,3 @@ for (const [name, size] of [["a sideways phone", { width: 844, height: 390, touc
     await main.getByRole("button", { name: "Submit" }).click();
     await expect(frame.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
   });
-
-test("phone: a cut text gives its room to an opened Context, and takes it back", async ({ page }) => {
-  const data = kindsData();
-  data.full.long.context = FULL.w1.context;
-  const { frame } = await open(page, { ...PHONE, link: "long", data });
-  const main = await loaded(frame);
-  await expect(main.locator("[data-show-all]")).toHaveText("Show all");
-  const height = () => main.locator("[data-body]").evaluate((e: HTMLElement) => e.offsetHeight);
-  const text = await height();
-  const context = main.getByRole("button", { name: "Context" });
-  await context.click();
-  await expect.poll(height).toBeLessThan(text - 100);
-  await context.click();
-  await expect.poll(height).toBe(text);
-});

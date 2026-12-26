@@ -220,7 +220,7 @@ that line. The bar under the card has its place among the others, *Ask about thi
 
 **Answering on the page.** The reply box and the buttons under it stay in view while the card scrolls, in a bar at its lower
 edge. Questions are numbered, and the bar counts them: *1 of 2 answered*, which goes to the first one without an answer when
-pressed. Only *Submit answers* sends, once every question has an answer, or with a note alone when none of the options fit. A card's text is cut, with *Show all*, only where it does not fit.
+pressed. Only *Submit answers* sends, once every question has an answer, or with a note alone when none of the options fit. A card always shows its whole text: scroll to read on.
 
 **Answers.** The next card opens at once: on a desk's own page the next row, on *All* the longest waiting. Your answer waits
 two seconds first, as *Sending* in the list. Meanwhile the bar under the card says what you answered, with

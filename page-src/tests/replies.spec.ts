@@ -84,9 +84,8 @@ test("the header shows the PR's line from the desk's watch", async ({ page }) =>
 const PARAGRAPHS = "The key holds the profile now.\n\nA test switches between two profiles and reads the cache again.\n\nThe old file stays where it is.";
 
 for (const size of SIZES)
-  test(`${size.name}: a cut reply, comment or card fades and shows all of it on a button; one that fits has none`, async ({ page }) => {
+  test(`${size.name}: a cut reply or comment fades and shows all of it on a button; one that fits has none`, async ({ page }) => {
     const full = structuredClone(FULL);
-    full.w20.card!.body = "A line of the round's summary.\n".repeat(40);
     const replies = full.w20.card!.replies!;
     replies[0].body = PARAGRAPHS;
     replies[0].quote!.text = "Two profiles read one cache. ".repeat(40);
@@ -98,7 +97,6 @@ for (const size of SIZES)
     const first = main.locator("[data-reply-item='1']");
     const masked = (l: Locator) => l.evaluate((e) => getComputedStyle(e).maskImage !== "none");
     for (const [scope, label, text] of [
-      [main.locator("[data-body]"), "Show all", main.locator("[data-body] > div")],
       [first, "Show all of what carol wrote", first.locator("[data-reply-quote] p")],
       [first, /^Show all of Reply 1/, first.locator("[data-reply-text]")],
     ] as const) {
