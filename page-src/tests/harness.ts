@@ -68,8 +68,8 @@ export const DESK_META = [
 
 /** The starters, as a new install offers them. */
 export const STARTERS = [
-  { ...DESK_META[0], about: "Ideas, issues and other jobs, done through the sessions its orchestrator runs or takes on." },
-  { ...DESK_META[1], about: "The PRs and issues that need you, each with a review session's draft." },
+  { ...DESK_META[0], about: "Ideas, issues and other jobs, done through the sessions its orchestrator runs or takes on.", examples: [["Dark mode for settings", "Working"], ["Plan for CSV export", "Needs you"], ["Fix the login redirect", "Queued"]] },
+  { ...DESK_META[1], about: "The PRs and issues that need you, each with a review session's draft.", examples: [["#41 Faster search", "Working"], ["#38 Draft review to read", "Needs you"], ["#44 Update the docs", "Queued"]] },
 ];
 
 /** What a designer hands back, for a release desk. */

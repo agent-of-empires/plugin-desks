@@ -539,9 +539,10 @@ class App:
             self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
         elif do["act"] == "do":
             words = {to: draft.fields.get(name, "") for to, name in (do.get("fields") or {}).items()}
-            say = [x for text in do.get("say") or [] for x in rows(text)] + [
+            on = draft.starts(do) if "ticks" in do else []
+            say = [{"text": do["ticks"][x]} for x in on] + [x for text in do.get("say") or [] for x in rows(text)] + [
                 x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
-            self.box = Confirm(do, say, {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **words}, self.clock())
+            self.box = Confirm(do, say, {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **({"starters": on} if on else {}), **words}, self.clock())
         elif do["act"] == "press":
             on, words = draft.ticked(do), draft.reply.strip()
             if not words and "button" not in do:

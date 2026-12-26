@@ -24,6 +24,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     const review = all.getByRole("checkbox", { name: /Review desk/ });
     await expect(build).toBeChecked();
     await expect(review).toBeChecked();
+    await expect(all.locator('[data-starter="build"]')).toContainText("Plan for CSV exportNeeds you");
     await shot(page, `onboard-${size.width}`);
     await build.uncheck();
     await review.uncheck();

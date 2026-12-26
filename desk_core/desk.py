@@ -1,7 +1,11 @@
 """What a desk declares (docs/framework.md): its words, its suggested stages, its session roles
 with their briefs, its part of the orchestrator's brief and its onboarding interview. The core
 runs everything else; no desk has effects or card kinds of its own."""
+import re
 from dataclasses import dataclass
+
+
+WORKS, NEEDS, QUEUED = "Working", "Needs you", "Queued"  # an example's status
 
 
 def setup_parts(setup):
@@ -69,6 +73,7 @@ class Desk:
     rules: str  # the desk's part of the orchestrator brief ({P}: the call prefix)
     setup: str  # the interview's questions, then "---" and what the instructions hold
     about: str = ""  # one line on what it does
+    examples: tuple = ()  # (title, WORKS, NEEDS or QUEUED): items it could have, shown where the maintainer chooses the first desks
     item_prefix: str = "w"  # an item key the core makes: "w12"
     renamed: str = ""  # what the maintainer calls it (definition.rename)
 
@@ -81,6 +86,11 @@ class Desk:
     def own(self):
         """The maintainer's own desk, not a starter: its commands take its id."""
         return self.prefix == SHARED
+
+    @property
+    def questions(self):
+        """How many the interview numbers."""
+        return len(re.findall(r"^\d+\. ", setup_parts(self.setup)[0], re.M))
 
     def stage_group(self, stage):
         """The group of the page an item's stage is listed in; None is In progress, as for a stage it did not declare."""

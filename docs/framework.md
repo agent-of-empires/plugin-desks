@@ -492,6 +492,7 @@ fields instead, and nothing in the manifest: its commands are `desk.<command>` w
 |---|---|
 | `id`, `title`, `prefix`, `icon` | Desk id (its data folder), title, command prefix (`build`), icon. |
 | `about` | One line on what the desk does. |
+| `examples` | A starter's: `(title, status)` of items it could have, shown where the first desks are chosen. |
 | `orch_title`, `group`, `issues_url` | Orchestrator session title, sidebar group, where missing features are requested. |
 | `stages` | `[(id, label, group?)]`: suggested stage labels, in the In progress order. `group` is `waiting` or `queued`: the stage's items are listed in that group instead. A desk that marks none has all its stages under In progress. |
 | `roles` | `Role(name, files, brief, branch)`: a session role's result files (each `File(name, urgent)`), its brief template (filled by `session.plan` with `{title} {maintainer} {key} {item} {repo} {branch} {base} {folder} {files} {extra}`), and its branch pattern (`build/{key}-{slug}`). |
@@ -536,7 +537,7 @@ desk that needs the maintainer (`slots.py`), a link to the desk.
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?, note?, took?, log?}` is how far the setup of a desk with no instructions is
-(`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed (`took` seconds after the start), `failed` or `paused`; the desk's row has its `state` as `step`.
+(`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed (`took` seconds after the start), `failed` or `paused`; the desk's row has its `state` as `step`, with what the desk does (`about`) and how many questions its interview numbers (`questions`).
 Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors (`create_error`): its output can hold a secret of a hook. `log`, the last lines of the desk's own log, holds failed starts alone: no command, nothing aoe or an agent printed. With no project registered (`project`), `project.add {path}` has aoe register that folder; until then every tick looks for one. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`

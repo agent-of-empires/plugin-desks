@@ -2,10 +2,10 @@
 // The page starts here when there is more than one desk. On a wide frame what waits is a column, and beside it is the
 // card open; else the page is one column at the left.
 import clsx from "clsx";
-import { ChevronDown, ChevronUp, MessageCircle, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, MessageCircle, Plus, Sparkles } from "lucide-react";
 import { createElement, useState, type ReactNode } from "react";
 import { markOf } from "../icons";
-import { age, arr, askListed, askOf, day, inAll, isShut, MANAGE, needText, refOf, selOf, stateOf, titleOf } from "../model";
+import { age, allNew, arr, askListed, askOf, day, inAll, isShut, MANAGE, needText, refOf, selOf, stateOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { DeskProgress, DeskRow, WaitingCard } from "../types";
 import { useAsk } from "../useAsk";
@@ -16,7 +16,8 @@ import { AskBox, AskSaid } from "./AskDesk";
 import { Labels } from "./Labels";
 import { MessageDesks } from "./MessageDesks";
 import { OrchButton, OrchSaid } from "./OrchButton";
-import { PageHead } from "./PageHead";
+import { COLUMN, PageHead } from "./PageHead";
+import { State, Tile } from "./SetUp";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, DoneToday, DueChip, Note } from "./ui";
 
@@ -332,16 +333,63 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
   );
 }
 
+/** The page while every desk is still to be set up: a card each. */
+function DesksAdded({ d }: { d: Desk }) {
+  const rows = d.s.desks!.rows;
+  return (
+    <main aria-label="All desks" className="scroll-box scroll-end min-h-0 min-w-0 flex-1">
+      <div className={clsx(COLUMN, "grid grid-cols-[minmax(0,1fr)] gap-3")}>
+        <PageHead first title={`${rows.length} desks added`}>
+          {rows.some((r) => r.step === "starting") && "Their orchestrators are starting now. "}
+          Each orchestrator asks you a few questions first. No work starts until you agree to a desk's instructions.
+        </PageHead>
+        {rows.map((r, i) => (
+          <section key={r.id} aria-label={r.title} data-box={r.id} className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-xl border border-surface-700 bg-surface-900 p-5 text-note text-text-secondary phone:bg-surface-850 phone:p-4">
+            <div className="flex items-start gap-3">
+              <Tile icon={r.icon} />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-h-9 items-center gap-3">
+                  <h3 title={r.title} className="m-0 min-w-0 flex-1 truncate text-title font-semibold text-text-primary">{r.title}</h3>
+                  {r.step === "failed" ? <State tone="err">Didn't start</State> : <State tone="warn">Needs setup</State>}
+                </div>
+                {r.about && <p className="m-0 wrap-anywhere">{r.about}</p>}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-12 phone:grid phone:grid-cols-[minmax(0,1fr)] phone:pl-0">
+              <Button main={!i} disabled={isShut(d.s, r.id)} onClick={() => d.openDesk(r.id)} className="max-w-full">
+                <span className="truncate">Set up {r.title}</span>
+              </Button>
+              <span className="text-xs phone:text-center">{r.questions || "A few"} questions, one at a time. You can skip any.</span>
+            </div>
+          </section>
+        ))}
+        <button
+          type="button"
+          disabled={d.ro}
+          onClick={() => d.openDesk(MANAGE)}
+          className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-surface-600 text-note text-text-secondary hover:bg-surface-850 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45"
+        >
+          <Plus size={15} aria-hidden />
+          Add or manage desks
+        </button>
+      </div>
+    </main>
+  );
+}
+
 /** The phone's and the narrow frame's: what waits in a frame of its own, and under it a box per desk. */
-export const Overview = ({ d }: { d: Desk }) => <Page d={d} boxes />;
+export const Overview = ({ d }: { d: Desk }) => (allNew(d.s) ? <DesksAdded d={d} /> : <Page d={d} boxes />);
 
 /** The wide frame's: the page, and beside it the card open (`children`). */
-export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) => (
-  <div className="flex min-h-0 min-w-0 flex-1 gap-2">
-    <Page d={d} beside={!!children} />
-    {children}
-  </div>
-);
+export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) =>
+  allNew(d.s) && !children ? (
+    <DesksAdded d={d} />
+  ) : (
+    <div className="flex min-h-0 min-w-0 flex-1 gap-2">
+      <Page d={d} beside={!!children} />
+      {children}
+    </div>
+  );
 
 /** A desk's jobs, each of which opens its item, with one status and for how long: under the title, or as a `row` in a column of
  *  its own. `wraps`: a long title takes a second line. `line`: how a job looks. */

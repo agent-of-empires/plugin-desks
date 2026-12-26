@@ -860,6 +860,7 @@ class Host:
         why = step.get("reason") if step else word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
         return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
                 **({"step": step["state"]} if step else {}),
+                **({"about": desk.about, "questions": desk.questions} if w.setting_up() else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
@@ -986,7 +987,7 @@ class Host:
             if text and room >= 0:
                 about[did] = text
         body = {"v": 1, "manage": True, "about": about, "every": self.phone.all,
-                "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
+                "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about, "examples": d.examples}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),
