@@ -109,12 +109,12 @@ export function Button({
   );
 }
 
-/** The button under a text that was cut. `what`: the text's name, where one screen has several. */
-export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what?: string; className?: string }) {
+/** The button under a text that was cut. `what`: the text's name. */
+export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what: string; className?: string }) {
   const label = all ? "Show less" : "Show all";
   const Icon = all ? ChevronUp : ChevronDown;
   return (
-    <Button small data-show-all aria-expanded={all} aria-label={what && `${label} of ${what}`} onClick={onClick} className={className}>
+    <Button small data-show-all aria-expanded={all} aria-label={`${label} of ${what}`} onClick={onClick} className={className}>
       {label}
       <Icon size={14} aria-hidden />
     </Button>
