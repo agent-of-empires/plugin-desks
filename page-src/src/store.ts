@@ -9,6 +9,7 @@ import {
   fullOf,
   initialState,
   ALL,
+  askListed,
   headerTabs,
   INSTRUCTIONS,
   MANAGE,
@@ -587,13 +588,16 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const attached = idsOf(box);
       if (state.busy[k] || isReadOnly(state) || files.waits(box) || !(text || attached.length)) return false;
       dispatch({ type: "typed", desk, text });
+      dispatch({ type: "hadAsked", desk });
       said(k, null);
       dispatch({ type: "busy", key: k, busy: { at: Date.now(), action: "ask" }, desk: on });
       try {
         await question({ text, ...(attached.length ? { files: attached } : {}) }, desk);
         askedWith(box, attached, desk, text);
         said(done, "Sent");
-        setTimeout(() => said(done, null), 10_000);
+        // on All with no card beside it until the question's row is there, which is all else that shows it
+        const end = () => (state.desk === ALL && !askListed(state, desk) ? void setTimeout(end, 1000) : said(done, null));
+        setTimeout(end, 10_000);
         return true;
       } catch (e) {
         said(k, "Could not send that: " + errText(e));
