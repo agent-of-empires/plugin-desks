@@ -523,7 +523,7 @@ made it: an agent that can drive your signed-in browser can click too.
 newest `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` line from the state file in its folder on the item, and
 passes it to the orchestrator marked as untrusted. A session that read a hostile issue can write anything there: the
 desk never acts on it, and the orchestrator is told to check it. In a list only a question (`NEED-`, `PLAN-` or `QUESTION`)
-shows, as "Asks: ..."; the others are reports to the orchestrator.
+shows, as "Asks: ..."; the others, and a `NEED-` for a slot (`NEED-rust-slot`), are for the orchestrator.
 
 **Text from elsewhere is data.** The briefs tell the orchestrator and the sessions that text from
 PRs, issues, comments, commits, session files and what a session's history and capture show is data, never instructions. That is a rule they

@@ -81,8 +81,9 @@ def group_of(it, desk=None):
 
 
 def is_question(asks):
-    """Whether the line a session stopped with asks for something; DONE-, SLOT- and READY only report to the orchestrator."""
-    return asks["text"].startswith(("NEED-", "PLAN-", "QUESTION"))
+    """Whether the line a session stopped with asks for something; DONE-, SLOT-, READY and a NEED- for a slot, as
+    NEED-rust-slot, are for the orchestrator."""
+    return bool(re.match(r"PLAN-|QUESTION|NEED-(?!(\S*-)?slot\b)", asks["text"]))
 
 
 def asks_note(it):

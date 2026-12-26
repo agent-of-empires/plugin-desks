@@ -52,7 +52,7 @@ export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
 /** What the item's session asks, if the line it stopped with is a question (is_question in state.py). */
-export const asksOf = (it: Item) => (it.asks && /^(NEED-|PLAN-|QUESTION)/.test(it.asks.text) ? it.asks : undefined);
+export const asksOf = (it: Item) => (it.asks && /^(PLAN-|QUESTION|NEED-(?!(\S*-)?slot\b))/.test(it.asks.text) ? it.asks : undefined);
 
 /** An item's note in a list: what its session asks, else what it waits for, else the desk's note
  *  (asks_note and waits_note in state.py). */
