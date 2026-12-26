@@ -117,6 +117,9 @@ class View(Shown):
         self.assertRegex(row["aside"], r"^Answered \d+[mhd] ago: Start$")
         self.assertTrue(any("Answered " in x["text"] and "Start" in x["text"]
                             for x in lines({"sections": [{"rows": [row]}]}, 80, compact=True)))
+        it["waits"] = {"for": "the CI run", "since": "2026-12-14T09:00:00Z"}  # what it needs now comes first
+        row = next(r for g in view.grouped(self.w, {}).values() for r in g if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Waits for the CI run, \d+[mhd] · Answered \d+[mhd] ago: Start$")
 
     def test_a_late_item_whose_session_works_keeps_its_dot(self):
         key = self.put("item.put", title="The cache", **CONTEXT)["key"]
