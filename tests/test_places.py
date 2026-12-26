@@ -166,6 +166,16 @@ class Places(Designs):
         for i, want in enumerate(("Your text waits.", "GitHub quota low", "Disk low: 2 GB", "No registered projects")):
             self.assertIn(want, got[i])
 
+    def test_an_address_in_a_stalls_line_is_not_shown(self):
+        self.w.no_projects = None
+        self.w.orch.st.update(session="S", status="starting", briefed=False)
+        self.w.store.data["orchStall"] = {"session": "S", "kind": "error", "line": "API Error: 401 open https://login.example/device?code=FAKE", "at": "2026-12-18T10:00:00Z"}
+        for instructions in (None, "Test desk rules."):  # its start failed on it, and later: said once
+            self.w.store.data["instructions"] = instructions
+            shown = json.dumps([self.view("build", "desk"), self.view(), self.w.payload(60000)], ensure_ascii=False)
+            self.assertNotIn("login.example", shown)
+            self.assertEqual("\n".join(self.texts("build", "desk")).count("API Error: 401 open …"), 1)
+
     def test_a_failed_prompt_being_retried_shows_one_notice_not_two(self):
         self.w.no_projects = None
         o, data = self.w.orch.st, self.w.store.data

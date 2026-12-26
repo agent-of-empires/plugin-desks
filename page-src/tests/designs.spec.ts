@@ -183,8 +183,10 @@ test("a draft to read is on the overview, and counts", async ({ page }) => {
   await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");
 });
 
-test("one desk: a draft to read is beside its status", async ({ page }) => {
-  const { frame } = await open(page, { meta: DESK_META.slice(0, 1), on: ["build"], desks: { designs: [READY] } });
-  await frame.getByRole("button", { name: "Manage desks, 1 being designed needs you" }).click();
-  await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");
-});
+for (const [where, payload] of [["beside its status", "desk"], ["on its setup", "setup"]] as const)
+  test(`one desk: a draft to read is ${where}`, async ({ page }) => {
+    const { frame } = await open(page, { payload, meta: DESK_META.slice(0, 1), on: ["build"], desks: { designs: [READY] } });
+    await shot(page, `one-draft-${payload}`);
+    await frame.getByRole("button", { name: "Manage desks, 1 being designed needs you" }).click();
+    await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");
+  });

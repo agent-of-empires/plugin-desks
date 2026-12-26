@@ -1,9 +1,9 @@
 // A desk with no instructions: its orchestrator starts, then sets the desk up with the maintainer in its session. What the
 // desk waits for is said here, and only here (setup() in places.py has the same for the terminal).
 import clsx from "clsx";
-import { Check, Circle, CircleDot, LoaderCircle, SquareArrowOutUpRight, X } from "lucide-react";
+import { Check, Circle, CircleDot, LoaderCircle, Sparkles, SquareArrowOutUpRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deskTitle, MANAGE, pauseOf } from "../model";
+import { deskTitle, draftsText, MANAGE, pauseOf } from "../model";
 import type { SetupStep } from "../types";
 import { useCopy } from "../useCopy";
 import type { Desk } from "../useDesk";
@@ -264,6 +264,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
 
 /** The setup is the whole page of a desk with no cards. */
 export function SetUpPage({ d }: { d: Desk }) {
+  const drafts = d.s.desks?.drafts || 0;
   return (
     <main aria-label="Desk setup" className="scroll-box scroll-end min-h-0 min-w-0 flex-1">
       <div className={clsx(COLUMN, "grid gap-4")}>
@@ -272,8 +273,9 @@ export function SetUpPage({ d }: { d: Desk }) {
           <Button onClick={() => d.dispatch({ type: "page", page: "about" })}>Desk settings</Button>
           {/* with more desks All leads there */}
           {d.s.desks?.total === 1 && (
-            <Button disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
+            <Button aria-label={drafts ? draftsText(drafts) : undefined} disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
               Manage desks
+              {drafts > 0 && <><Sparkles size={14} aria-hidden />{drafts}</>}
             </Button>
           )}
         </div>
