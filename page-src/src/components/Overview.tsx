@@ -202,9 +202,6 @@ function OrchSays({ d, r, box, listed }: { d: Desk; r: DeskRow; box: boolean; li
   );
 }
 
-/** The buttons of a desk's line are words, so that a list of desks is no wall of buttons. */
-const QUIET = "mouse:border-transparent! mouse:bg-transparent! mouse:text-text-secondary! mouse:hover:text-text-primary!";
-
 /** The button in a desk's line that asks its orchestrator something. `keyed`: the key that does the same. */
 function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: string; className?: string }) {
   const phone = usePhone();
@@ -220,7 +217,7 @@ function AskButton({ d, r, keyed, className }: { d: Desk; r: DeskRow; keyed?: st
       aria-keyshortcuts={keyed}
       title={keyed ? `${label} ( ${keyed} )` : label}
       onClick={act}
-      className={clsx(QUIET, className)}
+      className={className}
     >
       Ask
     </Button>
@@ -247,7 +244,7 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
   const { asks, open } = askOf(d.s, r.id);
   return (
     <section aria-label={r.title} data-box={r.id}>
-      <div className="@container flex items-center gap-1">
+      <div className="@container flex items-center gap-1.5 pr-2">
         <button
           type="button"
           data-desk={r.id}
@@ -258,7 +255,7 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
           <DeskName r={r} />
         </button>
         <AskButton d={d} r={r} keyed={at < 9 && !inAll(d.s) ? String(at + 1) : undefined} className="@max-[19rem]:px-1.5!" />
-        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "@max-[19rem]:px-1.5!")} />
+        <OrchButton d={d} desk={r.id} any className="@max-[19rem]:px-1.5!" />
       </div>
       <OrchSays d={d} r={r} box={asks && open === "list"} listed={askListed(d.s, r.id)} />
       <Jobs d={d} r={r} p={p} as={beside ? "wraps" : "row"} line={beside ? "rounded-lg px-2 py-1.5" : "rounded-lg py-2 pr-2 pl-[11px]"} />
@@ -455,10 +452,10 @@ function DeskBox({ d, r, p, folds }: { d: Desk; r: DeskRow; p?: DeskProgress; fo
   return (
     <section aria-label={r.title} data-box={r.id} className="overflow-hidden rounded-xl border border-surface-700 bg-surface-900">
       {/* on the narrowest phone the buttons stand under the name */}
-      <div className="flex items-center justify-end tap:gap-1.5 tap:max-[340px]:flex-wrap">
+      <div className="flex items-center justify-end gap-1.5 tap:max-[340px]:flex-wrap">
         {open}
         <AskButton d={d} r={r} className="tap:my-1.5 tap:min-w-11 tap:px-2!" />
-        <OrchButton d={d} desk={r.id} any className={clsx(QUIET, "tap:my-1.5 tap:px-1.5!", !folds && "mr-1 tap:mr-1.5")} />
+        <OrchButton d={d} desk={r.id} any className={clsx("tap:my-1.5 tap:px-1.5!", !folds && "mr-1.5")} />
         {folds && (
           <Button
             small
