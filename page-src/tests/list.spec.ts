@@ -173,6 +173,26 @@ test("set up: why the orchestrator didn't start, and Retry", async ({ page }) =>
   await expect(card).toContainText("Usually under 30 seconds.");
 });
 
+test("set up: the next failure doesn't ask again whether to remove the desk, and leaves the focus", async ({ page }) => {
+  const { frame } = await open(page, { payload: "failed" });
+  const card = frame.locator("[data-setup]");
+  const at = (step: object) =>
+    page.evaluate((x) => {
+      const p = (window as never as { __HARNESS: { payload: { ctx: { rev: number; step: object } } } }).__HARNESS.payload;
+      p.ctx = { ...p.ctx, rev: p.ctx.rev + 1, step: x };
+    }, step);
+  await card.getByRole("button", { name: "Remove desk…" }).click();
+  await expect(card.locator("[data-confirm]")).toBeVisible();
+  const settings = frame.getByRole("button", { name: "Desk settings" });
+  await settings.focus();
+  await at({ state: "starting", since: new Date().toISOString() });
+  await expect(card).toHaveAttribute("data-setup", "starting");
+  await at({ state: "failed", reason: "It broke" });
+  await expect(card).toHaveAttribute("data-setup", "failed");
+  await expect(card.locator("[data-confirm]")).toHaveCount(0);
+  await expect(settings).toBeFocused();
+});
+
 test("set up: a chosen folder without git gets one quiet line, while it starts and once it is ready", async ({ page }) => {
   const note = "scratch is not a git repository: sessions work directly in the folder, without branches or a diff view.";
   for (const state of ["starting", "ready"] as const) {

@@ -363,7 +363,7 @@ export default function App({ store }: { store: DeskStore }) {
             <DeskOff key={desk} d={d} className={PHONE_SHEET} />
           ) : page === "instructions" ? (
             <InstructionsView d={d} className={PHONE_SHEET} />
-          ) : p?.ctx?.setup && !about && !group ? (
+          ) : p?.ctx?.setup && !arr(p.items).length && !about && !group ? (
             <SetUpPage key={desk} d={d} />
           ) : (
             <>

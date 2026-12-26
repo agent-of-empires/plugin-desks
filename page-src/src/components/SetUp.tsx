@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Check, Circle, CircleDot, LoaderCircle, SquareArrowOutUpRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deskTitle, MANAGE, pauseOf } from "../model";
+import { arr, deskTitle, MANAGE, pauseOf } from "../model";
 import type { SetupStep } from "../types";
 import { useCopy } from "../useCopy";
 import type { Desk } from "../useDesk";
@@ -135,6 +135,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
   const pause = pauseOf(d.s, desk);
   const [asks, setAsks] = useState(false);
   const remove = useRef<HTMLButtonElement>(null);
+  if (asks && !failed) setAsks(false); // the next failure doesn't ask by itself
 
   // a button that goes with its state leaves the focus on the card, not nowhere
   const card = useRef<HTMLElement>(null);
@@ -235,6 +236,7 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
       {failed && asks && (
         <RemoveDesk
           {...{ d, id: desk, title: deskTitle(p), where: "under Manage desks" }}
+          holds={[arr(p.items).filter((it) => it.state === "open").length, arr(p.sessions).filter((x) => x.role !== "orchestrator").length]}
           cancel={() => {
             setAsks(false);
             remove.current?.focus();
@@ -247,18 +249,21 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
   );
 }
 
-/** The setup is the desk's whole page. */
+/** The setup is the whole page of a desk with no cards. */
 export function SetUpPage({ d }: { d: Desk }) {
   return (
     <main aria-label="Desk setup" className="scroll-box scroll-end min-h-0 min-w-0 flex-1">
       <div className={clsx(COLUMN, "grid gap-4")}>
         <SetUp d={d} />
-        {/* with more desks All leads there */}
-        {d.s.desks?.total === 1 && (
-          <Button disabled={d.ro} onClick={() => d.openDesk(MANAGE)} className="justify-self-start">
-            Manage desks
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => d.dispatch({ type: "page", page: "about" })}>Desk settings</Button>
+          {/* with more desks All leads there */}
+          {d.s.desks?.total === 1 && (
+            <Button disabled={d.ro} onClick={() => d.openDesk(MANAGE)}>
+              Manage desks
+            </Button>
+          )}
+        </div>
       </div>
     </main>
   );
