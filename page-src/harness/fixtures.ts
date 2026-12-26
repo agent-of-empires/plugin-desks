@@ -394,11 +394,35 @@ export const HTML_ORDER = ["w17", "w18", ...ORDER];
 const SUMMARY = ["key", "title", "url", "num", "repo", "author", "stage", "state", "group", "parked", "note", "asks", "result", "updatedAt", "session",
   "closedAt", "sessionGone", "lastFeed"] as const;
 
+/** An answer in a line, as card.summary in desk_core/card.py makes it. */
+function answerLine(a: {
+  summary?: string; button?: string; text?: string; review?: string;
+  answers?: { header: string; picks?: string[]; other?: string }[];
+}): string {
+  if (a.summary) return a.summary;
+  const parts: string[] = a.button ? [a.button] : [];
+  for (const x of a.answers || []) {
+    const got = [...(x.picks || []), ...(x.other ? [`Other: ${x.other}`] : [])];
+    parts.push(`${x.header}: ${got.join(", ")}`);
+  }
+  if (a.review) parts.push(a.review);
+  if (!parts.length && a.text) parts.push("Reply: " + a.text.trim().split(/\s+/).join(" "));
+  const s = parts.join("; ");
+  return s.length <= 300 ? s : s.slice(0, 299) + "…";
+}
+
 /** An item's summary. */
 export function summary(it: Item): Item {
   const out: Record<string, unknown> = {};
   for (const k of SUMMARY) if (it[k] !== undefined && it[k] !== "") out[k] = it[k];
   if (it.card) out.card = { n: it.card.n };
+  if (it.state !== "done" && it.state !== "dropped") {
+    if (it.answer) out.lastAnswer = { at: it.answer.at, summary: answerLine(it.answer) };
+    else {
+      const h = [...(it.history || [])].reverse().find((h) => h.answer);
+      if (h?.answer) out.lastAnswer = { at: h.answer.at || h.closedAt, summary: answerLine(h.answer) };
+    }
+  }
   return out as unknown as Item;
 }
 

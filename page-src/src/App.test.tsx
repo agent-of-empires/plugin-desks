@@ -279,6 +279,15 @@ describe("the desk", () => {
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
 
+  it("a row shows the last answer and when it was given, also after it was read", async () => {
+    await setup(deskPayload());
+    const said = (key: string) => row(key).querySelector("[data-last-answer]")?.textContent || "";
+    expect(said("w8")).toMatch(/^Answered .+ ago: Approve plan$/); // orchestrator read it
+    expect(said("w4")).toMatch(/^Sent .+ ago: Merge$/); // answer not read yet
+    expect(row("w4").querySelector("[data-last-answer]")!.getAttribute("title")).toBeTruthy();
+    expect(row("w2").querySelector("[data-last-answer]")).toBeNull();
+  });
+
   it("the list has no desk-wide conversation: messages go on an item", async () => {
     await setup(deskPayload());
     const nav = screen.getByRole("navigation", { name: "Cards" });

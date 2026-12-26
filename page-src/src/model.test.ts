@@ -28,6 +28,7 @@ import {
   homeOf,
   inAll,
   initialState,
+  lastAnswerNote,
   LIST_MAX,
   LIST_MIN,
   listMax,
@@ -89,6 +90,16 @@ describe("groups", () => {
     expect(entries(p).map((e) => e.group).slice(0, 4)).toEqual(["need", "need", "late", "wait"]);
     expect([dueText(a.due!.at, true), noteOf(b)]).toEqual(["3h late", "Waits for dana's review · 5h"]);
     expect([homeOf(p).late.map((x) => x.key), homeOf(p).line]).toEqual([[a.key], "1 late, 1 in progress."]);
+  });
+
+  it("the last answer in a list row says what and when, also after it was read", () => {
+    const at = "2026-12-10T12:05:00Z";
+    const now = new Date("2026-12-10T14:05:00Z").getTime();
+    expect(lastAnswerNote({ key: "w1", lastAnswer: { at, summary: "Approve plan" } }, now)).toBe("Answered 2h ago: Approve plan");
+    expect(lastAnswerNote({ key: "w1", state: "answered", lastAnswer: { at, summary: "Merge" } }, now)).toBe("Sent 2h ago: Merge");
+    expect(lastAnswerNote({ key: "w1", state: "answered", holdMs: 500, lastAnswer: { at, summary: "Merge" } }, now)).toBe("Sending 2h ago: Merge");
+    expect(lastAnswerNote({ key: "w1", lastAnswer: { at, summary: "Reply: go" } })).toContain("Reply: go");
+    expect(lastAnswerNote({ key: "w1" })).toBe("");
   });
 
   it("lists a stage the desk marks in its own group, folded", () => {
@@ -332,6 +343,22 @@ describe("one page, several desks", () => {
     expect(entry(s, build({ ...off, msg: "Refused.", msgAt: 5 })).busy.power).toBeUndefined();
     expect(reducer(s, { type: "entry", body: build(off), err: "", now: 15_001 }).busy.power).toBeUndefined();
     expect(entry(s, build(deskPayload())).busy.power).toBeUndefined(); // its revisions start over
+  });
+
+  it("Notifications are busy until the desk saves them, refuses, or 15 seconds have passed", () => {
+    const press = (s: DeskState, on: boolean) => reducer(s, { type: "busy", key: "notify", busy: { at: 0, state: String(on) } });
+    const on = entry(onBuild, build(deskPayload()));
+    const rev = (n: number, ctx = {}) => ({ ...deskPayload(), ctx: { ...deskPayload().ctx, rev: n, ...ctx } });
+    let s = press(on, true);
+    expect(entry(s, build(rev(7))).busy.notify).toBeTruthy(); // a push from before the click was handled
+    expect(entry(s, build(rev(7, { msgAt: { notify: 5 } }))).busy.notify).toBeUndefined();
+    s = entry(s, build(rev(8, { notify: true })));
+    expect(s.busy.notify).toBeUndefined();
+    s = entry(press(s, false), build(rev(8, { notify: true })));
+    expect(s.busy.notify).toBeTruthy();
+    expect(entry(s, build(rev(9, { notify: false, msg: "Refused.", msgAt: { notify: 5 } }))).busy.notify).toBeUndefined();
+    expect(reducer(s, { type: "entry", body: build(rev(9, { notify: true })), err: "", now: 15_001 }).busy.notify).toBeUndefined();
+    expect(entry(s, build(deskPayload())).busy.notify).toBeUndefined(); // its revisions start over
   });
 
   it("no entry yet: an error, and the payload stays", () => {

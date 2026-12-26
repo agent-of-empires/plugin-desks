@@ -132,6 +132,15 @@ export const ENDED = ["done", "dropped"];
 /** The item's group, worked out by the worker (group_of in desk_core/state.py). */
 export const groupOf = (it: Item): GroupName => it.group || "need";
 
+/** The item's last answer in a list row: what was answered and when, also once the orchestrator read it. */
+export function lastAnswerNote(it: Item, now = Date.now()): string {
+  const a = it.lastAnswer;
+  if (!a?.summary) return "";
+  const word = it.holdMs ? "Sending" : it.state === "answered" ? "Sent" : "Answered";
+  const ago = age(a.at, now);
+  return ago ? `${word} ${ago} ago: ${a.summary}` : `${word}: ${a.summary}`;
+}
+
 /** The item's state in a word, for the card's header. */
 export const stateWord = (it: Item) => {
   const st = it.state || "open";
@@ -1142,6 +1151,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
+          } else if (k === "notify") {
+            if (said(k) || old || String(!!p.ctx?.notify) === b.state) delete busy[k];
           } else if (k === "orch") {
             const own = (p.ctx?.orchSession?.own ?? {}) as Record<string, string | undefined>;
             let saved: Record<string, string>;
