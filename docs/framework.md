@@ -135,7 +135,7 @@ until it is purged (trashed and taken-on ones too), whatever its
 profile. What to purge is read from the state at each `<prefix>.events` and `<prefix>.state`, never kept as an
 order: the sessions in aoe's trash, those of an item that ended, and earlier orchestrator sessions (failed or replaced) still in aoe. One restored from the trash is
 tracked again as it was (a `session_restored` event) and is not listed until its item ends again;
-the orchestrator purges with the session's `aoe -p <profile> remove --purge` and
+the orchestrator purges with the session's `aoe -p <profile> remove --no-autostart --purge` and
 `<prefix>.session.forget`. The purge line carries `--delete-worktree` only for a session aoe lists
 with a worktree it manages (`worktree.managed_by_aoe`, stored at attach and refreshed by each
 sync); a session in a project's own checkout, or one the desk knows nothing of, never gets it.

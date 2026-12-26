@@ -51,6 +51,11 @@ class Form(Case):
         self.assertEqual(run.call_args.args[0][1:], ["--no-autostart", "-p", "work", "session", "show", "S1"])
         self.assertEqual(cli({"aoe": "/bin/aoe", "profile": "work"}), ["/bin/aoe", "--no-autostart", "-p", "work"])
 
+    def test_the_suggested_start_never_starts_a_daemon(self):
+        self.assertEqual(self.w.suggest_add("/p", "T")["aoe add"].split()[:3], ["aoe", "add", "--no-autostart"])
+        self.w.cfg["profile"] = "work"
+        self.assertEqual(self.w.suggest_add("/p", "T")["aoe add"].split()[:5], ["aoe", "-p", "work", "add", "--no-autostart"])
+
     def test_no_quoted_json_is_shown_to_fill_in(self):
         for text, *_ in self.shown():
             self.assertNotIn("--params '<json>'", text)

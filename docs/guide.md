@@ -461,7 +461,7 @@ listings, long files in parts) and to read the brief once.
   sandbox and tool; the desk copies the brief into its artifact folder. The desk keeps each
   session's profile and uses it for every later line about it (send, status, capture, purge),
   and reads a session only through aoe's status and its result files, whatever its harness. For a structured session
-  started in the structured view, the history line `aoe -p <profile> acp history <id> --last 20` takes the place of the capture line; every attached session gets both,
+  started in the structured view, the history line `aoe -p <profile> acp history --no-autostart <id> --last 20` takes the place of the capture line; every attached session gets both,
   since a fresh structured session has no events yet to tell it by. An
   item may have several sessions, each with its own role and tool. `session.attach` with no plan
   takes on any live aoe session in any profile. Each result file a session writes is an event;

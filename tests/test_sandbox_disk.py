@@ -27,6 +27,7 @@ class Runtime:
     def __call__(self, argv):
         self.ran.append(argv)
         if argv[0] == "aoe":
+            assert argv[1] == "--no-autostart", argv
             if argv[1:] == ["--no-autostart", "--version"]:
                 return 0, self.version + "\n", ""
             key = argv[-1]
