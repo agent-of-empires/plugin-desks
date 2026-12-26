@@ -295,13 +295,17 @@ for (const hidden of [false, true])
 test("a reply typed beside the list as the phone is folded: its card is what shows after Done", async ({ page }) => {
   const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
   await loaded(frame);
-  // back on a desk the list is the view, with the card beside it
-  for (const id of [/^Review desk/, /^Build desk/]) await deskTabs(page).getByRole("tab", { name: id }).click();
-  const reply = frame.getByRole("textbox", { name: /^Reply on/ });
+  const reply = frame.getByRole("textbox", { name: "Reply on widgets#74" });
+  // back on a desk the list is the view, with the card beside it; the desk that is left shows its own box until then
+  await deskTabs(page).getByRole("tab", { name: /^Review desk/ }).click();
+  await expect(frame.getByRole("textbox", { name: "Reply on widgets#17" })).toBeVisible();
+  await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
+  await expect(reply).toBeVisible();
   await tap(page, reply);
   await turn(page, CLOSED);
   await page.keyboard.type("Looks good.");
   await tap(page, sheet(frame).getByRole("button", { name: "Done" }));
+  await expect(sheet(frame)).toHaveCount(0);
   await expect(reply).toHaveValue("Looks good.");
   await expect(reply).toBeVisible();
 });
