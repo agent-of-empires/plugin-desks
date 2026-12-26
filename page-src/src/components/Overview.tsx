@@ -229,7 +229,7 @@ const DeskName = ({ r }: { r: DeskRow }) => (
   </>
 );
 
-/** A desk on a wide frame: a line, which opens it, the button that asks, and its jobs. `at` is its place in the list, which is
+/** A desk on a wide frame: a line, which opens it, the button that asks, and its jobs, a line each with no card beside them. `at` is its place in the list, which is
  *  its key (App.tsx); beside a card the keys are the card's, and what became of a question is said over it. */
 function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgress; at: number; beside: boolean }) {
   const { asks, open } = askOf(d.s, r.id);
@@ -248,8 +248,8 @@ function DeskLines({ d, r, p, at, beside }: { d: Desk; r: DeskRow; p?: DeskProgr
         <AskButton d={d} r={r} keyed={!beside && at < 9 ? String(at + 1) : undefined} className="ml-1" />
       </div>
       <OrchSays d={d} r={r} box={asks && open === "list"} said={!beside} />
-      <Jobs d={d} r={r} p={p} line="rounded-lg py-1.5 pr-2 pl-7" />
-      {p?.done && <DoneToday done={p.done} open={openJob(d, r)} className="py-1 pr-2 pl-7" />}
+      <Jobs d={d} r={r} p={p} as={beside ? "wraps" : "row"} line={beside ? "rounded-lg px-2 py-1.5" : "rounded-lg py-2 pr-2 pl-[11px]"} />
+      {p?.done && <DoneToday done={p.done} open={openJob(d, r)} className="py-1 px-2" />}
     </section>
   );
 }
@@ -277,6 +277,9 @@ function Head({ d, phone }: { d: Desk; phone: boolean }) {
   );
 }
 
+/** One list, wide enough for a title and its status in a line. */
+const LIST = "max-w-[66rem] px-4 py-8";
+
 /** The page. `boxes`: the phone's and the narrow frame's, a box per desk. `beside`: a card is open next to it. It stays the same
  *  element, so that a message being written in it stays open when a card comes. */
 function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; beside?: boolean }) {
@@ -288,9 +291,9 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
       ref={ref}
       role={beside ? "navigation" : "main"}
       aria-label={beside ? "What waits" : "All desks"}
-      className={clsx("scroll-box min-h-0 min-w-0", beside ? "w-[clamp(17rem,29%,26rem)] flex-none px-2 pt-3 pb-2" : "scroll-end flex-1")}
+      className={clsx("scroll-box min-h-0 min-w-0", beside ? "w-[clamp(17rem,33%,30rem)] flex-none px-4 pt-3 pb-2" : "scroll-end flex-1")}
     >
-      <div className={clsx("grid grid-cols-[minmax(0,1fr)] content-start", beside ? "gap-4" : [COLUMN, "gap-5"])}>
+      <div className={clsx("grid grid-cols-[minmax(0,1fr)] content-start", beside ? "gap-4" : [boxes ? COLUMN : LIST, "gap-5"])}>
         <Head d={d} phone={boxes} />
         <Labels d={d} />
         {need > 0 &&
@@ -301,9 +304,9 @@ function Page({ d, boxes = false, beside = false }: { d: Desk; boxes?: boolean; 
           ) : (
             <Waits d={d} flat className="-mx-2 my-0 list-none space-y-px p-0" />
           ))}
-        <ul aria-label="Desks" className={clsx("my-0 flex list-none flex-col p-0", boxes ? "gap-3" : "-mx-2 gap-4", beside && "border-t border-surface-700 pt-4")}>
+        <ul aria-label="Desks" className={clsx("my-0 flex list-none flex-col p-0", boxes ? "gap-3" : beside && "-mx-2 gap-4 border-t border-surface-700 pt-4")}>
           {arr(desks?.rows).map((r, at) => (
-            <li key={r.id}>
+            <li key={r.id} className={boxes || beside ? undefined : "border-t border-surface-700 py-2.5 *:-mx-2"}>
               {boxes ? <DeskBox d={d} r={r} p={progress[r.id]} folds={need > MANY} /> : <DeskLines d={d} r={r} p={progress[r.id]} at={at} beside={beside} />}
             </li>
           ))}
@@ -325,8 +328,9 @@ export const AllDesks = ({ d, children }: { d: Desk; children?: ReactNode }) => 
   </div>
 );
 
-/** A desk's jobs, a line each, which opens it: under the title one status and for how long. `line`: how a line looks. */
-function Jobs({ d, r, p, max, line }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string }) {
+/** A desk's jobs, each of which opens its item, with one status and for how long: under the title, or as a `row` in a column of
+ *  its own. `wraps`: a long title takes a second line. `line`: how a job looks. */
+function Jobs({ d, r, p, max, line, as }: { d: Desk; r: DeskRow; p?: DeskProgress; max?: number; line: string; as?: "row" | "wraps" }) {
   const rows = arr(p?.rows).slice(0, max);
   const left = rows.filter((x) => x.left).length;
   const more = (r.way || 0) - (rows.length - left);
@@ -338,6 +342,17 @@ function Jobs({ d, r, p, max, line }: { d: Desk; r: DeskRow; p?: DeskProgress; m
     <ul aria-label="Jobs" className="m-0 list-none p-0">
       {rows.map((x) => {
         const since = x.asked ? `asked ${day(x.asked)}` : x.at ? age(x.at) : "";
+        const num = (!!x.num || as === "row") && (
+          <span className={clsx("flex-none font-mono text-xs font-normal text-text-secondary tabular-nums", as === "row" && "min-w-11 leading-5", as === "wraps" && "mr-2")}>
+            {x.num ? `#${x.num}` : ""}
+          </span>
+        );
+        const status = (x.status || since) && (
+          <span data-job-status className={clsx("flex min-w-0 text-xs text-text-secondary", as === "row" && "leading-5")}>
+            <span title={x.status} className="min-w-0 truncate">{x.status}</span>
+            {since && <span className="flex-none whitespace-pre">{` · ${since}`}</span>}
+          </span>
+        );
         return (
           <li key={x.key} data-way={x.key}>
             <button
@@ -351,26 +366,38 @@ function Jobs({ d, r, p, max, line }: { d: Desk; r: DeskRow; p?: DeskProgress; m
                 line,
               )}
             >
-              <span className="flex items-center gap-2 text-note">
-                <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
-                {x.live && <span className="sr-only">Its session works: </span>}
-                {!!x.num && <span className="flex-none font-mono text-xs text-text-secondary tabular-nums">{`#${x.num}`}</span>}
-                <span title={x.title} className="min-w-0 flex-1 truncate font-medium text-text-primary">{x.title}</span>
-                {x.late && <DueChip at={x.late} late />}
-              </span>
-              {(x.status || since) && (
-                <span data-job-status className="mt-0.5 flex min-w-0 pl-4 text-xs text-text-secondary">
-                  <span title={x.status} className="min-w-0 truncate">{x.status}</span>
-                  {since && <span className="flex-none whitespace-pre">{` · ${since}`}</span>}
+              <span className={clsx("flex gap-2 text-note", as ? "items-start" : "items-center")}>
+                <span className={clsx("flex flex-none items-center", as && "h-5")}>
+                  <Dot is={x.left ? "left" : x.live ? "works" : "idle"} />
                 </span>
-              )}
+                {x.live && <span className="sr-only">Its session works: </span>}
+                {as !== "wraps" && num}
+                <span title={x.title} className={clsx("min-w-0 flex-1 font-medium text-text-primary", as ? "line-clamp-2 leading-5" : "truncate")}>
+                  {as === "wraps" && num}
+                  {x.title}
+                </span>
+                {x.late && <DueChip at={x.late} late />}
+                {as === "row" && <span className="flex w-64 min-w-0 flex-none pl-2 max-lg:w-48">{status}</span>}
+              </span>
+              {as !== "row" && status && <span className="mt-0.5 flex min-w-0 pl-4">{status}</span>}
             </button>
           </li>
         );
       })}
       {rest.length > 0 && (
-        <li data-more-way className={clsx(line, "text-xs text-text-secondary")}>
-          {rest.join(" · ")}
+        <li data-more-way>
+          <button
+            type="button"
+            title={`Open the ${r.title}`}
+            disabled={isShut(d.s, r.id)}
+            onClick={() => d.openDesk(r.id)}
+            className={clsx(
+              "block w-full cursor-pointer text-left text-xs text-text-secondary hover:bg-surface-850 hover:text-text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-60 tap:min-h-11",
+              line,
+            )}
+          >
+            <span className={as && "pl-4"}>{rest.join(" · ")}</span>
+          </button>
         </li>
       )}
     </ul>

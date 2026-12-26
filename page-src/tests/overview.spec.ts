@@ -114,6 +114,9 @@ for (const size of WIDE) {
     await expect(build.getByRole("list", { name: "Done today" })).toContainText(FULL.w11.title!);
     const at = await Promise.all((await rows.all()).map(async (b) => (await b.boundingBox())!));
     for (const [i, a] of at.slice(1).entries()) expect([a.x, a.y >= at[i].y + at[i].height]).toEqual([at[i].x, true]);
+    expect((await status(frame).boundingBox())!.x - (await page.locator("#page").boundingBox())!.x).toBe(24); // under aoe's first tab
+    const [name, word] = await Promise.all([build.getByTitle(FULL.w8.title!), build.locator('[data-way="w8"] [data-job-status]')].map(async (x) => (await x.boundingBox())!));
+    expect([word.x >= name.x + name.width, word.y < name.y + name.height]).toEqual([true, true]); // in one line
     expect(await fits(page)).toBe(true);
     expect((await sentActions(page)).map((a) => a.method)).toEqual([]); // there is nothing to ask the worker for
     await shot(page, `all-none-${size.width}`);
@@ -414,12 +417,14 @@ test("phone, two cards wait: a box per desk with three of its jobs, and Ask in i
   const box = all(frame).getByRole("region", { name: "Release desk" });
   await expect(box.locator("[data-way]")).toHaveCount(3);
   await expect(box.locator("[data-more-way]")).toHaveText("+2 more");
-  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask", /Collect/, /Notes/, /Check/, "1 done today"]);
+  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask", /Collect/, /Notes/, /Check/, "+2 more", "1 done today"]);
   for (const b of await all(frame).getByRole("button").all()) {
     const at = (await b.boundingBox())!;
     expect(Math.min(at.width, at.height), await b.innerText()).toBeGreaterThanOrEqual(44);
   }
   await shot(page, "all-two-390");
+  await box.getByRole("button", { name: "+2 more" }).click();
+  await title(frame, "Release desk");
   expect(errors).toEqual([]);
 });
 

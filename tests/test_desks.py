@@ -632,6 +632,18 @@ class OnePage(Desks):
         self.choose("notes")  # a desk that is off has no lines
         self.assertNotIn("build", self.entry()["progress"])
 
+    def test_a_desk_has_more_than_eight_items_on_the_overview_inside_its_limit(self):
+        self.host.start()
+        now = iso(datetime.now(timezone.utc))
+        self.under_way("build", 14, stageAt=now)
+        self.host.push_page()
+        self.assertEqual(len(self.entry()["progress"]["build"]["rows"]), 14)
+        self.under_way("build", 40, title="A title of some length " * 5, stageAt=now)
+        self.host.push_page()
+        progress = self.entry()["progress"]
+        self.assertGreater(len(progress["build"]["rows"]), 14)
+        self.assertLessEqual(compact(progress), 10 * 1024)
+
     def test_a_session_that_starts_or_stops_working_is_on_the_overview_at_once(self):
         self.host.start()
         self.under_way("notes", 1)

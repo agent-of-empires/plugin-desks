@@ -157,7 +157,7 @@ def jobs(w, row):
                  **({"note": f"{age(x['late'])} late"} if x.get("late") else {}), **({"live": True} if x.get("live") else {})},
                 {"text": " · ".join(y for y in (state.clip(x["status"], 140), since) if y), "style": "dim", "indent": 4, "more": True}]
     more = row.get("left", 0) - sum("left" in x for x in shown)
-    return [*out, *([{"text": f"+{more} left for now", "style": "dim"}] if more > 0 else [])]
+    return [*out, *([{"text": f"+{more} left for now", "style": "dim", "open": {"desk": w.desk.id, "key": DESK}}] if more > 0 else [])]
 
 
 def mark(r):

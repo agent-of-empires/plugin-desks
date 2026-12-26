@@ -48,7 +48,7 @@ WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
 # and for the jobs on them: bytes in all, and the characters of a title, of a status and of a result, the fullest first.
 # The last one is always sent; a longer one only when no desk's body has to make way for it.
 PROGRESS = ((10 * 1024, 120, 140, 80), (6 * 1024, 90, 70, 0), (3 * 1024, 60, 40, 0))
-PROGRESS_ROWS = 8  # of a desk, at most
+PROGRESS_ROWS = 24  # of a desk, at most
 DONE_SHOWN = 5  # of what a desk finished today
 PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so

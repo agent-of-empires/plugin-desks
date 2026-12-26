@@ -42,8 +42,8 @@ waiting first, after any desk that is stopped or not set up. Answer a card and t
 Its head says whether anything needs you, and under what waits are the desks, each with what it does in words (*Working on 3*,
 *Waiting on 1 Session*) and its jobs. A job has one status and how long it has been in it; press it to open the item. An item from before the desk kept that
 time has none until it moves on. Parked items are last, as *Left for now* with the day you were last asked about them, at most three
-of a desk. *2 done today* opens to the titles and their results. The dots: teal works, amber needs you, grey is idle, hollow is left for now.
-On a wide frame the card that has waited longest opens by itself beside the page; the arrow keys go from
+of a desk. A desk shows up to 24 jobs, as far as there is room for them; *+2 more* opens the desk. *2 done today* opens to the titles and their results. The dots: teal works, amber needs you, grey is idle, hollow is left for now.
+On a wide frame the desks are one list, with a job's status beside its title. The card that has waited longest opens by itself beside the page; the arrow keys go from
 card to card. The keyboard also takes `j` and `k` for the next and
 previous card, `gg` or `G` (or `Cmd`/`Ctrl` with the up and down arrows) for the first and last, `Esc` to close a card on
 a phone, close a menu, or leave Instructions, and `?` for the list of shortcuts, where a second `?` goes on to aoe's own; focus follows the card it moves to. *Ask* on each desk asks its orchestrator something (below), as do, with no card open, the keys `1` to `9` in the order of the desks; a card
