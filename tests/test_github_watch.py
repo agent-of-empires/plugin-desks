@@ -638,14 +638,24 @@ class TakenOff(Watched):
         for name, on_item, sent, why in (
                 ("null", {}, {"pr": None, "issue": None}, None),
                 ("other PRs", {"otherPrs": [{"repo": REPO, "pr": 13}]}, {"pr": ""}, 'or "otherPrs": [] with this'),
-                ("a review of it", {"card": review}, {"pr": ""}, "card 1 is about PR #12"),
-                ("a card at its head", {"card": {"n": 2, "head": "h1"}}, {"pr": "", "note": "x"}, "card.drop first")):
+                ("a review of it", {"card": review}, {"pr": ""}, f"card 1 is about PR {REPO}#12"),
+                ("a card at its head", {"card": {"n": 2, "head": "h1"}}, {"pr": "", "note": "x"}, "card.drop first"),
+                ("a card about another PR that goes too", {"otherPrs": [{"repo": REPO, "pr": 13}], "card": {"n": 3, "head": "k1", "headOf": f"{REPO}#13"}},
+                 {"pr": "", "otherPrs": []}, f"card 3 is about PR {REPO}#13")):
             with self.subTest(name):
                 self.item().update({"issue": 7, "otherPrs": [], "card": None, **on_item})
                 before = json.dumps({**self.item(), "updatedAt": ""})
                 out = self.run_("item.put", key="w1", **sent)
                 self.assertIn(why, out["error"]) if why else self.assertTrue(out["ok"], out)
                 self.assertEqual(json.dumps({**self.item(), "updatedAt": ""}), before)
+
+    def test_a_command_that_takes_no_number_off_refuses_an_empty_one(self):
+        before = json.dumps(self.w.store.data)
+        for name, sent in (("card.put", {"key": "w1", "body": "b", "buttons": ["Go"], "pr": ""}),
+                           ("card.put", {"title": "t", "body": "b", "issue": ""}), ("session.attach", {"session": "A1", "title": "t", "pr": ""})):
+            with self.subTest(name, **sent):
+                self.assertIn("only item.put takes a number off", self.run_(name, **sent)["error"])
+                self.assertEqual(json.dumps(self.w.store.data), before)
 
 
 class Login(Watched):

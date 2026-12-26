@@ -393,16 +393,27 @@ def live_item(w, p):
     return it
 
 
+def none_taken_off(p):
+    """Refuse an empty issue or pr in a command that takes no number off an item."""
+    if sent := [k for k in PAGES if p.get(k) == ""]:
+        raise CommandError(f'{", ".join(sent)}: only item.put takes a number off an item with ""; nothing changed')
+
+
 def taken_off(p, it, said):
-    """The numbers ("issue", "pr") that "" takes off the item. Refused for a PR that its other PRs or its open card need."""
+    """The numbers ("issue", "pr") that "" takes off the item. Refused for a PR while others stay on the item, or
+    while its open card is about one of them: nothing would mark that card outdated any more."""
     gone = [k for k in PAGES if p.get(k) == "" and it.get(k)]
     if "pr" in gone:
         if said.get("otherPrs", it.get("otherPrs")):
             raise CommandError('pr: the item still has "otherPrs"; send one of them as "pr", or "otherPrs": [] with this; nothing changed')
-        card, own = it.get("card") or {}, f"{it.get('repo')}#{it['pr']}"
-        reviews = any(r.get("kind") and r.get("pr") == int(it["pr"]) for r in card.get("replies") or [])
-        if reviews or (card.get("head") and card.get("headOf", own) == own):
-            raise CommandError(f"pr: the open card {card['n']} is about PR #{it['pr']}; replace it with card.put or "
+        card, repo = it.get("card") or {}, it.get("repo") or ""
+        own = f"{repo}#{it['pr']}"
+        prs = [own, *(f"{r}#{n}" for r, n in watch.follows(it))]
+        about = [f"{repo}#{r['pr']}" for r in card.get("replies") or [] if r.get("kind")]  # the parts of a review
+        if card.get("head"):
+            about.append(card.get("headOf") or own)
+        if on := next((x for x in about if x in prs), None):
+            raise CommandError(f"pr: the open card {card['n']} is about PR {on}; replace it with card.put or "
                                "take it down with card.drop first; nothing changed")
     return gone
 
@@ -537,6 +548,7 @@ def put_card(w, p):
     before anything changes: a refused one leaves the item and its card as they were."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
+    none_taken_off(p)
     item = live_item(w, p) if p.get("key") else None
     if item and item.get("answer"):
         raise CommandError(f"{unread(item)}; nothing changed")
@@ -573,6 +585,7 @@ def put_card(w, p):
         if sid and not c.get("session"):
             c["mediaFrom"] = sid
         folder = w.session_dir(sid)
+        prs = [(item or {}).get(k) for k in ("repo", "pr", "otherPrs")]
         c["media"], warnings = cards.media(folder, p["media"])
         with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
             looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
@@ -581,6 +594,8 @@ def put_card(w, p):
             raise CommandError("the desk was removed while the card's media was read; nothing changed")
         if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
             raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
+        if item and [item.get(k) for k in ("repo", "pr", "otherPrs")] != prs:
+            raise CommandError(f"{item['key']}: its PRs changed while the card's media was read; nothing changed, send the card again")
     if item:
         was = staged(item)
         item.update(said)
@@ -709,6 +724,7 @@ def attach(w, p):
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
+    none_taken_off(p)
     role = w.desk.role(str(p.get("role") or "job"))
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
