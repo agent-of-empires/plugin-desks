@@ -40,7 +40,7 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
   const way = live !== undefined;
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
-  const yours = it.asks || it.waits ? undefined : it.message;
+  const yours = asksOf(it) || it.waits ? undefined : it.message;
   const stage = yours ? "" : stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
   const said = yours ? "" : lastAnswerNote(it);

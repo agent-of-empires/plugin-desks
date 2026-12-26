@@ -240,6 +240,10 @@ class View(Shown):
                 rows = [r for s in self.view(**how)["sections"] for r in s["rows"]]
                 self.assertEqual([want in (r["text"], r.get("aside")) for r in rows].count(True), 1, how)
             self.put("card.put", key=key, body="None do.", buttons=["Got it"])
+        self.w.store.items[key]["asks"] = {"text": "DONE-LOOKUP", "session": "S1", "at": "2026-12-14T09:00:00Z"}  # for the orchestrator
+        for how in ({}, {"desk": "build", "key": "desk"}):
+            rows = [r for s in self.view(**how)["sections"] for r in s["rows"]]
+            self.assertEqual([want in (r["text"], r.get("aside")) for r in rows].count(True), 1, how)
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

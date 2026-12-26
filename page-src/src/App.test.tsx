@@ -201,7 +201,7 @@ describe("the desk", () => {
   it("a message to the desk has a speech bubble and where its answer is, in place of its stage", async () => {
     const p = deskPayload();
     const at = new Date(Date.now() - 3 * 60_000).toISOString();
-    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at } } : it));
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at }, asks: { text: "DONE-LOOKUP", session: "s1" } } : it)); // DONE- is for the orchestrator
     await setup(p);
     expect(row("w8").querySelector("[data-you]")).toBeTruthy();
     expect(row("w8").querySelector("[data-stage]")).toBeNull();

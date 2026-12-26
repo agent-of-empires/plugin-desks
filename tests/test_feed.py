@@ -200,6 +200,8 @@ class Questions(Case):
         self.run_("card.put", key=key, body="None do.", buttons=["Got it"])
         self.assertEqual((it["state"], it["feed"][0]["answered"]), ("open", 1))
         self.assertEqual(said(), [(key, "PRs that wait on CI", "You asked · answered in a card", sent, True)])
+        it["asks"] = {"text": "DONE-LOOKUP", "session": "S1", "at": sent}  # a finished report, for the orchestrator
+        self.assertEqual(said()[0][2], "You asked · answered in a card")
         self.assertEqual(self.answer(key, text="And tomorrow?"), "")
         self.assertEqual(said()[0][2:], ("You asked · answering", it["answer"]["at"], False))  # a reply is the next question
         self.read()

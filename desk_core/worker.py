@@ -1322,7 +1322,7 @@ class Worker:
         keys = {it["key"] for it, _ in yours}
         rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
                  "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
-                for it, said in [*((it, {**(job_status(it, labels) if it.get("asks") or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                for it, said in [*((it, {**(job_status(it, labels) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
                                    for it, said in yours),
                                  *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
         rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
