@@ -7,6 +7,7 @@ import { flushSync } from "react-dom";
 import { useState, useRef, type ComponentProps, type ReactNode } from "react";
 import { goesTo, webUrl } from "../links";
 import {
+  asksOf,
   age,
   answerOf,
   answerParams,
@@ -151,8 +152,8 @@ function Notes({ d, s, c }: { d: Desk; s: Item; c: Item }) {
       {c.watch && <PrLine d={d} at={c.key} w={c.watch} />}
       {s.asks && (
         // the session's own words: shown as written, never as Markdown or a link
-        <p data-asks className="m-0 mt-1 text-note whitespace-pre-wrap text-status-warning [overflow-wrap:anywhere]">
-          <span className="font-medium">Its session asks</span>
+        <p data-asks className={clsx("m-0 mt-1 text-note whitespace-pre-wrap [overflow-wrap:anywhere]", asksOf(s) ? "text-status-warning" : "text-text-secondary")}>
+          <span className="font-medium">Its session {asksOf(s) ? "asks" : "says"}</span>
           {s.asks.at ? ` (${when(s.asks.at)})` : ""}: {s.asks.text}
         </p>
       )}
