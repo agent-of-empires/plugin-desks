@@ -177,12 +177,14 @@ export function ListColumn({ d, cardOpen }: { d: Desk; cardOpen: boolean }) {
   const w = live ?? width;
   if (line)
     return (
-      <div key="line" ref={goOn} data-list-line {...focus} className="flex flex-none items-center gap-2 px-1 pt-1">
-        <DeskHead d={d} />
-        {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
-        <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
-          All cards
-        </Button>
+      <div key="line" ref={goOn} data-list-line {...focus} className="@container flex-none px-1 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <DeskHead d={d} />
+          {d.s.page === "desk" && <Place d={d} k={d.sel.key} className="ml-auto flex" />}
+          <Button small data-all-cards aria-expanded={false} onClick={() => setListed(true)} className="flex-none last:ml-auto">
+            All cards
+          </Button>
+        </div>
       </div>
     );
   const style = w !== null ? ({ "--list-w": `${w}px` } as CSSProperties) : undefined;

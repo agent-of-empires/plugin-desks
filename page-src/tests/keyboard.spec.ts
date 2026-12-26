@@ -280,9 +280,9 @@ for (const [on, opts] of [["a desk", { link: "w1" }], ["All", { desk: null }]] a
         expect(errors).toEqual([]);
       });
 
-for (const hidden of [false, true])
-  test(`a phone folded with the box that asks a desk open, the list ${hidden ? "hidden" : "shown"}, keeps the box in view`, async ({ page }) => {
-    const { frame } = await open(page, { ...OPENED, touch: true, link: "w1" });
+for (const [where, hidden, opts] of [["beside the list", false, { link: "w1" }], ["the list hidden", true, { link: "w1" }], ["on All", false, { desk: null }]] as [string, boolean, Opts][])
+  test(`a phone folded with the box that asks a desk open, ${where}, keeps the box in view`, async ({ page }) => {
+    const { frame } = await open(page, { ...OPENED, touch: true, ...opts });
     await loaded(frame);
     if (hidden) await page.keyboard.press("[");
     await tap(page, frame.getByRole("button", { name: "Ask the Build orchestrator" }));

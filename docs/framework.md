@@ -86,7 +86,7 @@ event (a session's question file) wake it at once, also while it is Running: aoe
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open orchestrator. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with the way to it. Two
 failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
 brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
 removes in aoe, is replaced by a new one with the full brief and the memory. `orch.onHost` marks the session made with
@@ -225,7 +225,7 @@ not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
-(`orch.stall {kind, line, at}`), shown as a warning with Open orchestrator until it runs again.
+(`orch.stall {kind, line, at}`), shown as a warning with the way to it until it runs again.
 
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
@@ -446,7 +446,7 @@ address and when the text was on screen, also when a stranger's comment named it
 image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-*Open orchestrator* on the desk's page is the one `openSession` call that fills it, and picking cards never changes it.
+*Orchestrator* (`page-src/src/components/OrchButton.tsx`) is the one `openSession` call that fills it, and picking cards never changes it.
 From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator

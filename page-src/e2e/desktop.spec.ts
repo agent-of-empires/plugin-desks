@@ -79,18 +79,15 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(planned.history?.[0].reports?.[0].text).toMatch(/^Started /);
   await shot(page, "desktop-2-plan");
 
-  // the desk's page puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
+  // one press puts the orchestrator in aoe's split pane, which keeps it while the work session opens in
   // a browser tab, and the desk stays where it is
-  const desk = frame.getByRole("button", { name: /^Desk status/ });
-  const session = frame.getByRole("main", { name: "This desk" }).getByRole("button", { name: "Open orchestrator" });
-  await desk.click();
+  const session = frame.getByRole("button", { name: "Open the Build orchestrator" });
   await session.click();
   const pane = page.getByTestId("plugin-page-split-title");
   await expect(pane).toHaveText("Build orchestrator");
   await expect(session).toHaveCount(0);
-  await desk.click(); // back to the card
   const popup = page.waitForEvent("popup");
-  await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Open session" }).filter({ visible: true }).click();
+  await frame.getByRole("main", { name: "Card" }).getByRole("button", { name: "Work session" }).filter({ visible: true }).click();
   const tab = await popup;
   await expect(tab).toHaveURL(new RegExp(`/session/${sid}`));
   await tab.close();
@@ -131,9 +128,7 @@ test("new work from the session becomes a merged PR: Start, Approve plan, Open P
   expect(merging.pr).toBe(101);
   await openItem(frame);
   await viewing(KEY);
-  await desk.click();
   await session.click();
-  await desk.click();
   const about = (name: string) => frame.getByRole("main", { name: "Card" }).getByText(name, { exact: true }).click();
   await about("Anything else");
   await viewing(undefined);

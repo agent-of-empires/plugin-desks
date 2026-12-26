@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Warning } from "../warnings";
+import { OrchIcon } from "./OrchButton";
 import { Button } from "./ui";
 
 export function WarningBanner({ warnings, footer }: { warnings: Warning[]; footer?: ReactNode }) {
@@ -41,6 +42,7 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
                   disabled={w.action.disabled}
                   onClick={w.action.onClick}
                 >
+                  {w.action.orch && <OrchIcon />}
                   {w.action.label}
                 </Button>
               )}
