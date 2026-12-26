@@ -145,6 +145,17 @@ class Create(Desk):
     def test_the_orchestrator_is_titled_by_its_desk(self):
         self.assertEqual(self.w.orch.title(), "Build orchestrator")
 
+    def test_a_start_that_worked_leaves_no_log_of_the_ones_before(self):
+        self.create = (1, "", "Error: no such profile: work")
+        self.w.orch.refresh()
+        self.assertEqual(len(self.o["log"]), 1)
+        self.create = (0, "ID: O2", "")
+        self.clock.tick(seconds=61)
+        self.w.orch.ensure()
+        self.w.orch.seen()  # it ran a desk command
+        self.status("Idle")
+        self.assertEqual((self.o["session"], self.o["failure"], self.o["log"]), ("O2", None, []))
+
     def test_a_failed_create_shows_why_and_a_second_blocks_until_retry(self):
         self.create = (1, "", "Error: daemon returned HTTP 400 Bad Request: Unknown tool: claud\n")
         self.w.orch.refresh()
@@ -190,16 +201,30 @@ class Create(Desk):
             seen = json.dumps([self.w.store.data, self.w.payload(60000), self.w.host.desk_row("build"), str(log.mock_calls), str(self.calls)], default=str)
             self.assertNotRegex(seen, "FAKE|login.example")
         # the log on the card has neither the command nor what an agent's pane shows
-        self.w.orch.signed_out("Invalid API key ghp_FAKE")
-        kept = "\n".join(self.w.setup_step()["log"])
-        self.assertRegex(kept, r"(?s)An on_create hook of aoe failed.*\(agent_auth\); 3 in a row$")
-        self.assertNotRegex(kept, "FAKE| add |--")
+        self.o.update({"session": "O1", "settings": {"acp": True}})
+        self.w.run_aoe = lambda args, timeout=60: (0, "[notice] Authentication required: open https://login.example/device?code=FAKE\n" if "history" in args else "", "")
+        self.w.check_stall("O1", orch=True)
+        step = self.w.setup_step()
+        kept = "\n".join([step["reason"], *step["log"]])
+        self.assertRegex(kept, r"(?s)^The orchestrator's agent is signed out\..*An on_create hook of aoe failed.*\(agent_auth\); 3 in a row$")
+        self.assertNotRegex(json.dumps(self.w.payload(60000), default=str) + kept, "FAKE|login.example| add |--")
+        # nor the reason, when the session stopped on an error with an address
+        self.o.update({"status": "idle", "session": "O2", "blocked": None})
+        self.w.store.data["orchStall"] = {"session": "O2", "kind": "error", "line": "API Error: 401 open https://login.example/device?code=FAKE", "at": "2026-12-11T15:00:00Z"}
+        self.assertEqual(self.w.setup_step()["reason"], "API Error: 401 open …")
 
     def test_a_start_that_worked_says_how_long_it_took(self):
         self.w.store.data["instructions"], spawn = None, self.w.orch.spawn
         self.w.orch.spawn = lambda argv, done: (self.clock.tick(seconds=18), spawn(argv, done))
         self.w.orch.refresh()
         self.assertEqual((self.w.setup_step()["state"], self.w.setup_step()["took"]), ("ready", 18))
+
+    def test_a_start_that_waited_for_a_pause_says_no_time(self):
+        self.w.store.data["instructions"], spawn = None, self.w.orch.spawn
+        self.w.orch.spawn = lambda argv, done: (self.clock.tick(hours=9), spawn(argv, done))
+        self.w.orch.refresh()
+        self.assertEqual(self.w.setup_step()["state"], "ready")
+        self.assertNotIn("took", self.w.setup_step())
 
     def test_a_line_aoe_printed_that_an_older_version_kept_is_gone_after_the_update(self):
         old = {"code": "create_failed", "reason": "Error: on_create hook failed: ghp_FAKE", "hint": "change the Orchestrator session settings", "log": ["ghp_FAKE"]}
@@ -682,7 +707,7 @@ class Status(Desk):
         self.assertEqual(len(self.sent()), 1)
         self.assertEqual((self.o["session"], self.o["old"], self.o["briefed"], self.o["fails"]), (None, ["O1"], False, 1))
         self.assertEqual(self.o["failure"]["code"], "agent_auth")
-        self.assertIn("Authentication required", self.o["failure"]["reason"])
+        self.assertEqual(self.o["failure"]["reason"], "The orchestrator's agent is signed out.")
         self.assertNotEqual(self.o["status"], "idle")
         self.create = (0, "ID: O2", "")
         self.clock.tick(seconds=61)

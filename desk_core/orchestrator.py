@@ -28,6 +28,9 @@ OLD_MAX = 50
 CREATE_GAP = timedelta(seconds=60)  # after a failure, the next create waits this long
 LOG_LINES = 4  # of the desk's own log, kept for the card of a start that failed
 OWN_WORDS = ("create_failed", "session_error")  # failures whose reason is the desk's words, not a line of a pane or a value of aoe's
+SIGNED_OUT = "The orchestrator's agent is signed out."
+ADDRESS = re.compile(r"\w+://\S+")
+TOOK_MAX = 600  # seconds of a start that are shown
 FAILS_TO_BLOCK = 2  # creates or sessions that fail in a row before the desk waits for Retry
 # messages never come closer than this: a status read just after a send can still say Idle
 NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
@@ -664,8 +667,12 @@ class Orchestrator:
         self.save()
 
     def forget_output(self):
-        """A failed create from before create_error has a line that aoe printed."""
+        """What an older version kept of a failure: a line that aoe printed, or one of the agent's that can hold a sign-in address."""
         f = self.st.get("failure") or {}
+        if f.get("code") == "agent_auth":
+            f["reason"] = SIGNED_OUT
+            if (self.st.get("reason") or "").startswith("agent_auth"):
+                self.st["reason"] = f"agent_auth: {SIGNED_OUT}".rstrip(".")
         if f.get("code") == "create_failed" and (f.get("reason"), f.get("hint")) not in create_errors():
             self.st["failure"] = {"code": f["code"], "reason": CREATE_FAILED, "hint": LOGS_HINT, "at": f.get("at")}
             if (self.st.get("reason") or "").startswith(f["code"]):
@@ -690,11 +697,11 @@ class Orchestrator:
             self.note(f"{note}; your previous session {sid} is listed for removal.")
         log(f"orchestrator session {sid} retired: {why}")
 
-    def signed_out(self, line):
+    def signed_out(self):
         """The agent is signed out: retire the session, whose brief stays unsent, and fail. A new session fails the same way and
         blocks the desk until Retry, which a sign in precedes."""
         self.retire("The agent is signed out.")
-        self.failed({"code": "agent_auth", "reason": line, "hint": "sign in to the agent (claude auth login), then Retry"})
+        self.failed({"code": "agent_auth", "reason": SIGNED_OUT, "hint": "sign in to the agent (claude auth login), then Retry"})
 
     def forget(self):
         self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None})
@@ -722,7 +729,7 @@ class Orchestrator:
         if self.paused():
             return {"state": "paused", **here}
         if stall:
-            return {"state": "failed", "reason": stall["line"], "hint": "open its session to see it", **here}
+            return {"state": "failed", "reason": ADDRESS.sub("…", stall["line"]), "hint": "open its session to see it", **here}
         return {"state": "starting", **({"since": st["lastCreate"]} if sid or self.creating else {}), **here}
 
     def worked(self):
@@ -783,7 +790,7 @@ class Orchestrator:
                 return  # a call during the check leaves the Idle handling to the one that runs it
             self.st["errorAt"] = None
             if self.st["briefed"] and self.worked():
-                self.st.update({"fails": 0, "failure": None})
+                self.st.update({"fails": 0, "failure": None, "log": []})
             self.st.update({"status": "idle", "reason": ""})
             self.ensure()
             self.nudge()
@@ -837,8 +844,9 @@ class Orchestrator:
             self.checking = False
         if self.st["session"] != sid:
             return False  # the lock was free during the reapply: an Error retired the session
-        self.retire(f"This orchestrator session is in mode {mode or 'unknown'}, not auto.")
-        self.failed({"code": "mode_not_auto", "reason": f"The orchestrator session is in mode {mode or 'unknown'}, not auto",
+        mode = clip(ADDRESS.sub("…", mode or "unknown"), 40)
+        self.retire(f"This orchestrator session is in mode {mode}, not auto.")
+        self.failed({"code": "mode_not_auto", "reason": f"The orchestrator session is in mode {mode}, not auto",
                      "hint": MODE_HINT})
         return False
 
@@ -974,7 +982,8 @@ class Orchestrator:
         if kind == "brief":
             self.idle_at = None
             if since := ts(self.st.get("lastCreate")):
-                self.st["took"] = round((self.clock() - since).total_seconds())
+                s = round((self.clock() - since).total_seconds())
+                self.st["took"] = s if 0 < s < TOOK_MAX else None  # longer, it waited: for a prompt, a pause or the desk to be on
             # set up meanwhile: the full brief is still to come (Worker.save_rules)
             self.st.update({"briefed": not (setup and self.cfg["desk_instructions"].strip()), "briefVersion": changes.VERSION, "changes": []})
         if kind == "changes":

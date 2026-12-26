@@ -1560,7 +1560,7 @@ class Worker:
             if hit and n <= self.acp_said.get(mark, 0):
                 return  # said already: the session recovered, and this is the old notice still in the history
             if orch and hit and hit["kind"] == "auth":
-                self.orch.signed_out(hit["line"])
+                self.orch.signed_out()
                 return
         else:
             code, out, _err = self.run_aoe([*(["-p", prof] if prof else []), "session", "capture", sid,

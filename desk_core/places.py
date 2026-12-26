@@ -158,8 +158,8 @@ def setup(w):
     """The setup of a desk, a line for each step, and under them what the one it is at waits for (SetUp.tsx)."""
     did, step, sid = w.desk.id, w.setup_step(), w.store.data["orch"]["session"]
     at, s = step["state"], took(step.get("since"))
-    clock = f" {s // 60}:{s % 60:02}" if at == "starting" and s is not None else ""
-    second = {"starting": f"▸ Starting the orchestrator{clock}", "ready": "✓ Orchestrator started", "failed": "✗ The orchestrator didn't start",
+    clock = lambda n: "" if n is None else f" {n // 60}:{n % 60:02}"
+    second = {"starting": f"▸ Starting the orchestrator{clock(s)}", "ready": f"✓ Orchestrator started{clock(step.get('took'))}", "failed": "✗ The orchestrator didn't start",
               "paused": "○ Start the orchestrator"}[at]
     rows = [{"text": "✓ Desk added", "style": "dim"}, {"text": second, **({"style": "warn"} if at == "failed" else {"style": "dim"} if at == "ready" else {})},
             {"text": ("▸" if at == "ready" else "○") + " Answer a few questions", **({} if at == "ready" else {"style": "dim"})},
@@ -218,7 +218,8 @@ def renaming(d):
 def desk(host, did, asks):
     """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
     d, w = host.registry[did], host.workers.get(did)
-    failed = bool(w) and (w.setup_step() or {}).get("state") == "failed"
+    step = (w and w.setup_step()) or {}
+    failed = step.get("state") == "failed"
     out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
@@ -230,7 +231,7 @@ def desk(host, did, asks):
     for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
                              *([{"text": "Open its session", "open": session(w, sid)}] if look and sid else [])]})
-    out += setup(w) if w.setting_up() else asks
+    out += [*(setup(w) if w.setting_up() else []), *(asks if w.store.items or not w.setting_up() else [])]
     # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
         rows = [] if failed else [retry(did)]  # that is under the reason
@@ -238,7 +239,7 @@ def desk(host, did, asks):
         rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
         if w.paused():
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
-                     resume(w)]
+                     *([] if step.get("paused") else [resume(w)])]  # that is under the reason
         else:
             rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                            params={"paused": True}))

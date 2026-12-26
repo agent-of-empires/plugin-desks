@@ -31,18 +31,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const ROW = "flex min-h-11 items-center gap-x-2.5 px-3 py-2";
 const LIST = "m-0 list-none divide-y divide-surface-700 rounded-lg border border-surface-700 p-0";
 
-const some = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-/** What becomes of what the desk holds. */
-function left([cards, sessions]: [number, number]) {
-  return [
-    cards ? `Its ${some(cards, "open card")} ${cards === 1 ? "waits" : "wait"} with it.` : "",
-    sessions
-      ? `Its ${some(sessions, "work session")} ${sessions === 1 ? "keeps" : "keep"} running with no desk to follow ${sessions === 1 ? "it" : "them"}: stop ${sessions === 1 ? "it" : "them"} in aoe if you don't want that.`
-      : "",
-  ].join(" ");
-}
-
 /** What a row says: the desk's name, its status at the end, and what it is for under both. */
 function Words({ title, about, end, children }: { title: string; about?: string; end?: ReactNode; children?: ReactNode }) {
   return (
@@ -99,7 +87,7 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
       {refused && <Msg className="px-3 pb-2">{refused}</Msg>}
       {ask && (
         <RemoveDesk
-          {...{ d, id: r.id, title: r.title, where: "here", left: left(all.counts?.[r.id] || [0, 0]) }}
+          {...{ d, id: r.id, title: r.title, where: "here", holds: all.counts?.[r.id] }}
           cancel={() => {
             setAsk(false);
             row.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
