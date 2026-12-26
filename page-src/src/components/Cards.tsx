@@ -584,7 +584,7 @@ function Reply({ c, r, e, off, set, grouped }: {
           onBlur={() => (pressed ? addEventListener("click", () => setEditing(false), { once: true }) : setEditing(false))}
           aria-label={name}
           data-reply-body={r.i}
-          className={clsx(FIELD, "mt-1.5 min-h-12 font-[inherit]", r.kind && "field-sizing-content max-h-[60vh]")}
+          className={clsx(FIELD, "mt-1.5 max-h-[60vh]! font-[inherit]")}
         />
       ) : (
         <div className="mt-1.5">
@@ -670,8 +670,8 @@ function LeftOver({ d, c, off, className }: { d: Desk; c: Item; off: boolean; cl
 }
 
 /** The height of a reply's text over its buttons, and over its files: they stay in sight in a bar that may not grow. */
-const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]";
-const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]";
+const OVER_BUTTONS = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-6.5rem),10rem)]!";
+const OVER_FILES = "max-h-[clamp(2.25rem,calc(var(--bar-most,20rem)-12.5rem),10rem)]!";
 
 /** The open card's ask: the drafted replies and the form in the card, then the bar with a reply box and the buttons. */
 function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
@@ -726,7 +726,7 @@ function Ask({ d, c, msg }: { d: Desk; c: Item; msg?: string }) {
           disabled={ro}
           wrap="max-w-[46rem] min-w-0 short:min-w-56 short:flex-1"
           // one line that grows with its text; while it records it has the size of the recording
-          className={clsx("field-sizing-content supports-[field-sizing:content]:resize-none! phone:max-h-24", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
+          className={clsx("phone:max-h-24!", any ? OVER_FILES : OVER_BUTTONS, !speech.busy && "min-h-9! tap:min-h-11.5! tap:py-[11px]")}
         />
         {(speech.refused || !!tooMany(reply)) && (
           <div className={clsx("grid gap-1", line)}>
@@ -1265,7 +1265,7 @@ function AskAbout({ d, c, n, close }: { d: Desk; c: Item; n?: number; close: () 
         }}
         aria-label={`Your question about ${refOf(c)} ${titleOf(c)}`}
         placeholder={`Your question about ${refOf(c)}`}
-        className="min-h-12 font-[inherit]"
+        className="font-[inherit]"
       />
       <SpokenProblem field={field} />
       <TooLong text={text} />

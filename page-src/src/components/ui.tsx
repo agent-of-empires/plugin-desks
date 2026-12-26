@@ -169,10 +169,11 @@ export function TooLong({ text, max, className }: { text: string; max?: number; 
   );
 }
 
-/** A box to write in. */
-/** The text of a field, for one whose frame holds more than the text. */
-export const FIELD_TEXT = "block min-h-16 w-full resize-y px-3 py-2 text-sm text-text-primary placeholder:text-text-dim tap:text-base";
+/** The text of a field, for one whose frame holds more than the text. It grows with its text and then scrolls, so it has no
+ *  handle to drag; only a browser that can't grow it shows one. `--rows`: its lines while it is empty (SpokenField.tsx). */
+export const FIELD_TEXT = "block field-sizing-content max-h-[40vh] min-h-[max(4rem,calc(var(--rows,2)*1lh+1rem))] w-full resize-y supports-[field-sizing:content]:resize-none px-3 py-2 text-sm text-text-primary placeholder:text-text-dim tap:text-base";
 export const FIELD_FRAME = "rounded-lg border border-surface-700 bg-surface-850";
+/** A box to write in. */
 export const FIELD = `${FIELD_TEXT} ${FIELD_FRAME} focus-visible:outline-2 focus-visible:outline-accent-500`;
 
 export type Tone = "ok" | "warn" | "err" | "none";
