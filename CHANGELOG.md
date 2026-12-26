@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.22.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.1...v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **desk:** show how far the setup of a desk is ([#218](https://github.com/agent-of-empires/plugin-desks/issues/218)) ([b9bb516](https://github.com/agent-of-empires/plugin-desks/commit/b9bb516f2596aaee10ba0deb6ca681098f324510))
+* **page:** put the Ask buttons in the box and list your messages ([#217](https://github.com/agent-of-empires/plugin-desks/issues/217)) ([ed51f61](https://github.com/agent-of-empires/plugin-desks/commit/ed51f611e834bb82df0921f557795f72d1bbbeed))
+* **page:** show All desks as one wide list with status and time ([#215](https://github.com/agent-of-empires/plugin-desks/issues/215)) ([4edf20a](https://github.com/agent-of-empires/plugin-desks/commit/4edf20ac618227619c33b7d5811008bba7031c8c))
+* **page:** tidy Manage desks, with one status per desk and a menu ([#214](https://github.com/agent-of-empires/plugin-desks/issues/214)) ([b5b8618](https://github.com/agent-of-empires/plugin-desks/commit/b5b861888bf26812982b5339f5b896a22ff94269))
+
+
+### Bug Fixes
+
+* **page:** keep answers, "Sent." and open boxes in sight ([#220](https://github.com/agent-of-empires/plugin-desks/issues/220)) ([42fca13](https://github.com/agent-of-empires/plugin-desks/commit/42fca133bce8178ebcba634d70f409a457ba486f))
+
 ## [0.21.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.0...v0.21.1) (2026-12-26)
 
 
