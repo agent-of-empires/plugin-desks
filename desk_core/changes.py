@@ -68,6 +68,8 @@ CHANGES = [
 - A question asked of you from the page: its item shows in the desk's list as the maintainer's message, with whether its answer is on a card. It starts with their own words as its title: first give it a short clear one with {P}.item.put {{"key", "title"}}. Leave its stage at "asked" until the answer starts work.""", None),
     (49, """\
 - A project with "git": false in {P}.state is a plain folder without git: plan with it as "project"; its sessions work in the folder itself, with no worktree, branch, diff or PR, so leave -w, -b and --base-branch out of its `aoe add`, and start one session at a time there unless their files are apart.""", None),
+    (50, """\
+- A wrong number comes off an item with {P}.item.put {{"key", "pr": ""}}, or "issue": "" for an issue's: the desk then stops reading that PR, and a link and number the item had from it become those of the number that stays. null still changes nothing. For an "unread" PR that does not exist, such as an issue's number sent as "pr", do this.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
