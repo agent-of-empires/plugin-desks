@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Warning } from "../warnings";
+import { OrchIcon } from "./OrchButton";
 import { Button } from "./ui";
 
 export function WarningBanner({ warnings, footer }: { warnings: Warning[]; footer?: ReactNode }) {
@@ -41,6 +42,7 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
                   disabled={w.action.disabled}
                   onClick={w.action.onClick}
                 >
+                  {w.action.orch && <OrchIcon />}
                   {w.action.label}
                 </Button>
               )}
@@ -54,7 +56,7 @@ export function WarningBanner({ warnings, footer }: { warnings: Warning[]; foote
 }
 
 /** `onClick`: opens the desk's page, which has the text. */
-export function WarningBadge({ warnings, short, onClick }: { warnings: Warning[]; short?: boolean; onClick: () => void }) {
+export function WarningBadge({ warnings, onClick }: { warnings: Warning[]; onClick: () => void }) {
   if (!warnings.length) return null;
   const words = [...new Set(warnings.map((w) => w.badge))].join(" · ");
   return (
@@ -62,11 +64,12 @@ export function WarningBadge({ warnings, short, onClick }: { warnings: Warning[]
       type="button"
       data-warning-badge
       aria-label={`${words}. Details`}
+      title={warnings.map((w) => w.text).join("\n")}
       onClick={onClick}
-      className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
+      className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-text-secondary hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-accent-500 tap:h-11 tap:min-w-11 tap:justify-center"
     >
       <TriangleAlert size={12} aria-hidden className="flex-none text-status-warning" />
-      {!short && <span className="truncate">{words}</span>}
+      <span className="whitespace-nowrap group-data-[spared~=warnings]/head:hidden">{words}</span>
     </button>
   );
 }

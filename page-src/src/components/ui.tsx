@@ -109,12 +109,12 @@ export function Button({
   );
 }
 
-/** The button under a text that was cut. `what`: the text's name, where one screen has several. */
-export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what?: string; className?: string }) {
+/** The button under a text that was cut. `what`: the text's name. */
+export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what: string; className?: string }) {
   const label = all ? "Show less" : "Show all";
   const Icon = all ? ChevronUp : ChevronDown;
   return (
-    <Button small data-show-all aria-expanded={all} aria-label={what && `${label} of ${what}`} onClick={onClick} className={className}>
+    <Button small data-show-all aria-expanded={all} aria-label={`${label} of ${what}`} onClick={onClick} className={className}>
       {label}
       <Icon size={14} aria-hidden />
     </Button>
@@ -169,9 +169,12 @@ export function TooLong({ text, max, className }: { text: string; max?: number; 
   );
 }
 
+/** The text of a field, for one whose frame holds more than the text. It grows with its text and then scrolls, so it has no
+ *  handle to drag; only a browser that can't grow it shows one. `--rows`: its lines while it is empty (SpokenField.tsx). */
+export const FIELD_TEXT = "block field-sizing-content max-h-[40vh] min-h-[max(4rem,calc(var(--rows,2)*1lh+1rem))] w-full resize-y supports-[field-sizing:content]:resize-none px-3 py-2 text-sm text-text-primary placeholder:text-text-dim tap:text-base";
+export const FIELD_FRAME = "rounded-lg border border-surface-700 bg-surface-850";
 /** A box to write in. */
-export const FIELD =
-  "block min-h-16 w-full resize-y rounded-lg border border-surface-700 bg-surface-850 px-3 py-2 text-sm text-text-primary placeholder:text-text-dim focus-visible:outline-2 focus-visible:outline-accent-500 tap:text-base";
+export const FIELD = `${FIELD_TEXT} ${FIELD_FRAME} focus-visible:outline-2 focus-visible:outline-accent-500`;
 
 export type Tone = "ok" | "warn" | "err" | "none";
 
@@ -443,14 +446,42 @@ export function Popover({
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
+    const box = panel.current;
+    const inside = () =>
+      [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])];
+    // the panel takes the focus unless one of its fields already has it (AskBox autofocus)
+    if (box && !box.contains(document.activeElement)) (inside()[0] || box).focus({ preventScroll: true });
     // a field of the panel can have its sheet open over it (TextSheet.tsx)
     const inSheet = (e: Event) => !!(e.target as Element).closest?.("[data-sheet]");
     const key = (e: KeyboardEvent) => {
+      if (inSheet(e)) return;
       // Escape first ends a recording in one of its fields
-      if (e.key === "Escape" && !inSheet(e) && !(e.target as Element).closest?.("[data-recording]")) {
+      if (e.key === "Escape" && !(e.target as Element).closest?.("[data-recording]")) {
         e.stopPropagation();
         onClose();
         back?.focus();
+        return;
+      }
+      if (e.key === "Tab") {
+        // only trap Tab while focus is inside the panel; leave the image viewer and field sheets alone
+        if (!box?.contains(document.activeElement)) return;
+        const all = inside();
+        if (!all.length) {
+          e.preventDefault();
+          box?.focus();
+          return;
+        }
+        const i = all.indexOf(document.activeElement as HTMLElement);
+        if (i < 0) {
+          e.preventDefault();
+          all[e.shiftKey ? all.length - 1 : 0].focus();
+          return;
+        }
+        const next = i + (e.shiftKey ? -1 : 1);
+        if (next < 0 || next >= all.length) {
+          e.preventDefault();
+          all[(next + all.length) % all.length].focus();
+        }
       }
     };
     const away = (e: MouseEvent) => {
@@ -471,10 +502,11 @@ export function Popover({
       id={id}
       role={menu ? "menu" : "dialog"}
       aria-label={label}
+      tabIndex={-1}
       // not yet placed: unseen, but a field in it can take the focus
       style={{ ...(pos || { opacity: 0 }), maxHeight: pos ? `calc(100% - ${Number(pos.top ?? pos.bottom) + 8}px - var(--safe-bottom))` : undefined }}
       className={clsx(
-        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary",
+        "float-control fixed z-40 flex flex-col overflow-hidden rounded-xl text-note text-text-primary outline-none",
         className,
         "max-sm:w-auto",
       )}

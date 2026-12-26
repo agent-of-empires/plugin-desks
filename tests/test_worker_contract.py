@@ -255,8 +255,8 @@ class WorkerContract(Started):
         self.assertEqual(p["focus"]["card"]["buttons"], [{"label": "Start", "rec": True}, {"label": "Not now"}])
         self.assertNotIn("feed", p)
         # the card list's layout, kept by the worker
-        self.act(host, "layout.set", listWidth=400, listCollapsed=False)
-        self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400, "listCollapsed": False})
+        self.act(host, "layout.set", listWidth=400)
+        self.page(host, lambda p: p["ctx"]["layout"] == {"listWidth": 400})
         self.act(host, "notify.set", on=True)  # told from the next card on
         self.page(host, lambda p: p["ctx"]["notify"])
         host.seen(lambda m: m.get("method") == "ui.state.set" and m["params"]["slot"] == "home-pane"

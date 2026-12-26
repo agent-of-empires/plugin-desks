@@ -10,12 +10,13 @@ import secrets
 import shlex
 from datetime import datetime, timezone
 
-from . import card as cards
+from . import attachments, card as cards
 from . import changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
 from .config import REPO_RE
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
+from .state import session_state
 from .store import write_text
 
 PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
@@ -107,13 +108,17 @@ def item_line(w, it, full=False):
     it = told(it)
     c = it.get("card") or {}
     nxt = (watch.line(it) or {}).get("next")
+    all_sessions = w.item_sessions(it)
+    live_ids = [s["session"] for s in all_sessions if w.session_is_live(s)]
+    archived_ids = [s["session"] for s in all_sessions if not w.session_is_live(s)]
     x = {"key": it["key"], "repo": it.get("repo"), "num": it.get("num"), "title": clip(it.get("title"), 80),
          **({"link": it["url"]} if it.get("url") and not it.get("num") else {}),
          "stage": it.get("stage"), "state": it.get("state"),
          **({"parked": True} if it.get("parked") else {}),
          **({"next": nxt} if nxt else {}),
          **due.public(it), "session": it.get("session"), "note": it.get("note"),
-         **({"sessions": [s["session"] for s in w.item_sessions(it)]} if len(w.item_sessions(it)) > 1 else {}),
+         **({"sessions": live_ids} if len(all_sessions) > 1 else {}),
+         **({"archivedSessions": archived_ids} if archived_ids else {}),
          "card": {"n": c["n"], **({"outdated": True} if c.get("outdated") else {}), **({"questions": len(c["questions"])} if c.get("questions") else {}),
                   **({"buttons": [b["label"] for b in c["buttons"]]} if c.get("buttons") else {}),
                   **({"labels": c["labels"]} if c.get("labels") else {})} if c else None,
@@ -121,7 +126,7 @@ def item_line(w, it, full=False):
          "result": clip(it.get("result"), 300 if full else 160)}
     x = {k: v for k, v in x.items() if v not in (None, "", [], {})}
     if full:
-        x = {**it, **x}
+        x = {**it, **x, **({"files": attachments.for_orchestrator(w, it, it["files"])} if it.get("files") else {})}
         found = [{**{k: v for k, v in f.items() if k != "text"}, "pr": f"{repo}#{n}", "untrusted": {"text": f["text"]}}
                          for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
         if found:
@@ -662,7 +667,6 @@ def attach(w, p):
     elif any(p.get(k) is not None for k in fields.ITEM):
         unused = ", ".join(k for k in fields.ITEM if p.get(k) is not None)
         warnings.append(f"{unused}: not used, {item['key']} has its own; change them with item.put")
-    first = item.get("session") not in w.store.data["sessions"]
     d = w.aoe_dir / "artifacts" / sid
     try:
         d.mkdir(parents=True, exist_ok=True)
@@ -672,25 +676,34 @@ def attach(w, p):
         raise CommandError(f"could not put the brief in {d}: {e}") from None
     sandbox = p.get("sandbox") is True
     w.store.data["trashed"].pop(sid, None)  # aoe lists it live: it came back from the trash
-    w.store.data["sessions"][sid] = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
-                                     "created": w.iso_now(), "state": "running", "sandbox": sandbox, "files": {},
-                                     "watch": [{"name": f.name, "urgent": f.urgent} for f in role.watched],
-                                     "worktree": aoe_worktree(row),
-                                     **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {}),
-                                     **({} if slug else {"adopted": True})}
-    if first:
-        item["session"] = sid
+    rec = {"session": sid, "key": item["key"], "role": role.name, "title": row.get("title") or "",
+           "created": w.iso_now(), "order": w.stamp(), "sandbox": sandbox, "files": {},
+           "watch": [{"name": f.name, "urgent": f.urgent} for f in role.watched],
+           "worktree": aoe_worktree(row),
+           **({"tool": tool} if tool else {}), **({"profile": profile} if profile else {}),
+           **({} if slug else {"adopted": True})}
+    # the state now, from the listed status, but lastStatus stays unset so the first poll still reads
+    # its state files (an existing QUESTION line is reported and added to the item's asks)
+    rec["state"] = session_state({**rec, "lastStatus": row.get("status")})
+    w.store.data["sessions"][sid] = rec
+    w.point_item_session(item)
     item["updatedAt"] = w.stamp()
     inside = "/aoe/artifacts" if sandbox else str(d)
     results = {f.name: str(d / f"{f.name}.json") for f in role.watched}
     warned = {"warnings": warnings} if warnings else {}
     files = ", ".join(f.name + ".json" for f in role.watched)
+    attached = ""
+    if item.get("files"):
+        try:
+            attached = " " + attachments.said(attachments.into_session(w, item, sid, item["files"], sandbox))
+        except OSError as e:
+            warned = {"warnings": [*warnings, f"the item's files did not reach the session: {e}"]}
     if slug:
-        say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}."
+        say = f"Read {inside}/brief.md and do what it says; write your result files in {inside}.{attached}"
         return {"ok": True, "session": sid, "key": item["key"], "tool": tool, **session_lines(w, sid, say),
                 "results": results, **warned}
     say = (f"The {w.desk.title} follows this session for {item['key']}. Write your result files as JSON in "
-           f"{inside}: {files}. Each one you write (or write again) reaches the desk.")
+           f"{inside}: {files}. Each one you write (or write again) reaches the desk.{attached}")
     return {"ok": True, "session": sid, "key": item["key"], "tool": tool, "role": role.name, "folder": inside,
             "results": results, **session_lines(w, sid, say), **warned,
             "note": (f"tell it its job on {item['key']} and where its result files go ({files} in {inside}); the "
@@ -721,6 +734,8 @@ def session_in_profile(w, sid, p):
         raise CommandError(f"aoe did not list the sessions{where}; try again")
     if not row or row.get("trashed"):
         raise CommandError(f"aoe lists no live session {sid}{where}: attach with the profile you started it in")
+    if row.get("archived"):
+        raise CommandError(f"aoe lists no live session {sid}{where}: it was archived; restore it first or attach a live session")
     return profile, row
 
 
@@ -778,9 +793,10 @@ def instructions_put(w, p):
     if w.setting_up():  # the first instructions go live: the maintainer agreed to them in the session
         v = w.save_rules(entry["text"], "orchestrator", "orchestrator", entry["why"])
         return {"ok": True, "version": v["id"] if v else None}
-    if entry["text"] == w.instructions():
+    diff = rules.diff(w.instructions(), entry["text"])
+    if not diff:  # also a last newline more or less: a card would have no change to show
         return {"ok": True, "version": None, "note": "the same text: nothing changed"}
-    if not rules.whole(rules.diff(w.instructions(), entry["text"])):
+    if not rules.whole(diff):
         raise CommandError(f"a change whose diff is over {rules.DIFF_MAX // 1024} KB can't be shown whole for the maintainer to "
                            "approve: send it in smaller steps, the next after they approve one")
     it = w.proposal()

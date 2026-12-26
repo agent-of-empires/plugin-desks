@@ -30,6 +30,11 @@ class Groups(Case):
             self.assertIn(want, GROUPS)
         self.assertEqual(group_of({"state": "active", "stage": "waiting"}), "wait")
 
+    def test_waiting_omits_answered_and_ended_items(self):
+        self.assertIsNone(state.waiting("build", {"key": "w1", "state": "answered"}))
+        self.assertIsNone(state.waiting("build", {"key": "w1", "state": "done"}))
+        self.assertEqual(state.waiting("build", {"key": "w1", "state": "open"})["key"], "w1")
+
 
 class Shown(Desks):
     def setUp(self):
@@ -77,6 +82,22 @@ class View(Shown):
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
 
+    def test_a_row_shows_its_last_answer_after_the_orchestrator_read_it(self):
+        it = self.w.store.items[self.key]
+        self.assertEqual(self.host.waiting()[0]["key"], self.key)
+        self.w.handle("answer", {"key": self.key, "card": 1, "button": "Start", "origin": "dashboard"})
+        self.assertEqual(self.host.waiting(), [])
+        row = next(r for r in view.grouped(self.w, {})["wait"] if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Sending \d+[mhd] ago: Start$")
+        it["answer"].pop("holdUntil", None)
+        self.w.take_answer(it)
+        self.assertNotIn("lastAnswer", state.summary({**it, "state": "done"}))
+        it["stage"] = "waiting"
+        row = next(r for r in view.grouped(self.w, {})["waiting"] if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Answered \d+[mhd] ago: Start$")
+        self.assertTrue(any("Answered " in x["text"] and "Start" in x["text"]
+                            for x in lines({"sections": [{"rows": [row]}]}, 80, compact=True)))
+
     def test_a_late_item_whose_session_works_keeps_its_dot(self):
         key = self.put("item.put", title="The cache", **CONTEXT)["key"]
         self.w.store.items[key]["due"] = {"what": "Starts", "at": "2026-12-14T09:00:00Z", "late": True}
@@ -96,6 +117,22 @@ class View(Shown):
         for at in ({"order": "time"}, {"desk": "build", "key": "desk"}):
             rows = [r for s in self.view(**at)["sections"] for r in s["rows"] if r.get("open", {}).get("key", "").startswith("c")]
             self.assertTrue(all(r["sub"] == "Start?" and r["note"] for r in rows), at)
+
+    def test_card_sessions_mark_archived_sessions(self):
+        it = self.w.store.items[self.key]
+        it["session"] = "S2"
+        self.w.store.data["sessions"].update({
+            "S1": {"session": "S1", "key": self.key, "title": "old", "created": "2026-12-14T08:00:00Z",
+                   "lastStatus": "Stopped", "state": "archived", "archived": True},
+            "S2": {"session": "S2", "key": self.key, "title": "new", "created": "2026-12-14T09:00:00Z",
+                   "lastStatus": "Running", "state": "running"},
+        })
+        def rows():
+            return [r["text"] for s in self.view(desk="build", key=self.key)["sections"] if s.get("title") == "Sessions" for r in s["rows"]]
+        self.assertEqual(rows(), ["new: Running", "old: Stopped · archived"])
+        self.w.store.data["sessions"].clear()
+        self.w.items_lose("S2", "removed")
+        self.assertEqual(rows(), ["Work session gone"])
 
     def test_looking_changes_nothing(self):
         self.look("p1", "build", key=self.key)
@@ -169,6 +206,11 @@ class View(Shown):
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
         self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
+        for text in ("NEED-rust-slot: 40 min", "DONE-APPROVE2 d7b4418b"):  # for the orchestrator
+            self.w.store.items[self.key]["asks"]["text"] = text
+            (row,) = [r for r in self.view()["sections"][0]["rows"] if r["open"]["key"] == self.key]
+            self.assertNotIn("aside", row)
+        self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

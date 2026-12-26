@@ -30,6 +30,7 @@ from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
 from .store import data_dir
+from .attachments import Attachments
 from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
 
@@ -109,6 +110,7 @@ class Host:
         self.root = Path(root) if root else data_dir(PLUGIN_ID)
         self.seal = Seal(self.root)
         self.broadcast = Broadcast(self)
+        self.attachments = Attachments(self)
         self.labels = Labels(self)
         self.workers = {}  # desk id -> Worker, the desks that are on
         self.fixed = False  # one desk always on (a Worker made on its own, in tests)
@@ -541,6 +543,8 @@ class Host:
                 worker.orch.unwanted(*res, self.spawn)
 
     def route(self, method, params):
+        if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
+            return self.attachments.open(params)
         (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
@@ -548,6 +552,8 @@ class Host:
         name = method[len("provider."):]
         if name == "desks.media":
             return self.media_part(params)
+        if name == "desks.attach":
+            return self.attachments.request(params)
         if name == "desks.view":
             if self.threaded and not self.started.wait(7):
                 return {"ok": False, "error": "the desks are still starting"}
@@ -664,7 +670,8 @@ class Host:
 
     # a card's pictures ---------------------------------------------------------------------
     def media_part(self, params):
-        """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most, and for
+        """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most (of a file
+        not sent yet, only with the {pass} of a signed-in page), and for
         a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
@@ -676,7 +683,11 @@ class Host:
             with self.lock, as_desk(did):
                 return w.media_of(key)
         counts = isinstance(at, int) and not isinstance(at, bool) and at >= 0
-        got = w.picture_part(fid, at, SLICE) if w and isinstance(fid, str) and counts else None
+        got = w and w.picture_part(fid, at, SLICE) if isinstance(fid, str) and counts else None
+        if not got and "pass" in q and isinstance(fid, str) and counts:  # one that is not sent yet
+            if not self.attachments.may(q):
+                return {"locked": True}
+            got = self.attachments.part(fid, at, SLICE)
         if not got or not got[1]:
             return {"gone": True}
         return {"at": at, "size": got[0], "b": base64.b64encode(got[1]).decode()}
@@ -736,6 +747,7 @@ class Host:
                 self.read_definitions(list(self.held))
                 self.apply()
             self.each(lambda w: w.tick(), "tick")
+            self.attachments.sweep()
             self.phone.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
             self.push_home()
@@ -766,6 +778,11 @@ class Host:
             self.restore_desk(params)
         elif method == "desks.message":
             self.message_desks(params)
+        elif method == "draft.open":
+            self.attachments.open(params)
+        elif method == "draft.set":
+            if by_hand(params):
+                self.attachments.keep(params)
         elif method == "desk.open":
             self.open_desk(params)
         elif method == "desk.list":
@@ -850,7 +867,8 @@ class Host:
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
         without the question when they are many, so that none is missing while other desks' bodies do not fit.
         whole: all of them as they are, for the terminal view, which has no such limit."""
-        rows = [state.waiting(did, it) for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()]
+        rows = [r for did, w in self.workers.items() if not w.setting_up() for it in w.needs_you()
+                if (r := state.waiting(did, it))]
         rows.sort(key=lambda r: r.get("at") or "~")
         if whole or state.size(rows) <= WAITING_BYTES:
             return rows

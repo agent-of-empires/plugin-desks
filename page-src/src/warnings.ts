@@ -4,7 +4,7 @@
 import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
-export type WarningAction = { label: string; onClick: () => void; pending?: boolean; disabled?: boolean };
+export type WarningAction = { label: string; /** it opens the orchestrator */ orch?: boolean; onClick: () => void; pending?: boolean; disabled?: boolean };
 
 export interface Warning {
   key: string;
@@ -32,7 +32,7 @@ export function warningsOf(d: Desk): Warning[] {
       detail: `${f?.reason || p.orch.reason || "The orchestrator failed twice."}${fix} The orchestrator failed twice in a row, so no new one starts until you click Retry. The next orchestrator session removes the failed ones.`,
       severity: 5,
       alert: true,
-      action: { label: "Retry", onClick: d.retryOrch, pending: !!s.busy.retry, disabled: d.ro || !s.connected },
+      action: { label: "Retry", onClick: () => void d.retryOrch(), pending: !!s.busy.retry, disabled: d.ro || !s.connected },
     });
   else if (f)
     out.push({
@@ -52,7 +52,7 @@ export function warningsOf(d: Desk): Warning[] {
     });
   const sid = p?.orch?.session;
   // nothing to open while the split pane shows it
-  const open = sid && s.pane.session !== sid ? { label: "Open orchestrator", onClick: () => d.openSession(sid) } : undefined;
+  const open = sid && s.pane.session !== sid ? { label: "Orchestrator", orch: true, onClick: () => d.openSession(sid) } : undefined;
   const stall = p?.orch?.stall;
   if (stall && sid) {
     out.push({

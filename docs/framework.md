@@ -86,7 +86,7 @@ event (a session's question file) wake it at once, also while it is Running: aoe
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open orchestrator. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with the way to it. Two
 failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
 brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
 removes in aoe, is replaced by a new one with the full brief and the memory. `orch.onHost` marks the session made with
@@ -123,8 +123,8 @@ status changes are `session_status` events. On a change to Idle or Waiting the w
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
 the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
-session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
-on its card; nothing acts on it. The worker reads and writes in that folder only through
+session works again or the item ends (`desk_core.requests`). The page and the terminal show it on its card, and in place of the item's
+note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
@@ -225,7 +225,7 @@ not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
-(`orch.stall {kind, line, at}`), shown as a warning with Open orchestrator until it runs again.
+(`orch.stall {kind, line, at}`), shown as a warning with the way to it until it runs again.
 
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
@@ -320,7 +320,21 @@ with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card i
 again, and it wakes nobody. A phone has no switch. `<prefix>.item.update {key, card?, text}` is the
 orchestrator's line (at most 1000 characters) on the item's feed, refused with no key; with
 `card` it is a report on what it did about that card, kept on the card's record too. A feed entry is `{at, by: "you" | "orch",
-text, more?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+text, more?, files?, card?, ask?, of?, re?, answered?}`, newest last, the last 30 kept.
+
+**Attached files.** (`desk_core.attachments`) The page sends a file with the provider call `desks.attach {upload, name, size, at, b}`: `upload` is a
+random id of 32 hex digits, `b` a slice in base64. The reply is `{got}`, the bytes that are there, so a lost slice goes on from
+there; with `type` once the file is whole, `{gone}` when it has to start over, or `{why}`. The type comes from the first bytes (PNG, JPEG, PDF, or UTF-8 text) and a
+picture loses its metadata. aoe does not say who makes this call, so it has a `pass`: 64 random hex digits the page chose and
+sent in the action `draft.open {pass}`, which counts only with the origin `dashboard`. Without one the reply is `{locked}`; the worker keeps the last 50, in memory, and a page
+that gets `{locked}` opens again once. `desks.media` asks for the same `pass` for a file that is not sent yet. A program that runs as the user can read `uploads/` and `drafts.json`.
+Unsent files are capped at 50 MB and 20 together and go after a day, but for those of an answer not read yet, also on a desk that is off. A file counts when a signed-in `ask` or `answer` names it in `files: [upload]`, 4 at most. A question's
+files move at once, an answer's when the orchestrator reads it, so Undo keeps them back: to `attachments/<item>/<upload>.<ext>` in the orchestrator's folder. The event
+or answer has `files: [{path, name, type, bytes}]`, and `filesInSessions: {session: [path]}` for the copies in `files/` of the item's sessions'
+artifact folders (`filesNotInSessions: [session]`: those that could not take them); `session.attach` makes them for a later session and names them in its `send` line, and an answer that goes to a session names them too. The feed line and
+the card's record have `files: [{id, name, type, size}]`, which `desks.media` serves by that id.
+The page action `draft.set {box, text, files: [{id, name}], gone}` (signed-in, else ignored) keeps what a box holds, as its frame has no storage; `desks.attach
+{drafts: true}` gives them back. `box` is `ask <desk>`, `ask <desk> <key>` or `reply <desk> <key>@<card>`; sending clears it, and a reply to a card that was answered is not kept again. An answer given through a label sends none of it, so it stays.
 
 **A message to the desks.** (`desk_core.broadcast`) The page action `desks.message {text, desks, by}` gives the orchestrator of each desk in `desks`
 an urgent `broadcast` event `{id, text, reply}`, never dropped to make room; `reply` says that it changes no instructions and when to
@@ -341,8 +355,10 @@ that a person did. The desk commands carry no caller: any agent that reaches the
 After that it makes a card (`Worker.propose_rules`) on an item with `rules: true`, one at a time, a later put replacing it. The
 card holds the full text (`rules`, which the page does not get) and its `diff` from the text in use; `card.put` takes neither
 field. When the orchestrator reads an answer with Approve (`take_answer`), the text of that card is saved (a version `by: "you"` or
-`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An answer to the cards of a label
-never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused. A Restore withdraws the card, as it was made from the text
+`"terminal"`, `kind: "approved"`) and the reply holds `instructions`; Approve and Discard end the item. An Approve from a page
+counts only with `diff: true`, which a page sends that shows the diff; one from before an update is told to reload. An answer to the cards of a label
+never takes it. A put whose diff is over 8 KB (`rules.DIFF_MAX`) is refused, and one
+that changes no line (a last newline, say) changes nothing and makes no card; such a card in an older store is dropped at start. A Restore withdraws the card, as it was made from the text
 before, and its `rules_changed` event names the item under `withdrawn`. A proposal in a store from before the cards (`proposed`) becomes a
 card at start, or a `rules_too_long` event when its diff is too long. History lists each version with who
 saved it, when and why. `focus` with `version` gets that version's diff, and
@@ -430,7 +446,7 @@ address and when the text was on screen, also when a stranger's comment named it
 image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-*Open orchestrator* on the desk's page is the one `openSession` call that fills it, and picking cards never changes it.
+*Orchestrator* (`page-src/src/components/OrchButton.tsx`) is the one `openSession` call that fills it, and picking cards never changes it.
 From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
@@ -443,14 +459,12 @@ a time, the list or the card. Stack: the list above the card, when the page is n
 with a mouse, as next to a pane; beside a session an open card folds the list to a line, until *All cards*. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
-from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
-double-click goes back to the default width. "Hide the card list" beside the status folds it to a strip
-with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
-64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
-field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
-listCollapsed?}` saves the layout in the worker's store per desk (bounded; null goes back to the
-default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
-Stacked, the list can be hidden but not resized; on a phone neither control shows.
+from 224 px to half the frame (at most 960 px); a double-click goes back to the default width. The
+edge is a focusable separator: arrows resize it (Shift for 64 px steps), Home and End go to the
+bounds. The page's frame has no storage, so the page action `layout.set {listWidth: px or null}`
+saves the width in the worker's store per desk (bounded; null goes back to the default) and the
+payload carries it in `ctx.layout`, as `folds.set` does for the list's folds. A `listCollapsed` there
+is from before, when the list could be hidden, and is not read. Stacked and on a phone the edge does not show.
 
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to

@@ -4,7 +4,7 @@
 import clsx from "clsx";
 import { CircleCheck, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
-import { age, arr, dueText, homeOf, noteOf, oneRepo, refOf, titleOf } from "../model";
+import { age, arr, homeOf, noteOf, oneRepo, refOf, titleOf } from "../model";
 import { quietLine } from "../quietLines";
 import type { Item, Payload } from "../types";
 import type { Desk } from "../useDesk";
@@ -83,7 +83,6 @@ export function HomeView({ d }: { d: Desk }) {
   const calm = !h.need.length;
   const aside = ([["Waiting", h.waiting], ["Queued", h.queued], ["Parked", h.parked]] as const).flatMap(([end, items]) => items.map((it) => ({ it, end })));
   const way = [...h.late, ...h.sent, ...h.stages.flatMap((sg) => sg.items)];
-  const stage = (it: Item) => (it.state === "answered" ? "Sent" : h.stages.find((sg) => sg.items.includes(it))?.label || it.stage);
   const nothing = calm && !p.ctx?.setup && !way.length && !aside.length && !h.done.length;
   return (
     <main aria-label="Desk home" className="scroll-box @container min-h-0 min-w-0 flex-1 space-y-3 px-0.5 pb-4">
@@ -108,14 +107,6 @@ export function HomeView({ d }: { d: Desk }) {
       {p.ctx?.setup && <SetUp d={d} />}
       <div className="grid items-start gap-3 @[46rem]:grid-cols-[3fr_2fr]">
         <div className="grid gap-3 empty:hidden">
-          {/* with the list hidden, it is nowhere else */}
-          {d.s.layout.collapsed && way.length > 0 && (
-            <Box title="In progress" count={way.length}>
-              {way.map((it) => (
-                <BoxRow key={it.key} d={d} it={it} end={h.late.includes(it) ? <span className="text-status-error-text">{dueText(it.due!.at, true)}</span> : stage(it)} note={noteOf(it)} />
-              ))}
-            </Box>
-          )}
           <Latest d={d} p={p} />
         </div>
         <div className="grid gap-3 empty:hidden">
