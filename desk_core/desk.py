@@ -2,7 +2,7 @@
 with their briefs, its part of the orchestrator's brief and its onboarding interview. The core
 runs everything else; no desk has effects or card kinds of its own."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 WORKS, NEEDS, QUEUED = "Working", "Needs you", "Queued"  # an example's status
@@ -73,7 +73,8 @@ class Desk:
     rules: str  # the desk's part of the orchestrator brief ({P}: the call prefix)
     setup: str  # the interview's questions, then "---" and what the instructions hold
     about: str = ""  # one line on what it does
-    examples: tuple = ()  # (title, WORKS, NEEDS or QUEUED): items it could have, shown where the maintainer chooses the first desks
+    # a starter's (title, WORKS, NEEDS or QUEUED): items it could have, for the choice of the first desks; no part of a definition
+    examples: tuple = field(default=(), compare=False)
     item_prefix: str = "w"  # an item key the core makes: "w12"
     renamed: str = ""  # what the maintainer calls it (definition.rename)
 
