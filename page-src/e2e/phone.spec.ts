@@ -31,7 +31,7 @@ test("phone: new work from the session, Not now with a reply, then \"this one\""
   await ask.getByRole("textbox", { name: /^Reply on / }).fill(NOTE);
   await shot(page, "phone-2-reply");
   await ask.getByRole("button", { name: "Not now", exact: true }).click();
-  const parked = await until(KEY, (it) => it.parked === true && !it.card, "parked");
+  const parked = await until(KEY, (it) => it.stage === "parked" && !it.card, "parked");
   expect(parked.history?.[0]).toMatchObject({ closed: "answered", answer: { button: "Not now", text: NOTE } });
   expect(parked.history?.[0].reports?.[0].text).toContain(NOTE);
   expect(hostSessions().length).toBe(sessions);

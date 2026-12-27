@@ -127,7 +127,7 @@ def look():
         if n in m["prs"] or kind == "ci":
             continue
         put = desk("review.item.put", {
-            "title": pr["title"], "repo": REPO, "pr": pr["number"], "stage": "waiting" if kind == "merge" else "working",
+            "title": pr["title"], "repo": REPO, "pr": pr["number"], "stage": "merge" if kind == "merge" else "review",
             "about": f"{pr['title']}: a contributor's PR to {REPO}.",
             "origin": {"text": f"Opened by @{pr['user']['login']}", "url": pr["html_url"]},
             "now": "Approved and green." if kind == "merge" else "A review session reads it."})
@@ -146,7 +146,7 @@ def look():
     if len(runs) >= 2 and "ci" not in m["prs"]:
         opts = [{"label": f"#{r['pull_requests'][0]['number']} run {r['id']}",
                  "description": "Touches .github/workflows." if r["id"] == 7001 else "Docs only."} for r in runs[:4]]
-        put = desk("review.card.put", {"title": "Fork CI runs waiting", "repo": REPO, "stage": "waiting",
+        put = desk("review.card.put", {"title": "Fork CI runs waiting", "repo": REPO, "stage": "fork CI",
                                        "about": "Workflow runs from forks wait for a maintainer's approval.",
                                        "origin": "The desk's refresh", "now": f"{len(runs)} runs held.",
                                        "questions": [{"header": "Fork CI", "question": "Approve which held runs?",
@@ -162,7 +162,7 @@ def look():
             continue
         draft = f"Set its size to 100% and let the parent's layout drive it; issue {iss['number']} has the details."
         put = desk("review.card.put", {
-            "title": iss["title"], "repo": REPO, "issue": iss["number"], "stage": "working",
+            "title": iss["title"], "repo": REPO, "issue": iss["number"], "stage": "issue",
             "about": f"@{iss['user']['login']} asks how to do something the docs do not say.",
             "origin": {"text": f"Filed by @{iss['user']['login']}", "url": iss["html_url"]}, "now": "A reply is drafted.",
             "buttons": ["Post reply", "Close as not planned"], "rec": "Post reply",
@@ -209,11 +209,11 @@ def reviewed(ev):
     rec = LABEL.get(res.get("verdict"), "Comment")
     buttons = [rec] + (["Comment"] if rec != "Comment" else []) + ["Change it"]
     if res.get("inline"):  # shown to edit or skip, each part on its own
-        desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "working", "review": True,
+        desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "review", "review": True,
                                  "buttons": [rec, "Comment", "Hold"], "rec": rec, "body": f"**{rec}.** {res['summary']}"})
         return
     found = "".join(f"\n- {x['sev']}: {x['text']}" for x in res.get("findings") or [])
-    desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "working", "buttons": buttons, "rec": rec,
+    desk("review.card.put", {"key": ev["key"], "session": ev["session"], "stage": "review", "buttons": buttons, "rec": rec,
                              "body": f"**{rec}** at `{res['head'][:7]}`. {res['summary']}{found}\n\n"
                                      f"<details><summary>The review, as it will post</summary>\n\n{res['draft']}\n\n</details>"})
 

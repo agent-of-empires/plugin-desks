@@ -228,7 +228,7 @@ def carry(a):
     elif what == "Not now":
         desk("build.item.update", {"key": key, "card": n, "text": "Parked; nothing started."
                                    + (f" Your note: {note}" if note else "")})
-        desk("build.item.put", {"key": key, "parked": True, "now": "Parked until you bring it up."})
+        desk("build.item.put", {"key": key, "stage": "parked", "now": "Parked until you bring it up."})
     elif what == "Got it":
         desk("build.item.end", {"key": key, "as": "done", "why": "Answered"})
     elif what == "Approve plan":
@@ -265,7 +265,7 @@ def start_session(key, n, note):
     # the session read its brief and wrote its plan
     write_json(at["results"]["plan"], {"summary": "Keep the widget's color through a resize.",
                                        "steps": ["Find where resize resets the style.", "Keep the color.", "Add a test."]})
-    desk("build.item.put", {"key": key, "stage": "working", "now": f"{sid} wrote its plan."})
+    desk("build.item.put", {"key": key, "stage": "plan", "now": f"{sid} wrote its plan."})
     desk("build.card.put", {"key": key, "session": sid,
                             "questions": [{"header": "Plan", "question": "Build it this way?", "rec": "Approve plan",
                                            "options": [{"label": "Approve plan", "description": "Build it as planned."},
@@ -280,7 +280,7 @@ def built(key, n, it):
     body = f"Fixes #{it.get('issue')}.\n\nThe resize handler no longer resets the widget's style."
     write_json(load("results.json")[key]["pr"], {"title": title, "body": body, "head": head})
     desk("build.item.update", {"key": key, "card": n, "text": f"The session built it and pushed {branch} at {head[:7]}."})
-    desk("build.card.put", {"key": key, "stage": "working", "buttons": ["Open PR", "Not yet"], "rec": "Open PR",
+    desk("build.card.put", {"key": key, "stage": "pr", "buttons": ["Open PR", "Not yet"], "rec": "Open PR",
                             "body": f"The session pushed `{branch}` at `{head[:7]}`. Open this PR?\n\n"
                                     f"<details><summary>The PR, as it will post</summary>\n\n**{title}**\n\n{body}\n\n</details>"})
 
@@ -298,7 +298,7 @@ def open_pr(key, n, it, note):
         desk("build.item.update", {"key": key, "card": n, "text": "GitHub refused the PR."})
         return
     num = made["number"]
-    desk("build.item.put", {"key": key, "pr": num, "stage": "waiting", "now": f"PR #{num} is open."})
+    desk("build.item.put", {"key": key, "pr": num, "stage": "review", "now": f"PR #{num} is open."})
     desk("build.item.update", {"key": key, "card": n, "text": f"Opened PR #{num}."})
     desk("build.card.put", {"key": key, "buttons": ["Merge", "Not yet"], "rec": "Merge",
                             "body": f"PR #{num} is approved at `{pr['head'][:7]}` and CI passed. Merge it?"})
