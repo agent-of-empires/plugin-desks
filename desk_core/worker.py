@@ -1672,14 +1672,12 @@ class Worker:
             return
         self.last_refresh = time.time()
         st = self.store.data["status"]
+        st.pop("github", None)  # from a version before host.reads_wait
         self.identify()
         self.list_projects()
         self.projects_read = True
         try:
-            r = self.gh.read_rate()
-            low = r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time()
-            st["github"] = {"state": "low", "resetAt": iso(datetime.fromtimestamp(r["reset"], timezone.utc)),
-                            "detail": f"{r['remaining']} of {r.get('limit') or '?'} requests left"} if low else None
+            self.gh.read_rate()
         except GhError as e:
             log(f"gh api rate_limit: {short_reason(e)}")
         self.orch.ensure()

@@ -146,7 +146,7 @@ floor, none below the floor or while paused, at most 6 PRs a tick, the longest u
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
 nothing changed costs no quota. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
 reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
-account may have several counts, and of those seen the lowest stands until its reset. `<prefix>.state` has
+account may have several counts, and of those seen the lowest stands until its reset. The page's frame and `<prefix>.state` have
 `readsWait {until, used?}` meanwhile, but not for a refusal's wait under 5 minutes, which makes a read late by no more than that.
 A refusal of GraphQL alone stops only the checks and the merge state: each PR's `next` then says `last read failed`
 and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
@@ -513,7 +513,7 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
 (`rev` counts what was sent).
 
-- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
+- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?, readsWait?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
   `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one, `late` how many of them are late; `live` counts its sessions at work and `left` its parked items. `named` has the
   token of a page's rename (`by`) with why it was not taken, or "".
@@ -542,7 +542,7 @@ what there is when there is no desk. A desk that is off gets `{v, off: true, id,
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per
 desk that needs the maintainer (`slots.py`), a link to the desk.
 
-The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
+The payload: `{v, status: {disk?, sandboxDisk?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
 instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?, note?, took?, log?}` is how far the setup of a desk with no instructions is
 (`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed (`took` seconds after the start), `failed` or `paused`; the desk's row has its `state` as `step`, with what the desk does (`about`) and how many questions its interview numbers (`questions`).

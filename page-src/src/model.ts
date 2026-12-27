@@ -1313,8 +1313,6 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };
   if (o.status === "unsent") return { tone: "warn", label: "Orchestrator waits", sub: "for your unsent text" };
-  const q = p.status?.github;
-  if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `resets ${clock(q.resetAt)}` };
   if (step?.state === "ready") return { tone: "warn", label: "Ready", sub: "for your answers" };
   if (o.status === "starting") return { tone: "busy", label: "Starting", sub: "the orchestrator" };
   if (o.status === "thinking") return { tone: "busy", label: "Orchestrator thinking", sub: o.queued ? "more queued" : "" };

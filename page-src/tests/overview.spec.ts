@@ -656,3 +656,13 @@ test("while every desk is still to be set up, All says which one waits at a prom
   await expect(all.getByRole("region", { name: "Build desk" })).toContainText("1 question. You can skip it.");
   await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Paused");
 });
+
+test("while no pull request is read, a line says so on All and on a desk", async ({ page }) => {
+  const wait = { desks: { readsWait: { until: new Date(Date.now() + 36e5).toISOString() } } };
+  for (const desk of [null, "build"]) {
+    const { frame, errors } = await open(page, { ...PHONE, ...wait, desk });
+    await expect(frame.getByText(/^Not reading pull requests until/)).toBeInViewport();
+    expect(await fits(page)).toBe(true);
+    expect(errors).toEqual([]);
+  }
+});

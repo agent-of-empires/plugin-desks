@@ -36,7 +36,7 @@ function Status({ d, p }: { d: Desk; p: Payload }) {
   const st = deskStatus(p);
   const open = d.s.page === "about";
   const words = `${st.label}${st.sub ? `, ${st.sub}` : ""}`;
-  const short = besideOrch(st.label).replace(/^GitHub quota/, "Quota");
+  const short = besideOrch(st.label);
   return (
     <button
       type="button"

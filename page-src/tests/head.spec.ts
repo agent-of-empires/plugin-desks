@@ -5,12 +5,10 @@ import { open, pageFrame, SHOTS, type Opts } from "./harness";
 import { UPRIGHT } from "./iphone";
 
 const low = { freeGB: 32, floorGB: 40, low: true };
-const quota = { state: "low" as const, resetAt: "2026-12-10T15:00:00Z" };
 const STATES = {
   thinking: { orch: "thinking", status: { disk: low } },
-  unavailable: { orch: "unavailable", status: { disk: low, sandboxDisk: { ...low, runtime: "Docker" }, github: quota } },
+  unavailable: { orch: "unavailable", status: { disk: low, sandboxDisk: { ...low, runtime: "Docker" } } },
   unsent: { orch: "unsent", status: { disk: low } },
-  quota: { orch: "idle", status: { github: { ...quota, state: "used" as const } } },
 } as const;
 
 function payloadOf(state: keyof typeof STATES, listWidth?: number) {

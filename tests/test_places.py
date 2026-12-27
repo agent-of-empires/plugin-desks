@@ -216,11 +216,10 @@ class Places(Designs):
         self.assertIn("usage or billing limit", view.places.warnings(self.w)[0][0])
         self.assertIn("“limit reached”", view.places.warnings(self.w)[0][1])
         o.update(session=None, status="unsent", reason="Your text waits.")
-        data["status"]["github"] = {"state": "low", "resetAt": "2026-12-18T10:00:00Z", "detail": "3 of 5000 requests left"}
         self.w.disk = lambda: {"freeGB": 2, "floorGB": 10, "low": True}
         self.w.no_projects = "No registered projects"
         got = [x[0] for x in view.places.warnings(self.w)]
-        for i, want in enumerate(("Your text waits.", "GitHub quota low", "Disk low: 2 GB", "No registered projects")):
+        for i, want in enumerate(("Your text waits.", "Disk low: 2 GB", "No registered projects")):
             self.assertIn(want, got[i])
 
     def test_an_address_in_a_stalls_line_is_not_shown(self):
