@@ -1,13 +1,14 @@
-"""GitHub's request limit: a refusal is waited out whatever the count says, and an unusually
-fast fall of the requests left is told to the orchestrator once."""
+"""GitHub's request limit: a refusal is waited out whatever the count says, the page and the terminal say until
+when, and an unusually fast fall of the requests left is told to the orchestrator once."""
 import json
 import time
 from unittest import mock
 
-from desk_core import watch
+from desk_core import view, watch
 from desk_core.config import QUOTA_FLOOR
 from desk_core.gh import Gh, LimitError
 from tests.base import Case
+from tests.test_designer import Designs
 
 NOW = 1_800_000_000
 
@@ -128,3 +129,22 @@ class Quota(Case):
         own.executor.answers = [(200, left(4599), {})]
         own.get("x")
         self.assertIsNone(own.fast)
+
+
+class Shown(Designs):
+    def test_the_page_and_the_terminal_say_until_when_and_it_goes_by_itself(self):
+        self.host.start()
+        now, gh = time.time(), self.gh
+        at = lambda s: watch.iso_at(now + s)
+        shown = lambda: (self.host.front()["desks"].get("readsWait"), *("Not reading pull requests until" in json.dumps(view.view(self.host, p)["sections"])
+                                                                       for p in ({}, {"desk": "build", "key": "desk"})))
+        gone = (None, False, False)
+        self.assertEqual(shown(), gone)
+        gh.rate = {"remaining": QUOTA_FLOOR - 1, "reset": now + 600}
+        self.assertEqual(shown(), ({"until": at(600)}, True, True))
+        gh.rate, gh.refused = {}, {"core": {"at": now, "until": now + 3000}}
+        self.assertEqual(shown(), ({"until": at(3000), "used": True}, True, True))
+        with mock.patch("time.time", lambda: now + 3000):
+            self.assertEqual(shown(), gone)
+        gh.refused = {"core": {"at": now, "until": now + 60}}  # no read is late for it
+        self.assertEqual(shown(), gone)

@@ -287,15 +287,8 @@ export interface Piece {
   gone?: boolean;
 }
 
-export interface GithubQuota {
-  state: "low" | "used_up";
-  resetAt: string;
-  detail?: string;
-}
-
 export interface Status {
   lastPass?: string;
-  github?: GithubQuota | null;
   disk?: { freeGB: number; floorGB: number; low: boolean } | null;
   /** The disk sandboxes write to, where that is not the host's own; there only while it is low. */
   sandboxDisk?: { freeGB: number; floorGB: number; low: boolean; runtime: string };
@@ -459,6 +452,8 @@ export interface DeskRow {
 
 /** Every desk, or the part of them from `from` on that fits the page. */
 export interface DeskList {
+  /** the desks read no pull requests until then: GitHub's request limit is low, or reached (`used`) */
+  readsWait?: { until: string; used?: boolean };
   rows: DeskRow[];
   from: number;
   total: number;

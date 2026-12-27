@@ -171,7 +171,7 @@ function deskList() {
   const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state) && r.step !== "starting").length;
   return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
     ...(H.desks.message ? { message: { at: H.desks.message.at, text: H.desks.message.text, n: H.desks.message.to.length } } : {}),
-    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}) };
+    ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}), ...(H.desks.readsWait ? { readsWait: H.desks.readsWait } : {}) };
 }
 // what is in progress on each desk and what it finished today (the fixtures' day); H.desks.progress has made-up lines
 function progress() {

@@ -1,7 +1,6 @@
 // The warnings, each only while its condition holds, worst first, with no dismiss. One that needs
 // the maintainer is a line of the page's banner; one that passes by itself has a `badge` and is a
 // small badge beside the desk's status, with its text on the desk's own page (components/Warnings.tsx, DeskPage.tsx).
-import { clock } from "./model";
 import type { Desk } from "./useDesk";
 
 export type WarningAction = { label: string; /** it opens the orchestrator */ orch?: boolean; onClick: () => void; pending?: boolean; disabled?: boolean };
@@ -91,15 +90,6 @@ export function warningsOf(d: Desk): Warning[] {
       text: p.orch.reason || "Your unsent text in the orchestrator is holding the desk's messages.",
       severity: 2,
       action: open,
-    });
-  const q = p?.status?.github;
-  if (q)
-    out.push({
-      key: `quota:${q.state}:${q.resetAt}`,
-      text: `GitHub quota ${q.state === "low" ? "low" : "used up"}, resets at ${clock(q.resetAt)}`,
-      detail: q.detail || undefined,
-      severity: q.state === "low" ? 2 : 3,
-      badge: q.state === "low" ? "Quota low" : "Quota used up",
     });
   const disk = p?.status?.disk;
   const inner = p?.status?.sandboxDisk;

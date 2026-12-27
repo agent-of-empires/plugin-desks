@@ -284,11 +284,10 @@ test("warnings: Retry on a stopped orchestrator in the banner, the rest on the d
   const w = frame.getByRole("region", { name: "Warnings" });
   await expect(w.getByRole("listitem").first()).toContainText("Orchestrator stopped: create_failed");
   await expect(w.getByRole("listitem")).toHaveCount(1);
-  await frame.getByRole("button", { name: "2 disks low · Quota low. Details" }).click();
+  await frame.getByRole("button", { name: "2 disks low. Details" }).click();
   const details = frame.getByRole("main", { name: "This desk" });
   await expect(w).toHaveCount(0); // the reason and Retry are on the page, once
   await expect(details).toContainText("Disk low: 12 GB free, no new sessions");
-  await expect(details).toContainText("GitHub quota low");
   await details.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => actions(page, "orch.retry")).toEqual([{}]);
   await expect(details.getByRole("button", { name: "Retry" })).toHaveCount(0);
