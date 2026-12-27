@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.1...v0.22.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* wait out GitHub's request limit, and warn of a fast fall ([#236](https://github.com/agent-of-empires/plugin-desks/issues/236)) ([6a76f9f](https://github.com/agent-of-empires/plugin-desks/commit/6a76f9f857b04c39d9615bc441baff587c924852))
+
 ## [0.22.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.0...v0.22.1) (2026-12-26)
 
 
