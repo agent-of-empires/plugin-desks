@@ -10,8 +10,8 @@ import contextlib
 import subprocess
 import time
 
-HOUR = 3600  # GitHub counts by the hour, so no wait is longer
-WAIT = 60  # after a refusal that says no time; doubled at each further one
+WAIT = 60  # after a refusal that says no time; doubled at each further one, up to WAIT_MOST
+WAIT_MOST = 3600
 FAST_OVER = 300  # seconds between two looks at how fast the requests left fall
 FAST = 100  # the part of the hour's requests that others may use in a minute: 50 of 5,000
 
@@ -108,7 +108,9 @@ class Gh:
         with self.waiting():
             code, out, err = self.executor(["api", "-i", *args])
         status, headers, body = parse_http(out)
-        said = f"{err}\n{body}".lower() if code or (status or 0) >= 400 else ""
+        said = ""  # GitHub's error alone: a GraphQL answer that failed in part has the PRs' own texts in its body
+        if code or (status or 0) >= 400:
+            said = f"{err}\n{body if (status or 0) >= 400 else ''}".lower()
         if status == 429 or "rate limit" in said or (status == 403 and "retry-after" in headers):
             self.refuse(what, headers, "secondary" in said)
             raise LimitError((err or body).strip()[:400] or "GitHub's request limit", status)
@@ -117,7 +119,7 @@ class Gh:
 
     def refuse(self, what, headers, secondary):
         """When to ask again: what GitHub says (Retry-After, or when its count starts again), else in a minute,
-        longer each time. A secondary limit is on all requests."""
+        longer each time. A secondary limit is on all requests. A longer wait that still runs stands."""
         at = time.time()
         self.refusals += 1
         after, reset = (int(v) if (v := headers.get(k, "")).isdigit() else 0 for k in ("retry-after", "x-ratelimit-reset"))
@@ -126,9 +128,10 @@ class Gh:
         elif reset > at and not secondary:
             wait = reset - at
         else:
-            wait = WAIT * 2 ** min(self.refusals - 1, 6)
+            wait = min(WAIT * 2 ** min(self.refusals - 1, 6), WAIT_MOST)
         for k in ("core", "graphql") if secondary else (what,):
-            self.refused[k] = {"at": at, "until": at + min(wait, HOUR)}
+            if at + wait > (self.refused.get(k) or {}).get("until", 0):
+                self.refused[k] = {"at": at, "until": at + wait}
 
     def note_rate(self, headers):
         if headers.get("x-ratelimit-resource", "core") == "core" and "x-ratelimit-remaining" in headers:

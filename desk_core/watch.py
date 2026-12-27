@@ -76,7 +76,7 @@ def reads_wait(w):
 def warn(w):
     """Tell the orchestrator that others on the account use the quota unusually fast: once until its count starts again."""
     f, now, st = w.gh.fast, time.time(), w.store.data["look"]
-    if f and now - f["at"] < FAST_OVER and now >= st.get("fastTold", 0):
+    if f and now < f["reset"] and now - f["at"] < FAST_OVER and now >= st.get("fastTold", 0):
         st["fastTold"] = f["reset"]
         w.event({"type": "github_fast", "perMinute": f["perMinute"], "left": f["left"], "resetAt": iso_at(f["reset"])})
 

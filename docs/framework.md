@@ -147,7 +147,9 @@ read is the PR, its reviews and its conversation (every page of each), its newes
 nothing changed costs no quota. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
 reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
 account may have several counts, and of those seen the lowest stands until its reset. `<prefix>.state` has
-`readsWait {until, used?}` meanwhile. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
+`readsWait {until, used?}` meanwhile, but not for a refusal's wait under 5 minutes, which makes a read late by no more than that.
+A refusal of GraphQL alone stops only the checks and the merge state: each PR's `next` then says `last read failed`
+and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
 own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
 Its checks and its merge state come from one GraphQL query for all
 the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of

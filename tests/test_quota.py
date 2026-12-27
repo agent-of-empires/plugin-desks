@@ -47,6 +47,7 @@ class Quota(Case):
         said, slow = {"message": "API rate limit exceeded for user ID 1."}, {"message": "You have exceeded a secondary rate limit."}
         for name, answer, wait in (("its reset, with requests left", (403, left(1200), said), 3000),
                                    ("Retry-After", (429, {**left(4000), "Retry-After": 90}, slow), 90),
+                                   ("Retry-After, longer than an hour", (429, {"Retry-After": 7200}, slow), 7200),
                                    ("no time", (403, left(4000), slow), 60)):
             with self.subTest(name):
                 self.now = NOW
@@ -68,6 +69,17 @@ class Quota(Case):
             gh.get("user")
         self.assertNotIsInstance(e.exception, LimitError)
         self.assertEqual(gh.refused, {})
+
+    def test_a_prs_own_text_is_no_refusal(self):
+        body = json.dumps({"data": {"p0": {"title": "Wait out the secondary rate limit"}, "p1": None}, "errors": [{"message": "Not found"}]})
+        gh = Gh(executor=lambda args: (1, f"HTTP/2.0 200 OK\nX-A: b\n\n{body}", "gh: Not found"))  # gh fails for one part
+        self.assertIn("p0", gh.graphql("{}"))
+        self.assertEqual(gh.refused, {})
+
+    def test_a_shorter_refusal_leaves_a_longer_wait(self):
+        gh = self.refused((403, left(1200), {"message": "API rate limit exceeded"}), (403, {}, {"message": "secondary rate limit"}))
+        self.assertRaises(LimitError, gh.graphql, "{}")  # GraphQL was not refused before; this holds all requests
+        self.assertEqual({k: x["until"] - NOW for k, x in gh.refused.items()}, {"core": 3000, "graphql": 120})
 
     def test_the_count_with_the_least_left_stands_until_it_starts_again(self):
         gh = Gh(executor=Fake((200, left(1000, NOW + 600), {}), (200, left(3800), {})))
@@ -101,6 +113,12 @@ class Quota(Case):
         start = self.now
         (ev,) = told(Gh(executor=Fake((200, {}, {}))), (5000, 4600, 4200))  # 80 a minute
         self.assertEqual((ev["perMinute"], ev["left"], ev["resetAt"]), (80, 4600, watch.iso_at(NOW + 3000)))
+        self.now, look = start, {}
+        with mock.patch.dict(self.w.store.data, {"look": look}):
+            for self.now, n in ((NOW, 1), (NOW + 59, 0), (NOW + 61, 0), (NOW + 91, 0)):  # seen a minute before the reset
+                self.w.gh.fast = {"perMinute": 80, "left": 9, "reset": NOW + 60, "at": NOW}
+                watch.warn(self.w)
+                self.assertEqual(len([e for e in self.w.orch.take()["events"] if e["type"] == "github_fast"]), n)
         self.now = start
         self.assertEqual(told(Gh(executor=Fake((200, {}, {}))), (5000, 4800, 4600)), [])  # 40 a minute: agents at work
         self.now, own = start, Gh(executor=Fake((200, left(5000), {})))
