@@ -11,11 +11,11 @@ from desks import registry
 from tests.helpers import cfg
 
 # sha256 of the brief, {(desk, with instructions)}
-AT = (51, {
+AT = (52, {
     ("build", False): "3d107be7fe80f7a50d6dd280c4b323309c6fc9a153310e12db13cc399798c870",
-    ("build", True): "a9c47cc8f60c5d687f55e4316b2ca456b77722bef30fe0c4b0e071b5f770ba86",
+    ("build", True): "e303ea5a16c3ba9c47eab08ada9668c4ad479e540c7416233aaaed12e72b5772",
     ("review", False): "ea4e6f81aeecad8e7989805dc27af548e0e2a78b28ac14868d62568330a63c74",
-    ("review", True): "4d9520b8982336b59473882b8c6ac7f7ca791e6ee166f4934c045d75fad8e7f5",
+    ("review", True): "eb46c216eac87819525506f686ebedcbb04c2e8c9ac7d3999e26e0bacdd39068",
 })
 
 
@@ -31,7 +31,7 @@ class BriefText(unittest.TestCase):
 
     def test_one_briefed_by_0_6_0_hears_of_every_command_and_event_since(self):
         told = " ".join(c["text"] for c in changes.since(25, "build"))
-        new = [*ONCE, "loose_prs", "unread", "not_asked_again", "otherPrs", "settled", "due", "waits"]
+        new = [*ONCE, "loose_prs", "github_fast", "unread", "not_asked_again", "otherPrs", "settled", "due", "waits"]
         self.assertEqual([x for x in new if not re.search(rf"\b{re.escape(x)}\b", told)], [])
 
     def test_a_desk_read_from_either_form_of_definition_has_the_same_brief(self):

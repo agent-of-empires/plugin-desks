@@ -10,7 +10,7 @@ import re
 import time
 
 from . import picture
-from .gh import GhError, short_reason
+from .gh import FAST_OVER, GhError, LimitError, short_reason
 from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
@@ -56,14 +56,37 @@ def due(w, st, now):
 
 
 def low(w, factor=1):
+    """Until when (epoch) the desk reads nothing and starts no session, or 0: the quota is under its floor (times
+    `factor`), or GitHub refused a request for its limit."""
     from .config import QUOTA_FLOOR
-    r = w.gh.rate
-    return bool(r) and r.get("remaining", QUOTA_FLOOR * factor) < QUOTA_FLOOR * factor and r.get("reset", 0) > time.time()
+    now, r, no = time.time(), w.gh.rate, w.gh.refused.get("core") or {}
+    until = max(r.get("reset", 0) if r.get("remaining", QUOTA_FLOOR * factor) < QUOTA_FLOOR * factor else 0, no.get("until", 0))
+    return until if until > now else 0
+
+
+def reads_wait(w):
+    """For the page: {until, used?} while PRs wait for the quota. Not for a wait so short that no read is late."""
+    until, no, now = low(w), w.gh.refused.get("core") or {}, time.time()
+    refused = no.get("until", 0) > now
+    if not until or (refused and until == no["until"] and until - no["at"] < WATCH_EVERY):
+        return None
+    return {"until": iso_at(until), **({"used": True} if refused or w.gh.rate.get("remaining") == 0 else {})}
+
+
+def warn(w):
+    """Tell the orchestrator that others on the account use the quota unusually fast: once until its count starts again."""
+    f, now, st = w.gh.fast, time.time(), w.store.data["look"]
+    if f and now < f["reset"] and now - f["at"] < FAST_OVER and now >= st.get("fastTold", 0):
+        st["fastTold"] = f["reset"]
+        w.event({"type": "github_fast", "perMinute": f["perMinute"], "left": f["left"], "resetAt": iso_at(f["reset"])})
 
 
 def tick(w):
     """Read the PRs that are due, the longest unread first, while the desk runs and the quota allows."""
-    if w.paused() or low(w):
+    if w.paused():
+        return
+    warn(w)
+    if low(w):
         return
     now, me = time.time(), (w.maintainer or "").lower()
     prs = [(it, repo, n, watch_of(it, repo, n)) for it in w.store.items.values()
@@ -126,7 +149,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
     if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
         st.pop("etags", None)
     st["me"] = me
-    st["t"] = time.time()
+    before, st["t"] = st.get("t") or 0, time.time()
     etags = st.setdefault("etags", {})
     new, unread = [], False
 
@@ -183,6 +206,8 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
             st.pop(k, None)
         if pic_error:
             st["error"] = pic_error
+    except LimitError:  # nothing is wrong with the PR: it is read again when the desk may
+        st["t"] = before
     except GhError as e:  # what was read before it still counts; the rest is read next time
         st["error"] = short_reason(e)
         st["errors"] = st.get("errors", 0) + 1

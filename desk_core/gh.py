@@ -1,18 +1,29 @@
 """The desk's own GitHub reads, through the gh CLI: who is signed in, how much of the hourly
 quota is left (`rate`), which the session floor reads, and the watch on each item's PR, whose
-conditional reads (`get_cached`) cost no quota while nothing changed. The desk writes nothing to
-GitHub; the orchestrator and its sessions use gh themselves."""
+conditional reads (`get_cached`) cost no quota while nothing changed. After a refusal for GitHub's
+limit it asks nothing until the time GitHub gave (`refused`), whatever the count says: one account may
+have several counts. The desk writes nothing to GitHub; the orchestrator and its sessions use gh themselves."""
 import json
 import os
 import re
 import contextlib
 import subprocess
+import time
+
+WAIT = 60  # after a refusal that says no time; doubled at each further one, up to WAIT_MOST
+WAIT_MOST = 3600
+FAST_OVER = 300  # seconds between two looks at how fast the requests left fall
+FAST = 100  # the part of the hour's requests that others may use in a minute: 50 of 5,000
 
 
 class GhError(Exception):
     def __init__(self, msg, status=None):
         super().__init__(msg)
         self.status = status  # the HTTP status GitHub answered, else None
+
+
+class LimitError(GhError):
+    """GitHub refused for its request limit, or the desk still waits after such a refusal."""
 
 
 def parse_http(out):
@@ -41,7 +52,12 @@ class Gh:
     def __init__(self, binary=None, executor=None):
         self.binary = binary or os.environ.get("DESK_GH", "gh")
         self.executor = executor or self._exec
-        self.rate = {}  # remaining, limit, reset (epoch): the core quota, from the latest answer
+        self.rate = {}  # remaining, limit, reset (epoch): the core quota, of the count with the least left
+        self.refused = {}  # "core" | "graphql" -> {at, until} (epoch): GitHub refused, and when to ask again
+        self.refusals = 0  # in a row
+        self.fast = None  # {perMinute, left, reset, at}: others use the quota unusually fast
+        self.marks = {}  # a count's reset -> what was left of it when last looked at, for `fast`
+        self.used = 0  # what the desk itself used
         # around each gh process the worker gives up its lock, so page actions never wait on GitHub
         self.waiting = contextlib.nullcontext
 
@@ -61,9 +77,8 @@ class Gh:
     def get_cached(self, path, etag=None):
         """A conditional read: (status, body, etag). With the etag of an earlier answer, GitHub answers
         304 and no body when nothing changed, and a 304 does not count against the quota."""
-        with self.waiting():
-            code, out, err = self.executor(["api", "-i", *(["-H", f"If-None-Match: {etag}"] if etag else []), path])
-        status, headers, body = parse_http(out)
+        status, headers, body, code, err = self.ask("core", [*(["-H", f"If-None-Match: {etag}"] if etag else []), path])
+        self.used += status != 304 and path != "rate_limit"
         self.note_rate(headers)
         if status == 304:
             return 304, None, headers.get("etag") or etag
@@ -74,9 +89,7 @@ class Gh:
     def graphql(self, query):
         """A GraphQL read's data. Its points are a quota of their own, not the core one. One part that
         failed (a PR that is gone) leaves the others; no data at all is an error."""
-        with self.waiting():
-            code, out, err = self.executor(["api", "-i", "graphql", "-f", f"query={query}"])
-        _, headers, body = parse_http(out)
+        _, headers, body, code, err = self.ask("graphql", ["graphql", "-f", f"query={query}"])
         self.note_rate(headers)
         try:
             data = (json.loads(body) or {}).get("data")
@@ -86,19 +99,64 @@ class Gh:
             raise GhError((err or body or "").strip()[:400] or f"gh exit {code}")
         return data
 
+    def ask(self, what, args):
+        """One request: (status, headers, body, exit code, stderr). LimitError when GitHub refuses it for its
+        limit, and with no request while an earlier refusal stands."""
+        wait = self.refused.get(what) or {}
+        if wait.get("until", 0) > time.time():
+            raise LimitError("GitHub's request limit is used up; the desk waits")
+        with self.waiting():
+            code, out, err = self.executor(["api", "-i", *args])
+        status, headers, body = parse_http(out)
+        said = ""  # GitHub's error alone: a GraphQL answer that failed in part has the PRs' own texts in its body
+        if code or (status or 0) >= 400:
+            said = f"{err}\n{body if (status or 0) >= 400 else ''}".lower()
+        if status == 429 or "rate limit" in said or (status == 403 and "retry-after" in headers):
+            self.refuse(what, headers, "secondary" in said)
+            raise LimitError((err or body).strip()[:400] or "GitHub's request limit", status)
+        self.refusals = 0
+        return status, headers, body, code, err
+
+    def refuse(self, what, headers, secondary):
+        """When to ask again: what GitHub says (Retry-After, or when its count starts again), else in a minute,
+        longer each time. A secondary limit is on all requests. A longer wait that still runs stands."""
+        at = time.time()
+        self.refusals += 1
+        after, reset = (int(v) if (v := headers.get(k, "")).isdigit() else 0 for k in ("retry-after", "x-ratelimit-reset"))
+        if after:
+            wait = after
+        elif reset > at and not secondary:
+            wait = reset - at
+        else:
+            wait = min(WAIT * 2 ** min(self.refusals - 1, 6), WAIT_MOST)
+        for k in ("core", "graphql") if secondary else (what,):
+            if at + wait > (self.refused.get(k) or {}).get("until", 0):
+                self.refused[k] = {"at": at, "until": at + wait}
+
     def note_rate(self, headers):
         if headers.get("x-ratelimit-resource", "core") == "core" and "x-ratelimit-remaining" in headers:
             try:
-                self.rate = {"remaining": int(headers["x-ratelimit-remaining"]),
-                             "limit": int(headers.get("x-ratelimit-limit") or 0),
-                             "reset": int(headers.get("x-ratelimit-reset") or 0)}
+                self.count(int(headers["x-ratelimit-remaining"]), int(headers.get("x-ratelimit-limit") or 0),
+                           int(headers.get("x-ratelimit-reset") or 0))
             except ValueError:
                 pass
+
+    def count(self, left, limit, reset):
+        """What is left of one of the account's counts. The lowest one stands until it starts again."""
+        now, was = time.time(), self.rate
+        if not (was.get("reset", 0) > now and was["reset"] != reset and was["remaining"] < left):
+            self.rate = {"remaining": left, "limit": limit, "reset": reset}
+        self.marks = {k: m for k, m in self.marks.items() if k > now}
+        m = self.marks.setdefault(reset, {"at": now, "left": left, "used": self.used})
+        if now - m["at"] >= FAST_OVER:
+            per = (m["left"] - left - (self.used - m["used"])) * 60 / (now - m["at"])
+            if per >= max(limit, 5000) / FAST:
+                self.fast = {"perMinute": round(per), "left": left, "reset": reset, "at": now}
+            self.marks[reset] = {"at": now, "left": left, "used": self.used}
 
     def read_rate(self):
         """The core quota now (rate_limit itself is not counted against it)."""
         core = ((self.get("rate_limit") or {}).get("resources") or {}).get("core") or {}
         if "remaining" in core:
-            self.rate = {"remaining": int(core["remaining"]), "limit": int(core.get("limit") or 0),
-                         "reset": int(core.get("reset") or 0)}
+            self.count(int(core["remaining"]), int(core.get("limit") or 0), int(core.get("reset") or 0))
         return self.rate

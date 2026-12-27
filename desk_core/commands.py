@@ -198,7 +198,7 @@ def state(w, p):
         "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
-        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
+        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {})},
         "pending": len(o["events"]) + len(o["notes"]),
     }
     if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
