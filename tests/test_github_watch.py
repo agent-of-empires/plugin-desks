@@ -30,6 +30,9 @@ class WatchGh:
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
         self.mine = []  # the maintainer's open PRs, as a search gives them
+        self.lists = {}
+
+    get_shared = Gh.get_shared
 
     def get(self, path):
         return {"login": "alice"} if path == "user" else None

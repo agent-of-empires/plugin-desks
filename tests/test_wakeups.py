@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+from desk_core import look
 from tests.base import Case
 from tests.helpers import REPO
 from tests.test_github_watch import Watched, checks, comment, pr, review
@@ -242,6 +243,19 @@ class Look(Awake, Watched):
         sent = self.day()
         self.assertEqual((len(sent), {m[:12] for m in sent}), (12, {"Desk refresh"}))
         self.assertEqual({s for _, s in self.gh.reads}, {304})
+
+    def test_desks_share_one_read_of_a_repository_and_each_compares_with_what_it_saw(self):
+        def told():
+            look.due(self.w)
+            return [x["num"] for e in self.w.orch.take()["events"] if e["type"] == "changed" for x in e["items"]]
+        other = json.dumps(self.w.store.data["look"])  # a second desk, which saw what this one saw
+        self.changed(row(40, "2026-12-15T12:20:00Z"))
+        self.gh.reads.clear()
+        with mock.patch("time.time", return_value=self.at.timestamp() + 900):
+            self.assertEqual(told(), [40])
+            self.w.store.data["look"] = json.loads(other)
+            self.assertEqual(told(), [40])
+        self.assertEqual(len([p for p, _ in self.gh.reads if "/issues?state=all" in p]), 1)
 
     def test_a_changed_issue_is_told_with_the_refresh_and_not_judged(self):
         self.changed(row(40, "2026-12-15T12:20:00Z", "Crash on start"), row(12, "2026-12-15T11:00:00Z", is_pr=True))

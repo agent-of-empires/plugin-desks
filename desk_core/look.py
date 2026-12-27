@@ -1,5 +1,5 @@
 """Whether it is time to ask the orchestrator to look for new work. At each refresh (about every 15
-minutes) the worker asks GitHub, with one conditional request a repository, which issues and PRs changed;
+minutes) the worker asks GitHub, with one conditional request a repository (shared by the desks, gh.get_shared), which issues and PRs changed;
 only then, or after QUIET_MAX without one, does the orchestrator get its refresh message. The code
 says what changed (a `changed` event); what of it is work is the desk instructions' call."""
 import json
@@ -28,18 +28,14 @@ def due(w):
     for key, repo in repos.items() if not low(w) else ():
         was = seen.get(key) or {}
         try:
-            status, rows, etag = w.gh.get_cached(
-                f"repos/{repo}/issues?state=all&sort=updated&direction=desc&per_page={ROWS}", was.get("etag"))
+            rows = w.gh.get_shared(f"repos/{repo}/issues?state=all&sort=updated&direction=desc&per_page={ROWS}")
         except GhError as e:
             log(f"look at {repo}: {short_reason(e)}")
-            continue
-        if status == 304:
-            read = True
             continue
         if not isinstance(rows, list):
             continue
         read = True
-        seen[key] = {"etag": etag, "at": max([was.get("at") or "", *(r.get("updated_at") or "" for r in rows)])}
+        seen[key] = {"at": max([was.get("at") or "", *(r.get("updated_at") or "" for r in rows)])}
         if not was:  # the first look: nothing to compare with
             found = True
             continue

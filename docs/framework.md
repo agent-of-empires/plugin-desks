@@ -68,7 +68,8 @@ statuses only the latest waits. Its own GitHub reads are who is signed in and th
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 
 **The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
-request a repository (the registered projects' and the live items'), the last 50 updated issues and
+request a repository (the registered projects' and the live items'; desks that read one within 5 minutes
+of each other share the request), the last 50 updated issues and
 PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
 event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
 out with the next message (20 minutes at most, below). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from desk_core.config import Config
+from desk_core.gh import Gh
 from desk_terminal import aoe
 
 REPO = "acme/widgets"
@@ -38,6 +39,9 @@ class FakeGh:
         self.user = user
         self.rate, self.refused, self.fast = rate or {}, {}, None
         self.reads = []
+        self.lists = {}
+
+    get_shared = Gh.get_shared
 
     def get(self, path):
         self.reads.append(path)
