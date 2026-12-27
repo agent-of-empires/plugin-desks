@@ -25,7 +25,7 @@ class WatchGh:
     def __init__(self):
         self.routes = {}
         self.reads = []  # (path, 200 | 304)
-        self.rate = {}
+        self.rate, self.refused, self.fast = {}, {}, None
         self.fail = set()
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer

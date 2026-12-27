@@ -36,7 +36,7 @@ class FakeGh:
 
     def __init__(self, user="alice", rate=None):
         self.user = user
-        self.rate = rate or {}
+        self.rate, self.refused, self.fast = rate or {}, {}, None
         self.reads = []
 
     def get(self, path):

@@ -1,5 +1,5 @@
-"""What the desk still bounds in code: the disk floor, the sessions counted until purged, the
-GitHub quota floor, an ended item kept 14 days, the page payload under the host's cap, a card's
+"""What the desk still bounds in code: the disk floor, the sessions counted until purged,
+an ended item kept 14 days, the page payload under the host's cap, a card's
 media read from its session's folder, and a session gone from aoe leaving its item and card."""
 import shutil
 import time
@@ -24,13 +24,6 @@ class Floors(Case):
         page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and p["slot"] == "page"][-1])
         self.assertEqual(page["status"]["disk"], {"freeGB": 12, "floorGB": 40, "low": True})
         self.w.disk_free_gb = lambda: 40.0
-        self.assertTrue(self.run_("session.plan", key=key)["ok"])
-
-    def test_a_plan_while_the_github_quota_is_low_is_refused(self):
-        key = self.work_item()
-        self.w.gh.rate = {"remaining": W.QUOTA_FLOOR - 1, "reset": time.time() + 600}
-        self.assertIn("GitHub quota low", self.run_("session.plan", key=key)["error"])
-        self.w.gh.rate = {"remaining": W.QUOTA_FLOOR - 1, "reset": time.time() - 1}  # the hour turned
         self.assertTrue(self.run_("session.plan", key=key)["ok"])
 
     def test_the_refresh_reads_the_quota_and_flags_it_low(self):

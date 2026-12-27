@@ -499,10 +499,11 @@ class Worker:
                           f"have room. {self.host.disk_sessions()} sessions across the desks hold disk until purged: purge "
                           f"finished ones first, and if that is not enough, ask the maintainer to make room in {disk['runtime']}. "
                           'A session that the desk instructions start without a sandbox can start: plan it with "sandbox": false.')
-        r = self.gh.rate
-        if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
-            raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
-                          f"{iso(datetime.fromtimestamp(r['reset'], timezone.utc))}.")
+        until = watch.low(self)
+        if until:
+            left = self.gh.rate.get("remaining", QUOTA_FLOOR)
+            how = f"low, {left} requests left" if left < QUOTA_FLOOR else "used up"
+            raise CommandError(f"Not started: GitHub quota {how} until {watch.iso_at(until)}.")
 
     def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
         """What the desk owns of a start: the item, the project, the branch and base, the brief

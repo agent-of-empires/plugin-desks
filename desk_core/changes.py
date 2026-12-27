@@ -70,6 +70,9 @@ CHANGES = [
 - A project with "git": false in {P}.state is a plain folder without git: plan with it as "project"; its sessions work in the folder itself, with no worktree, branch, diff or PR, so leave -w, -b and --base-branch out of its `aoe add`, and start one session at a time there unless their files are apart.""", None),
     (50, """\
 - A wrong number comes off an item with {P}.item.put {{"key", "pr": ""}}, or "issue": "" for an issue's: the desk then stops reading that PR, and a link and number the item had from it become those of the number that stays. null still changes nothing. For an "unread" PR that does not exist, such as an issue's number sent as "pr", do this.""", None),
+    (51, """\
+- Start no waiter or loop for a PR: the desk watches the PRs of its items and tells you. Tell your sessions the same. While "github" in {P}.state has "readsWait", the desk reads no PRs until that time.
+- A github_fast event: something on the account, other than the desk, uses about "perMinute" requests a minute. Look for a loop or a waiter among your own background tasks and your sessions, and stop it; if it is none of yours, tell the maintainer.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
