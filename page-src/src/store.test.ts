@@ -15,13 +15,16 @@ describe("a page action that fails after the desk was switched", () => {
 
   it.each(setters)("%s puts its failure on the desk it was pressed on", async (_name, key, press) => {
     const fail: { reject?: (e: Error) => void } = {};
+    let open = "build";
+    const acks: Record<string, string> = {};
     const bridge: Bridge = {
       ready: Promise.resolve(),
       async call<T>(method: string, params?: object): Promise<T> {
-        if (method === "plugins.uiState") return uiBody({ build: deskPayload(), review: reviewPayload() }, undefined, "build") as T;
-        if (method === "action" && PRESSED.includes((params as { method: string }).method)) {
-          return new Promise<T>((_ok, no) => (fail.reject = no));
-        }
+        if (method === "plugins.uiState") return uiBody({ build: deskPayload(), review: reviewPayload() }, undefined, open, acks) as T;
+        const a = params as { method: string; params: { desk: string; by: string } };
+        if (method === "action" && PRESSED.includes(a.method)) return new Promise<T>((_ok, no) => (fail.reject = no));
+        // a desk that never comes is asked for again and again, also after the last test
+        if (method === "action" && a.method === "desk.open") acks[a.params.by] = open = a.params.desk;
         return null as T;
       },
       subscribe(l) {
