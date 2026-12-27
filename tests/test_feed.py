@@ -211,8 +211,8 @@ class Questions(Case):
         self.assertEqual(self.answer(key, button="Got it"), "")
         self.assertEqual(said()[0][2:], ("You asked · answered in a card", it["history"][0]["answer"]["at"], False))
         self.read()
-        self.run_("item.put", key=key, stage="working")  # it became work: a job like any other
-        self.assertEqual(self.w.progress()[0][0]["status"], "Working")
+        self.run_("item.put", key=key, stage="build")  # it became work: a job like any other
+        self.assertEqual(self.w.progress()[0][0]["status"], "Build")
 
     def test_a_message_stays_the_maintainers_through_many_lines_and_says_what_its_session_asks(self):
         self.ask_desk("Which PRs wait on CI?")

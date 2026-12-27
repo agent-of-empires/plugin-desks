@@ -25,7 +25,8 @@ class Groups(Case):
     def test_each_item_is_in_one_group(self):
         for it, want in (({}, "need"), ({"state": "answered"}, "wait"), ({"state": "answered", "parked": True}, "wait"),
                          ({"state": "open", "parked": True}, "need"), ({"state": "done", "parked": True}, "done"),
-                         ({"state": "dropped"}, "done"),                          ({"state": "active", "parked": True}, "park"), ({"state": "active", "stage": "Waiting"}, "waiting"),
+                         ({"state": "dropped"}, "done"), ({"state": "active", "parked": True}, "park"),
+                         ({"state": "active", "stage": "Parked"}, "park"), ({"state": "active", "stage": "Waiting"}, "waiting"),
                          ({"state": "active", "stage": "waiting", "parked": True}, "park"), ({"state": "active", "stage": "queued"}, "queued")):
             self.assertEqual(group_of(it, DESK), want, it)
             self.assertIn(want, GROUPS)

@@ -13,9 +13,9 @@ from tests.helpers import cfg
 # sha256 of the brief, {(desk, with instructions)}
 AT = (51, {
     ("build", False): "3d107be7fe80f7a50d6dd280c4b323309c6fc9a153310e12db13cc399798c870",
-    ("build", True): "31518f81b1d2f3a517b4dc32354833bf83151a46fd0a7c4c60e00407e3572dea",
+    ("build", True): "a9c47cc8f60c5d687f55e4316b2ca456b77722bef30fe0c4b0e071b5f770ba86",
     ("review", False): "ea4e6f81aeecad8e7989805dc27af548e0e2a78b28ac14868d62568330a63c74",
-    ("review", True): "b890e935ff3131272a3ff0a6cb14d7fefb14931f6751d6bb02c97dff445ed97d",
+    ("review", True): "4d9520b8982336b59473882b8c6ac7f7ca791e6ee166f4934c045d75fad8e7f5",
 })
 
 

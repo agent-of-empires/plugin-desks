@@ -1145,7 +1145,7 @@ class Commands(Desk):
         self.assertNotIn("instructions", again)
 
     def test_view_set_order_and_memory(self):
-        self.w.store.items["w4"] = {"key": "w4", "stage": "working", "state": "active"}
+        self.w.store.items["w4"] = {"key": "w4", "stage": "build", "state": "active"}
         out = commands.run(self.w, "build.view.set", {"order": ["w4", "w9", "w4"], "memory": "é" * (O.MEMORY_LIMIT // 2)})
         self.assertEqual((out["ok"], self.o["order"], len(out["warnings"])), (True, ["w4"], 1))
         self.assertEqual(len(self.o["memory"].encode()), O.MEMORY_LIMIT)

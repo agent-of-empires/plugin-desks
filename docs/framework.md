@@ -232,10 +232,9 @@ rerun, research). It needs a title; repo, issue, PR, branch and link are optiona
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
 Markdown and the page's HTML, at most 1200, 400 and 400 characters. `pr: ""` or `issue: ""` takes that number off an item,
-with the PR's last read and a link that was its own; null is a field left out. Its stage is one of the desk's declared `stages`, or the reserved `new` and `asked`, kept in
-lower case (at most 40 characters); the desk's `stages` are suggestions in the page's order, but the
-stage must be declared. Terminal-looking names (`done`, `dropped`, `complete`, `finished`) are not stages:
-end the item with `item.end`. `parked` is not a stage: use `parked: true`.
+with the PR's last read and a link that was its own; null is a field left out. Its stage is a free label of
+at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
+`done` and `dropped` are not stages: end the item with `<prefix>.item.end`.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`

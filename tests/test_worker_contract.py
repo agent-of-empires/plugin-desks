@@ -295,12 +295,12 @@ class WorkerContract(Started):
         q = [{"header": "Files", "question": "One file or two?", "options": [{"label": "One"}, {"label": "Two"}],
               "rec": "One"}]
         put = host.command("build.card.put", {"key": "w1", "body": "The session asks.", "questions": q,
-                                              "session": "sess-1", "stage": "working"}, "h-q")
+                                              "session": "sess-1", "stage": "building"}, "h-q")
         self.assertTrue(put["ok"], put)
         host.seen(lambda m: m.get("method") == "ui.notify" and m["params"] == {
             "title": "Add a thing", "body": "One file or two?", "link": {"page": "desks", "value": "build.w1"}, "push": {"tag": "build.w1"},
             "toast": False})
-        self.page(host, lambda p: p["items"][0]["stage"] == "working" and p["items"][0]["state"] == "open")
+        self.page(host, lambda p: p["items"][0]["stage"] == "building" and p["items"][0]["state"] == "open")
         self.idle(host, "orch-1")
         mark = len(host.lines)
         self.act(host, "answer", key="w1", card=2, answers={"q1": {"picks": ["One"]}})

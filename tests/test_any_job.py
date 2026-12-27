@@ -15,24 +15,24 @@ QS = [ask("Release", "Cut 1.29 now?", {"label": "Go ahead", "description": "Cut 
 
 class Items(Case):
     def test_an_item_with_no_repository_and_a_free_stage_label(self):
-        out = self.run_("item.put", title="Look into the flaky e2e run", stage="working")
+        out = self.run_("item.put", title="Look into the flaky e2e run", stage="researching")
         self.assertTrue(out["ok"], out)
         it = self.item(out["key"])
-        self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo")), ("w1", "working", "active", None))
-        out = self.run_("item.put", key="w1", stage="waiting", link="https://example.com/run/9", note="run 9")
+        self.assertEqual((it["key"], it["stage"], it["state"], it.get("repo")), ("w1", "researching", "active", None))
+        out = self.run_("item.put", key="w1", stage="waiting on CI", link="https://example.com/run/9", note="run 9")
         self.assertTrue(out["ok"], out)
-        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting", "https://example.com/run/9"))
+        self.assertEqual((self.item()["stage"], self.item()["url"]), ("waiting on ci", "https://example.com/run/9"))
         self.w.focus({"key": "w1"})
         page = page_of([p["payload"] for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")][-1])
         (row,) = page["items"]
-        self.assertEqual(row["stage"], "waiting")  # shown as kept, in lower case; no stage list checks it
+        self.assertEqual(row["stage"], "waiting on ci")  # shown as kept, in lower case; no stage list checks it
         self.assertIn("title", self.run_("item.put")["error"])
         self.assertIn("40", self.run_("item.put", key="w1", stage="x" * 41)["error"])
         self.assertIn("repo", self.run_("item.put", title="t", repo="nope")["error"])
         self.assertIn("https", self.run_("item.put", title="t", link="ftp://x")["error"])
 
     def test_a_repository_need_not_be_watched_and_a_card_with_no_key_makes_the_item(self):
-        out = self.run_("item.put", title="Bump serde", repo="other/lib", stage="queued")
+        out = self.run_("item.put", title="Bump serde", repo="other/lib", stage="updating")
         self.assertTrue(out["ok"], out)
         out = self.run_("card.put", title="Cut 1.29?", repo="other/repo", body="Changelog is ready.", questions=QS, **CONTEXT)
         self.assertTrue(out["ok"], out)
@@ -40,12 +40,25 @@ class Items(Case):
         self.assertEqual((it["title"], it["state"], it["repo"], it["card"]["n"]), ("Cut 1.29?", "open", "other/repo", 1))
         self.assertEqual([o.get("rec", False) for o in it["card"]["questions"][0]["options"]], [True, False])
 
+    def test_item_put_refuses_done_and_dropped_as_stages(self):
+        out = self.run_("item.put", title="Look into it", stage="researching")
+        self.assertTrue(out["ok"], out)
+        for stage in ("done", "Dropped"):
+            out = self.run_("item.put", key="w1", stage=stage)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("item.end", out["error"])
+            self.assertEqual(self.item()["stage"], "researching")
+        out = self.run_("card.put", key="w1", body="Is it done?", buttons=["Yes"], stage="done")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("item.end", out["error"])
+        self.assertEqual(self.item()["stage"], "researching")
+
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
         self.assertEqual(self.item()["stage"], "new")
-        self.assertTrue(self.run_("item.put", key="w1", stage="working")["ok"])
-        self.assertTrue(self.run_("item.put", key="w1", stage="queued")["ok"])  # backwards is fine
-        self.assertEqual(self.item()["stage"], "queued")
+        self.assertTrue(self.run_("item.put", key="w1", stage="build")["ok"])
+        self.assertTrue(self.run_("item.put", key="w1", stage="idea")["ok"])  # backwards is fine
+        self.assertEqual(self.item()["stage"], "idea")
 
     def links(self, key="w1"):
         """What the page gets: the number's link, in the list and on the card, and the PR's when it is another."""
@@ -68,16 +81,16 @@ class Items(Case):
         self.assertEqual(self.links(key), (pr, f"https://github.com/{REPO}/pull/120"))
 
     def test_parked_is_a_flag_the_orchestrator_sets(self):
-        out = self.run_("item.put", title="Parser split", stage="working", parked=True)
+        out = self.run_("item.put", title="Parser split", stage="review", parked=True)
         self.assertEqual(out.get("parked"), True)
-        self.assertEqual((self.item()["stage"], self.item().get("parked"), self.item()["state"]), ("working", True, "active"))
+        self.assertEqual((self.item()["stage"], self.item().get("parked"), self.item()["state"]), ("review", True, "active"))
         old = "2026-11-02T10:00:00Z"
         self.item()["stageAt"] = old
-        out = self.run_("item.put", key="w1", note="still parked", stage="working")
+        out = self.run_("item.put", key="w1", note="still parked", stage="review")
         self.assertEqual(self.item()["stageAt"], old)  # the time in a state: a note does not move it
         self.assertTrue(out.get("parked"))
         self.assertTrue(self.item().get("parked"))
-        self.assertEqual(self.item()["stage"], "working")
+        self.assertEqual(self.item()["stage"], "review")
         out = self.run_("card.put", key="w1", body="Still deciding.", buttons=["Leave it", "Go"], rec="Leave it")
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.item()["state"], "open")
@@ -91,7 +104,7 @@ class Items(Case):
         self.assertNotIn("parked", out)
         self.assertGreater(self.item()["stageAt"], old)
         self.assertNotIn("parked", self.item())
-        self.assertEqual(self.item()["stage"], "working")
+        self.assertEqual(self.item()["stage"], "review")
         self.assertNotIn("parked", self.run_("state")["items"][0])
         self.assertIn("parked", self.run_("item.put", key="w1", parked="yes")["error"])
         self.assertNotIn("parked", self.item())
@@ -106,7 +119,7 @@ class Adopt(Case):
         return self.run_("session.attach", session=sid, profile=profile, **kw)
 
     def test_a_session_in_another_profile_with_no_brief_as_an_items_first_session(self):
-        self.run_("item.put", title="Cut the release", stage="working")
+        self.run_("item.put", title="Cut the release", stage="releasing")
         out = self.adopt(key="w1")
         self.assertTrue(out["ok"], out)
         folder = str(self.w.aoe_dir / "artifacts" / "A1")

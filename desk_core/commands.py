@@ -23,8 +23,6 @@ PROFILE = re.compile(r"[A-Za-z0-9._-]{1,64}")  # an aoe profile name
 BRANCH = re.compile(r"^(?![/-]|.*(\.\.|//|@\{|\.lock$|/$))[A-Za-z0-9._/-]{1,200}$")
 SLUG = re.compile(r"[^a-z0-9]+")
 ENDED = ("done", "dropped")
-TERMINAL_STAGES = ("done", "dropped", "complete", "finished")
-RESERVED_STAGES = ("new", "asked")
 CONCISE = 3  # entries of an item's feed, history and findings that state with "concise" keeps
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
@@ -260,25 +258,17 @@ def prs_of(v, repo):
     return [x for i, x in enumerate(out) if x not in out[:i]]
 
 
-def stage_of(p, desk=None):
-    """The item's stage label, in lower case; None when not sent. It must be one of the desk's
-    declared stages, or the reserved lifecycle stages "new" and "asked"; terminal-looking and "parked"
-    are refused (use item.end and parked: true)."""
+def stage_of(p):
+    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent.
+    "done" and "dropped" are not stages: end the item with item.end."""
     v = p.get("stage")
     if v is None:
         return None
     v = cards.lowered(plain(" ".join(str(v).split())))
     if not v or len(v) > STAGE_MAX:
         raise CommandError(f"stage: a short label, 1 to {STAGE_MAX} characters, such as \"building\"")
-    if v == "parked":
-        raise CommandError('stage: use "parked": true to park an item, not the stage "parked"')
-    if v in TERMINAL_STAGES:
-        raise CommandError(f"stage: {v!r} looks finished; end the item with item.end instead")
-    declared = {str(s[0]).lower() for s in (desk.stages if desk is not None else [])}
-    allowed = declared | set(RESERVED_STAGES)
-    if v not in allowed:
-        names = ", ".join(sorted(allowed)) + ", or end the item with item.end"
-        raise CommandError(f"stage: {v!r} is not one of {names}")
+    if v in ENDED:
+        raise CommandError(f'stage: "{v}" is not a stage; end the item with item.end instead')
     return v
 
 
@@ -286,7 +276,7 @@ def gh_link(repo, k, n):
     return f"https://github.com/{repo}/{PAGES[k]}/{n}"
 
 
-def item_fields(p, it, desk=None):
+def item_fields(p, it):
     """What an item is about: a title and, when there are, a repository, issue, PR, branch and link."""
     out = {}
     if p.get("title") is not None:
@@ -322,8 +312,8 @@ def item_fields(p, it, desk=None):
         out["url"] = gh_link(repo, "pr" if out.get("pr") else "issue", n)
     if n and not it.get("num"):
         out["num"] = n
-    if stage_of(p, desk):
-        out["stage"] = stage_of(p, desk)
+    if stage_of(p):
+        out["stage"] = stage_of(p)
     if "note" in p:
         out["note"] = note_of(p["note"])
     now = datetime.now(timezone.utc)
@@ -394,7 +384,7 @@ def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
-    said = {**item_fields(p, {}, w.desk), **context_of(p)}  # checked before it takes a number
+    said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
     return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
             "createdAt": w.iso_now(), "stageAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
@@ -455,7 +445,7 @@ def put_item(w, p):
     flag = parked_of(p)
     if p.get("key"):
         it = live_item(w, p)
-        said = {**item_fields(p, it, w.desk), **context_of(p)}
+        said = {**item_fields(p, it), **context_of(p)}
         gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
@@ -568,7 +558,7 @@ def put_card(w, p):
     c = cards.shape(p)
     if not item and not (p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line (or the \"key\" of the item the card is for)")
-    said = {**item_fields(p, item or {}, w.desk), **context_of(p)}
+    said = {**item_fields(p, item or {}), **context_of(p)}
     name, pr = item["key"] if item else "a new item", said.get("pr") or (item or {}).get("pr")
     warnings, looked = [], None
     if p.get("session"):
@@ -675,7 +665,7 @@ def session_plan(w, p):
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")
     w.session_guard(sandbox)
-    fields = item_fields({k: p[k] for k in ("repo", "branch", "base") if k in p}, item, w.desk)
+    fields = item_fields({k: p[k] for k in ("repo", "branch", "base") if k in p}, item)
     repo = fields.get("repo") or item.get("repo")
     project = str(p.get("project") or "") or w.project_for(repo)
     if not project:

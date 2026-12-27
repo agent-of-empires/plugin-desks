@@ -40,10 +40,10 @@ class Shape(Case):
     def test_card_put_numbers_each_card_and_replaces_an_open_one(self):
         key = self.run_("item.put", title="t", **CONTEXT)["key"]
         self.assertEqual(self.run_("card.put", key=key, body="first", buttons=["Go"])["card"], 1)
-        out = self.run_("card.put", key=key, body="second", questions=QS, stage="working", note="two questions")
+        out = self.run_("card.put", key=key, body="second", questions=QS, stage="asking", note="two questions")
         self.assertEqual(out["card"], 2)
         it = self.item(key)
-        self.assertEqual((it["state"], it["stage"], it["note"], it["card"]["body"]), ("open", "working", "two questions", "second"))
+        self.assertEqual((it["state"], it["stage"], it["note"], it["card"]["body"]), ("open", "asking", "two questions", "second"))
         (rec,) = it["history"]
         self.assertEqual((rec["n"], rec["closed"], rec["body"]), (1, "replaced", "first"))
         self.assertIn("is not a session of", self.run_("card.put", key=key, body="b", session="S9")["error"])
@@ -195,7 +195,8 @@ class Answer(Case):
         self.assertIsNone(self.item().get("answer"))
 
     def test_a_needs_you_stage_closes_with_its_card(self):
-        for stage, close, left in (("working", "answer", "working"),):
+        for stage, close, left in (("needs you", "answer", None), ("Needs-you", "drop", None),
+                                   ("needs you", "replace", "needs you"), ("working", "answer", "working")):
             self.run_("card.put", key="w1", body="Start?", buttons=["Start"], stage=stage)
             if close == "answer":
                 self.answer(button="Start")

@@ -71,7 +71,7 @@ CHANGES = [
     (50, """\
 - A wrong number comes off an item with {P}.item.put {{"key", "pr": ""}}, or "issue": "" for an issue's: the desk then stops reading that PR, and a link and number the item had from it become those of the number that stays. null still changes nothing. For an "unread" PR that does not exist, such as an issue's number sent as "pr", do this.""", None),
     (51, """\
-- {P}.item.put "stage" is now checked: it must be one of the desk's declared stages, or "new" or "asked". Terminal-looking names ("done", "dropped", "complete", "finished") are not stages: end the item with {P}.item.end. "parked" is not a stage either: use "parked": true. An undeclared or terminal-looking stage is refused and the item is left as it was. Grouping stays lifecycle-first (open card -> Needs you, ended -> Done), then parked or the declared stage's group.""", None),
+- {P}.item.put "stage" refuses "done" and "dropped": they are not stages. End the item with {P}.item.end, which ends it as done or dropped and withdraws its open card.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
