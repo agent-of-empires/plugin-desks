@@ -144,7 +144,12 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 (its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
-nothing changed costs no quota. Its checks and its merge state come from one GraphQL query for all
+nothing changed costs no quota. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
+reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
+account may have several counts, and of those seen the lowest stands until its reset. `<prefix>.state` has
+`readsWait {until, used?}` meanwhile. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
+own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
+Its checks and its merge state come from one GraphQL query for all
 the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
 the maintainer's own PRs in it, whose review threads it reads too.
 

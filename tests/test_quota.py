@@ -1,0 +1,112 @@
+"""GitHub's request limit: a refusal is waited out whatever the count says, and an unusually
+fast fall of the requests left is told to the orchestrator once."""
+import json
+import time
+from unittest import mock
+
+from desk_core import watch
+from desk_core.config import QUOTA_FLOOR
+from desk_core.gh import Gh, LimitError
+from tests.base import Case
+
+NOW = 1_800_000_000
+
+
+class Fake:
+    """gh's executor: `answers` one after the other, (status, headers, body), the last one again and again."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), 0
+
+    def __call__(self, args):
+        self.calls += 1
+        status, headers, body = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        head = "".join(f"{k}: {v}\n" for k, v in headers.items())
+        return int(status >= 400), f"HTTP/2.0 {status} X\n{head}\n{json.dumps(body)}", body.get("message", "")
+
+
+def left(n, reset=NOW + 3000):
+    return {"X-RateLimit-Resource": "core", "X-RateLimit-Limit": 5000, "X-RateLimit-Remaining": n, "X-RateLimit-Reset": reset}
+
+
+class Quota(Case):
+    def setUp(self):
+        super().setUp()
+        self.now = NOW
+        clock = mock.patch("time.time", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def refused(self, *answers):
+        gh = Gh(executor=Fake(*answers))
+        with self.assertRaises(LimitError):
+            gh.get("user")
+        return gh
+
+    def test_a_refusal_is_waited_out_whatever_the_count_says(self):
+        said, slow = {"message": "API rate limit exceeded for user ID 1."}, {"message": "You have exceeded a secondary rate limit."}
+        for name, answer, wait in (("its reset, with requests left", (403, left(1200), said), 3000),
+                                   ("Retry-After", (429, {**left(4000), "Retry-After": 90}, slow), 90),
+                                   ("no time", (403, left(4000), slow), 60)):
+            with self.subTest(name):
+                self.now = NOW
+                gh = self.refused(answer, (200, left(1200), {"login": "alice"}))
+                self.now += wait - 1
+                self.assertRaises(LimitError, gh.get, "rate_limit")
+                self.assertEqual(gh.executor.calls, 1)
+                self.now += 1
+                self.assertEqual(gh.get("user"), {"login": "alice"})
+        gh = self.refused((403, {}, slow))
+        for wait in (60, 120, 240):  # no time given: longer each time
+            self.now += wait
+            self.assertRaises(LimitError, gh.get, "user")
+        self.assertEqual(gh.refused["core"]["until"] - self.now, 480)
+
+    def test_a_refused_read_that_is_no_limit_does_not_wait(self):
+        gh = Gh(executor=Fake((403, left(4000), {"message": "Resource not accessible by integration"})))
+        with self.assertRaises(Exception) as e:
+            gh.get("user")
+        self.assertNotIsInstance(e.exception, LimitError)
+        self.assertEqual(gh.refused, {})
+
+    def test_the_count_with_the_least_left_stands_until_it_starts_again(self):
+        gh = Gh(executor=Fake((200, left(1000, NOW + 600), {}), (200, left(3800), {})))
+        gh.get("a"), gh.get("b")
+        self.assertEqual(gh.rate["remaining"], 1000)
+        self.now += 601
+        gh.get("b")
+        self.assertEqual(gh.rate["remaining"], 3800)
+
+    def test_no_session_starts_while_the_desk_waits(self):
+        key, gh = self.work_item(), self.w.gh
+        for rate, refused, why in (({"remaining": QUOTA_FLOOR - 1, "reset": NOW + 600}, {}, "GitHub quota low, 1499 requests left"),
+                                   ({"remaining": 1600, "reset": NOW + 600}, {"core": {"at": NOW, "until": NOW + 600}}, "GitHub quota used up")):
+            gh.rate, gh.refused, self.now = rate, refused, NOW
+            self.assertIn(why, self.run_("session.plan", key=key)["error"])
+            self.now += 600
+            self.assertTrue(self.run_("session.plan", key=key)["ok"])
+
+    def test_a_fast_fall_is_told_once_and_the_desks_own_reads_do_not_count(self):
+        def told(gh, falls):
+            self.w.gh.fast, self.w.store.data["look"] = None, {}
+            out = []
+            for n in falls:
+                gh.executor.answers = [(200, left(n), {})]
+                gh.get("x")
+                self.w.gh.fast = gh.fast
+                watch.warn(self.w)
+                out += [e for e in self.w.orch.take()["events"] if e["type"] == "github_fast"]
+                self.now += 300
+            return out
+        start = self.now
+        (ev,) = told(Gh(executor=Fake((200, {}, {}))), (5000, 4600, 4200))  # 80 a minute
+        self.assertEqual((ev["perMinute"], ev["left"], ev["resetAt"]), (80, 4600, watch.iso_at(NOW + 3000)))
+        self.now = start
+        self.assertEqual(told(Gh(executor=Fake((200, {}, {}))), (5000, 4800, 4600)), [])  # 40 a minute: agents at work
+        self.now, own = start, Gh(executor=Fake((200, left(5000), {})))
+        own.get("x")
+        own.used += 400  # its own first read of many PRs
+        self.now += 300
+        own.executor.answers = [(200, left(4599), {})]
+        own.get("x")
+        self.assertIsNone(own.fast)
