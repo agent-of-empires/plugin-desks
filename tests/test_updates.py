@@ -37,6 +37,23 @@ class Changelog(Desk):
         self.assertEqual(self.o["briefVersion"], 4)
         self.assertNotIn("changes", commands.run(self.w, "build.events", {"ack": out["batch"]}))
 
+    def test_a_session_still_in_setup_gets_them_too(self):
+        self.w.store.data["instructions"] = None
+        self.w.cfg["desk_instructions"] = ""
+        upgraded(self, 2)
+        (msg,) = self.sent()
+        self.assertIn("The desk plugin was updated", msg)
+        out = commands.run(self.w, "build.events", {})
+        self.assertEqual(out["changes"], [{"version": 4, "text": "- Four: build.view.set."}])
+
+    def test_unread_notes_survive_the_next_update(self):
+        upgraded(self, 2)
+        later = ENTRIES + [(5, "- Five.", None)]
+        with mock.patch.object(changes, "CHANGES", later), mock.patch.object(changes, "VERSION", 5):
+            self.w.orch.upgrade()
+        out = commands.run(self.w, "build.events", {})
+        self.assertEqual([c["version"] for c in out["changes"]], [4, 5])
+
     def test_a_session_from_before_versions_counts_as_version_1(self):
         upgraded(self, None)
         out = commands.run(self.w, "build.events", {})

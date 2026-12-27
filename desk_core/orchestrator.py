@@ -846,9 +846,10 @@ class Orchestrator:
         had = self.st.get("briefVersion") or 1
         if had >= changes.VERSION:
             return
-        if self.st["session"] and self.st["briefed"] and self.cfg["desk_instructions"].strip():
-            self.st["changes"] = [{**c, "text": fill(c["text"], self.cfg, self.desk)}
-                                  for c in changes.since(had, self.desk.id)]
+        if self.st["session"] and self.st["briefed"]:
+            # notes from an earlier update may still be unread
+            self.st["changes"] = (self.st.get("changes") or []) + [
+                {**c, "text": fill(c["text"], self.cfg, self.desk)} for c in changes.since(had, self.desk.id)]
             log(f"orchestrator: brief {had} -> {changes.VERSION}; {len(self.st['changes'])} change notes wait")
         self.st["briefVersion"] = changes.VERSION
 
