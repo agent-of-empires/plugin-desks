@@ -406,7 +406,7 @@ A saved change that a session is started with replaces the orchestrator's sessio
 yourself, such as `claude` where nothing was set, changes nothing.
 
 Each desk can also override **agent** and **model** on its own page, opened from its status: *Agent* and *Model*, below
-its notifications. Or in its menu in the terminal, under *Orchestrator session*. Blank uses the global setting; blanking a set override returns to it. A desk that sets an agent but no model
+its notifications. Or in the terminal, under *This desk*. Blank uses the global setting; blanking a set override returns to it. A desk that sets an agent but no model
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.

@@ -194,7 +194,7 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const want = `${plainAgent}${plainModel ? ` / ${plainModel}` : ""}`;
   const switchTo = (to: string) =>
     now === null
-      ? "It restarts at its next idle moment. Running sessions are untouched."
+      ? `The next session starts with ${to}. Running sessions are untouched.`
       : to !== now
         ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
         : "No change: the running session already uses this.";

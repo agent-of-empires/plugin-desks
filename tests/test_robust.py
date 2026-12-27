@@ -422,12 +422,15 @@ class Settings(unittest.TestCase):
     def test_orch_set_refuses_a_non_dashboard_click_and_bad_values(self):
         self.w.handle("orch.set", {"origin": "token", "agent": "pi", "model": "aoe-free"})
         self.assertEqual(self.w.store.data["orchestrator"], {})
-        for bad in ({"agent": "two words"}, {"model": "-x"}, {"agent": "x" * 81}, {"agent": 5}):
+        for bad in ({"model": "two words"}, {"agent": "a\tb"}, {"agent": "-x"}, {"model": "-x"}, {"agent": "x" * 81}, {"agent": 5}):
             with self.subTest(bad=bad):
                 self.w.msgs.clear()
                 self.w.handle("orch.set", {"origin": "dashboard", **bad})
                 self.assertEqual(self.w.store.data["orchestrator"], {})
                 self.assertIn("orch", self.w.msgs)
+        self.w.handle("orch.set", {"origin": "dashboard", "agent": " my pi "})  # a custom agent of aoe can have a space
+        argv = self.w.orch.argv()
+        self.assertEqual((self.w.store.data["orchestrator"], argv[argv.index("--tool") + 1]), ({"agent": "my pi"}, "my pi"))
         self.w.handle("orch.set", {"origin": "dashboard", "agent": "pi"})
         self.assertEqual(self.w.store.data["orchestrator"], {"agent": "pi"})
         self.assertNotIn("orch", self.w.msgs)

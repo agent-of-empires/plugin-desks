@@ -136,7 +136,7 @@ class Places(Designs):
         self.assertIn("Orchestrator agent (now no session, global omp)", texts)
         self.assertIn("Orchestrator model (now no session, global omp-big)", texts)
         do = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
-        self.assertIn("restarts at its next idle moment", " ".join(do["say"]))
+        self.assertIn("The orchestrator's next session starts with this.", " ".join(do["say"]))  # none runs now
         self.assertIn("Running sessions are untouched", " ".join(do["say"]))
         self.assertEqual(do["defaults"], {"agent": "", "model": ""})
         self.assertEqual(self.press("build", "desk", "Save orchestrator session", agent="pi"), "ok")
@@ -172,6 +172,7 @@ class Places(Designs):
         self.assertEqual(rows["Orchestrator agent (now omp, global omp)"]["base"], {"agent": "pi", "model": "aoe-free"})
         save = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
         self.assertEqual(save["defaults"], {"agent": "pi", "model": "aoe-free"})
+        self.assertIn("restarts at its next idle moment", " ".join(save["say"]))
         self.w.store.data["orch"].update({"session": None, "settings": {}})
         texts = "".join(self.texts("build", "desk"))
         self.assertIn("Orchestrator agent (now no session, global omp)", texts)

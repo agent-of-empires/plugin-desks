@@ -279,15 +279,17 @@ def desk(host, did, asks):
             if (target_agent, target_model) != (now_agent, now_model):
                 rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
         base = orch_overrides(w.store.data.get("orchestrator"))
+        change, saved = ("A change applies when its next session starts.", "The orchestrator's next session starts with this.") if active is None else (
+            "A change restarts the orchestrator at its next idle moment.", "The orchestrator restarts at its next idle moment.")
         rows += [
             field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
-                  "Blank uses the global setting. A change restarts the orchestrator at its next idle moment.",
+                  f"Blank uses the global setting. {change}",
                   base.get("agent", ""), base),
             field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
-                  "Blank uses the global model, or the agent's default when the desk sets its own agent. A change restarts the orchestrator at its next idle moment.",
+                  f"Blank uses the global model, or the agent's default when the desk sets its own agent. {change}",
                   base.get("model", ""), base),
             do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
-               "The orchestrator restarts at its next idle moment. Running sessions are untouched.",
+               f"{saved} Running sessions are untouched.",
                fields={"agent": "agent", "model": "model"}, defaults={"agent": base.get("agent", ""), "model": base.get("model", "")},
                params={"base": base}),
         ]

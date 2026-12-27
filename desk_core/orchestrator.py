@@ -58,6 +58,7 @@ ERROR_RETRY = timedelta(seconds=30)
 RECOVER = "Your last turn failed (an API error). Run {events} and {state}, then continue where you left off."
 MODE_HINT = ("aoe did not put the session in auto mode: open it in aoe and set its mode to auto, "
              "or turn off the ACP view in the orchestrator's session settings")
+SETTINGS_PAGE = "on the plugin's settings page in aoe"
 LOGS_HINT = "run aoe logs -n 50 on the computer that runs aoe to see why"
 # aoe's own errors of a failed `aoe add`, each as (its line, the desk's words, what to do). None of what aoe printed is kept or shown: it
 # quotes the on_create hook and its output, which can hold a token, and aoe shows that on its own computer only
@@ -65,9 +66,9 @@ CREATE_ERRORS = (
     (r"on_create hook failed|An on_create hook |The Repo hook ", "An on_create hook of aoe failed.", LOGS_HINT),
     (r"Profile '.*' does not exist", "The desk's aoe profile does not exist.", "run aoe profile list on the computer that runs aoe to see the ones there are"),
     (r"agent hook paths have not been approved", "Agent hooks are not approved in aoe yet.", "run aoe hooks approve on the computer that runs aoe"),
-    (r"Unknown tool: ", "The orchestrator's agent is not one that aoe knows.", "choose another on the plugin's settings page in aoe"),
+    (r"Unknown tool: ", "The orchestrator's agent is not one that aoe knows.", f"choose another {SETTINGS_PAGE}"),
     (r"Agent '.*' is not installed", "The orchestrator's agent is not installed on the computer that runs aoe.",
-     "install it there, or choose another on the plugin's settings page in aoe"),
+     f"install it there, or choose another {SETTINGS_PAGE}"),
 )
 CREATE_FAILED = "The session could not be created."  # any other error
 
@@ -697,10 +698,12 @@ class Orchestrator:
                 self.archive(sid)
 
     def create_hint(self, hint):
-        """What to do about a failed create, and when this desk sets its own session, to look there too."""
+        """What to do about a failed create, and when this desk sets its own agent or model, to look there."""
         own = self.overrides() or {}
-        names = " and ".join(f"Orchestrator {fld}" for fld in ("agent", "model") if fld in own)
-        return f"{hint}, and check this desk's {names} in the desk's menu on the page or in the terminal" if names else hint
+        if "agent" in own and SETTINGS_PAGE in hint:  # the agent that failed is this desk's own
+            return hint.replace(SETTINGS_PAGE, "in the Agent field on this desk's page")
+        names = " and ".join(fld.capitalize() for fld in ("agent", "model") if fld in own)
+        return f"{hint}, and check {names} on this desk's page" if names else hint
 
     def unwanted(self, code, out, err, spawn):
         """`aoe add` ended after the desk was turned off: the session it made was told nothing, and is archived."""
@@ -735,10 +738,12 @@ class Orchestrator:
             f["reason"] = SIGNED_OUT
             if (self.st.get("reason") or "").startswith("agent_auth"):
                 self.st["reason"] = f"agent_auth: {SIGNED_OUT}".rstrip(".")
-        if f.get("code") == "create_failed" and (f.get("reason"), f.get("hint")) not in create_errors():
-            self.st["failure"] = {"code": f["code"], "reason": CREATE_FAILED, "hint": LOGS_HINT, "at": f.get("at")}
+        if f.get("code") == "create_failed":
+            known = dict(create_errors())
+            why = f["reason"] if f.get("reason") in known else CREATE_FAILED
+            self.st["failure"] = {"code": f["code"], "reason": why, "hint": self.create_hint(known[why]), "at": f.get("at")}
             if (self.st.get("reason") or "").startswith(f["code"]):
-                self.st["reason"] = f"{f['code']}: {CREATE_FAILED}".rstrip(".")
+                self.st["reason"] = f"{f['code']}: {why}".rstrip(".")
 
     def retry(self):
         """The maintainer's Retry, or a plugin restart: creates are allowed again."""

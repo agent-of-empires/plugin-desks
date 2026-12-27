@@ -1268,9 +1268,9 @@ class Worker:
             v = v.strip()
             if not v:
                 own.pop(fld, None)
-            elif not orch_value_ok(v):
+            elif not orch_value_ok(fld, v):
                 self.msg("orch", f"Not changed: the orchestrator {fld} must be one value of at most {ORCH_VALUE_MAX} "
-                                 "characters, with no spaces and not starting with \"-\".")
+                                 f"characters, {'' if fld == 'agent' else 'with no spaces and '}not starting with \"-\".")
                 return self.push()
             else:
                 own[fld] = v
