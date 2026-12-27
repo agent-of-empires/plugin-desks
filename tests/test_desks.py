@@ -253,6 +253,27 @@ class Prompt(Desks):
     def queued(self, q):
         return [q.get_nowait() for _ in range(q.qsize())]
 
+    def serving(self, handle):
+        """The host's jobs go to `handle`; returns what ends the threads that serve a queue beside them."""
+        def h(method, params):
+            if method == "__stop__":
+                raise SystemExit  # ends its thread
+            handle(method, params)
+        serve, threads = self.host.serve_queue, []
+
+        def serve_queue(q):
+            threads.append((threading.current_thread(), q))
+            serve(q)
+        self.host.handle, self.host.serve_queue = h, serve_queue
+
+        def stop():
+            for _, q in threads:
+                q.put(("__stop__", {}))
+            for t, _ in threads:
+                t.join(5)
+                self.assertFalse(t.is_alive())
+        return stop
+
     def test_statuses_and_aoe_results_do_not_wait_for_a_slow_job(self):
         seen, slow, free = [], threading.Event(), threading.Event()
 
@@ -266,8 +287,8 @@ class Prompt(Desks):
 
         def until(n):
             return next((True for _ in range(500) if len(seen) >= n or threading.Event().wait(0.01)), False)
-        self.host.handle = handle
-        self.host.t.reader = lambda: None
+        stop = self.serving(handle)
+        self.host.t.reader = self.host.sender = self.host.maker = lambda: None
         with mock.patch("desk_core.host.TICK", 0), mock.patch("desk_core.host.subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
             main = threading.Thread(target=self.host.run, daemon=True)
@@ -284,6 +305,7 @@ class Prompt(Desks):
                 free.set()
                 self.host.jobs.put(("__eof__", {}))
                 main.join(5)
+                stop()
 
     def test_a_new_desk_s_first_read_holds_up_neither_the_other_jobs_nor_what_it_started(self):
         self.host.start()
@@ -303,7 +325,7 @@ class Prompt(Desks):
                 stuck.set()
                 with self.host.lock.released():  # as a read does while gh answers
                     free.wait(10)
-        self.host.handle = handle
+        stop = self.serving(handle)
         with mock.patch("desk_core.host.subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
             try:
@@ -317,6 +339,7 @@ class Prompt(Desks):
                 self.assertEqual([p["desk"] for m, p in self.queued(self.host.jobs) if m == "__refresh__"], ["build"])
             finally:
                 free.set()
+                stop()
 
     def test_no_tick_is_queued_while_one_is_still_pending(self):
         def ticks(n):

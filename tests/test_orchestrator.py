@@ -653,7 +653,7 @@ class WhileAoeAdds(Desk):
     def setUp(self):
         super().setUp()
         self.ends = []
-        self.w.spawn = lambda argv, done: self.ends.append(done)
+        self.w.orch.spawn = lambda argv, done: self.ends.append(done)  # it keeps the callable it was made with
 
     def status_of(self, sid, to):
         self.w.handle("session.status.changed", {"session_id": sid, "to": to})

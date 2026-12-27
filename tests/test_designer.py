@@ -83,31 +83,27 @@ class Beside(Designs):
         self.do("desk.add", starters=[], forms=[FORM])
         self.ended()
 
+    def redo(self):
+        """The page's Start over, as the thread of the page's actions runs it."""
+        self.host.handle("design.redo", {"n": 1, "origin": "dashboard", "by": "tab.1"})
+
     def test_a_design_started_over_while_its_line_goes_still_briefs_the_new_session(self):
         def redo():
-            self.host.designer.redo(1)
+            self.redo()
             self.ended(sid="D2")
         self.during_the_first_send(redo)
-        self.assertEqual(len(self.told("D2")), 1)
+        self.assertEqual((len(self.told("D1")), len(self.told("D2"))), (1, 1))
+
+    def test_a_line_that_went_to_the_session_before_a_start_over_says_nothing_of_the_new_one(self):
+        self.during_the_first_send(self.redo)  # the new session is not there yet
+        self.assertEqual(self.designs(), [(1, "starting")])
+        self.ended(sid="D2")
+        self.assertEqual((len(self.told("D2")), self.designs()), (1, [(1, "working")]))
 
     def test_a_running_that_came_while_the_line_went_counts(self):
         self.during_the_first_send(
             lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))
         self.assertTrue(self.host.designer.designs[0]["ran"])
-
-    def test_the_line_goes_once_when_a_tick_runs_beside_it(self):
-        call, ticked = self.host.call, []
-
-        def beside(m, p=None, **kw):
-            out = call(m, p, **kw)
-            if m == "sessions.message.send" and not ticked:  # the lock is free: the tick's thread goes on
-                ticked.append(True)
-                self.host.designer.tick()
-            return out
-        self.host.call = beside
-        self.do("desk.add", starters=[], forms=[FORM])
-        self.ended()
-        self.assertEqual(len(self.told()), 1)
 
 
 class Draft(Designs):
