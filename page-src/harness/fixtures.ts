@@ -512,6 +512,7 @@ export function payloadFor(name: PayloadName): Payload {
     else if (name === "failed")
       p.ctx!.step = {
         state: "failed", reason: "An on_create hook of aoe failed.", hint: "run aoe logs -n 50 on the computer that runs aoe to see why",
+        log: [1, 2].map((n) => `12:0${3 + n}:1${n} orchestrator failed (create_failed: An on_create hook of aoe failed.); ${n} in a row`),
       };
     else {
       p.ctx!.noProjects = "No registered projects in this aoe profile";

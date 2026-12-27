@@ -112,9 +112,30 @@ test("an empty desk: the home says how work comes in", async ({ page }) => {
   await expect(frame.getByRole("main", { name: "Desk home" }).locator("[data-empty]")).toContainText("Ask the orchestrator for new work");
 });
 
-test("set up: the orchestrator's session opens from the home", async ({ page }) => {
-  const { frame } = await open(page, { payload: "setup" });
-  await frame.getByRole("main", { name: "Desk home" }).getByRole("button", { name: "Answer questions" }).click();
+test("set up: one card from the start to the questions keeps the focus, says each state once, and opens the session", async ({ page }) => {
+  const { frame } = await open(page, { payload: "starting" });
+  const at = (step: object) =>
+    page.evaluate((x) => {
+      const p = (window as never as { __HARNESS: { payload: { ctx: { rev: number; step: object } } } }).__HARNESS.payload;
+      p.ctx = { ...p.ctx, rev: p.ctx.rev + 1, step: x };
+    }, step);
+  const card = frame.locator("[data-setup]");
+  const said = card.getByRole("status");
+  await expect(frame.getByRole("navigation", { name: "Cards" })).toHaveCount(0); // it is the whole page
+  await expect(said).toHaveText("Starting the orchestrator.");
+  await card.getByRole("button", { name: "Starting…" }).focus();
+  await at({ state: "starting", since: new Date(Date.now() - 40_000).toISOString(), session: "orch-2" });
+  await expect(said).toHaveText("Taking longer than usual.");
+  await expect(card.getByRole("button", { name: "Open its Session" })).toBeFocused();
+  await at({ state: "failed", reason: "It broke", hint: "mend it", project: true, folders: [] });
+  await expect(said).toContainText("The orchestrator didn't start: It broke.");
+  await expect(card).toBeFocused(); // its button is gone
+  await at({ state: "ready", session: "orch-2", took: 18 });
+  await expect(said).toHaveText("The orchestrator is ready for your answers.");
+  await expect(card.getByRole("listitem").nth(1)).toHaveText("Orchestrator started0:18");
+  await expect(card).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
   await expect.poll(() => opened(page)).toEqual(["orch-2"]);
 });
 
@@ -122,13 +143,13 @@ test("set up: with no project a chosen folder starts the orchestrator, and its s
   const { frame, errors } = await open(page, { width: 390, height: 844, touch: true, payload: "noproject" });
   const card = frame.locator("[data-setup]");
   await expect(card).toContainText("The desk has no project to start sessions in.");
-  await expect(frame.getByRole("alert")).toHaveCount(1); // the reason is said once, here
+  await expect(frame.getByRole("alert")).toHaveCount(0); // the card's status says it
   await shot(page, "setup-noproject-phone");
   await card.getByRole("textbox").fill("src");
   await card.getByRole("button", { name: "Use this folder" }).click();
   await expect(card).toContainText("Type the whole path");
   await card.getByRole("button", { name: "Use /home/alice/src/docs" }).click();
-  await expect(card.locator("[data-start]")).toHaveText(/^Starting the orchestrator 0:0[1-9]$/);
+  await expect(card.getByRole("listitem").nth(1)).toHaveText(/^Starting the orchestrator0:0[1-9]$/);
   expect(await actions(page, "project.add")).toEqual([{ path: "src" }, { path: "/home/alice/src/docs" }]);
   expect(errors).toEqual([]);
 });
@@ -136,13 +157,54 @@ test("set up: with no project a chosen folder starts the orchestrator, and its s
 test("set up: why the orchestrator didn't start, and Retry", async ({ page }) => {
   const { frame } = await open(page, { payload: "failed" });
   const card = frame.locator("[data-setup]");
-  await expect(card.getByRole("alert")).toContainText("An on_create hook of aoe failed.");
+  await expect(card.getByRole("status")).toContainText("An on_create hook of aoe failed.");
   await expect(card).toContainText("Run aoe logs -n 50 on the computer that runs aoe to see why.");
-  await expect(card).not.toContainText("create_failed");
   await shot(page, "setup-failed");
   await expect(frame.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1);
+  const copy = card.getByRole("button", { name: "Copy log" });
+  await copy.click();
+  await expect(copy).toContainText("Copied");
+  await expect(copy).toBeFocused();
+  await card.getByRole("button", { name: "Remove desk…" }).click();
+  await expect(card).toContainText("Remove the Build desk?");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card.getByRole("button", { name: "Remove desk…" })).toBeFocused();
   await card.getByRole("button", { name: "Retry" }).click();
   await expect(card).toContainText("Usually under 30 seconds.");
+});
+
+test("set up: the next failure doesn't ask again whether to remove the desk, and leaves the focus", async ({ page }) => {
+  const { frame } = await open(page, { payload: "failed" });
+  const card = frame.locator("[data-setup]");
+  const at = (step: object) =>
+    page.evaluate((x) => {
+      const p = (window as never as { __HARNESS: { payload: { ctx: { rev: number; step: object } } } }).__HARNESS.payload;
+      p.ctx = { ...p.ctx, rev: p.ctx.rev + 1, step: x };
+    }, step);
+  await card.getByRole("button", { name: "Remove desk…" }).click();
+  await expect(card.locator("[data-confirm]")).toBeVisible();
+  const settings = frame.getByRole("button", { name: "Desk settings" });
+  await settings.focus();
+  await at({ state: "starting", since: new Date().toISOString() });
+  await expect(card).toHaveAttribute("data-setup", "starting");
+  await at({ state: "failed", reason: "It broke" });
+  await expect(card).toHaveAttribute("data-setup", "failed");
+  await expect(card.locator("[data-confirm]")).toHaveCount(0);
+  await expect(settings).toBeFocused();
+});
+
+test("set up: with several desks, one that has cards leads to its setup from its list", async ({ page }) => {
+  const p = payloadFor("desk");
+  p.ctx = { ...p.ctx!, setup: true, step: payloadFor("failed").ctx!.step };
+  const { frame } = await open(page, { data: { payload: p, full: FULL } });
+  await expect(frame.getByRole("main", { name: "Card" })).toBeVisible();
+  await expect(frame.locator("[data-setup]")).toHaveCount(0);
+  const home = frame.getByRole("button", { name: "Home Set up" });
+  await shot(page, "setup-with-cards");
+  await home.click();
+  await expect(frame.locator('[data-setup="failed"]')).toBeVisible();
+  await expect(home).toHaveAttribute("aria-current", "true");
+  await shot(page, "setup-with-cards-home");
 });
 
 test("set up: a chosen folder without git gets one quiet line, while it starts and once it is ready", async ({ page }) => {
@@ -161,6 +223,13 @@ test("set up: a paused desk promises no other try, and one of an older worker, w
   const { frame } = await open(page, { data: { payload: paused, full: {} } });
   await expect(frame.locator("[data-setup]")).toContainText("it tries once more when you resume it");
   await expect(frame.locator("[data-setup]")).not.toContainText("by itself soon");
+  for (const name of ["setup", "noproject"] as const) {
+    const p = payloadFor(name);
+    p.ctx!.paused = "2026-12-10T13:00:00Z";
+    const { frame: at } = await open(await page.context().newPage(), { data: { payload: p, full: {} } });
+    await expect(at.locator("[data-setup]").getByRole("button", { name: "Resume" })).toHaveCount(1);
+    await expect(at.locator("[data-setup]").getByRole("button", { name: name === "setup" ? "Answer questions" : "Use this folder" })).toBeVisible();
+  }
   const older = payloadFor("setup");
   delete older.ctx!.step;
   const { frame: other } = await open(await page.context().newPage(), { data: { payload: older, full: {} } });

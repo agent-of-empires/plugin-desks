@@ -154,6 +154,6 @@ def retire(root, did):
         return []
     sids = [s for s in [o.get("session"), *(o.get("archiving") or []), *(o.get("old") or [])] if isinstance(s, str) and s]
     o.update({"session": None, "old": [], "archiving": [], "briefed": False, "nudged": None, "blocked": None, "status": "starting",
-              "reason": ""})
+              "reason": "", "log": []})
     write_json(Path(root) / did / "desk.json", d)
     return sids

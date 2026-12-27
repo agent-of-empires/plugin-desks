@@ -122,13 +122,13 @@ def warnings(w):
     if o["status"] == "unavailable":
         out.append(("Orchestrator unavailable" + ("" if w.paused() else " · retrying"), f"{(o['reason'] or 'No reason given').rstrip('.')}.", False))
     stall = w.orch_stall() if o["session"] else None
-    if stall:
+    if stall and not (step and step["state"] == "failed"):
         quota = stall["kind"] == "quota"
         out.append(("Orchestrator stalled on " + ("a usage or billing limit" if quota else "an error"),
                     f"Its pane shows: “{stall['line']}”. It reads no events until it works again; " + (
                         "check the harness's subscription or usage, or wait for the limit to reset, then send it a line." if quota else
                         "open its session and retry the turn."), True))
-    elif o["status"] == "waiting":
+    elif o["status"] == "waiting" and not stall:
         out.append(("The orchestrator shows a prompt and waits for your answer.", "", True))
     if o["status"] == "unsent":
         out.append((o["reason"] or "Your unsent text in the orchestrator is holding the desk's messages.", "", True))
@@ -158,31 +158,49 @@ def setup(w):
     """The setup of a desk, a line for each step, and under them what the one it is at waits for (SetUp.tsx)."""
     did, step, sid = w.desk.id, w.setup_step(), w.store.data["orch"]["session"]
     at, s = step["state"], took(step.get("since"))
-    clock = f" {s // 60}:{s % 60:02}" if at == "starting" and s is not None else ""
-    second = {"starting": f"▸ Starting the orchestrator{clock}", "ready": "✓ Orchestrator started", "failed": "✗ The orchestrator didn't start",
+    clock = lambda n: "" if n is None else f" {n // 60}:{n % 60:02}"
+    second = {"starting": f"▸ Starting the orchestrator{clock(s)}", "ready": f"✓ Orchestrator started{clock(step.get('took'))}", "failed": "✗ The orchestrator didn't start",
               "paused": "○ Start the orchestrator"}[at]
     rows = [{"text": "✓ Desk added", "style": "dim"}, {"text": second, **({"style": "warn"} if at == "failed" else {"style": "dim"} if at == "ready" else {})},
             {"text": ("▸" if at == "ready" else "○") + " Answer a few questions", **({} if at == "ready" else {"style": "dim"})},
             {"text": "○ Agree to the desk's instructions", "style": "dim"}]
     look = [{"text": "Answer questions" if at == "ready" else "Open its session", "open": session(w, sid)}] if sid else []
     if at == "ready":
-        now = [{"text": "Its orchestrator asks you, one question at a time, in its session. Nothing runs until you agree to its instructions."}, *look]
+        now = [{"text": "Its orchestrator asks you, one question at a time, in its session. No work starts until you agree to its instructions."}, *look]
     elif at == "paused":
         now = [{"text": "The desk is paused: its orchestrator starts when you resume it."}, *look]
     elif at == "starting":
         now = [{"text": "Taking longer than usual.", "style": "warn"}, *look] if s is not None and s >= SLOW else [{"text": "Usually under 30 seconds.", "style": "dim"}]
     elif step.get("project"):
+        then = "" if w.paused() else "The desk's orchestrator starts then."
         now = [{"text": f"{step['reason']} Choose one; aoe adds it to its projects."},
-               *(do(did, DESK, f"Use {p}", "project.add", "Add this folder to aoe's projects?", p, "The desk's orchestrator starts then.", params={"path": p})
+               *(do(did, DESK, f"Use {p}", "project.add", "Add this folder to aoe's projects?", p, then, params={"path": p})
                  for p in step["folders"]),
                field(did, DESK, "path", "Another folder", 1000, "The whole path, on the machine aoe runs on, such as /home/you/project."),
-               do(did, DESK, "Use that folder", "project.add", "Add that folder to aoe's projects?", "The desk's orchestrator starts then.", fields={"path": "path"})]
+               do(did, DESK, "Use that folder", "project.add", "Add that folder to aoe's projects?", then, fields={"path": "path"}),
+               *([{"text": "The desk is paused: its orchestrator starts when you resume it.", "style": "dim"}] if w.paused() else [])]
     else:
-        now = [{"text": sentence(step["reason"])}, *([{"text": sentence(step["hint"]), "style": "dim"}] if step.get("hint") else []),
+        now = [{"text": ""}, {"text": sentence(step["reason"]), "style": "warn"}, *([{"text": sentence(step["hint"])}] if step.get("hint") else []),
                *([{"text": "The desk tries once more by itself soon.", "style": "dim"}] if step.get("again") else
                  [{"text": "The desk is paused: it tries once more when you resume it.", "style": "dim"}] if step.get("paused") else []), *look]
+    wake = [resume(w)] if w.paused() else []
+    if at == "failed":
+        lines = step.get("log") or []
+        now += [*([{"text": ""}, {"text": "Last lines of the desk's log", "style": "dim"}, *({"text": x, "style": "code", "indent": 2} for x in lines)] if lines else []),
+                {"text": ""}, *([retry(did)] if w.orch.public()["status"] == "blocked" else []), *wake,
+                *([{"text": "[ Copy the log ]", "open": {"copy": "\n".join(lines)}}] if lines else []), remove(w.host, did)]
+    else:
+        now += wake
     note = [{"text": step["note"], "style": "dim"}] if step.get("note") else []
     return [{"title": "Set up", "rows": [*rows, *now, *note]}]
+
+
+def retry(did):
+    return do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones.")
+
+
+def resume(w):
+    return do(w.desk.id, DESK, "Resume", "desk.pause", f"Resume the {w.desk.name}?", "It catches up with what happened meanwhile.", params={"paused": False})
 
 
 def intervals(did, key, own, shared):
@@ -205,7 +223,9 @@ def renaming(d):
 def desk(host, did, asks):
     """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
     d, w = host.registry[did], host.workers.get(did)
-    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
+    step = (w and w.setup_step()) or {}
+    failed = step.get("state") == "failed"
+    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
@@ -213,21 +233,18 @@ def desk(host, did, asks):
                                    params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
     sid = w.store.data["orch"]["session"]
-    failed = (w.setup_step() or {}).get("state") == "failed"
     for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
                              *([{"text": "Open its session", "open": session(w, sid)}] if look and sid else [])]})
-    if w.setting_up():
-        out += setup(w)
-    out += asks
+    out += [*(setup(w) if w.setting_up() else []), *(asks if w.store.items or not w.setting_up() else [])]
     # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
-        rows = [do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones.")]
+        rows = [] if failed else [retry(did)]  # that is under the reason
     else:
         rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
         if w.paused():
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
-                     do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
+                     *([] if step else [resume(w)])]  # the setup has it
         else:
             rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                            params={"paused": True}))
@@ -262,7 +279,9 @@ def desk(host, did, asks):
                params={"base": base}),
         ]
     rows.append(to(did, "Instructions", INSTRUCTIONS))
-    out.append({"title": "This desk", "rows": rows})
+    off = do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
+             "the desk's data stay, and you can turn it on again here.", params={"enabled": False})
+    out.append({"title": "This desk", "rows": [*rows, off], "fold": True} if failed else {"title": "This desk", "rows": rows})
     if on:
         out.append(intervals(did, DESK, w.store.data["every"], host.phone.all))
     if d.own:
@@ -270,10 +289,7 @@ def desk(host, did, asks):
             field(did, DESK, "note", "What should change", WORDS_MAX, "Its name, what it does, its stages, how its sessions work."),
             do(did, DESK, "Draft the change", "design.start", "Have the designer draft this change?", "You read and approve it under Manage desks. Cards, "
                "instructions and history stay as they are.", fields={"note": "note"})]})
-    return [*out, {"rows": [
-        do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
-           "the desk's data stay, and you can turn it on again here.", params={"enabled": False}),
-        remove(host, did)]}]
+    return out if failed else [*out, {"rows": [off, remove(host, did)]}]
 
 
 def remove(host, did):

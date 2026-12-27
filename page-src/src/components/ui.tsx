@@ -13,6 +13,7 @@ import {
 import { goesTo, webUrl } from "../links";
 import { dueText, overLine, tooMany, when } from "../model";
 import type { DoneRows } from "../types";
+import { useCopy, type Copied } from "../useCopy";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -230,40 +231,19 @@ export function Chip({
   );
 }
 
-/** Copy text: the frame's permissions policy usually blocks the Clipboard API, so a
- *  selected off-screen textarea and execCommand go first. */
-async function copyText(text: string) {
-  const t = document.createElement("textarea");
-  t.value = text;
-  t.setAttribute("readonly", "");
-  t.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
-  document.body.appendChild(t);
-  t.select();
-  let ok: boolean;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  t.remove();
-  if (!ok && navigator.clipboard) {
-    try {
-      await navigator.clipboard.writeText(text);
-      ok = true;
-    } catch {
-      ok = false;
-    }
-  }
-  return ok;
-}
+/** The icon of a button that copies, and what a screen reader is told of it. */
+export const CopyMark = ({ done }: { done: Copied }) => (
+  <>
+    {done === "ok" ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+    <span className="sr-only" aria-live="polite">
+      {done === "ok" ? "Copied" : done === "no" ? "Copy failed" : ""}
+    </span>
+  </>
+);
 
 /** A copy button for a URL, with the full URL as its tooltip. */
 export function CopyLink({ url, className }: { url: string; className?: string }) {
-  const [done, setDone] = useState<"" | "ok" | "no">("");
-  const copy = async () => {
-    setDone((await copyText(url)) ? "ok" : "no");
-    window.setTimeout(() => setDone(""), 1500);
-  };
+  const [done, copy] = useCopy(url);
   return (
     <button
       type="button"
@@ -276,10 +256,7 @@ export function CopyLink({ url, className }: { url: string; className?: string }
         className,
       )}
     >
-      {done === "ok" ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
-      <span className="sr-only" aria-live="polite">
-        {done === "ok" ? "Copied" : done === "no" ? "Copy failed" : ""}
-      </span>
+      <CopyMark done={done} />
     </button>
   );
 }

@@ -402,8 +402,22 @@ describe("the desk", () => {
 
   it("a desk with no instructions offers set up with the orchestrator", async () => {
     const t = await setup(payloadFor("setup"));
-    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Answer questions" }));
+    await t.user.click(within(screen.getByRole("main", { name: "Desk setup" })).getByRole("button", { name: "Answer questions" }));
     expect(t.calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
+    await t.user.click(screen.getByRole("button", { name: "Desk settings" }));
+    expect(screen.getByRole("main", { name: "This desk" })).toBeTruthy();
+  });
+
+  it("a desk with cards and no instructions has the setup over them, and their links open them", async () => {
+    const p = deskPayload();
+    p.ctx = { ...p.ctx!, setup: true, step: payloadFor("failed").ctx!.step, holds: [31, 2] }; // more than its items: a full page leaves some out
+    const { user } = await setup(structuredClone(p));
+    await user.click(row("home"));
+    await user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Remove desk…" }));
+    expect(screen.getByText(/Its 31 open cards wait with it. Its 2 work sessions keep/)).toBeTruthy();
+    cleanup();
+    await setup(p, { link: "w2" });
+    expect(screen.getByRole("main", { name: "Card" })).toBeTruthy();
   });
 
   it("Instructions: the text, History and Restore", async () => {
