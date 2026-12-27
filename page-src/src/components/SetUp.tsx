@@ -81,6 +81,20 @@ function ChooseProject({ d, folders }: { d: Desk; folders: string[] }) {
   );
 }
 
+/** A desk's icon on the pages that set it up. */
+export const Tile = ({ icon }: { icon?: string }) => (
+  <span className="grid size-9 flex-none place-items-center rounded-lg bg-surface-800 text-text-primary">
+    <DeskIcon name={icon} size={18} />
+  </span>
+);
+
+/** And its state there. */
+export const State = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+  <Chip tone={tone} className="mr-0! h-6! flex-none px-2.5! font-sans! text-xs!">
+    {children}
+  </Chip>
+);
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 const MARKS = {
@@ -193,13 +207,9 @@ export function SetUp({ d, className }: { d: Desk; className?: string }) {
         {said}
       </p>
       <header className="flex items-center gap-3">
-        <span className="grid size-9 flex-none place-items-center rounded-lg bg-surface-800 text-text-primary">
-          <DeskIcon name={p.desk?.icon} size={18} />
-        </span>
+        <Tile icon={p.desk?.icon} />
         <h2 className="m-0 min-w-0 flex-1 truncate text-title font-semibold text-text-primary">{deskTitle(p)}</h2>
-        <Chip tone={tone} className="mr-0! h-6! flex-none px-2.5! font-sans! text-xs!">
-          {word}
-        </Chip>
+        <State tone={tone}>{word}</State>
       </header>
       {!failed && <p className="m-0">The orchestrator asks a few questions in its Session and writes the desk's instructions with you. No work starts until you agree to them.</p>}
       <ol className="m-0 grid list-none gap-2.5 p-0">

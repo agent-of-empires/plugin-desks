@@ -24,6 +24,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     const review = all.getByRole("checkbox", { name: /Review desk/ });
     await expect(build).toBeChecked();
     await expect(review).toBeChecked();
+    await expect(all.locator('[data-starter="build"]')).toContainText("Plan for CSV exportNeeds you");
     await shot(page, `onboard-${size.width}`);
     await build.uncheck();
     await review.uncheck();
@@ -109,6 +110,12 @@ test("a refused click says why, and the choice stays", async ({ page }) => {
   await frame.getByRole("button", { name: "Start 2 desks" }).click();
   await expect(frame.getByText("Refused: Choose desks")).toBeVisible();
   await expect(frame.getByRole("button", { name: "Start 2 desks" })).toBeEnabled();
+});
+
+test("a new install's tick says that a desk removed before starts empty", async ({ page }) => {
+  const removed = [{ ...DESK_META[0], folder: "build-20261201-090000", at: "20261201-090000" }];
+  const { frame } = await open(page, { meta: [], on: [], desks: { starters: STARTERS, removed } });
+  await expect(frame.getByRole("checkbox", { name: "Build desk" })).toHaveAccessibleDescription(`${STARTERS[0].about} Starts empty. Bring the removed one back to keep its cards.`);
 });
 
 test("a desk whose place is taken can't come back yet", async ({ page }) => {

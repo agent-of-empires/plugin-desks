@@ -25,7 +25,7 @@ import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
-import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action, type DeskState } from "./model";
+import { ALL, allNew, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -36,7 +36,7 @@ import { isPhone, usePhone } from "./usePhone";
 
 /** The desk that the key `n` asks now, if any: on All with no card or label open, where the desks are listed. */
 function askedBy(s: DeskState, n: number) {
-  if (s.desk !== ALL || s.group || isPhone()) return;
+  if (s.desk !== ALL || s.group || allNew(s) || isPhone()) return;
   const id = arr(s.desks?.rows)[n - 1]?.id;
   return id && askOf(s, id).asks ? id : undefined;
 }
