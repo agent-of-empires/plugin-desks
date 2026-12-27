@@ -23,13 +23,16 @@ for (const scene of SCENES)
           const doc = frame.getByRole("article", { name: "Desk instructions" });
           await expect(doc).toContainText("How the desk works for me.");
           expect(await doc.evaluate((e) => getComputedStyle(e).overflowY), "the text scrolls inside itself").toBe("auto");
+        } else if (["setup", "noproject", "nostart"].includes(scene.name)) {
+          await expect(frame.getByRole("main", { name: "Desk setup" }).getByRole("heading", { level: 2 })).toHaveText("Build desk");
+          if (phone) for (const b of await frame.locator("[data-setup] button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         } else if (!scene.link) {
           if (phone) {
             await expect(frame.getByRole("navigation", { name: "Cards" })).toBeVisible();
             await expect(frame.getByRole("main", { name: "Desk home" })).toBeHidden();
           } else {
             const home = frame.getByRole("main", { name: "Desk home" });
-            await expect(home.getByRole("heading", { level: 2 })).toHaveText(/^((Nothing needs you|\d+ cards? needs? you)\.|Set up your desk)$/);
+            await expect(home.getByRole("heading", { level: 2 })).toHaveText(/^((Nothing needs you|\d+ cards? needs? you)\.)$/);
           }
         } else {
           const main = card(frame);

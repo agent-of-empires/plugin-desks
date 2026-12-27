@@ -369,6 +369,10 @@ export interface SetupStep {
   since?: string | null;
   /** its orchestrator's session, once there is one */
   session?: string;
+  /** ready: the seconds its start took */
+  took?: number;
+  /** failed: the last lines of the desk's own log */
+  log?: string[];
   /** why it did not start, as it was told, and what to do about it */
   reason?: string;
   hint?: string;
@@ -390,6 +394,8 @@ export interface PayloadCtx {
   setup?: boolean;
   /** how far the setup of a desk with no instructions is */
   step?: SetupStep;
+  /** its open cards and its work sessions, while it is set up */
+  holds?: [number, number];
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */

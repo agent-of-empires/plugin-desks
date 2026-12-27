@@ -154,8 +154,8 @@ function Items({ d }: { d: Desk }) {
   return (
     <>
       <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page" />
-      {/* with one desk this is its overview; with more, All is */}
-      {!phone && !manyDesks(s) && (
+      {/* with one desk this is its overview; with more, All is, and this leads to the setup */}
+      {!phone && (!manyDesks(s) || p.ctx?.setup) && (
         <button
           type="button"
           aria-current={home || undefined}

@@ -641,7 +641,7 @@ class App:
             elif "session" in do:
                 self.note = self.act["session"](do["session"], do.get("profile"))
             else:
-                self.note = next((self.act[k](do[k]) for k in ("url", "page") if k in do), "")
+                self.note = next((self.act[k](do[k]) for k in ("url", "page", "copy") if k in do), "")
         except aoe.Failed as e:
             self.note = f"That did not work: {e}"
 

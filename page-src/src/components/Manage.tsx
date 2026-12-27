@@ -14,6 +14,7 @@ import { Designs, NewDesk } from "./Designs";
 import { Every } from "./Every";
 import { Menu } from "./Menu";
 import { COLUMN, PageHead } from "./PageHead";
+import { RemoveDesk } from "./RemoveDesk";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -31,18 +32,6 @@ const LIST = "m-0 list-none divide-y divide-surface-700 rounded-lg border border
 
 const ADD = "rounded-lg border";
 const TICK = "mt-0.5 size-4 flex-none accent-brand-500 tap:size-5";
-
-const some = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-/** What becomes of what the desk holds. */
-function left([cards, sessions]: [number, number]) {
-  return [
-    cards ? `Its ${some(cards, "open card")} ${cards === 1 ? "waits" : "wait"} with it.` : "",
-    sessions
-      ? `Its ${some(sessions, "work session")} ${sessions === 1 ? "keeps" : "keep"} running with no desk to follow ${sessions === 1 ? "it" : "them"}: stop ${sessions === 1 ? "it" : "them"} in aoe if you don't want that.`
-      : "",
-  ].join(" ");
-}
 
 /** What a row says: the desk's name, its status at the end, and what it is for under both. */
 function Words({ title, about, end, children }: { title: string; about?: string; end?: ReactNode; children?: ReactNode }) {
@@ -99,27 +88,14 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
       </div>
       {refused && <Msg className="px-3 pb-2">{refused}</Msg>}
       {ask && (
-        <div data-confirm className="grid gap-2 px-3 pb-3">
-          <p className="m-0 max-w-prose">
-            Remove the {r.title}? Its orchestrator session is archived. Its cards, instructions and history are kept, and you can bring
-            it back here. {left(all.counts?.[r.id] || [0, 0])}
-          </p>
-          <div className="flex gap-2">
-            <Button small main tone="stop" disabled={inert || !!d.s.busy[MANAGE]} onClick={() => void d.changeDesks("desk.remove", {}, r.id)}>
-              Remove
-            </Button>
-            <Button
-              small
-              autoFocus
-              onClick={() => {
-                setAsk(false);
-                row.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
+        <RemoveDesk
+          {...{ d, id: r.id, title: r.title, where: "here", holds: all.counts?.[r.id] }}
+          cancel={() => {
+            setAsk(false);
+            row.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+          }}
+          className="grid gap-2 px-3 pb-3"
+        />
       )}
     </li>
   );

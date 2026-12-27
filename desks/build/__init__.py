@@ -18,5 +18,5 @@ DESK = Desk(
     id="build", title="Build desk", prefix="build", icon="hammer", orch_title="Build orchestrator", group="Build desk",
     issues_url=ISSUES, stages=STAGES, roles=[WORK, REVIEW], rules=prompts.RULES,
     setup=prompts.SETUP.replace("STARTER", prompts.STARTER),
-    about="Ideas, issues and any other job to done, through the sessions its orchestrator runs or takes on.",
+    about="Ideas, issues and other jobs, done through the sessions its orchestrator runs or takes on.",
 )

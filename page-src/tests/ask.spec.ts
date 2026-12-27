@@ -87,7 +87,7 @@ for (const [name, o, texts] of WAYS)
   test(`${name}: the ways to the orchestrator on the screen`, async ({ page }) => {
     const { frame, errors } = await open(page, o);
     const ways = frame.getByRole("button", { name: /^((Ask|Open|Set up with) the (Build )?orchestrator|Answer questions)$/ });
-    await expect(frame.getByRole(o.width === UPRIGHT.width && !o.link ? "navigation" : "main").first()).toBeVisible();
+    await expect(frame.getByRole(o.width === UPRIGHT.width && !o.link && !o.payload ? "navigation" : "main").first()).toBeVisible();
     await expect(ways).toHaveText(texts);
     for (const way of await ways.all()) {
       const b = (await way.boundingBox())!;
