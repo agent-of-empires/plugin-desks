@@ -213,6 +213,7 @@ class Worker:
         self.parked = {}
         self.parked_known = False  # whether self.parked was built from a listing
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
+        self.default_name = None  # of aoe's default profile, once asked
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
 
@@ -1786,7 +1787,19 @@ class Worker:
         return rec.get("profile") or self.cfg.get("profile") or ""
 
     def foreign(self, profile):
-        return bool(profile) and profile != (self.cfg.get("profile") or "")
+        own = self.cfg.get("profile") or ""
+        if not profile or profile == own:
+            return False
+        # with none configured the plugin's own is aoe's default, which a session may name: its list is the host's
+        return bool(own) or profile != self.default_profile()
+
+    def default_profile(self):
+        """The name of aoe's default profile, or None while aoe can't say."""
+        if self.default_name is None:
+            code, out, _err = self.run_aoe(["profile", "list"])
+            m = re.search(r"^\s*\*?\s*([A-Za-z0-9._-]+)\s+\(default\)\s*$", out, re.M) if code == 0 else None
+            self.default_name = m and m.group(1)
+        return self.default_name
 
     def spflag(self, sid):
         """The -p flag of a session's own profile, for the lines the orchestrator runs about it."""

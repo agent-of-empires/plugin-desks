@@ -53,6 +53,16 @@ class OtherProfile(Case):
         self.assertEqual((line["profile"], line["tool"], line["purge"]),
                          ("aoe", "codex", "aoe -p aoe remove --purge --delete-worktree S1"))
 
+    def test_a_session_that_names_aoes_default_profile_is_read_from_the_hosts_list(self):
+        self.started()
+        self.w.store.data["sessions"]["S1"]["profile"] = "main"  # the plugin has none configured: this is its own
+        self.listed[0]["status"] = "Idle"
+        self.aoe_calls.clear()
+        self.w.sync_sessions()
+        self.w.sync_sessions()
+        self.assertEqual([a for a in self.aoe_calls if a[0] == "-p" or a[0] == "profile"], [["profile", "list"]])
+        self.assertEqual(self.w.store.data["sessions"]["S1"]["lastStatus"], "Idle")
+
     def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
         attach = self.run_("session.plan", key=self.work_item(), role="work")["plan"]["attach"]
         self.listed.append({"id": "S1", "title": "t", "tool": "claude", "status": "Running"})  # in the plugin's profile
