@@ -4,7 +4,8 @@ import json
 import shutil
 from unittest import mock
 
-from desk_core import media, roster
+from desk_core import definition, media, roster
+from desk_core.worker import Worker
 from tests.helpers import png
 from tests.test_desks import FIX, Desks
 
@@ -61,6 +62,35 @@ class FirstStart(Roster):
         self.assertIn("There is no Build desk", self.host.provider_call("provider.build.state", {})["error"])
         self.do("desk.add", starters=["build", "notes"])
         self.assertEqual((self.on(), self.ids()), (["build", "notes"], ["notes", "build"]))
+
+    def test_a_desk_added_before_one_that_could_not_be_starts(self):
+        self.host.start()
+        save = definition.save
+
+        def fails(root, did, *a):
+            if did == "notes":
+                raise OSError("disk full")
+            save(root, did, *a)
+        with mock.patch.object(definition, "save", side_effect=fails):
+            page = self.do("desk.add", starters=["build", "notes"])
+        self.assertIn("The Notes desk was not added: disk full.", page["msg"])
+        self.assertEqual((self.on(), list(self.host.workers)), (["build"], ["build"]))
+
+    def test_a_desk_whose_start_fails_hides_no_other_error_and_is_tried_again(self):
+        self.host.start()
+        save = definition.save
+
+        def fails(root, did, *a):
+            if did == "notes":
+                raise OSError("disk full")
+            save(root, did, *a)
+        with mock.patch.object(definition, "save", side_effect=fails), mock.patch.object(Worker, "start", side_effect=OSError("no room")):
+            page = self.do("desk.add", starters=["build", "notes"])
+        self.assertIn("The Notes desk was not added: disk full.", page["msg"])
+        self.assertEqual((self.ids(), list(self.host.workers)), (["build"], []))
+        self.assertIn("Its start failed (OSError: no room).", self.page("build")["why"])
+        self.host.handle("__tick__", {})
+        self.assertEqual((self.on(), list(self.host.workers), self.host.held), (["build"], ["build"], {}))
 
     def test_the_first_start_after_the_update_changes_no_store(self):
         (self.root / "build").mkdir(parents=True)

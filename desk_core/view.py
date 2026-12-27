@@ -63,7 +63,7 @@ def view(host, params):
         sections = label(key, rows, press)
         more = {"cards": [mark(r) for r in rows], **({"hold": {"at": press["by"], "ms": press["ms"]}} if press and "ms" in press else {})}
     elif p.get("desk") == MANAGE:
-        page = f"{slots.PAGE}?link={MANAGE}"
+        page, more = f"{slots.PAGE}?link={MANAGE}", {"cards": list(host.templates)} if places.first(host) else {}  # what can be ticked
         sections = places.design(host, key.removeprefix("design.")) if key.startswith("design.") else places.manage(host)
     elif key == DESK and p.get("desk") in host.registry:
         did = p["desk"]
@@ -110,6 +110,8 @@ def typed(p):
 # the list ------------------------------------------------------------------------------------
 def listed(host, by_time=False):
     """by_time: the cards that wait in one group, the longest first, as on the page's All."""
+    if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.is_new() for did in host.registry) and not host.designing("waiting"):
+        return places.added(host)
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
     for r in host.waiting(whole=True):
         waits[r["desk"], r["key"]] = r
@@ -117,7 +119,7 @@ def listed(host, by_time=False):
         row, w = host.desk_row(did), host.workers.get(did)
         rows = [{"text": row["why"], "style": "warn"}] if row.get("why") and not w else []
         if w:
-            rows += [{"text": text, "style": "warn", "open": {"desk": did, "key": DESK}} for text, _, _ in places.warnings(w)]
+            rows += places.warned(w)
             which = f"{w.desk.name.removesuffix(' desk')} · " if len(host.workers) > 1 else ""
             mine = grouped(w, waits)
             if by_time:

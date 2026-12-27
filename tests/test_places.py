@@ -9,6 +9,7 @@ from desk_core import definition, roster, view
 from desk_core.designer import ICONS
 from desk_core.times import iso
 from desk_core.worker import DESIGN_ACTIONS
+from desk_terminal.__main__ import App
 from tests.helpers import by_terminal
 from tests.test_designer import DRAFT, Designs
 
@@ -323,6 +324,47 @@ class Places(Designs):
         self.assertIn("build", self.host.workers)
         self.assertIn("remove the one that is there first", "".join(self.texts("manage", "manage", "Removed")))
         self.assertEqual(len(roster.removed(self.root, self.host.templates)), 1)
+
+    def test_the_first_desks_are_ticked_and_started_by_one_button_and_listed_until_one_is_set_up(self):
+        for did in ("build", "notes"):
+            self.press(did, "desk", "Remove the desk")
+        app, tick = App({}), lambda did: {"act": "tick", "desk": "manage", "key": "manage", "id": did}
+
+        def look():
+            app.reading, app.open = True, ("manage", "manage")
+            app.took(app.open, self.view(), self.view("manage", "manage"), "")
+            return "\n".join(app.draw(80, 60))
+        self.assertIn("[ Start 2 desks ]", look())
+        app.go(tick("notes"))
+        self.assertIn("[ ] Notes desk", look())  # and a new look keeps it
+        app.go(tick("build"))
+        self.assertNotIn("[ Start", look())
+        app.go(tick("build"))
+        self.assertIn("[ Start the desk ]", look())
+        app.go(tick("notes"))
+        app.go(next(r["open"] for r in flat(self.view("manage", "manage")) if r["text"] == "Start"))
+        self.assertEqual(app.box.params, {"method": "desk.add", "desk": "manage", "starters": ["build", "notes"]})
+        self.assertTrue(by_terminal(self.host, app.box.params)["ok"])
+        for w in self.host.workers.values():
+            w.store.data["instructions"] = None
+        self.assertEqual(self.texts()[0], "2 desks added")
+        card = self.texts(title="Build desk")
+        self.assertEqual(card.index("[ Set up Build desk ]"), card.index(self.host.registry["build"].about) + 1)
+        build = self.host.workers["build"].store
+        self.assertIn(("Build desk", "Didn't start"), [(s.get("title"), s.get("note")) for s in self.view()["sections"]])
+        self.assertIn("Its orchestrator didn't start: The desk has no project to start sessions in.", self.texts(title="Build desk"))
+        self.host.workers["build"].disk = lambda: {"freeGB": 2, "floorGB": 10, "low": True}
+        self.assertIn("Disk low: 2 GB free, no new sessions", self.texts(title="Build desk"))
+        build.data["orch"]["status"] = "waiting"
+        self.host.workers["notes"].no_projects = None
+        self.host.workers["notes"].store.data["paused"] = iso(datetime.now(timezone.utc))
+        self.assertEqual([s["note"] for s in self.view()["sections"] if s.get("note")], ["Its session shows a prompt", "Paused"])
+        build.items["w1"] = {"key": "w1", "title": "Fix the login", "state": "open", "sessions": []}
+        self.assertIn("Fix the login", "\n".join(self.texts()))
+        self.assertNotIn("questions", self.host.desk_row("build"))  # so the page shows its list too
+        del build.items["w1"]
+        self.host.workers["build"].store.data["instructions"] = self.w.store.data["instructions"]
+        self.assertNotIn("2 desks added", self.texts())
 
     def test_a_desk_renamed_is_the_same_desk_by_another_name(self):
         brief = self.host.provider_call("provider.build.brief", {})

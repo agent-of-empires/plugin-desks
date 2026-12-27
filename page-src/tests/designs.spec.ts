@@ -20,12 +20,17 @@ const READY = { n: 1, title: DRAFT.title, icon: DRAFT.icon, state: "ready", sess
 const OWN = [...DESK_META, { id: "releases", title: "Release desk", icon: "rocket", own: true }];
 
 for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }]) {
-  test(`${size.name}: a new install can start a starter and ask for a desk of its own`, async ({ page }) => {
+  test(`${size.name}: a new install can ask for a desk of its own first`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, meta: [], on: [], desks: { starters: STARTERS } });
     const all = frame.getByRole("main", { name: "Manage desks" });
-    await all.getByRole("checkbox", { name: /Review desk/ }).uncheck();
-    await all.getByRole("checkbox", { name: /Build your own/ }).check();
-    const go = all.getByRole("button", { name: "Start the desk and design one" });
+    const own = all.getByRole("button", { name: "or design your own desk" });
+    await own.click();
+    if (size.width > 500) await expect(all.getByLabel("Name")).toBeFocused();
+    else expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await all.getByRole("button", { name: "Cancel" }).click();
+    await expect(own).toBeFocused();
+    await page.keyboard.press("Enter");
+    const go = all.getByRole("button", { name: "Design the desk" });
     await expect(go).toBeDisabled(); // nothing is asked for yet
     await all.getByLabel("Name").fill("Release desk");
     await all.getByLabel("What it does for you").fill("Prepares a release every other week and asks me before it tags.");
@@ -34,9 +39,9 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     expect(await pageFrame(page).evaluate(FITS)).toBe(true);
     await go.click();
     await expect(all.getByRole("region", { name: "Being designed" })).toContainText("Release desk");
-    await expect(all.getByRole("region", { name: "Your desks" })).toContainText("Build desk");
+    await expect(all.getByRole("button", { name: "Add the Build desk" })).toBeEnabled(); // no desk was started with it
     const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", icon: "rocket" };
-    await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
+    await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: [], forms: [form], desk: "manage" }]]);
     // the form is empty for the next one
     await all.getByRole("button", { name: "Add a desk of your own" }).click();
     await expect(all.getByLabel("Name")).toHaveValue("");

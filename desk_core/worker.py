@@ -736,6 +736,10 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
+    def is_new(self):
+        """Still to be set up and with no item: its setup is all there is to show."""
+        return self.setting_up() and not self.store.items
+
     def setup_step(self):
         """How far the setup is (Orchestrator.setup_step), or None once the desk is set up. No project is a start that failed:
         `project`, with the `folders` to choose one from."""

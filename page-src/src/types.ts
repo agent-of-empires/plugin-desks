@@ -434,6 +434,9 @@ export interface DeskRow {
   need?: number;
   /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
   state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
+  /** while it is set up: what it does, and how many questions its orchestrator asks first (0: not known) */
+  about?: string;
+  questions?: number;
   /** how far its setup is, in place of the state's word */
   step?: SetupStep["state"];
   /** also while its state says that it stopped or waits */
@@ -688,7 +691,7 @@ export interface ManageBody {
   /** minutes between two batches of notifications, for the desks without their own; 0 right away */
   every?: number;
   /** the starter desks that are not there, to add */
-  starters?: { id: string; title: string; icon?: string; about?: string }[];
+  starters?: { id: string; title: string; icon?: string; about?: string; examples?: [title: string, status: string][] }[];
   /** what each listed desk is for, in a line */
   about?: Record<string, string>;
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */

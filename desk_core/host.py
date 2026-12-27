@@ -5,8 +5,8 @@ desk asks.
 
 Which desks there are: registry.json says (roster.py), and the maintainer chooses them on the page. Which
 are on: each desk's definition.json says (definition.py), and the page turns it on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
-and its page turns it on. One whose definition can't be read is held the same way, and its page
-says why."""
+and its page turns it on. One whose definition can't be read or whose start failed is held the same
+way, and its page says why."""
 import base64
 import contextlib
 import os
@@ -174,6 +174,7 @@ class Host:
             try:
                 definition.save(self.root, did, definition.starter(did, True))
             except OSError as e:
+                self.apply()  # the ones before it are added
                 return self.say(f"The {self.templates[did].title} was not added: {e}.")
             self.registry[did], self.enabled[did] = self.templates[did], True
             log(f"{did}: added")
@@ -454,8 +455,14 @@ class Host:
                 log(f"{did}: turned on")
                 w = Worker(self.registry[did], host=self)
                 self.workers[did] = w
-                with as_desk(did):
-                    w.start()
+                try:
+                    with as_desk(did):
+                        w.start()
+                except Exception as e:  # the other desks start, and the next tick makes it a new Worker
+                    w.store.closed = True
+                    del self.workers[did]
+                    self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
+                    continue
                 if self.threaded:
                     self.jobs.put(("__refresh__", {"desk": did}))
                 else:
@@ -860,6 +867,7 @@ class Host:
         why = step.get("reason") if step else word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
         return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
                 **({"step": step["state"]} if step else {}),
+                **({"about": desk.about, "questions": desk.questions} if w.is_new() else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
@@ -986,7 +994,7 @@ class Host:
             if text and room >= 0:
                 about[did] = text
         body = {"v": 1, "manage": True, "about": about, "every": self.phone.all,
-                "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
+                "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about, "examples": d.examples}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},
                 "removed": fit, **({"older": len(away) - len(fit), "where": str(self.root / roster.REMOVED)} if fit != away else {}),

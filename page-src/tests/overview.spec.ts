@@ -2,7 +2,7 @@
 // waits, else on a narrow one; the way from card to card over them; and the tabs in aoe's own header where it takes them. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { FULL, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
+import { FULL, payloadFor, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
 import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
 
@@ -625,4 +625,34 @@ test.describe("tabs in aoe's own header", () => {
     await open(page, { meta: DESK_META.slice(0, 1), on: ["build"] });
     await expect(header(page)).toHaveText(["Build desk"]);
   });
+});
+
+for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }])
+  test(`${size.name}: while every desk is still to be set up, All is a card for each`, async ({ page }) => {
+    const at = (step: string, questions: number) => ({ state: "setup", step, questions, about: "What it does." });
+    const desks = { why: { build: at("starting", 12), review: { ...at("failed", 0), why: "The session could not be created." } } };
+    const { frame, errors } = await open(page, { ...size, desk: null, payload: "starting", desks, extra: { review: { payload: payloadFor("starting"), full: {} } } });
+    const all = frame.getByRole("main", { name: "All desks" });
+    await expect(all.getByRole("heading", { level: 2 })).toHaveText("2 desks added");
+    await expect(all.getByRole("region", { name: "Build desk" })).toContainText("Needs setup");
+    await expect(all.getByRole("region", { name: "Build desk" })).toContainText("12 questions, one at a time.");
+    await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Didn't start");
+    await expect(all.getByRole("region", { name: "Review desk" })).toContainText("The session could not be created.");
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${SHOTS}/added-failed-${size.name}.png` });
+    await expect(all.getByRole("region", { name: "Review desk" })).toContainText("A few questions, one at a time.");
+    if (size.name === "phone") for (const b of await all.getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await pageFrame(page).evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await all.getByRole("button", { name: "Set up Review desk" }).click();
+    await expect(frame.getByRole("heading", { name: "Review desk", level: 1 })).toBeAttached();
+    expect(errors).toEqual([]);
+  });
+
+test("while every desk is still to be set up, All says which one waits at a prompt or is paused", async ({ page }) => {
+  const row = { about: "What it does.", questions: 1 };
+  const desks = { why: { build: { ...row, state: "waits" }, review: { ...row, state: "setup", step: "paused", paused: true } } };
+  const { frame } = await open(page, { desk: null, payload: "starting", desks, extra: { review: { payload: payloadFor("starting"), full: {} } } });
+  const all = frame.getByRole("main", { name: "All desks" });
+  await expect(all.getByRole("region", { name: "Build desk" })).toContainText("Orchestrator waits");
+  await expect(all.getByRole("region", { name: "Build desk" })).toContainText("1 question. You can skip it.");
+  await expect(all.getByRole("region", { name: "Review desk" })).toContainText("Paused");
 });

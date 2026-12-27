@@ -25,8 +25,8 @@ or post anything only after your answer. You change those lines like any other.
 ## Desks
 
 **Choosing desks.** A new install starts nothing: the *Desks* page asks which desks you want. Tick
-the Build desk, the Review desk or both, fill in **Build your own**, or do all of it. There is no limit on
-the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
+the Build desk, the Review desk or both and start them, or design your own. While every desk is still to be set up, **All**
+has a card for each, with how many questions its orchestrator asks. There is no limit on the number of desks. An install from before this choice keeps both desks, on or off as they were, and is not asked.
 
 **Build your own.** Say what the desk is called and what it does for you, and choose an icon if you like. Which
 repositories it works in is the first thing its orchestrator asks you, with your aoe projects to choose from. A *Desk
