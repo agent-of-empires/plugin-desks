@@ -237,14 +237,14 @@ def desk(host, did, asks):
     d, w = host.registry[did], host.workers.get(did)
     step = (w and w.setup_step()) or {}
     failed = step.get("state") == "failed"
-    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
+    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": "Didn't start" if failed else word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]},
+           *reads_wait(host)]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
                              *([do(did, DESK, "Turn on", "desk.set", f"Turn the {d.name} on?", "Its orchestrator goes on where it was.",
                                    params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
-    out += reads_wait(host)
     sid = w.store.data["orch"]["session"]
     for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
