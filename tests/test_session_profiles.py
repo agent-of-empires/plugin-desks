@@ -60,7 +60,7 @@ class OtherProfile(Case):
         self.aoe_calls.clear()
         self.w.sync_sessions()
         self.w.sync_sessions()
-        self.assertEqual([a for a in self.aoe_calls if a[0] == "-p" or a[0] == "profile"], [["profile", "list"]])
+        self.assertEqual([a for a in self.aoe_calls if "list" in a or "show" in a], [["profile", "list"]])
         self.assertEqual(self.w.store.data["sessions"]["S1"]["lastStatus"], "Idle")
 
     def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
