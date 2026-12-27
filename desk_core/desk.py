@@ -91,7 +91,7 @@ class Desk:
     @property
     def questions(self):
         """How many the interview numbers."""
-        return len(re.findall(r"^\d+\. ", setup_parts(self.setup)[0], re.M))
+        return len(re.findall(r"^\d+[.)] ", setup_parts(self.setup)[0], re.M))
 
     def stage_group(self, stage):
         """The group of the page an item's stage is listed in; None is In progress, as for a stage it did not declare."""

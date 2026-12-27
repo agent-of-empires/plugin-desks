@@ -5,8 +5,8 @@ desk asks.
 
 Which desks there are: registry.json says (roster.py), and the maintainer chooses them on the page. Which
 are on: each desk's definition.json says (definition.py), and the page turns it on and off. A desk that is off has no Worker: no orchestrator, no sessions, its commands refuse,
-and its page turns it on. One whose definition can't be read is held the same way, and its page
-says why."""
+and its page turns it on. One whose definition can't be read or whose start failed is held the same
+way, and its page says why."""
 import base64
 import contextlib
 import os
@@ -455,8 +455,14 @@ class Host:
                 log(f"{did}: turned on")
                 w = Worker(self.registry[did], host=self)
                 self.workers[did] = w
-                with as_desk(did):
-                    w.start()
+                try:
+                    with as_desk(did):
+                        w.start()
+                except Exception as e:  # the other desks start, and the next tick makes it a new Worker
+                    w.store.closed = True
+                    del self.workers[did]
+                    self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
+                    continue
                 if self.threaded:
                     self.jobs.put(("__refresh__", {"desk": did}))
                 else:

@@ -24,6 +24,10 @@ class Own(Desks):
         (self.root / "release").mkdir(parents=True, exist_ok=True)
         definition.save(self.root, "release", definition.full(replace(desk, **change), True, self.host.templates))
 
+    def test_its_questions_are_counted_in_both_numberings(self):
+        setup = "1. Which repositories?\n2) How often?\n   1) daily\n3. From 1.5 GB on?\n---\n1. The repositories."
+        self.assertEqual(replace(DESK, setup=setup).questions, 3)
+
     def test_every_command_its_brief_writes_out_names_the_desk(self):
         brief = brief_text(self.w.cfg, self.w.desk, "")
         calls = re.findall(r"desk\.[a-z.]+ (\{.{0,30})", brief)
