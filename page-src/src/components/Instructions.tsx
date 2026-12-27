@@ -131,7 +131,7 @@ export function InstructionsView({
           />
         )}
         {none ? (
-          <SetUp d={d} className="h-fit flex-1" />
+          <SetUp key={d.s.desk} d={d} className="h-fit flex-1" />
         ) : ins ? (
           <article
             aria-label="Desk instructions"

@@ -135,6 +135,7 @@ function CopyLog({ log }: { log: string }) {
   );
 }
 
+/** Give it the desk as its key: what is typed and asked in it is about that one. */
 export function SetUp({ d, className }: { d: Desk; className?: string }) {
   const p = d.s.payload!;
   const { desk, msgs, busy } = d.s;

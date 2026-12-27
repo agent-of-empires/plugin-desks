@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FULL, GROUPED, RULES_NOW, RULES_VERSIONS, groupedPayload, parkedPayload, payloadFor } from "../harness/fixtures";
-import { actions, card, deskPage, loaded, open, opened, toSession } from "./harness";
+import { actions, card, deskPage, deskTabs, loaded, open, opened, toSession } from "./harness";
 
 const shot = (page: Page, name: string) =>
   process.env.SCREENSHOTS ? page.screenshot({ path: `../screenshots/${name}.png` }) : undefined;
@@ -206,6 +206,25 @@ test("set up: with several desks, one that has cards leads to its setup from its
   await expect(home).toHaveAttribute("aria-current", "true");
   await shot(page, "setup-with-cards-home");
 });
+
+for (const width of [1440, 390])
+  test(`set up: ${width} px: the question to remove a desk goes when another desk opens`, async ({ page }) => {
+    const p = payloadFor("quiet"); // with items, so the card is on the home, or over a phone's list
+    p.ctx = { ...p.ctx!, setup: true, step: payloadFor("failed").ctx!.step };
+    const { frame } = await open(page, { width, data: { payload: p, full: FULL }, extra: { review: { payload: structuredClone(p), full: FULL } } });
+    const card = frame.locator('[data-setup="failed"]');
+    const other = async (name: string) => {
+      await deskTabs(page).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+      await expect(frame.getByRole("heading", { name, level: 1 })).toBeAttached();
+      await expect(card).toBeVisible();
+    };
+    await other("Review desk"); // both are read, so the next switch waits for nothing
+    await other("Build desk");
+    await card.getByRole("button", { name: "Remove desk…" }).click();
+    await expect(card.locator("[data-confirm]")).toBeVisible();
+    await other("Review desk");
+    await expect(card.locator("[data-confirm]")).toHaveCount(0);
+  });
 
 test("set up: a chosen folder without git gets one quiet line, while it starts and once it is ready", async ({ page }) => {
   const note = "scratch is not a git repository: sessions work directly in the folder, without branches or a diff view.";
