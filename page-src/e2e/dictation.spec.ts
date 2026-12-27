@@ -99,7 +99,7 @@ test("spoken into a card's reply, taken back with its words, then sent to the or
   await undo.click();
   await expect(reply).toHaveValue(FINAL);
   await notNow.click();
-  const parked = await until(key, (it) => it.stage === "parked" && !it.card, "parked");
+  const parked = await until(key, (it) => it.parked === true && !it.card, "parked");
   expect(parked.history?.[0]).toMatchObject({ closed: "answered", answer: { button: "Not now", text: FINAL } });
   expect(parked.history?.[0].reports?.[0].text).toContain(FINAL);
   expect(errors).toEqual([]);

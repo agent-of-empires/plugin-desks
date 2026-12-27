@@ -23,6 +23,7 @@ export type Item = {
   num?: number;
   issue?: number;
   stage?: string;
+  parked?: boolean;
   state?: string;
   result?: string;
   session?: string | null;
