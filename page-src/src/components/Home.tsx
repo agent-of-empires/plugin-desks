@@ -104,7 +104,7 @@ export function HomeView({ d }: { d: Desk }) {
           </Button>
         )}
       </header>}
-      {p.ctx?.setup && <SetUp d={d} />}
+      {p.ctx?.setup && <SetUp key={d.s.desk} d={d} />}
       <div className="grid items-start gap-3 @[46rem]:grid-cols-[3fr_2fr]">
         <div className="grid gap-3 empty:hidden">
           <Latest d={d} p={p} />
