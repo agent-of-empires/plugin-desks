@@ -453,6 +453,18 @@ describe("the desk", () => {
     expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
   });
 
+  it("with no orchestrator session, a change is for the next one", async () => {
+    const data = deskPayload();
+    const plain = { agent: "claude", model: "" };
+    data.ctx = { ...data.ctx, orchSession: { own: {}, global: plain, now: null, target: plain } } as Payload["ctx"];
+    const t = await setup(data);
+    const m = await settings(t.user);
+    expect(m.getByText("The next session starts with claude. Running sessions are untouched.")).toBeTruthy();
+    await t.user.type(m.getByRole("textbox", { name: "Orchestrator agent" }), "pi");
+    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+    expect(m.getByText("The next session starts with pi. Running sessions are untouched.")).toBeTruthy();
+  });
+
   it("the orchestrator session control sends orch.set after a confirm", async () => {
     const data = deskPayload();
     data.ctx = {

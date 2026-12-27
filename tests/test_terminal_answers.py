@@ -490,6 +490,10 @@ class Places(unittest.TestCase):
         self.type("suffix")
         self.type("\x1b")
         self.assertEqual((draft.fieldBase, draft.fields), ({"agent": "pi"}, {"name": "Renamed", "agent": "pisuffix"}))
+        # another action of the desk leaves the typed agent and its base, so the worker still refuses an outdated save
+        rename = {"act": "do", **to, "method": "desk.rename", "title": "Rename?", "say": [], "fields": {"name": "name"}}
+        self.app.sent(rename, {"method": "desk.rename", "desk": "build", "name": "Renamed"}, "")
+        self.assertEqual((draft.fieldBase, draft.baseFields, draft.fields), ({"agent": "pi"}, {"agent"}, {"agent": "pisuffix"}))
 
     def test_an_unsaved_clear_counts_as_a_pending_field_draft(self):
         to = {"desk": "build", "key": "desk"}

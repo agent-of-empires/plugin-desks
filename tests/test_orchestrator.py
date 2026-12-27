@@ -357,13 +357,21 @@ class Create(Desk):
         self.w.orch.refresh()
         self.assertEqual(self.o["failure"]["code"], "create_failed")
 
-    def test_a_failed_create_hints_at_the_desk_menu_when_an_override_is_set(self):
-        self.w.store.data["orchestrator"] = {"agent": "claud"}
-        self.create = (1, "", "Error: unknown tool 'claud'\n")
-        self.w.orch.refresh()
-        self.assertIn("Orchestrator agent", self.o["failure"]["hint"])
-        self.assertIn("desk's menu", self.o["failure"]["hint"])
-        self.assertNotIn("plugin's settings", self.o["failure"]["hint"])
+    def test_a_failed_create_points_to_the_desks_own_agent_and_still_does_after_a_restart(self):
+        for own, err, reason, hint in (
+                ({"agent": "claud"}, "Unknown tool: claud", "The orchestrator's agent is not one that aoe knows.",
+                 "choose another in the Agent field on this desk's page"),
+                ({"agent": "pi", "model": "fast"}, "no space left", "The session could not be created.",
+                 "run aoe logs -n 50 on the computer that runs aoe to see why, and check Agent and Model on this desk's page")):
+            with self.subTest(err=err):
+                self.w.store.data["orchestrator"] = own
+                self.o.update({"lastCreate": None, "blocked": None, "fails": 0})
+                self.create = (1, "", f"Error: {err}\n")
+                self.w.orch.ensure()
+                self.assertEqual((self.o["failure"]["reason"], self.o["failure"]["hint"]), (reason, hint))
+                before = (dict(self.o["failure"]), self.o["reason"])
+                self.w.orch.forget_output()
+                self.assertEqual((self.o["failure"], self.o["reason"]), before)
 
     def test_no_projects_and_pause_create_nothing(self):
         self.w.no_projects = "No registered projects in this aoe profile"

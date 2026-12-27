@@ -23,6 +23,7 @@ ORCH_SETTINGS = {"orchestrator_agent": "agent", "orchestrator_model": "model", "
 DESK_ORCH_FIELDS = ("agent", "model")
 ORCH_VALUE_MAX = 80
 ORCH_VALUE = re.compile(rf"^[^\s\x00-\x1f\x7f-][^\s\x00-\x1f\x7f]{{0,{ORCH_VALUE_MAX - 1}}}$")
+ORCH_AGENT = re.compile(rf"^[^\s\x00-\x1f\x7f-](?:[^\s\x00-\x1f\x7f]| ){{0,{ORCH_VALUE_MAX - 1}}}$")  # aoe's custom agents may have spaces in their names
 
 # no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
@@ -77,9 +78,9 @@ def orch_effective(raw, override=None):
     return out
 
 
-def orch_value_ok(v):
-    """One agent or model name: a trimmed token with no spaces or control characters, not starting with "-"."""
-    return isinstance(v, str) and ORCH_VALUE.fullmatch(v.strip()) is not None
+def orch_value_ok(fld, v):
+    """One agent or model name, trimmed: no control characters, not starting with "-", and spaces only inside an agent's."""
+    return isinstance(v, str) and (ORCH_AGENT if fld == "agent" else ORCH_VALUE).fullmatch(v.strip()) is not None
 
 
 class Config(dict):
