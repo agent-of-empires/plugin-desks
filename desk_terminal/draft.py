@@ -7,7 +7,9 @@ class Draft:
         self.card = None  # the number of the card the picks are for
         self.reply, self.question, self.sent = "", "", False
         self.old = []  # words for a card that is gone
-        self.fields = {}  # name -> words for what a row sends
+        self.fields = {}  # name -> words for what a row sends, changed from the row's value
+        self.fieldBase = None  # the saved overrides the field drafts started from
+        self.baseFields = set()  # the fields covered by fieldBase
         self.ticks = None  # which of a label's cards the answer is for
         self.gave = {}  # an answer to a label -> its words, for an Undo
         self.clear()
@@ -144,7 +146,7 @@ def filled(view, draft):
             elif act == "set":
                 text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
             elif act == "field":
-                words = one_line(d.fields.get(do["name"], ""))
+                words = one_line(d.fields.get(do["name"], do.get("value", "")))
                 text += f": {words}" if words else ""
             elif act in ("reply", "ask"):
                 words = one_line(d.reply if act == "reply" else d.question)
