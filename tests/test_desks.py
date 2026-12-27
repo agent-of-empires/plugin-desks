@@ -285,21 +285,38 @@ class Prompt(Desks):
                 self.host.jobs.put(("__eof__", {}))
                 main.join(5)
 
-    def test_a_desk_with_no_orchestrator_session_is_first_read_ahead_of_the_other_jobs(self):
+    def test_a_new_desk_s_first_read_holds_up_neither_the_other_jobs_nor_what_it_started(self):
         self.host.start()
         self.host.workers["build"].store.data["orch"]["session"] = "O1"
         self.host.workers["build"].save()
         self.listed = [{"id": "O1", "title": "Build orchestrator", "status": "Idle"}]
-        self.restart_threaded()
-        first = [p["desk"] for m, p in self.queued(self.host.jobs) if m == "__refresh__"]
-        self.assertEqual(first, ["build"])
-        self.assertEqual([p["desk"] for m, p in self.queued(self.host.quick) if m == "__refresh__"], ["notes"])
-
-    def restart_threaded(self):
         self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
         self.host.call, self.host.disk_free_gb = self.host_call, lambda: 500.0
         self.host.threaded, self.host.main_thread = True, threading.get_ident()
-        self.host.start()
+        stuck, free, spawned, read = threading.Event(), threading.Event(), threading.Event(), []
+
+        def handle(method, params):
+            if method == "__spawned__":
+                spawned.set()
+            elif method == "__refresh__":
+                read.append(params["desk"])
+                stuck.set()
+                with self.host.lock.released():  # as a read does while gh answers
+                    free.wait(10)
+        self.host.handle = handle
+        with mock.patch("desk_core.host.subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            try:
+                self.host.start()
+                self.host.started.set()
+                threading.Thread(target=self.host.serve_queue, args=(self.host.quick,), daemon=True).start()
+                self.assertTrue(stuck.wait(5), "the new desk is not read")
+                self.host.spawn(["aoe"], lambda *res: None)
+                self.assertTrue(spawned.wait(5), "the aoe result waits behind the first read")
+                self.assertEqual(read, ["notes"])
+                self.assertEqual([p["desk"] for m, p in self.queued(self.host.jobs) if m == "__refresh__"], ["build"])
+            finally:
+                free.set()
 
     def test_no_tick_is_queued_while_one_is_still_pending(self):
         def ticks(n):

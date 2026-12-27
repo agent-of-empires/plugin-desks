@@ -98,7 +98,7 @@ class Host:
         self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
-        self.quick = queue.Queue()  # session statuses, aoe CLI results and a new desk's first read: not behind the ticks
+        self.quick = queue.Queue()  # session statuses and aoe CLI results: not behind the ticks
         self.tick_due = threading.Event()  # a __tick__ is queued or running
         self.lock = StateLock()
         self.threaded = False
@@ -465,11 +465,12 @@ class Host:
                     del self.workers[did]
                     self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
-                if self.threaded:
-                    new = not w.store.data["orch"]["session"]
-                    (self.quick if new else self.jobs).put(("__refresh__", {"desk": did}))
-                else:
+                if not self.threaded:
                     w.refresh(force=True)
+                elif w.store.data["orch"]["session"]:
+                    self.jobs.put(("__refresh__", {"desk": did}))
+                else:  # its own thread: the read makes the session, whose aoe result and statuses must not wait for its end
+                    threading.Thread(target=self.job, args=("__refresh__", {"desk": did}), daemon=True).start()
         self.push_page()
         self.push_home()
 

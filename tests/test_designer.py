@@ -70,6 +70,31 @@ class Designs(Desks):
 
 
 class Beside(Designs):
+    def during_the_first_send(self, then):
+        call, done = self.host.call, []
+
+        def beside(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send" and not done:  # the lock is free: another thread goes on
+                done.append(True)
+                then()
+            return out
+        self.host.call = beside
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+
+    def test_a_design_started_over_while_its_line_goes_still_briefs_the_new_session(self):
+        def redo():
+            self.host.designer.redo(1)
+            self.ended(sid="D2")
+        self.during_the_first_send(redo)
+        self.assertEqual(len(self.told("D2")), 1)
+
+    def test_a_running_that_came_while_the_line_went_counts(self):
+        self.during_the_first_send(
+            lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))
+        self.assertTrue(self.host.designer.designs[0]["ran"])
+
     def test_the_line_goes_once_when_a_tick_runs_beside_it(self):
         call, ticked = self.host.call, []
 

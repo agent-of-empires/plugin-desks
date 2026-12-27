@@ -489,6 +489,7 @@ class Orchestrator:
         self.archive_next = {}  # sid -> when to retry a failed archive
         self.ran = None  # the settings the create in flight started with
         self.host_status = None  # the session's last status from aoe: Running, Idle, Waiting, ...
+        self.reports = 0  # how many of its statuses were news
         self.assumed = False
         self.idle_at = None  # since when it was idle, for never_ran; a turn since, such as on a line of the desk's, leaves it
         self.checking = False  # mode_auto is mid-check: modeSet stays False in the store until the history confirms it
@@ -832,6 +833,8 @@ class Orchestrator:
         """A status of the current session, from session.status.changed or sessions.list."""
         if not self.st["session"]:
             return
+        if status != self.host_status or self.assumed:
+            self.reports += 1
         if status == self.host_status:
             self.assumed = False
             return
@@ -1030,7 +1033,7 @@ class Orchestrator:
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
         urgent, last = any(e.get("now") for e in self.unread()), ts(self.st.get("nudged"))
-        self.sending = True
+        self.sending, reports = True, self.reports
         try:
             self.call("sessions.message.send", {"session_id": sid, "message": text})
             error = None
@@ -1059,10 +1062,11 @@ class Orchestrator:
         gap = f"{(self.clock() - last).total_seconds():.0f}s" if last else "none"
         log(f"orchestrator: sent {kind} message, urgent={urgent}, {gap} since the last one")
         self.st.update({"turns": self.st["turns"] + 1, "nudged": iso(self.clock())})
-        if not self.retrying():  # a kept Error stays "unavailable" until aoe reports Running or Idle (on_status)
-            self.st.update({"status": "thinking", "reason": ""})
-        if self.host_status != "Error":  # from a kept Error aoe's own report says when the turn runs
-            self.host_status, self.assumed = "Running", True
+        if self.reports == reports:  # a status that came during the call says more than the desk can assume
+            if not self.retrying():  # a kept Error stays "unavailable" until aoe reports Running or Idle (on_status)
+                self.st.update({"status": "thinking", "reason": ""})
+            if self.host_status != "Error":  # from a kept Error aoe's own report says when the turn runs
+                self.host_status, self.assumed = "Running", True
         if kind == "brief":
             self.idle_at = None
             if since := ts(self.st.get("lastCreate")):

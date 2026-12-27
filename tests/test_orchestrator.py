@@ -700,6 +700,18 @@ class WhileAoeAdds(Desk):
         self.w.sync_sessions()
         self.assertEqual(self.w.orch.host_status, "Running")
 
+    def test_a_status_that_came_while_a_message_was_typed_is_not_undone(self):
+        self.w.orch.refresh()
+        call = self.w.orch.call
+
+        def typing(m, p=None, **kw):
+            if m == "sessions.message.send":
+                self.status_of("O1", "Idle")
+            return call(m, p, **kw)
+        self.w.orch.call = typing
+        self.added()
+        self.assertEqual((self.w.orch.host_status, self.w.orch.assumed, self.o["status"]), ("Idle", False, "idle"))
+
     def test_nothing_is_typed_while_another_thread_types(self):
         self.w.orch.refresh()
         self.added()
