@@ -111,7 +111,7 @@ def typed(p):
 def listed(host, by_time=False):
     """by_time: the cards that wait in one group, the longest first, as on the page's All."""
     if len(host.registry) > 1 and all((w := host.workers.get(did)) and w.is_new() for did in host.registry) and not host.designing("waiting"):
-        return places.added(host)
+        return [*waits_on_github(host), *places.added(host)]
     out, groups, waits = [], {g: [] for g in state.GROUPS}, {}
     for r in host.waiting(whole=True):
         waits[r["desk"], r["key"]] = r
@@ -133,14 +133,11 @@ def listed(host, by_time=False):
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
                     "note": places.status(row)})
     out[:0] = labelled(host)
-    # the list cuts a long line: this one opens a desk, whose page has the reason too
-    did = next(iter(host.workers), None)
-    wait = [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
-    out[:0] = wait
+    out[:0] = waits_on_github(host)
     out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
     orch = []
     for w in host.workers.values():
@@ -151,6 +148,12 @@ def listed(host, by_time=False):
         out.append({"title": "Orchestrators", "rows": orch})
     drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
     return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+
+
+def waits_on_github(host):
+    """The first line of places.reads_wait: the list cuts a long one, so it opens a desk, whose page has the reason too."""
+    did = next(iter(host.workers), None)
+    return [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
 
 
 def jobs(w, row):

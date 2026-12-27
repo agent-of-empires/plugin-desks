@@ -8,6 +8,7 @@ from desk_core import view, watch
 from desk_core.config import QUOTA_FLOOR
 from desk_core.gh import Gh, LimitError
 from tests.base import Case
+from tests.helpers import by_terminal
 from tests.test_designer import Designs
 
 NOW = 1_800_000_000
@@ -148,3 +149,21 @@ class Shown(Designs):
             self.assertEqual(shown(), gone)
         gh.refused = {"core": {"at": now, "until": now + 60}}  # no read is late for it
         self.assertEqual(shown(), gone)
+
+    def test_the_terminal_says_so_too_while_all_desks_are_set_up_and_on_one_that_is_off_or_held(self):
+        self.gh.rate = {"remaining": QUOTA_FLOOR - 1, "reset": time.time() + 600}
+        rows = lambda **p: [r for s in view.view(self.host, p)["sections"] for r in s["rows"]]
+        said = lambda rows: [r for r in rows if "Not reading pull requests until" in r["text"]]
+        for w in self.host.workers.values():
+            w.store.data["instructions"] = None
+        setup = rows()
+        self.assertIn("2 desks added", [r["text"] for r in setup])
+        self.assertEqual([r["open"] for r in said(setup)], [{"desk": "build", "key": "desk"}])
+        self.assertTrue(by_terminal(self.host, {"method": "desk.set", "desk": "notes", "enabled": False})["ok"])
+        for why in ("The desk is off.", "Its folder can't be read."):
+            off = rows(desk="notes", key="desk")
+            self.assertIn(why, "".join(r["text"] for r in off))
+            self.assertEqual(len(said(off)), 1)
+            self.host.held["notes"] = "Its folder can't be read."
+        self.host.workers["build"].store.data["paused"] = watch.iso_at(time.time())  # no desk reads any
+        self.assertEqual(said(rows(desk="notes", key="desk")), [])
