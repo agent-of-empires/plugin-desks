@@ -368,7 +368,7 @@ def added(host):
         n = r["questions"]
         at = "waits" if r["state"] == "waits" else "paused" if r.get("paused") else "setup"
         out.append({"title": r["title"], "note": "Didn't start" if r.get("step") == "failed" else STATES[at], "open": {"desk": did, "key": DESK}, "rows": [
-            *warned(host.workers[did]), to(did, f"[ Set up {r['title']} ]", DESK),
+            *warned(host.workers[did]), *([{"text": r["about"], **UNDER}] if r["about"] else []), to(did, f"[ Set up {r['title']} ]", DESK),
             {"text": "1 question. You can skip it." if n == 1 else f"{n or 'A few'} questions, one at a time. You can skip any.", **UNDER}]})
     return [*out, {"rows": [to(MANAGE, "Add or manage desks", MANAGE)]}]
 

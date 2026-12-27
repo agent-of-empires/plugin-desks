@@ -348,7 +348,8 @@ class Places(Designs):
         for w in self.host.workers.values():
             w.store.data["instructions"] = None
         self.assertEqual(self.texts()[0], "2 desks added")
-        self.assertIn("[ Set up Build desk ]", self.texts(title="Build desk"))
+        card = self.texts(title="Build desk")
+        self.assertEqual(card.index("[ Set up Build desk ]"), card.index(self.host.registry["build"].about) + 1)
         build = self.host.workers["build"].store
         self.assertIn(("Build desk", "Didn't start"), [(s.get("title"), s.get("note")) for s in self.view()["sections"]])
         self.assertIn("Its orchestrator didn't start: The desk has no project to start sessions in.", self.texts(title="Build desk"))
