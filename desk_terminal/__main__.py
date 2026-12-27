@@ -158,8 +158,9 @@ class App:
                     draft.fields.pop(name, None)
                     draft.baseFields.discard(name)
             if params["method"] == "orch.set":  # the base is this form's; another action leaves what is typed in it
-                draft.fieldBase = None
                 draft.baseFields.clear()
+            if not draft.baseFields:
+                draft.fieldBase = None
             self.note = note or "Done."
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()

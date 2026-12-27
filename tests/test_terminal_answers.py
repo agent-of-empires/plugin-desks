@@ -495,6 +495,32 @@ class Places(unittest.TestCase):
         self.app.sent(rename, {"method": "desk.rename", "desk": "build", "name": "Renamed"}, "")
         self.assertEqual((draft.fieldBase, draft.baseFields, draft.fields), ({"agent": "pi"}, {"agent"}, {"agent": "pisuffix"}))
 
+    def test_a_rename_leaves_no_base_for_an_agent_typed_after_it(self):
+        to = {"desk": "build", "key": "desk"}
+
+        def show(own):
+            field = {"act": "field", **to, "max": 80, "hint": ""}
+            self.at("build", "desk", [
+                {"text": "Another name", "open": {**field, "name": "name", "title": "Another name"}},
+                {"text": "[ Rename ]", "open": {"act": "do", **to, "method": "desk.rename", "title": "Rename?", "say": [], "fields": {"name": "name"}}},
+                {"text": "Orchestrator agent", "open": {**field, "name": "agent", "title": "Orchestrator agent", "value": own, "base": {"agent": own}}},
+                {"text": "[ Save orchestrator session ]", "open": {"act": "do", **to, "method": "orch.set", "title": "Change?", "say": [],
+                                                                   "fields": {"agent": "agent"}, "defaults": {"agent": own}, "params": {"base": {"agent": own}}}}])
+
+        def write(row, words):
+            self.click(row)
+            self.type(words)
+            self.type("\x1b")
+
+        show("pi")
+        write("Another name", "Renamed")
+        self.app.sent(self.app.cards[("build", "desk")]["sections"][0]["rows"][1]["open"], {"method": "desk.rename", "desk": "build", "name": "Renamed"}, "")
+        show("codex")  # changed on the page meanwhile, and read before typing
+        write("Orchestrator agent", "2")
+        self.click("[ Save orchestrator session ]")
+        self.type("y")
+        self.assertEqual(self.sent(), {"method": "orch.set", "desk": "build", "base": {"agent": "codex"}, "agent": "codex2"})
+
     def test_an_unsaved_clear_counts_as_a_pending_field_draft(self):
         to = {"desk": "build", "key": "desk"}
         row = {"act": "field", **to, "name": "agent", "title": "Orchestrator agent", "max": 80, "hint": "", "value": "pi", "base": {"agent": "pi"}}
