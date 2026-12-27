@@ -2,7 +2,6 @@
 an ended item kept 14 days, the page payload under the host's cap, a card's
 media read from its session's folder, and a session gone from aoe leaving its item and card."""
 import shutil
-import time
 from datetime import timedelta
 from unittest import mock
 
@@ -25,16 +24,6 @@ class Floors(Case):
         self.assertEqual(page["status"]["disk"], {"freeGB": 12, "floorGB": 40, "low": True})
         self.w.disk_free_gb = lambda: 40.0
         self.assertTrue(self.run_("session.plan", key=key)["ok"])
-
-    def test_the_refresh_reads_the_quota_and_flags_it_low(self):
-        self.gh.rate = {"remaining": 12, "limit": 5000, "reset": time.time() + 600}
-        self.w.refresh(force=True)
-        gh = self.w.store.data["status"]["github"]
-        self.assertEqual((gh["state"], gh["detail"]), ("low", "12 of 5000 requests left"))
-        self.gh.rate = {"remaining": 4000, "limit": 5000, "reset": time.time() + 600}
-        self.w.last_refresh = 0
-        self.w.refresh(force=True)
-        self.assertIsNone(self.w.store.data["status"]["github"])
 
     def test_a_trashed_session_counts_until_purged_and_forgotten(self):
         self.started()

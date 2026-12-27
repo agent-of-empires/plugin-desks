@@ -133,10 +133,14 @@ def listed(host, by_time=False):
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
                     "note": places.status(row)})
     out[:0] = labelled(host)
+    # the list cuts a long line: this one opens a desk, whose page has the reason too
+    did = next(iter(host.workers), None)
+    wait = [{"rows": [{**s["rows"][0], "open": {"desk": did, "key": DESK}}]} for s in places.reads_wait(host)]
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
         groups["need"].sort(key=lambda r: order.get((r["open"]["desk"], r["open"]["key"]), len(order)))
         out.insert(0, {"title": "Needs you, the longest waiting first", "rows": groups["need"]})
+    out[:0] = wait
     out += [*folded(host.workers.values(), groups), *loose(host.workers.values())]
     orch = []
     for w in host.workers.values():

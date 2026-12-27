@@ -106,7 +106,7 @@ def to(did, text, key):
 # a desk ------------------------------------------------------------------------------------------
 def warnings(w):
     """[(the line, its details, its session is where to look)], the worst first (warnings.ts)."""
-    o, st, out = w.orch.public(), w.store.data.get("status") or {}, []
+    o, out = w.orch.public(), []
     step = w.setup_step()
     if step and step["state"] == "failed":  # the setup says the rest
         out.append((f"Its orchestrator didn't start: {sentence(step['reason'])}", "", False))
@@ -134,9 +134,6 @@ def warnings(w):
         out.append(("The orchestrator shows a prompt and waits for your answer.", "", True))
     if o["status"] == "unsent":
         out.append((o["reason"] or "Your unsent text in the orchestrator is holding the desk's messages.", "", True))
-    q = st.get("github")
-    if q:
-        out.append((f"GitHub quota {'low' if q['state'] == 'low' else 'used up'}, resets at {when(q['resetAt'])}", q.get("detail") or "", False))
     disk, inner = w.disk(), w.host.sandbox_disk.state()
     if disk and disk["low"]:
         out.append((f"Disk low: {disk['freeGB']} GB free, no new sessions", f"No session starts with under {disk['floorGB']} GB free. The orchestrator purges "
@@ -154,6 +151,14 @@ def warnings(w):
 def warned(w):
     """The same in the list: a line each, which opens the desk."""
     return [{"text": text, "style": "warn", "open": {"desk": w.desk.id, "key": DESK}} for text, _, _ in warnings(w)]
+
+
+def reads_wait(host):
+    """While the desks read no PRs: until when, and why (ReadsWait.tsx)."""
+    x = host.reads_wait()
+    return [{"rows": [{"text": f"Not reading pull requests until {when(x['until'])}."},
+                      {"text": f"GitHub's hourly request limit is {'used up' if x.get('used') else 'running low'}. No new session starts until then either.",
+                       "style": "dim"}]}] if x else []
 
 
 def sentence(text):
@@ -239,6 +244,7 @@ def desk(host, did, asks):
                              *([do(did, DESK, "Turn on", "desk.set", f"Turn the {d.name} on?", "Its orchestrator goes on where it was.",
                                    params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
+    out += reads_wait(host)
     sid = w.store.data["orch"]["session"]
     for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),

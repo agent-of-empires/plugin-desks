@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import definition, roster, slots, state, view
+from . import definition, roster, slots, state, view, watch
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
@@ -913,6 +913,7 @@ class Host:
         need = cards + sum(map(slots.stuck, rows)) + len(drafts)
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
+                          **({"readsWait": wait} if (wait := self.reads_wait()) else {}),
                           **({"message": message} if message else {}),
                           **({"named": dict(self.named)} if self.named else {}),
                           **({"drafts": len(drafts), "designs": [{k: x[k] for k in ("title", "icon", "state") if x.get(k)}
@@ -920,6 +921,10 @@ class Host:
                 **({"labels": found} if (found := self.labels.counts()[:LABELS_SHOWN]) else {}),
                 **({"press": press} if (press := self.labels.public()) else {}),
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
+
+    def reads_wait(self):
+        """{until, used?} while the desks read no PRs, the same for each: they share one quota."""
+        return next((x for w in self.workers.values() if not w.paused() and (x := watch.reads_wait(w))), None)
 
     def progress(self, room, title, status, result):
         """The jobs on each desk of the list, and what it finished today, for the overview: every desk's first job and how
