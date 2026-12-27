@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from . import attachments, card as cards
 from . import changes, due, fields, media, rules, sandbox_disk, watch
 from . import folder as folders
-from .config import REPO_RE
+from .config import REPO_RE, plain_folder
 from .errors import CommandError
 from .orchestrator import MEMORY_LIMIT, clip, instructions_entry, note_of, plain, start_options
 from .state import session_state
@@ -27,6 +27,7 @@ CONCISE = 3  # entries of an item's feed, history and findings that state with "
 STAGE_MAX = 40
 WITH_MAX = 20  # keys of one press an answer names
 PRS_MAX = 20  # other PRs on one item
+PAGES = {"issue": "issues", "pr": "pull"}  # where GitHub shows each number of an item
 FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most 1000 characters
 REPORTS_MAX = 10  # reports kept on one card's record
 BRIEF_MAX = 8000  # characters of a plan's "brief"
@@ -131,6 +132,7 @@ def item_line(w, it, full=False):
                          for repo, n in watch.follows(it) for f in watch.findings(watch.watch_of(it, repo, n))]
         if found:
             x["findings"] = found
+        x.pop("stageAt", None)  # for the page's times
         x.pop("watches", None)  # long; "next" and the findings say what they hold
         x.pop("approvals", None)  # kept until 0.14, and no longer compared with the PR
     return x
@@ -196,7 +198,7 @@ def state(w, p):
         "items": items, **({"more": more} if more else {}), **({"loosePrs": w.loose_prs()} if w.loose_prs() else {}),
         **({"hidden": hidden} if hidden else {}),
         "sessions": w.session_lines(), "sessionsCounted": w.counted_sessions(),
-        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None},
+        "purge": w.to_purge(), "disk": w.disk(), **({"sandboxDisk": inner} if inner else {}), "github": {"quota": w.gh.rate or None, **({"readsWait": wait} if (wait := watch.reads_wait(w)) else {})},
         "pending": len(o["events"]) + len(o["notes"]),
     }
     if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
@@ -257,14 +259,21 @@ def prs_of(v, repo):
 
 
 def stage_of(p):
-    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent."""
+    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent.
+    "done" and "dropped" are not stages: end the item with item.end."""
     v = p.get("stage")
     if v is None:
         return None
     v = cards.lowered(plain(" ".join(str(v).split())))
     if not v or len(v) > STAGE_MAX:
         raise CommandError(f"stage: a short label, 1 to {STAGE_MAX} characters, such as \"building\"")
+    if v in ENDED:
+        raise CommandError(f'stage: "{v}" is not a stage; end the item with item.end instead')
     return v
+
+
+def gh_link(repo, k, n):
+    return f"https://github.com/{repo}/{PAGES[k]}/{n}"
 
 
 def item_fields(p, it):
@@ -300,7 +309,7 @@ def item_fields(p, it):
     repo = out.get("repo") or it.get("repo")
     n = out.get("pr") or out.get("issue")
     if repo and n and not out.get("url") and not it.get("url"):
-        out["url"] = f"https://github.com/{repo}/{'pull' if out.get('pr') else 'issues'}/{n}"
+        out["url"] = gh_link(repo, "pr" if out.get("pr") else "issue", n)
     if n and not it.get("num"):
         out["num"] = n
     if stage_of(p):
@@ -360,13 +369,24 @@ def apply_parked(it, flag):
         it.pop("parked", None)
 
 
+def staged(it):
+    """What an item's time in its stage counts from (moved)."""
+    return it.get("stage"), bool(it.get("parked"))
+
+
+def moved(w, it, was):
+    """An item in another stage than `was`, or parked or no longer: from now on."""
+    if staged(it) != was:
+        it["stageAt"] = w.iso_now()
+
+
 def new_item(w, p):
     """A new item: its fields and context from the orchestrator."""
     if not str(p.get("title") or "").strip():
         raise CommandError("title: what the item is, in a line")
     said = {**item_fields(p, {}), **context_of(p)}  # checked before it takes a number
     return {"key": f"{w.desk.item_prefix}{w.next_id()}", "stage": "new", "state": "active", "history": [], "feed": [],
-            "createdAt": w.iso_now(), **said, "updatedAt": w.stamp()}
+            "createdAt": w.iso_now(), "stageAt": w.iso_now(), **said, "updatedAt": w.stamp()}
 
 
 def live_item(w, p):
@@ -376,9 +396,49 @@ def live_item(w, p):
     return it
 
 
+def none_taken_off(p):
+    """Refuse an empty issue or pr in a command that takes no number off an item."""
+    if sent := [k for k in PAGES if p.get(k) == ""]:
+        raise CommandError(f'{", ".join(sent)}: only item.put takes a number off an item with ""; nothing changed')
+
+
+def taken_off(p, it, said):
+    """The numbers ("issue", "pr") that "" takes off the item. Refused for a PR while others stay on the item, or
+    while its open card is about one of them: nothing would mark that card outdated any more."""
+    gone = [k for k in PAGES if p.get(k) == "" and it.get(k)]
+    if "pr" in gone:
+        if said.get("otherPrs", it.get("otherPrs")):
+            raise CommandError('pr: the item still has "otherPrs"; send one of them as "pr", or "otherPrs": [] with this; nothing changed')
+        card, repo = it.get("card") or {}, it.get("repo") or ""
+        own = f"{repo}#{it['pr']}"
+        prs = [own, *(f"{r}#{n}" for r, n in watch.follows(it))]
+        about = [f"{repo}#{r['pr']}" for r in card.get("replies") or [] if r.get("kind")]  # the parts of a review
+        if card.get("head"):
+            about.append(card.get("headOf") or own)
+        if on := next((x for x in about if x in prs), None):
+            raise CommandError(f"pr: the open card {card['n']} is about PR {on}; replace it with card.put or "
+                               "take it down with card.drop first; nothing changed")
+    return gone
+
+
+def take_off(it, gone, before, said):
+    """Drop those numbers and what came from them: a PR's last read, and the item's link and number, which
+    become those of the number that stays. A link sent with them is kept."""
+    for k in (*gone, *(("watch", "watches") if "pr" in gone else ())):
+        it.pop(k, None)
+    stays = next((k for k in PAGES if it.get(k)), None)
+    for k in gone:
+        link = re.escape(gh_link(before.get("repo"), k, before[k])) + r"(?!\d)"
+        if "url" not in said and re.match(link, before.get("url") or "", re.I):
+            it["url"] = gh_link(it["repo"], stays, it[stays]) if stays else None
+        if str(before.get("num")) == str(before[k]):
+            it["num"] = it[stays] if stays else None
+
+
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    "" as pr or issue takes that number off an item.
     settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
@@ -386,13 +446,17 @@ def put_item(w, p):
     if p.get("key"):
         it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
+        gone = taken_off(p, it, said)
         if p.get("settled"):
             try:
                 watch.settle(it, p["settled"])
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
+        was, before = staged(it), dict(it)
         it.update({**said, "updatedAt": w.stamp()})
+        take_off(it, gone, before, said)
         apply_parked(it, flag)
+        moved(w, it, was)
         return {"ok": True, "key": it["key"], "stage": it.get("stage"),
                 **({"parked": True} if it.get("parked") else {})}
     it = new_item(w, p)
@@ -430,8 +494,13 @@ def feed_line(text):
     return text
 
 
-def add_feed(feed, entry):
+def add_feed(item, entry):
+    """The last lines stay. Of a message's own the time does, on the item: it makes that the maintainer's (state.message)."""
+    feed = item.setdefault("feed", [])
     feed.append(entry)
+    for old in feed[:-FEED_MAX]:
+        if old.get("of") == "desk":
+            item["askedAt"] = old["at"]
     del feed[:-FEED_MAX]
 
 
@@ -457,7 +526,7 @@ def update_item(w, p):
         if not (asked and asked.get("ask") and asked.get("card") == n):
             rec["reports"] = [*(rec.get("reports") or []), {"at": at, "text": text}][-REPORTS_MAX:]
     answers = asked["at"] if asked and asked.get("ask") and asked.get("card") == n else None
-    add_feed(feed, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
+    add_feed(item, {"at": at, "by": "orch", "text": text, **({"card": n} if n else {}), **({"re": answers} if answers else {})})
     item["lastFeed"] = at  # not updatedAt: a card being read stays the one answered
     if answers:
         w.host.phone.answer(w, item, text)
@@ -482,6 +551,7 @@ def put_card(w, p):
     before anything changes: a refused one leaves the item and its card as they were."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
+    none_taken_off(p)
     item = live_item(w, p) if p.get("key") else None
     if item and item.get("answer"):
         raise CommandError(f"{unread(item)}; nothing changed")
@@ -518,6 +588,7 @@ def put_card(w, p):
         if sid and not c.get("session"):
             c["mediaFrom"] = sid
         folder = w.session_dir(sid)
+        prs = [(item or {}).get(k) for k in ("repo", "pr", "otherPrs")]
         c["media"], warnings = cards.media(folder, p["media"])
         with w.lock.released():  # ffmpeg reads each file: the page goes on meanwhile
             looked, more = media.prepare(folder, c["media"]) if c["media"] else ([], [])
@@ -526,8 +597,12 @@ def put_card(w, p):
             raise CommandError("the desk was removed while the card's media was read; nothing changed")
         if item and (w.store.items.get(item["key"]) is not item or item.get("state") in ENDED or item.get("answer")):
             raise CommandError(f"{item['key']}: it changed while its media was read (answered, or ended); nothing changed")
+        if item and [item.get(k) for k in ("repo", "pr", "otherPrs")] != prs:
+            raise CommandError(f"{item['key']}: its PRs changed while the card's media was read; nothing changed, send the card again")
     if item:
+        was = staged(item)
         item.update(said)
+        moved(w, item, was)
     else:
         item = new_item(w, p)
     open_card(w, item, c, looked)
@@ -569,6 +644,12 @@ def drop_card(w, p):
 
 # ---- sessions --------------------------------------------------------------------------------
 
+PLAIN_FOLDER = """\
+{project} is not a git repository. Work directly in this folder: you have no worktree and no branch of your own here, and there is nothing to push and no PR to open, whatever the text below says about them. Other sessions may work in it too, so change only what your job needs. Do not run git init unless you are asked to. Say what you made or changed, with its files, in your result file.
+
+"""
+
+
 def session_plan(w, p):
     """What the desk owns of a session start: the item, the project, the branch and base, the
     brief written from the role's and the attach. The guards: paused, the disk floors, the
@@ -597,8 +678,12 @@ def session_plan(w, p):
     branch = fields.get("branch") or item.get("branch") or (role.branch.format(key=item["key"], slug=slug)
                                                             if role.branch else None)
     base = fields.get("base") or item.get("base")
+    warnings, no_git = [], plain_folder(project)
+    if no_git:
+        if fields.get("branch") or fields.get("base"):
+            warnings.append(f"branch, base: left out, {project} is not a git repository")
+        branch = base = None
     extra = (p.get("brief") or "").strip()
-    warnings = []
     if len(extra) > BRIEF_MAX:
         warnings.append(f"brief: cut to its first {BRIEF_MAX} characters, {len(extra)} sent: the session does not get the "
                         "rest; plan again with a shorter one, or put the rest in a file in its folder after the attach")
@@ -608,9 +693,11 @@ def session_plan(w, p):
     folder = "the folder this brief is in (/aoe/artifacts in a sandbox)"
     text = role.brief.format(
         title=w.desk.title, maintainer=w.maintainer or "the maintainer", key=item["key"], item=item.get("title") or "",
-        repo=repo or "", branch=branch or "", base=base or "", folder=folder,
+        repo=repo or (project if no_git else ""), branch=branch or ("(none)" if no_git else ""), base=base or "", folder=folder,
         files=", ".join(f.name + ".json" for f in role.watched),
         extra=f"\nFrom the orchestrator:\n{extra}\n" if extra else "") if role.brief else extra
+    if no_git:
+        text = PLAIN_FOLDER.format(project=project) + text
     title = clip(str(p.get("title") or f"{item['key']}: {item.get('title') or branch or role.name}"), 80)
     # its own for each plan, so a later plan never changes the job of an earlier one; a key from
     # before ("owner/repo#12") is no file name
@@ -640,6 +727,7 @@ def attach(w, p):
     sid = str(p.get("session") or "")
     if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise CommandError("session: the aoe session id")
+    none_taken_off(p)
     role = w.desk.role(str(p.get("role") or "job"))
     if not role:
         raise CommandError(f"role: one of {', '.join(r.name for r in [*w.desk.roles, w.desk.role('job')])}")

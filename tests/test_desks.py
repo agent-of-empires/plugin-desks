@@ -412,7 +412,7 @@ class SideBySide(Desks):
         for status, paused, setup, want in (
                 ("waiting", None, False, ("Build desk", "Its session shows a prompt", None, "warn")),
                 ("blocked", None, False, ("Build desk", "Stopped", None, "warn")),
-                ("idle", None, True, ("Build desk", "Not set up", None, "warn")),
+                ("idle", None, True, ("Build desk", "Failed", None, "warn")),
                 ("idle", "2026-12-10T10:00:00Z", False, None)):  # paused, and nothing waits
             self.b.store.data["orch"]["status"], self.b.store.data["paused"] = status, paused
             self.b.store.data["instructions"] = "" if setup else "Rules."
@@ -580,8 +580,8 @@ class OnePage(Desks):
         w.push()
         entry = self.entry()
         self.assertEqual((entry["desks"]["cards"], entry["desks"]["need"], entry["aoe"]), (1, 3, {"count": 3, "label": "3 need you"}))
-        self.assertEqual([(r["value"], r.get("sublabel")) for r in self.home_pane()["blocks"]], [("Not set up", None), ("1 needs you", "Stopped")])
-        self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", None), ("stopped", "Its sign-in expired")])
+        self.assertEqual([(r["value"], r.get("sublabel")) for r in self.home_pane()["blocks"]], [("Failed", None), ("1 needs you", "Stopped")])
+        self.assertEqual([(r.get("state"), r.get("why")) for r in entry["desks"]["rows"]], [("setup", "The desk has no project to start sessions in."), ("stopped", "Its sign-in expired")])
         self.choose()
         self.assertEqual(self.entry()["aoe"], {"count": 0, "label": "Nothing needs you"})
 
@@ -618,14 +618,31 @@ class OnePage(Desks):
         w.store.data["sessions"] = {"s1": {"session": "s1", "key": "w1", "lastStatus": "Running"}, "s0": {"session": "s0", "key": "w0", "lastStatus": "Idle"}}
         today, before = iso(datetime.now(timezone.utc)), iso(datetime.now(timezone.utc) - timedelta(days=2))
         for key, st, at in (("d1", "done", today), ("d2", "done", before), ("d3", "dropped", today)):
-            w.store.items[key] = {"key": key, "title": f"Ended {key}", "state": st, "closedAt": at}
+            w.store.items[key] = {"key": key, "title": f"Ended {key}", "state": st, "closedAt": at, "result": "merged"}
+        w.store.items["p"] = {"key": "p", "num": 7, "title": "Later", "state": "active", "stage": "working", "parked": True, "stageAt": before}
         w.push()
         self.assertEqual(self.entry()["progress"]["build"], {
-            "rows": [{"key": "w0", "title": "Item 0", "note": "Note 0", "stage": "Working"},
-                     {"key": "w1", "title": "Item 1", "note": "Note 1", "stage": "Working", "live": True}],
-            "done": {"n": 1, "titles": ["Ended d1"]}})
+            "rows": [{"key": "w0", "title": "Item 0", "status": "Working"},
+                     {"key": "w1", "title": "Item 1", "status": "Working", "live": True},
+                     {"key": "p", "num": 7, "title": "Later", "left": True, "status": "Left for now", "at": before}],
+            "done": {"n": 1, "rows": [{"key": "d1", "title": "Ended d1", "result": "merged"}],
+                     "titles": ["Ended d1"]}})  # what a page still open from before 0.20 reads
+        row = self.entry()["desks"]["rows"][0]
+        self.assertEqual([row[k] for k in ("way", "live", "left")], [2, 1, 1])
         self.choose("notes")  # a desk that is off has no lines
         self.assertNotIn("build", self.entry()["progress"])
+
+    def test_a_desk_has_more_than_eight_items_on_the_overview_inside_its_limit(self):
+        self.host.start()
+        now = iso(datetime.now(timezone.utc))
+        self.under_way("build", 14, stageAt=now)
+        self.host.push_page()
+        self.assertEqual(len(self.entry()["progress"]["build"]["rows"]), 14)
+        self.under_way("build", 40, title="A title of some length " * 5, stageAt=now)
+        self.host.push_page()
+        progress = self.entry()["progress"]
+        self.assertGreater(len(progress["build"]["rows"]), 14)
+        self.assertLessEqual(compact(progress), 10 * 1024)
 
     def test_a_session_that_starts_or_stops_working_is_on_the_overview_at_once(self):
         self.host.start()
@@ -642,11 +659,10 @@ class OnePage(Desks):
         self.many(12)
         self.host.start()
         for did in self.host.workers:
-            self.under_way(did, 6, title="A title of some length " * 5, note="what the item waits for " * 8)
+            self.under_way(did, 6, title="A title of some length " * 5, waits={"for": "what the item waits for " * 8, "since": iso(datetime.now(timezone.utc))})
         self.host.push_page()
         full = self.entry()
         self.assertEqual({len(x["rows"]) for x in full["progress"].values()} - {2, 3, 4, 5, 6}, set())
-        self.assertIn("note", full["progress"]["d0"]["rows"][0])
         self.assertEqual(len(full["bodies"]), 12)
         # two heavy desks leave less than the fullest lines need
         noise = {did: {"v": 1, "desk": {"id": did}, "noise": "".join(random.Random(did).choices("abcdefghijklmnopqrstuvwxyz0123456789", k=31_000 if i < 2 else 10))}
@@ -661,6 +677,7 @@ class OnePage(Desks):
         self.assertEqual(set(tight["bodies"]), set(full["bodies"]))
         self.assertLess(len(json.dumps(tight["progress"])), len(json.dumps(full["progress"])))
         self.assertEqual(set(tight["progress"]), set(full["progress"]))  # each still has its first
+        self.assertTrue(all(r.get("at") for x in tight["progress"].values() for r in x["rows"]))  # the time is never what is cut
         self.assertLess(compact(tight), 64 * 1024)
 
     def test_an_open_desk_keeps_its_whole_body_beside_the_progress(self):

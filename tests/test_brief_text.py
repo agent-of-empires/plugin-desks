@@ -11,11 +11,11 @@ from desks import registry
 from tests.helpers import cfg
 
 # sha256 of the brief, {(desk, with instructions)}
-AT = (47, {
-    ("build", False): "039288e8869c4f0c0bb1481036a50cfdd34232a8623eda8a536807a523036cc5",
-    ("build", True): "1f27816a7dc1cb562f6c376a204e7eed8a97cbf98861d7d898ea799e8b17b69b",
-    ("review", False): "841b900f24613a86cc95a891d39bf06330bcdc63e16c744a93a74dcee6167d64",
-    ("review", True): "163622e44153c7391860d22e44e5f606ddcd9502deba66fee0001261a08d103c",
+AT = (52, {
+    ("build", False): "3d107be7fe80f7a50d6dd280c4b323309c6fc9a153310e12db13cc399798c870",
+    ("build", True): "e303ea5a16c3ba9c47eab08ada9668c4ad479e540c7416233aaaed12e72b5772",
+    ("review", False): "ea4e6f81aeecad8e7989805dc27af548e0e2a78b28ac14868d62568330a63c74",
+    ("review", True): "eb46c216eac87819525506f686ebedcbb04c2e8c9ac7d3999e26e0bacdd39068",
 })
 
 
@@ -31,7 +31,7 @@ class BriefText(unittest.TestCase):
 
     def test_one_briefed_by_0_6_0_hears_of_every_command_and_event_since(self):
         told = " ".join(c["text"] for c in changes.since(25, "build"))
-        new = [*ONCE, "loose_prs", "unread", "not_asked_again", "otherPrs", "settled", "due", "waits"]
+        new = [*ONCE, "loose_prs", "github_fast", "unread", "not_asked_again", "otherPrs", "settled", "due", "waits"]
         self.assertEqual([x for x in new if not re.search(rf"\b{re.escape(x)}\b", told)], [])
 
     def test_a_desk_read_from_either_form_of_definition_has_the_same_brief(self):

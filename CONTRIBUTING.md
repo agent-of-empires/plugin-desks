@@ -15,7 +15,7 @@ and leave to the starter instructions what they already say.
 
 ## `npm run e2e`
 
-Runs the page on a real aoe, first with the Build desk on and the Review desk off: checks the off desk's page and commands, then takes one issue from a message
+Runs the page on a real aoe, first with the Build desk on and the Review desk off: chooses a project on the desk's page, checks the off desk's page and commands, then takes one issue from a message
 in the Build orchestrator's session to a merged PR. Then it turns the Review desk on, answers
 its review cards (approve, Change it, Undo, merge, fork CI, an issue reply) and puts its
 orchestrator through a prompt, a removal, a refused folder and a restart. It sends a question with a picture and a log
@@ -38,7 +38,7 @@ What it does (`scripts/e2e/rig.sh up`, run by the Playwright global setup):
   from inside tmux.
 - Serves it on `localhost:18480` with `--auth passphrase` from its own HOME and XDG dirs
   under `/tmp/bdesk-e2e`. Desk clicks need a signed-in login; token auth is refused.
-- Registers a git project for `acme/widgets` with a `main` branch, so a work session's
+- Makes a git project for `acme/widgets` with a `main` branch, which the first test registers with aoe from the page (`rig.sh up` by hand registers it itself), so a work session's
   `aoe add -w build/... -b` makes a real worktree.
 - Puts a fake `gh` (`scripts/e2e/fake_gh.py`) first on the worker's PATH. It serves
   `acme/widgets` (`scripts/e2e/fixture.py`): the Build desk's two open issues; for the Review

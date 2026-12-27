@@ -55,7 +55,7 @@ export function watchSwipes(store: DeskStore) {
       const from = atOf(e);
       const path = e.composedPath();
       // an open menu, text sheet or picture stays, with what is typed in it
-      const open = !!document.querySelector('[role="dialog"]');
+      const open = !!document.querySelector('[role="dialog"], [role="menu"]');
       touch = { from, onAll, scrolls: ([1, -1] as const).filter((by) => scrolls(path, by)), follow: open ? undefined : swipeFrom(from, innerWidth) };
     },
     options,

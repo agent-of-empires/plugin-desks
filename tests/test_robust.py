@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from desks.build import DESK
-from desk_core import commands
+from desk_core import commands, places
 from desk_core.config import Config, orch_settings
 from desk_core.rpc import HostError
 from desk_core.store import VERSION, Store
@@ -111,7 +111,10 @@ class NothingToWatch(unittest.TestCase):
             self.calls.append((m, p))
             if m == "projects.list":
                 return {"projects": self.projects}
+            if m == "sessions.list":
+                return {"sessions": self.sessions}
             return {}
+        self.sessions = []
         self.w.call = call
         self.w.git_remote = lambda path, name: "https://github.com/acme/widgets.git" if name == "origin" else None
         self.spawned = []
@@ -135,6 +138,52 @@ class NothingToWatch(unittest.TestCase):
         self.w.push()
         (page,) = [page_of(p["payload"]) for m, p in self.calls if m == "ui.state.set" and (p["slot"], p["id"]) == ("page", "desks")]
         self.assertEqual(page["ctx"]["noProjects"], "No registered projects in this aoe profile")
+
+    def test_a_folder_chosen_on_the_page_becomes_a_project_and_the_orchestrator_starts(self):
+        repo = Path(self.tmp.name) / "widgets"
+        (repo / ".git").mkdir(parents=True)
+        self.sessions = [{"id": "a", "project_path": self.tmp.name}, {"id": "b", "project_path": "/w", "worktree": {"main_repo_path": str(repo)}}]
+        ran = []
+
+        def run_aoe(args, timeout=60):
+            ran.append(args)
+            self.projects = [{"name": "widgets", "path": str(repo)}]
+            return 0, "", ""
+        self.w.run_aoe = run_aoe
+        self.w.store.data["instructions"] = None
+        self.w.list_projects()
+        self.w.orch.ensure()
+        self.assertEqual(self.w.setup_step(), {"state": "failed", "reason": "The desk has no project to start sessions in.", "hint": "choose a folder",
+                                               "project": True, "folders": [str(repo)]})
+        for path, origin, said in ((str(repo), "token", "signed-in"), ("widgets", "dashboard", "whole path"), ("/no/such", "dashboard", "no folder")):
+            self.w.handle("project.add", {"path": path, "origin": origin})
+            self.assertIn(said, self.w.msgs["project"][0])
+        self.assertEqual((ran, self.creates()), ([], []))
+        self.w.handle("project.add", {"path": str(repo), "origin": "dashboard"})
+        self.assertEqual(ran, [["project", "add", str(repo), "--scope", "global"]])
+        self.assertEqual((len(self.creates()), "project" in self.w.msgs), (1, False))
+
+    def test_a_folder_without_git_is_taken_with_a_note_that_goes_once_the_desk_is_set_up(self):
+        def run_aoe(args, timeout=60):
+            self.projects = [{"name": "scratch", "path": self.tmp.name}]
+            return 0, "✓ Registered project 'scratch' [global]\n  Note: not a git repository; sessions open directly in this folder\n", ""
+        self.w.run_aoe = run_aoe
+        self.w.git_remote = lambda path, name: None
+        self.w.store.data["instructions"] = None
+        self.w.list_projects()
+        self.w.handle("project.add", {"path": self.tmp.name, "origin": "dashboard"})
+        note = f"{Path(self.tmp.name).name} is not a git repository: sessions work directly in the folder, without branches or a diff view."
+        self.assertEqual((self.w.setup_step()["note"], len(self.creates())), (note, 1))
+        self.assertIn(note, [r.get("text") for r in places.setup(self.w)[0]["rows"]])
+        self.assertEqual(self.w.projects, [{"name": "scratch", "path": self.tmp.name, "repo": None, "git": False}])
+        self.w.store.data["instructions"] = "Rules."
+        self.assertIsNone(self.w.setup_step())
+
+    def test_a_project_registered_in_aoe_meanwhile_starts_it_at_the_next_tick(self):
+        self.w.list_projects()
+        self.projects = [{"name": "widgets", "path": "/p"}]
+        self.w.look_for_projects()
+        self.assertEqual(len(self.creates()), 1)
 
     def test_a_registered_project_starts_the_orchestrator(self):
         self.projects = [{"name": "widgets", "path": "/p"}]

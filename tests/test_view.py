@@ -3,10 +3,12 @@ import copy
 import json
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from desk_core import plain, seal, state, store, view
 from desk_core.state import GROUPS, group_of
+from desk_core.times import iso
 from desk_terminal import aoe
 from desk_terminal.screen import lines
 from desks.build import DESK
@@ -74,13 +76,31 @@ class View(Shown):
         self.assertEqual((desk["title"], desk["note"]), ("Build desk", "1 needs you"))
         self.assertEqual(desk["rows"][-1], {"text": "Two windows", "sub": "Start?", "note": "0m", "open": {"desk": "build", "key": self.key}})
         self.assertEqual(desk["open"], {"desk": "build", "key": "desk"})
-        self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Nothing needs you"))
+        self.assertEqual((out["sections"][1]["title"], out["sections"][1]["note"]), ("Notes desk", "Idle"))
         (queued,) = [s for s in out["sections"] if s["title"] == "Queued"]
         self.assertEqual((queued["note"], queued["fold"], queued["rows"][0]["text"]), ("1", True, "Build · widgets#75 Faster picker"))
         self.host.handle("desk.set", {"desk": "notes", "enabled": False, "origin": "dashboard"})
         self.assertEqual(list(self.host.workers), ["build"])
         (queued,) = [s for s in self.view()["sections"] if s["title"] == "Queued"]
         self.assertEqual(queued["rows"][0]["text"], "widgets#75 Faster picker")
+
+    def test_each_job_is_under_its_desk_with_one_status_and_its_time_and_those_left_for_now_are_last(self):
+        ago = lambda **k: iso(datetime.now(timezone.utc) - timedelta(**k))
+        self.w.store.items.clear()
+        self.w.store.items.update({
+            "p": {"key": "p", "title": "Old links", "state": "active", "parked": True, "history": [{"n": 1, "at": "2026-11-23T12:00:00Z"}]},
+            "a": {"key": "a", "num": 5746, "title": "Split view", "state": "active", "stage": "running tests", "stageAt": ago(minutes=8),
+                  "asks": {"text": "DONE-tests 7dcaf77", "session": "S1"}},  # a report: the stage stays
+            "b": {"key": "b", "title": "From before", "state": "active", "stage": "build"}})
+        self.w.store.data["sessions"]["S1"] = {"session": "S1", "key": "a", "lastStatus": "Running"}
+        desk = self.view()["sections"][0]
+        self.assertEqual((desk["title"], desk["note"]), ("Build desk", "Waiting on 1 Session"))
+        rows = [r["text"] for r in desk["rows"] if r.get("style") != "warn"]
+        jobs = list(zip(rows[::2], rows[1::2]))
+        self.assertEqual(jobs[-1], ("Old links", "Left for now · asked 23 Nov"))
+        self.assertCountEqual(jobs[:-1], [("#5746 Split view", "Running tests · 8m"), ("From before", "Build")])
+        self.assertEqual(desk["rows"][-2]["open"], {"desk": "build", "key": "p"})
+        self.assertNotIn("In progress", [s.get("title") for s in self.view()["sections"]])
 
     def test_a_row_shows_its_last_answer_after_the_orchestrator_read_it(self):
         it = self.w.store.items[self.key]
@@ -97,6 +117,9 @@ class View(Shown):
         self.assertRegex(row["aside"], r"^Answered \d+[mhd] ago: Start$")
         self.assertTrue(any("Answered " in x["text"] and "Start" in x["text"]
                             for x in lines({"sections": [{"rows": [row]}]}, 80, compact=True)))
+        it["waits"] = {"for": "the CI run", "since": "2026-12-14T09:00:00Z"}  # what it needs now comes first
+        row = next(r for g in view.grouped(self.w, {}).values() for r in g if r["open"]["key"] == self.key)
+        self.assertRegex(row["aside"], r"^Waits for the CI run, \d+[mhd] · Answered \d+[mhd] ago: Start$")
 
     def test_a_late_item_whose_session_works_keeps_its_dot(self):
         key = self.put("item.put", title="The cache", **CONTEXT)["key"]
@@ -127,9 +150,12 @@ class View(Shown):
             "S2": {"session": "S2", "key": self.key, "title": "new", "created": "2026-12-14T09:00:00Z",
                    "lastStatus": "Running", "state": "running"},
         })
-        sections = self.view(desk="build", key=self.key)["sections"]
-        rows = [r["text"] for s in sections if s.get("title") == "Sessions" for r in s["rows"]]
-        self.assertEqual(rows, ["new: Running", "old: Stopped · archived"])
+        def rows():
+            return [r["text"] for s in self.view(desk="build", key=self.key)["sections"] if s.get("title") == "Sessions" for r in s["rows"]]
+        self.assertEqual(rows(), ["new: Running", "old: Stopped · archived"])
+        self.w.store.data["sessions"].clear()
+        self.w.items_lose("S2", "removed")
+        self.assertEqual(rows(), ["Work session gone"])
 
     def test_looking_changes_nothing(self):
         self.look("p1", "build", key=self.key)
@@ -203,6 +229,24 @@ class View(Shown):
         self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session asks: QUESTION: which base?"))
         drawn = lines({"sections": [{"rows": [row]}]}, 60, compact=True)
         self.assertEqual([(x["text"], x["style"], "do" in x) for x in drawn][2], ("    Asks: QUESTION: which base?", "code", False))
+        for text in ("NEED-rust-slot: 40 min", "DONE-APPROVE2 d7b4418b"):  # for the orchestrator
+            self.w.store.items[self.key]["asks"]["text"] = text
+            (row,) = [r for r in self.view()["sections"][0]["rows"] if r["open"]["key"] == self.key]
+            self.assertNotIn("aside", row)
+        self.assertTrue(texts(self.view(desk="build", key=self.key)["sections"])[2].endswith("Its session says: DONE-APPROVE2 d7b4418b"))
+
+    def test_a_message_to_the_desk_says_where_its_answer_is_on_all_and_in_the_desks_list(self):
+        self.w.handle("ask", {"text": "Which PRs wait on CI?", "origin": "dashboard", "desk": "build"})
+        (key,) = [k for k, it in self.w.store.items.items() if it.get("stage") == "asked"]
+        for want in ("You asked · answering · 0m", "You asked · answered in a card · 0m"):
+            for how in ({}, {"desk": "build", "key": "desk"}):
+                rows = [r for s in self.view(**how)["sections"] for r in s["rows"]]
+                self.assertEqual([want in (r["text"], r.get("aside")) for r in rows].count(True), 1, how)
+            self.put("card.put", key=key, body="None do.", buttons=["Got it"])
+        self.w.store.items[key]["asks"] = {"text": "DONE-LOOKUP", "session": "S1", "at": "2026-12-14T09:00:00Z"}  # for the orchestrator
+        for how in ({}, {"desk": "build", "key": "desk"}):
+            rows = [r for s in self.view(**how)["sections"] for r in s["rows"]]
+            self.assertEqual([want in (r["text"], r.get("aside")) for r in rows].count(True), 1, how)
 
     def test_the_pr_line_stands_out_as_on_the_page(self):
         asks = {"state": "CHANGES_REQUESTED"}

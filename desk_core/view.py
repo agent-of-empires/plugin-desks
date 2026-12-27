@@ -4,7 +4,7 @@ decided here; the program draws what it gets and knows no desk.
 
 {ok, head, page, sections: [{title?, note?, fold?, group?, open?, rows: [{text, note?, style?, indent?, sub?, aside?, more?, live?, part?, open?}]}], form?}. `head` is the
 count of what waits, the same words in both views: the manifest's rule for the row's Waiting reads it. `page` is the same thing
-on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for. `style` is title, head, dim, code, warn, add or del.
+on the dashboard. `sub` is what a card that waits asks, only on those; `aside` what the item's session said it stopped for, where the answer to the maintainer's message is, or how it ended. `style` is title, head, dim, code, warn, add or del.
 `more`: the row goes with the one above. `fold`: the rows start hidden; with `group` {name, desks, open}, the desks keep whether it is open, as the page
 does. `open` is what Enter does: {desk, key} a card or a place; {url} an address, {page} a place on the dashboard, {session,
 profile?} an aoe session; or {act, desk, key?, ...}, a part of what the maintainer sends with `desks.act` (Host.act): the program
@@ -30,16 +30,17 @@ from collections import Counter
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
-from .state import asks_note, waits_note
+from .state import asks_note, is_question, message, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
-from .places import DESK, INSTRUCTIONS, MANAGE, STATES, age, session, when
+from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
 from .worker import DESIGN_ACTIONS
 
 ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a label's cards, on every desk
+LEFT_ROWS = 3  # jobs of a desk that are left for now; the group Parked has them all
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "notify.set", "orch.set", "instructions.restore"}
+AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "project.add", "notify.set", "orch.set", "instructions.restore"}
 ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
@@ -124,10 +125,11 @@ def listed(host, by_time=False):
             else:
                 rows += mine["need"]
             for g in mine:
-                if g != "need":
+                if g not in ("need", "late", "wait"):  # those are the desk's jobs
                     groups[g] += [{**r, "text": which + r["text"]} for r in mine[g]]
+            rows += jobs(w, row)
         out.append({"title": row["title"], "rows": rows, "open": {"desk": did, "key": DESK},
-                    "note": STATES.get(row.get("state")) or slots.need_text(row.get("need", 0))})
+                    "note": places.status(row)})
     out[:0] = labelled(host)
     if by_time and groups["need"]:
         order = {k: i for i, k in enumerate(waits)}
@@ -143,6 +145,20 @@ def listed(host, by_time=False):
         out.append({"title": "Orchestrators", "rows": orch})
     drafts = [places.to(MANAGE, f"{x['title']}: {places.DESIGNS[x['state']]}", f"design.{x['n']}") for x in host.designing("waiting") or []]
     return [*out, {"title": "Manage desks", "rows": [*drafts, places.to(MANAGE, "Add, remove or design a desk" if host.registry else "Choose your desks", MANAGE)]}]
+
+
+def jobs(w, row):
+    """The desk's jobs as the page's All has them: the title, and under it one status with its time.
+    A message whose card is open is left to that card's row, which says so too."""
+    shown = [x for x in w.progress(LEFT_ROWS)[0] if not x.get("open")]
+    out = []
+    for x in shown:
+        since = f"asked {day(x['asked'])}" if x.get("asked") else age(x.get("at"))
+        out += [{"text": " ".join(f"{'#%s ' % x['num'] if x['num'] else ''}{x['title']}".split()), "open": {"desk": w.desk.id, "key": x["key"]},
+                 **({"note": f"{age(x['late'])} late"} if x.get("late") else {}), **({"live": True} if x.get("live") else {})},
+                {"text": " · ".join(y for y in (state.clip(x["status"], 140), since) if y), "style": "dim", "indent": 4, "more": True}]
+    more = row.get("left", 0) - sum("left" in x for x in shown)
+    return [*out, *([{"text": f"+{more} left for now", "style": "dim", "open": {"desk": w.desk.id, "key": DESK}}] if more > 0 else [])]
 
 
 def mark(r):
@@ -185,7 +201,8 @@ def grouped(w, waits):
     live = {s.get("key") for s in w.store.data["sessions"].values()
             if s.get("lastStatus") == "Running" and w.session_is_live(s)}
     for it in state.ordered(w.store.items, w.store.data["orch"]["order"]):
-        aside = " · ".join(x for x in (asks_note(it), answer_note(it), waits_row(it)) if x)
+        yours = message(it) if not (asks_note(it) or it.get("waits")) else None
+        aside = " · ".join(x for x in (asks_note(it), yours and f"{yours['status']} · {age(yours['at'])}", waits_row(it), answer_note(it)) if x)
         line = {"text": named(it), "open": {"desk": w.desk.id, "key": it["key"]}, **({"aside": aside} if aside else {})}
         g = state.group_of(it, w.desk)
         if g == "need":
@@ -193,6 +210,8 @@ def grouped(w, waits):
             line.update({"sub": r.get("ask") or "", **({"note": age(r["at"])} if r.get("at") else {})})
         else:
             line.update({"note": due_note(it)} if due_note(it) else {})
+            if g == "done" and it.get("result"):
+                line["aside"] = state.clip(" ".join(it["result"].split()), 140)
             if g in ("wait", "late") and it["key"] in live:
                 line["live"] = True
         out[g].append(line)
@@ -265,7 +284,9 @@ def card(w, it, href):
     top = [{"text": named(it), "style": "title"},
            {"text": " · ".join(str(x) for x in facts if x), "style": "dim"}]
     if it.get("asks"):  # the session's own words, as it wrote them: shown, never acted on
-        top.append({"text": f"{when(it['asks'].get('at'))} Its session asks: {it['asks']['text']}".strip(), "style": "warn"})
+        asks = is_question(it["asks"])
+        top.append({"text": f"{when(it['asks'].get('at'))} Its session {'asks' if asks else 'says'}: {it['asks']['text']}".strip(),
+                    "style": "warn" if asks else "dim"})
     if f.get("due"):
         late = f"; {age(f['due']['at'])} late" if f["due"].get("late") else ""
         top.append({"text": f"{f['due']['what']} by {when(f['due']['at'])}{late}", "style": "warn" if late else "dim"})
@@ -293,7 +314,7 @@ def card(w, it, href):
     out.append({"title": "Sessions", "rows": [
         {"text": f"{s.get('title') or s['session']}" + (f": {s['lastStatus']}" if s.get("lastStatus") else "")
          + ("" if w.session_is_live(s) else " · archived"), "open": session(w, s["session"])}
-        for s in sessions]})
+        for s in sessions] + ([{"text": "Work session gone", "style": "dim"}] if it.get("sessionGone") else [])})
     history = (it.get("history") or [])[-state.HISTORY_SHOWN:]  # not f's, which cuts the answers to a line
     old = {h["n"]: h for h in history if h.get("n") is not None}
     news = [x for x in f["feed"] if x.get("text") and not recorded(x, old.get(x.get("card")))]

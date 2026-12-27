@@ -2,7 +2,7 @@
 // draws the row of its own message boxes (Cancel, the waveform, the time, Stop, and the arrow that sends).
 import clsx from "clsx";
 import { Mic } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { boxOf, cancelSpeech, edited, focusField, leaveSpeech, placeSpeech, replaced, startSpeech, useSpeech } from "../speech";
 import { attaches, senderOf, senders, speakIn, type Attach } from "../sheet";
 import { useAny } from "../useAttached";
@@ -28,12 +28,15 @@ type Props = Omit<ComponentProps<"textarea">, "ref" | "onChange"> & {
   /** a box of one line, with the buttons at its ends until it has files or more lines; its hint stays on that line, or the first
    *  letter would make the box lower and move the card */
   inline?: boolean;
+  /** what stands along the box's lower edge, inside its frame: a hint at the left, and at the right, after the microphone, buttons */
+  foot?: { hint: ReactNode; end: ReactNode };
 };
 
-export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, className, onKeyDown, placeholder, ...rest }: Props) {
+export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, wrap, attach, inline, foot, className, onKeyDown, placeholder, ...rest }: Props) {
   const speech = useSpeech(field);
   const any = useAny(attach);
   const [many, setMany] = useState(false);
+  const [used, setUsed] = useState(false);
   const { busy, run, row, state, taken } = speech;
   const { value } = rest;
   const offered = speech.offered && spoken;
@@ -83,27 +86,38 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
     startSpeech(field, boxOf(el, put), hints, senderOf(el));
   };
   const sheet = field === "sheet";
+  // a box that takes the focus as it comes is there only while it is open
+  const open = sheet || !!rest.autoFocus || used;
   // one line has the buttons at its ends; with files or more lines the text has the width, and the buttons a row of their own
   const line = inline && !any && !many;
   const at = AT[line ? "line" : sheet ? "sheet" : "tall"];
   // back to one line only once it is empty: with the whole width the same text can fit on one
+  const look = useRef(() => {});
   useLayoutEffect(() => {
-    const look = () => {
+    look.current = () => {
       const el = area();
       if (!value) setMany(false);
       else if (line && !row && el.scrollHeight > parseFloat(getComputedStyle(el).minHeight) + 1) setMany(true);
     };
-    look();
-    addEventListener("resize", look);
-    return () => removeEventListener("resize", look);
-  }, [value, line, row]);
+    look.current();
+  }, [value, line, row, open]);
+  // the list's edge changes the width too, not only the window
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const o = new ResizeObserver(() => look.current());
+    o.observe(root.current!);
+    return () => o.disconnect();
+  }, []);
   const around = {
     ref: root,
     "data-recording": busy || undefined,
-    onFocus: () => {
+    onFocus: (e: FocusEvent<HTMLDivElement>) => {
       inside.current = true;
+      if (e.target.matches("textarea")) setUsed(true);
     },
     onBlur: (e: FocusEvent<HTMLDivElement>) => {
+      // with another window in front, as the one to choose files, the focus is still its own
+      if (document.activeElement !== e.target && !e.currentTarget.contains(e.relatedTarget)) setUsed(false);
       if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
     },
     onKeyDown: (e: KeyboardEvent) => {
@@ -117,13 +131,14 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
       <textarea
         ref={boxRef}
         {...rest}
+        style={{ "--rows": rest.rows } as CSSProperties}
         aria-readonly={busy || undefined}
         placeholder={busy ? "Listening…" : placeholder}
         onChange={(e) => put(edited(field, e.target.value))}
         onFocus={(e) => toEnd(e.currentTarget)}
         // Escape is the recording's while there is one
         onKeyDown={(e) => (busy && e.key === "Escape" ? undefined : onKeyDown?.(e))}
-        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
+        className={clsx(FIELD_TEXT, "bg-transparent outline-none", className, line && attach && open && !row && "pl-1.5", inline && "placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap", row && "min-h-26! resize-none! pb-11! tap:min-h-30! tap:pb-14!", busy && "text-transparent! caret-transparent!")}
       />
       {run && <Spoken {...run} />}
       {row && <Row />}
@@ -139,10 +154,14 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
       disabled={taken || rest.disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={press}
-      className={clsx(IN_BOX, at.mic)}
+      className={clsx(IN_BOX, !foot && at.mic)}
     >
       <Mic className="size-[18px] tap:size-[22px]" strokeWidth={1.75} aria-hidden />
     </button>
+  );
+  // a taller box keeps the button's room, or what is under it would move away from the press that leaves the box
+  const add = attach && !row && (
+    <AttachButton attach={attach} disabled={rest.disabled} className={foot ? undefined : clsx(at.add, !open && (line ? "hidden!" : "invisible"))} />
   );
   const box = (
     <div
@@ -154,12 +173,25 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
         e.preventDefault();
         if (sheet || !matchMedia("(pointer: coarse)").matches) area().focus({ preventScroll: true });
       }}
-      className={clsx("grid min-w-0 scroll-mb-3 cursor-text has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent-500", FIELD_FRAME, at.box, !attach && wrap)}
+      className={clsx("grid min-w-0 scroll-mb-3 cursor-text", foot ? "rounded-lg border border-brand-500 bg-surface-850 ring-3 ring-brand-500/20" : ["has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-accent-500", FIELD_FRAME], at.box, !attach && wrap)}
     >
       <div className={clsx("relative min-h-0 min-w-0", at.text)}>{text}</div>
       {attach && <Tiles attach={attach} small={sheet} className={clsx("mx-3 mt-1 mb-1", at.files)} />}
-      {attach && !row && <AttachButton attach={attach} disabled={rest.disabled} className={at.add} />}
-      {mic}
+      {foot ? (
+        <div className="col-span-3 flex flex-wrap items-center gap-x-2 gap-y-1 p-1.5 pt-0">
+          {add}
+          <span className="min-w-0 flex-[1_1_9rem] text-xs text-text-secondary">{foot.hint}</span>
+          <span className="ml-auto flex items-center gap-2">
+            {mic}
+            {foot.end}
+          </span>
+        </div>
+      ) : (
+        <>
+          {add}
+          {mic}
+        </>
+      )}
     </div>
   );
   if (!attach) return box;
@@ -171,7 +203,7 @@ export function SpokenField({ field, put, onSend, hints, spoken = true, boxRef, 
   );
 }
 
-/** Where the parts of a box are. The button that attaches is always at the lower left, the microphone at
+/** Where the parts of a box are. The button that attaches is at the lower left while the box is open, the microphone at
  *  the lower right, and the files over them. A phone on its side has height for one row only. */
 const AT = {
   line: {

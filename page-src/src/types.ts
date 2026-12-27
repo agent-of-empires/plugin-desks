@@ -217,6 +217,8 @@ export interface Item {
   card?: Card;
   /** when the feed last grew (the summary), so a cached full item is known stale */
   lastFeed?: string;
+  /** the item is a message of the maintainer's to the desk: where its answer is, and when they last wrote (the summary) */
+  message?: { status: string; at: string };
   context?: ItemContext;
   /** its PR, when `url` is another link, such as the issue it began as (full item only) */
   prUrl?: string;
@@ -361,15 +363,37 @@ export interface DeskSchema {
   stages?: Stage[];
 }
 
+export interface SetupStep {
+  /** paused: nothing starts until the desk is resumed */
+  state: "starting" | "ready" | "failed" | "paused";
+  since?: string | null;
+  /** its orchestrator's session, once there is one */
+  session?: string;
+  /** why it did not start, as it was told, and what to do about it */
+  reason?: string;
+  hint?: string;
+  /** the desk tries once more by itself */
+  again?: boolean;
+  /** the same, once the paused desk is resumed */
+  paused?: boolean;
+  /** no project is registered; `folders`: repositories to choose one from */
+  project?: boolean;
+  folders?: string[];
+  /** about the folder chosen there: it has no git */
+  note?: string;
+}
+
 export interface PayloadCtx {
   rev?: number;
   paused?: string | null;
   noProjects?: string | null;
   setup?: boolean;
+  /** how far the setup of a desk with no instructions is */
+  step?: SetupStep;
   maintainer?: string | null;
   folds?: Record<string, boolean>;
   /** the card list's width (px) and hidden state on a desktop, as last left */
-  layout?: { listWidth?: number; listCollapsed?: boolean };
+  layout?: { listWidth?: number };
   /** what the maintainer types to the orchestrator is not about the focused card */
   aside?: boolean;
   /** whether each new card on this desk sends a notification */
@@ -398,10 +422,14 @@ export interface DeskRow {
   id: string;
   title: string;
   icon?: string;
+  /** its orchestrator's session */
+  orch?: string;
   /** cards that need the maintainer */
   need?: number;
   /** held: it could not start. stopped, waits, busy: its orchestrator stopped, shows a prompt, or works */
   state?: "off" | "held" | "setup" | "paused" | "stopped" | "waits" | "busy";
+  /** how far its setup is, in place of the state's word */
+  step?: SetupStep["state"];
   /** also while its state says that it stopped or waits */
   paused?: boolean;
   /** why it stopped or could not start */
@@ -411,6 +439,9 @@ export interface DeskRow {
   first?: string;
   /** how many of them are late, also those its box has no row for */
   late?: number;
+  /** its sessions at work, and its parked items */
+  live?: number;
+  left?: number;
   /** the maintainer's own desk, not a starter: its definition can be edited */
   own?: boolean;
   /** whether it was given the last message to the desks, or what that waits for; none: it was not sent to this desk */
@@ -472,23 +503,38 @@ export interface Press {
   said: { by: string; n?: number; back?: number; note?: string };
 }
 
-/** An item in progress, in a line of its desk's box on the overview. */
+/** A job of a desk on the overview: in progress, or left for now. */
 export interface ProgressRow {
   key: string;
   title: string;
-  /** the stage's label */
-  stage?: string;
-  note?: string;
+  num?: number;
+  /** the one thing to say of it: its stage, or what it waits for */
+  status?: string;
+  /** since when; none for an item from before the worker kept that */
+  at?: string;
+  /** a message of the maintainer's to the desk: the first ones, `at` when they last wrote */
+  you?: boolean;
+  /** its answer is on an open card, so it is not counted as in progress */
+  open?: boolean;
+  /** parked: the last ones, not counted as in progress */
+  left?: boolean;
+  /** when its last card asked the maintainer */
+  asked?: string;
   /** a session of it works */
   live?: boolean;
   /** when its promise was due, once that is late */
   late?: string;
 }
 
-/** A desk's box: its items in progress, as many as fit (`way` of its row has them all), and what it finished today. */
+/** A desk's jobs, as many as fit (`way` and `left` of its row have them all), and what it finished today: how many, and the last ones. */
 export interface DeskProgress {
   rows?: ProgressRow[];
-  done?: { n: number; titles: string[] };
+  done?: DoneRows;
+}
+export interface DoneRows {
+  n: number;
+  /** none from an older worker, which sends the titles alone */
+  rows?: { key: string; title: string; result?: string }[];
 }
 
 /** A tab, as aoe's header takes it (the `header.tabs` request). */
@@ -637,6 +683,8 @@ export interface ManageBody {
   every?: number;
   /** the starter desks that are not there, to add */
   starters?: { id: string; title: string; icon?: string; about?: string }[];
+  /** what each listed desk is for, in a line */
+  about?: Record<string, string>;
   /** what a listed desk holds that removing it leaves: its open cards, its work sessions */
   counts?: Record<string, [number, number]>;
   /** the last one first; `at`: YYYYMMDD-HHMMSS */

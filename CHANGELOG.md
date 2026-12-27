@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.22.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.1...v0.22.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* wait out GitHub's request limit, and warn of a fast fall ([#236](https://github.com/agent-of-empires/plugin-desks/issues/236)) ([6a76f9f](https://github.com/agent-of-empires/plugin-desks/commit/6a76f9f857b04c39d9615bc441baff587c924852))
+
+## [0.22.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.0...v0.22.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* give the All page's buttons a border ([#222](https://github.com/agent-of-empires/plugin-desks/issues/222)) ([edd1b05](https://github.com/agent-of-empires/plugin-desks/commit/edd1b05e9d1afc5337fea9297efd7fc121b74da1))
+* let an item drop its pr or issue number ([#221](https://github.com/agent-of-empires/plugin-desks/issues/221)) ([02e2f87](https://github.com/agent-of-empires/plugin-desks/commit/02e2f870533df7ec11a158b6299bc1ddf609d120))
+* show a row's current note before its last answer ([#224](https://github.com/agent-of-empires/plugin-desks/issues/224)) ([8d49b52](https://github.com/agent-of-empires/plugin-desks/commit/8d49b524d971e1eba81672ba56285592eca0c554))
+
+## [0.22.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.1...v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **desk:** show how far the setup of a desk is ([#218](https://github.com/agent-of-empires/plugin-desks/issues/218)) ([b9bb516](https://github.com/agent-of-empires/plugin-desks/commit/b9bb516f2596aaee10ba0deb6ca681098f324510))
+* **page:** put the Ask buttons in the box and list your messages ([#217](https://github.com/agent-of-empires/plugin-desks/issues/217)) ([ed51f61](https://github.com/agent-of-empires/plugin-desks/commit/ed51f611e834bb82df0921f557795f72d1bbbeed))
+* **page:** show All desks as one wide list with status and time ([#215](https://github.com/agent-of-empires/plugin-desks/issues/215)) ([4edf20a](https://github.com/agent-of-empires/plugin-desks/commit/4edf20ac618227619c33b7d5811008bba7031c8c))
+* **page:** tidy Manage desks, with one status per desk and a menu ([#214](https://github.com/agent-of-empires/plugin-desks/issues/214)) ([b5b8618](https://github.com/agent-of-empires/plugin-desks/commit/b5b861888bf26812982b5339f5b896a22ff94269))
+
+
+### Bug Fixes
+
+* **page:** keep answers, "Sent." and open boxes in sight ([#220](https://github.com/agent-of-empires/plugin-desks/issues/220)) ([42fca13](https://github.com/agent-of-empires/plugin-desks/commit/42fca133bce8178ebcba634d70f409a457ba486f))
+
+## [0.21.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.21.0...v0.21.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **page:** always show a card's whole text ([#213](https://github.com/agent-of-empires/plugin-desks/issues/213)) ([e848259](https://github.com/agent-of-empires/plugin-desks/commit/e84825999933b0c7492932be9fbc27da1b168ce9))
+* **page:** keep the box you type in when the phone is folded or unfolded ([#206](https://github.com/agent-of-empires/plugin-desks/issues/206)) ([c996fcf](https://github.com/agent-of-empires/plugin-desks/commit/c996fcfd7a54c895ab762df4ed394db1bda164ef))
+* **page:** keep the desk's top row on one line and drop the hide-list button ([#211](https://github.com/agent-of-empires/plugin-desks/issues/211)) ([96743a7](https://github.com/agent-of-empires/plugin-desks/commit/96743a73c65ae65d326d33fbdc4af47af441318b))
+* **page:** let message boxes grow with their text and give the Ask box more room ([#208](https://github.com/agent-of-empires/plugin-desks/issues/208)) ([af45db9](https://github.com/agent-of-empires/plugin-desks/commit/af45db9c99d343d49fe1a02aae1708be1a0ed6e7))
+* **page:** open a desk's orchestrator in one press ([#210](https://github.com/agent-of-empires/plugin-desks/issues/210)) ([829cd3b](https://github.com/agent-of-empires/plugin-desks/commit/829cd3b634c81521d56387075462357fdc7b802f))
+* **page:** show the attach button only while a text box is open ([#207](https://github.com/agent-of-empires/plugin-desks/issues/207)) ([19dc851](https://github.com/agent-of-empires/plugin-desks/commit/19dc8514acdcc7bbef5c032d00a4ac2767b8b356))
+* show "Asks" on a row only for a question ([#212](https://github.com/agent-of-empires/plugin-desks/issues/212)) ([3f627c2](https://github.com/agent-of-empires/plugin-desks/commit/3f627c20a0e0deac1cbdb633f286ad1ea90d1c0d))
+
+## [0.21.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.1...v0.21.0) (2026-12-26)
+
+
+### Features
+
+* **page:** keyboard navigation with focus follow and shortcut help ([#113](https://github.com/agent-of-empires/plugin-desks/issues/113)) ([a90119e](https://github.com/agent-of-empires/plugin-desks/commit/a90119ee8e0091b31df4b917530b231972f27081))
+
+
+### Bug Fixes
+
+* derive session lifecycle state and keep item.session on the newest live session ([#138](https://github.com/agent-of-empires/plugin-desks/issues/138)) ([#152](https://github.com/agent-of-empires/plugin-desks/issues/152)) ([bf664de](https://github.com/agent-of-empires/plugin-desks/commit/bf664debecf8e6628637a8e1bed62b59c1c60124))
+* **page:** keep the open card on All when Escape is pressed ([#205](https://github.com/agent-of-empires/plugin-desks/issues/205)) ([3fbe8b1](https://github.com/agent-of-empires/plugin-desks/commit/3fbe8b169fac5574035b48268866b8dbc0754f7d))
+* show each row's last answer and time in both views ([#132](https://github.com/agent-of-empires/plugin-desks/issues/132)) ([#148](https://github.com/agent-of-empires/plugin-desks/issues/148)) ([480e8bb](https://github.com/agent-of-empires/plugin-desks/commit/480e8bb2048a7f91cc12f4d0a1fe5781c15a73ac))
+
 ## [0.20.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.20.0...v0.20.1) (2026-12-24)
 
 

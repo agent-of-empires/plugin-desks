@@ -4,13 +4,14 @@
 import clsx from "clsx";
 import { ArrowLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchToOpen, pauseOf, when } from "../model";
+import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
 import type { Payload } from "../types";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
 import { EditDesk } from "./Designs";
 import { Every } from "./Every";
+import { OrchButton } from "./OrchButton";
 import { useRename } from "./Rename";
 import { StatusDot } from "./Status";
 import { Button, FIELD, Msg } from "./ui";
@@ -192,12 +193,23 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const plainModel = form.model.trim() || (form.agent.trim() ? "" : info.global.model || "");
   const want = `${plainAgent}${plainModel ? ` / ${plainModel}` : ""}`;
   const switchTo = (to: string) =>
-    now !== null && to !== now
-      ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
-      : "It restarts at its next idle moment. Running sessions are untouched.";
+    now === null
+      ? "It restarts at its next idle moment. Running sessions are untouched."
+      : to !== now
+        ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
+        : "No change: the running session already uses this.";
   const edit = (fld: "agent" | "model", value: string) => {
     setConfirm(false);
-    setForm((f) => (fld === "agent" ? { ...f, agent: value } : { ...f, model: value }));
+    setForm((f) => {
+      const saved = fld === "agent" ? savedAgent : savedModel;
+      const next = fld === "agent" ? { ...f, agent: value } : { ...f, model: value };
+      // typing a field back to its saved value clears the baseline it was typed against
+      if (value.trim() === saved) {
+        if (fld === "agent") next.baseAgent = saved;
+        else next.baseModel = saved;
+      }
+      return next;
+    });
   };
   return (
     // Ctrl/Cmd+Enter in here is not for the open card's button
@@ -275,7 +287,7 @@ function Stopped({ p }: { p: Payload }) {
   const end = (text: string) => `${text.replace(/\.$/, "")}.`;
   return (
     <p data-reason className={clsx("m-0 max-w-prose pt-2 select-text wrap-anywhere", MORE)}>
-      <span className="text-status-error-text">{f?.code ? `${f.code}: ` : ""}{end(f?.reason || p.orch?.reason || "Two sessions failed the same way")}</span>{" "}
+      <span className="text-status-error-text">{f?.code && !p.ctx?.step ? `${f.code}: ` : ""}{end(f?.reason || p.orch?.reason || "Two sessions failed the same way")}</span>{" "}
       {f?.hint ? end(`${f.hint[0].toUpperCase()}${f.hint.slice(1).replace(/\.$/, "")}, then retry`) : "Nothing starts until you retry."}
     </p>
   );
@@ -290,12 +302,11 @@ export function DeskPage({ d }: { d: Desk }) {
   const stopped = o?.status === "blocked";
   const inert = d.ro || !d.s.connected;
   const { paused, busy, refused } = pauseOf(d.s, desk);
-  const orch = orchToOpen(d.s, desk);
   const rename = useRename(d, desk, title);
   const [change, setChange] = useState(!!typed(d, `edit:${desk}`));
   const low = warningsOf(d).filter((w) => w.badge);
   const noted = d.s.msgs[MANAGE] || p.ctx?.msgs?.[MANAGE];
-  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orch && d.s.msgs[`open:${orch}`], deskRow(d.s)?.own ? "" : noted].filter(Boolean);
+  const said = [refused, d.s.msgs.retry || p.ctx?.msgs?.retry, orchSaid(d.s, desk).said, deskRow(d.s)?.own ? "" : noted].filter(Boolean);
   const facts = [
     ...(o?.genStarted ? [["Session", `${o.gen}, started ${age(o.genStarted)} ago`], ["Messages from the desk", `${o.turns || 0}`]] : []),
     ...(o?.at ? [["Last command", when(o.at)]] : []),
@@ -395,11 +406,7 @@ export function DeskPage({ d }: { d: Desk }) {
             >
               {paused ? "Resume" : "Pause"}
             </Button>
-            {orch && (
-              <Button small onClick={() => d.openSession(orch)}>
-                Open orchestrator
-              </Button>
-            )}
+            <OrchButton d={d} desk={desk} any />
           </>
         )}
       </footer>

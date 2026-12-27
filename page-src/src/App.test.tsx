@@ -187,6 +187,29 @@ describe("the desk", () => {
     expect(within(done).getByRole("button", { name: /Done/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("what an older worker says was done today, titles alone, leaves the page as it is", async () => {
+    const t = await setup(deskPayload());
+    const call = t.bridge.call;
+    t.bridge.call = (async (method: string, params?: object) => {
+      const r = await call(method, params);
+      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Old"] } } } });
+      return r;
+    }) as typeof call;
+    await act(() => t.store.poll());
+    await t.user.click(screen.getByRole("button", { name: "1 done today" }));
+    expect(screen.getByText("+1 more on the desk")).toBeTruthy();
+  });
+
+  it("a message to the desk has a speech bubble and where its answer is, in place of its stage", async () => {
+    const p = deskPayload();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, num: undefined, stage: "asked", lastAnswer: undefined, message: { status: "You asked · answering", at }, asks: { text: "DONE-LOOKUP", session: "s1" } } : it)); // DONE- is for the orchestrator
+    await setup(p);
+    expect(row("w8").querySelector("[data-you]")).toBeTruthy();
+    expect(row("w8").querySelector("[data-stage]")).toBeNull();
+    expect(row("w8").querySelector("[data-row-note]")!.textContent).toBe("You asked · answering · 3m");
+  });
+
   it("what was done today stays when the last work ends, and a number of no known repository keeps the names of the others", async () => {
     const p = deskPayload();
     p.items = p.items!.filter((it) => it.group !== "wait");
@@ -194,12 +217,12 @@ describe("the desk", () => {
     const call = t.bridge.call;
     t.bridge.call = async <T,>(method: string, params?: object) => {
       const r = await call<T>(method, params);
-      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, titles: ["Plan"] } } } });
+      if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, rows: [{ key: "w11", title: "Plan" }] } } } });
       return r;
     };
     await act(() => t.store.poll());
     expect(screen.queryByRole("region", { name: "In progress" })).toBeNull();
-    expect(screen.getByText("Done today:").parentElement!.textContent).toBe("Done today: Plan");
+    expect(screen.getByRole("button", { name: "1 done today" })).toBeTruthy();
     expect(row("w1").textContent).not.toContain("widgets#");
     delete p.items.find((it) => it.num && it.key !== "w1")!.repo;
     p.ctx = { ...p.ctx, rev: 99 };
@@ -279,13 +302,17 @@ describe("the desk", () => {
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
 
-  it("a row shows the last answer and when it was given, also after it was read", async () => {
-    await setup(deskPayload());
+  it("a row shows the last answer and when it was given, also after it was read, and before it what matters now", async () => {
+    const p = deskPayload();
+    p.items = p.items!.map((it) => (it.key === "w8" ? { ...it, waits: { for: "the CI run", since: "2026-12-10T12:00:00Z", old: true } } : it));
+    await setup(p);
     const said = (key: string) => row(key).querySelector("[data-last-answer]")?.textContent || "";
     expect(said("w8")).toMatch(/^Answered .+ ago: Approve plan$/); // orchestrator read it
     expect(said("w4")).toMatch(/^Sent .+ ago: Merge$/); // answer not read yet
     expect(row("w4").querySelector("[data-last-answer]")!.getAttribute("title")).toBeTruthy();
     expect(row("w2").querySelector("[data-last-answer]")).toBeNull();
+    expect(row("w8").textContent).toMatch(/Waits for the CI run · \w+ · Answered .+ ago: Approve plan$/);
+    expect(row("w8").querySelector("[data-row-note]")!.className).toContain("text-status-warning");
   });
 
   it("the list has no desk-wide conversation: messages go on an item", async () => {
@@ -315,6 +342,14 @@ describe("the desk", () => {
     expect(sent(t.calls, "orch.retry")).toEqual([{}]);
   });
 
+  it("Retry in the banner is for the open desk", async () => {
+    const t = await setup(payloadFor("warnings"));
+    await t.user.click(within(screen.getByRole("region", { name: "Warnings" })).getByRole("button", { name: "Retry" }));
+    expect(t.calls.filter((c) => c.method === "action").map((c) => c.params).filter((x) => (x as { method: string }).method === "orch.retry")).toEqual([
+      { method: "orch.retry", params: { desk: "build" } },
+    ]);
+  });
+
   it("an empty desk opens on the home, calm", async () => {
     await setup(payloadFor("empty"));
     const home = within(screen.getByRole("main", { name: "Desk home" }));
@@ -330,8 +365,6 @@ describe("the desk", () => {
     expect(latest.map((b) => b.getAttribute("aria-label"))).toEqual(p.latest!.map((x) => expect.stringContaining(x.text)));
     expect(home.getByRole("region", { name: "Ended lately" })).toBeTruthy();
     expect(home.queryByRole("region", { name: "In progress" })).toBeNull(); // the list has it
-    await t.user.keyboard("[[");
-    expect(home.getByRole("region", { name: "In progress" })).toBeTruthy();
     await t.user.click(latest[0]);
     expect(await main().findByText(FULL[p.latest![0].key].title!)).toBeTruthy();
   });
@@ -369,7 +402,7 @@ describe("the desk", () => {
 
   it("a desk with no instructions offers set up with the orchestrator", async () => {
     const t = await setup(payloadFor("setup"));
-    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Set up with the orchestrator" }));
+    await t.user.click(within(screen.getByRole("main", { name: "Desk home" })).getByRole("button", { name: "Answer questions" }));
     expect(t.calls).toContainEqual({ method: "openSession", params: { id: "orch-2" } });
   });
 
@@ -758,21 +791,6 @@ describe("the card list's layout", () => {
   const sep = () => screen.getByRole("separator", { name: "Resize the card list" });
   const nav = () => screen.getByRole("navigation", { name: "Cards", hidden: true });
 
-  it("Hide and Show: the strip counts what needs you, and the worker keeps it", async () => {
-    const t = await setup(deskPayload());
-    const need = within(screen.getByRole("region", { name: "Needs you" })).getAllByRole("listitem").length;
-    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
-    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
-    expect(nav().className).toMatch(/(^| )hidden/);
-    expect(screen.queryByRole("separator")).toBeNull();
-    const show = screen.getByRole("button", { name: "Show the card list" });
-    expect(show.parentElement!.querySelector("[data-rail-need]")!.textContent).toBe(`Needs you: ${need}`);
-    await t.user.click(show);
-    expect(sent(t.calls, "layout.set").at(-1)).toEqual({ listWidth: null, listCollapsed: false });
-    expect(nav().className).not.toMatch(/(^| )hidden/);
-    expect(sep()).toBeTruthy();
-  });
-
   it("the edge resizes from the keyboard, saved once the steps stop, and never moves the selection", async () => {
     const t = await setup(deskPayload());
     await main().findByText(FULL.w1.title!);
@@ -789,46 +807,29 @@ describe("the card list's layout", () => {
     expect(main().getByText(FULL.w1.title!)).toBeTruthy(); // the arrows stayed on the edge
     expect(sent(t.calls, "layout.set")).toEqual([]);
     await act(() => new Promise((r) => setTimeout(r, 350)));
-    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: 288, listCollapsed: false }]);
+    expect(sent(t.calls, "layout.set")).toEqual([{ listWidth: 288 }]);
     await t.user.keyboard("{End}");
     expect(sep().getAttribute("aria-valuenow")).toBe(String(Math.round(window.innerWidth / 2)));
     await t.user.keyboard("{Home}");
     expect(sep().getAttribute("aria-valuenow")).toBe("224");
     await t.user.dblClick(sep());
     expect(nav().style.getPropertyValue("--list-w")).toBe("");
-    sep().focus();
-    await t.user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
   });
 
-  it("[ hides and shows the list, except while typing", async () => {
-    const t = await setup(deskPayload("w2"), { link: "w2" });
-    await act(() => t.store.poll());
-    const box = await main().findByRole("textbox", { name: /Reply on/ });
-    await t.user.type(box, "[[x]");
-    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
-    expect((box as HTMLTextAreaElement).value).toBe("[x]");
-    (document.activeElement as HTMLElement).blur();
-    await t.user.keyboard("[[");
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
-    await t.user.keyboard("[[");
-    expect(screen.queryByRole("button", { name: "Show the card list" })).toBeNull();
-    expect(sent(t.calls, "layout.set").map((l) => l.listCollapsed)).toEqual([true, false]);
-  });
-
-  it("opens as the worker kept it", async () => {
+  it("opens with the width the worker kept", async () => {
     const p = deskPayload();
-    p.ctx = { ...p.ctx, layout: { listWidth: 300, listCollapsed: true } };
+    p.ctx = { ...p.ctx, layout: { listWidth: 300 } };
     await setup(p);
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
     expect(nav().style.getPropertyValue("--list-w")).toBe("300px");
     expect(nav().className).toContain("w-[min(var(--list-w),50vw)]");
   });
 
-  it("read-only: the list still hides, nothing is saved", async () => {
+  it("read-only: the edge still resizes, nothing is saved", async () => {
     const t = await setup(deskPayload(), { readOnly: true });
-    await t.user.click(screen.getByRole("button", { name: "Hide the card list" }));
-    expect(screen.getByRole("button", { name: "Show the card list" })).toBeTruthy();
+    sep().focus();
+    await t.user.keyboard("{Home}");
+    expect(sep().getAttribute("aria-valuenow")).toBe("224");
+    await act(() => new Promise((r) => setTimeout(r, 350)));
     expect(sent(t.calls, "layout.set")).toEqual([]);
   });
 });
@@ -1124,20 +1125,17 @@ describe("Split view", () => {
     return { ...t, first, orch, pane };
   };
 
-  it("the desk's page opens the session; the way there is gone while the pane shows it; no card changes the pane", async () => {
+  it("one press beside Ask opens the orchestrator; the button is gone while the pane shows it; no card changes the pane", async () => {
     const t = await desk();
     await t.pane(null);
-    const openButton = () => thisDesk().queryByRole("button", { name: "Open orchestrator" });
-    await deskPage(t.user);
+    const openButton = () => screen.queryByRole("button", { name: "Open the Build orchestrator" });
     await t.user.click(openButton()!);
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
     await t.pane(t.first);
     expect(openButton()).toBeNull();
-    for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key)); // a pick leaves the page
-    expect(screen.queryByRole("main", { name: "This desk" })).toBeNull();
+    for (const key of ["w2", "w3", "w8", "home"]) await t.user.click(row(key));
     expect(openedBy(t.calls)).toHaveLength(1);
     await t.pane(null);
-    await deskPage(t.user);
     expect(openButton()).toBeTruthy();
   });
 
@@ -1145,7 +1143,7 @@ describe("Split view", () => {
     const t = await desk();
     act(() => t.push("context", { readOnly: true }));
     expect(askButton()).toBeUndefined();
-    await t.user.click((await deskPage(t.user)).getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click((await deskPage(t.user)).getByRole("button", { name: "Open the Build orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: t.first }]);
   });
 
@@ -1183,10 +1181,10 @@ describe("Split view", () => {
     expect(openedBy(t.calls)).toEqual([]);
   });
 
-  it("a card's Open session asks for a browser tab; the phone bar opens it in place", async () => {
+  it("a card's Work session asks for a browser tab; the phone bar opens it in place", async () => {
     let t = await openCard("w1");
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    await t.user.click(main().getByRole("button", { name: "Open session" }));
+    await t.user.click(main().getByRole("button", { name: "Work session" }));
     expect(open.mock.calls).toEqual([["/session/sess-w1", "_blank", "noopener"]]);
     expect(openedBy(t.calls)).toEqual([]);
     open.mockRestore();
@@ -1194,8 +1192,21 @@ describe("Split view", () => {
     onPhone();
     t = await openCard("w1");
     const bar = document.querySelector<HTMLElement>("[data-card-bar]")!;
-    await t.user.click(within(bar).getByRole("button", { name: "Open session" }));
+    await t.user.click(within(bar).getByRole("button", { name: "Work session" }));
     expect(openedBy(t.calls).at(-1)).toEqual({ id: "sess-w1" });
+  });
+
+  it.each([["desktop", false], ["phone", true]])("%s: a card says that its work session is gone, and nothing when it had none", async (_, phone) => {
+    if (phone) onPhone();
+    const p = deskPayload();
+    const gone = p.items!.find((x) => x.key === "w2")!;
+    Object.assign(gone, { session: null, sessionGone: { at: "2026-12-10T13:50:00Z", how: "removed" } });
+    await openCard("w2", p);
+    expect(main().getByText("Work session gone")).toBeTruthy();
+    expect(main().queryByRole("button", { name: "Work session" })).toBeNull();
+    cleanup();
+    await openCard("w6");
+    expect(main().queryByText(/^Work session/)).toBeNull();
   });
 
   it("the button beside the status asks in a box, on the home too", async () => {
@@ -1412,7 +1423,7 @@ describe("Split view", () => {
     const t = await setup(p);
     const banner = within(screen.getByRole("region", { name: "Warnings" }));
     expect(banner.getByText(reason)).toBeTruthy();
-    await t.user.click(banner.getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click(banner.getByRole("button", { name: "Orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
@@ -1424,7 +1435,7 @@ describe("Split view", () => {
     const t = await setup(p);
     const banner = within(screen.getByRole("region", { name: "Warnings" }));
     expect(banner.getByText("The orchestrator shows a prompt and waits for your answer.")).toBeTruthy();
-    await t.user.click(banner.getByRole("button", { name: "Open orchestrator" }));
+    await t.user.click(banner.getByRole("button", { name: "Orchestrator" }));
     expect(openedBy(t.calls)).toEqual([{ id: p.orch.session }]);
     act(() => t.push("selection", { sessionId: p.orch!.session }));
     expect(banner.queryByRole("button")).toBeNull();
@@ -1608,6 +1619,7 @@ describe("one page for every desk", () => {
   });
 
   const waits = () => within(screen.getByRole("navigation", { name: "What waits" }));
+  const all = () => within(screen.getByRole("main", { name: "All desks" }));
 
   it("All beside its cards: a card opens there as on its desk, and after an answer the next one, whatever desk it is from", async () => {
     const t = twoDesks({ link: "all" });
@@ -1674,12 +1686,12 @@ describe("one page for every desk", () => {
       await act(() => t.store.poll());
     };
     const still = () => document.getElementById("desk")!.classList.contains("pointer-events-none");
-    await screen.findByRole("heading", { name: "Nothing needs you" });
+    await screen.findByText("Nothing needs you");
     await push({});
     await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!); // opened by hand its buttons work at once
     await t.user.click(await main().findByRole("button", { name: FULL.w2.card!.buttons!.find((b) => b.rec)!.label }));
     await push({ state: "answered", group: "wait", holdMs: 60_000, updatedAt: "2026-12-10T15:00:00Z" });
-    expect(screen.getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
+    expect(screen.getByText("Nothing needs you")).toBeTruthy();
     expect(still()).toBe(true);
     await waitFor(() => expect(still()).toBe(false));
     await t.user.click(screen.getByRole("button", { name: "Undo" }));
@@ -1709,19 +1721,17 @@ describe("one page for every desk", () => {
     expect(document.querySelectorAll("[data-given]")).toHaveLength(1);
   });
 
-  it("All opens the longest waiting card by itself; Escape and [ leave it", async () => {
+  it("All opens the longest waiting card by itself; Escape leaves it", async () => {
     const t = twoDesks({ link: "all" });
     await screen.findByRole("list", { name: "Needs you" });
     const open = () => waits().getAllByRole("button", { current: true }).map((b) => b.dataset.key);
     const q = t.store.get().waiting.map((c) => `${c.desk}:${c.key}`);
     expect(open()).toEqual([q[0]]);
     expect(screen.queryByRole("main", { name: "All desks" })).toBeNull();
-    await t.user.keyboard("{ArrowDown}");
+    await t.user.keyboard("{ArrowDown}{Escape}1");
     expect(open()).toEqual([q[1]]);
-    await t.user.keyboard("{Escape}[[1");
-    expect(open()).toEqual([q[0]]);
+    expect(t.store.get().asking).toBeNull(); // nor does a box wait for the last answer
     expect(screen.queryByRole("textbox", { name: /question/ })).toBeNull(); // the digits are the desks' while they are listed
-    expect(actionsOf(t.calls, "layout.set")).toEqual([]); // [ hides a desk's own list, not this column
   });
 
   it("a card that comes leaves a question and a message being written alone", async () => {
@@ -1732,14 +1742,15 @@ describe("one page for every desk", () => {
     t.bodies.build.items!.push(card);
     t.bodies.build.ctx!.rev! += 1;
     await act(() => t.store.poll());
-    expect(waits().getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "Needs you" })).getAllByRole("listitem")).toHaveLength(1);
     await t.user.keyboard("estion{Control>}{Enter}{/Control}");
     expect(actionsOf(t.calls, "ask")).toMatchObject([{ desk: "build", text: "Half a question" }]);
     expect(await main().findByRole("article", { name: new RegExp(FULL.w2.title!) })).toBeTruthy(); // sent: now it opens
 
     cleanup();
     const m = twoDesks({ link: "all", calm: true });
-    await m.user.click(await screen.findByRole("button", { name: "Message desks" }));
+    await m.user.click(await screen.findByRole("button", { name: "More for all desks" }));
+    await m.user.click(screen.getByRole("menuitem", { name: "Message all desks" }));
     await m.user.click(screen.getByRole("checkbox", { name: /Review desk/ }));
     await m.user.type(screen.getByRole("textbox"), "Keep ");
     m.bodies.build.items!.push(structuredClone(card));
@@ -1783,16 +1794,19 @@ describe("one page for every desk", () => {
   it("All with nothing waiting: each desk with its lines, what was cut, and what it finished today; its name opens it", async () => {
     const t = twoDesks({ link: "all", calm: true });
     t.more.progress = {
-      build: { rows: [{ key: "w8", title: "Plugin config format", stage: "Build", note: "Tests pass.", live: true }, { key: "w9", title: "Docs" }], done: { n: 4, titles: ["A", "B", "C"] } },
+      build: { rows: [{ key: "w8", num: 31, title: "Plugin config format", status: "Build", at: new Date(Date.now() - 8 * 60_000).toISOString(), live: true }, { key: "w9", title: "Docs", left: true, status: "Left for now", asked: "2025-11-23T12:00:00Z" }], done: { n: 4, rows: [{ key: "w11", title: "A", result: "merged" }, { key: "b", title: "B" }] } },
     };
     t.more.way = { build: 5, review: 2 };
     await act(() => t.store.poll());
     const box = (name: string) => within(screen.getByRole("region", { name }));
-    const lines = within(box("Build desk").getByRole("list", { name: "In progress" })).getAllByRole("listitem").map((x) => x.textContent);
-    expect(lines).toEqual(["Its session works: Plugin config formatBuildTests pass.", "Docs", "+3 more"]);
-    expect(box("Build desk").getByText("Done today:").parentElement!.textContent).toBe("Done today: A, B, C +1 more");
+    const lines = within(box("Build desk").getByRole("list", { name: "Jobs" })).getAllByRole("listitem").map((x) => x.textContent);
+    expect(lines).toEqual(["Its session works: #31Plugin config formatBuild · 8m", "DocsLeft for now · asked 23 Nov", "+4 more"]);
+    expect(box("Build desk").queryByRole("list", { name: "Done today" })).toBeNull();
+    await t.user.click(box("Build desk").getByRole("button", { name: "4 done today" }));
+    expect(within(box("Build desk").getByRole("list", { name: "Done today" })).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Amerged", "B", "+2 more on the desk"]);
     expect(box("Review desk").getByRole("listitem").textContent).toBe("2 in progress"); // no room for a line of it
-    expect(waits().getByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
+    expect(all().getByRole("heading", { name: "Desks" })).toBeTruthy();
+    expect(all().getByText("Nothing needs you")).toBeTruthy();
     await t.user.click(box("Review desk").getByRole("button", { name: /Review desk/ }));
     expect(await screen.findByRole("heading", { name: "Review desk", level: 1 })).toBeTruthy();
   });
@@ -1821,6 +1835,29 @@ describe("one page for every desk", () => {
     expect((deskBox("Build").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Not sent");
     expect(t.calls.filter((c) => c.method === "openSession")).toEqual([]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All desks");
+  });
+
+  it("All: that a question was sent stays in sight until its own row is there, also past the time it is said elsewhere", async () => {
+    const t = twoDesks({ link: "all", calm: true });
+    const you = (key: string) => ({ key, title: "What waits?", you: true, status: "You asked · answering", at: new Date().toISOString() });
+    t.more.progress = { review: { rows: [you("m1")] } }; // an earlier one
+    await act(() => t.store.poll());
+    await screen.findByRole("button", { name: "Ask the Review orchestrator" });
+    vi.useFakeTimers();
+    try {
+      await act(() => t.store.askDesk("review", "What waits?").then(() => {}));
+      const seen = () => deskBox("Review").queryAllByRole("status").map((x) => !x.classList.contains("sr-only"));
+      expect(seen()).toEqual([true]);
+      await act(() => vi.advanceTimersByTimeAsync(20_000)); // the list is full: no row of it
+      expect(seen()).toEqual([true]);
+      t.more.progress = { review: { rows: [you("m2"), you("m1")] } };
+      await act(() => t.store.poll());
+      expect(seen()).toEqual([false]);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(seen()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("All: a question that did not go says why and keeps its text, also when the desk refused it", async () => {
@@ -1868,12 +1905,12 @@ describe("one page for every desk", () => {
     });
     afterEach(() => void vi.unstubAllGlobals());
     it.each([
-      ["paused", ["Ask"]],
-      ["waits", ["Ask"]],
-      ["stopped", ["Ask"]],
-      ["setup", []],
+      ["paused", ["Ask", "Orchestrator"]],
+      ["waits", ["Ask", "Orchestrator"]],
+      ["stopped", ["Ask", "Retry"]],
+      ["setup", ["Set up"]],
       ["off", []],
-    ] as const)("a desk that is %s has its name and at most Ask", async (state, has) => {
+    ] as const)("a desk that is %s has its name, Ask and the way to its orchestrator", async (state, has) => {
       const t = twoDesks({ link: "all" });
       t.more.state = { review: state };
       await act(() => t.store.poll());

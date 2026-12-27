@@ -23,6 +23,17 @@ const start = (page: Page, size: { width: number; height: number }, { build, rev
   open(page, { ...size, desk: null, meta: DESK_META, data: desk(deskPayload(), build), extra: { hold: 2000, review: desk(reviewPayload(), review), ...extra } });
 const answers = async (page: Page) => (await sentActions(page)).filter((a) => a.method === "answer" && a.params?.desk === "all").map((a) => a.params!);
 
+test("desktop: the text of a box that takes no files stays where it is as the box opens", async ({ page }) => {
+  const { frame } = await start(page, { width: 1440, height: 844 });
+  await frame.getByRole("region", { name: "Labels" }).getByRole("button", { name: DOCS }).click();
+  const box = frame.getByRole("textbox", { name: "Reply to the ticked cards" });
+  const left = () => box.evaluate((e) => getComputedStyle(e).paddingLeft);
+  const shut = await left();
+  await box.click();
+  await expect(box).toBeFocused();
+  expect(await left()).toBe(shut);
+});
+
 for (const size of [
   { name: "desktop", width: 1440, height: 844 },
   { name: "phone", width: 390, height: 844 },

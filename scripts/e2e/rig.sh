@@ -11,6 +11,7 @@
 # write (state/gh-writes.jsonl is the log of every GitHub write). E2E_PORT (default 18480).
 # AOE_BIN uses a local aoe binary; otherwise the AOE_TAG release (default: the first nightly with the speech.input
 # the plugin needs) is downloaded once into e2e-artifacts/cache and checked against its published sha256.
+# E2E_NO_PROJECT=1 registers no project with aoe.
 # aoe keeps its last seven nightlies: name the next release here as soon as there is one.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -137,7 +138,7 @@ EOF
   done
   # a fresh home has not let aoe write agent hooks, and every session create is refused until it has
   aoe hooks approve < /dev/null > /dev/null
-  aoe project add "$RIG/projects/widgets" > /dev/null
+  [ -n "${E2E_NO_PROJECT:-}" ] || aoe project add "$RIG/projects/widgets" > /dev/null
   sh "$ROOT/tools/stage.sh"
   aoe plugin install --dev "$ROOT/dist" --yes > "$RIG/install.log" 2>&1 || { cat "$RIG/install.log" >&2; exit 1; }
   aoe url | tail -1 > "$RIG/url"

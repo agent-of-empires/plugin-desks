@@ -38,7 +38,7 @@ for (const size of [{ name: "desktop", width: 1440, height: 900 }, { name: "phon
     const form = { name: "Release desk", purpose: "Prepares a release every other week and asks me before it tags.", icon: "rocket" };
     await expect.poll(() => changes(page)).toEqual([["desk.add", { starters: ["build"], forms: [form], desk: "manage" }]]);
     // the form is empty for the next one
-    await all.getByRole("checkbox", { name: /Build your own/ }).check();
+    await all.getByRole("button", { name: "Add a desk of your own" }).click();
     await expect(all.getByLabel("Name")).toHaveValue("");
     expect(errors).toEqual([]);
   });
@@ -172,7 +172,7 @@ for (const width of [390, 1440])
 test("a draft to read is on the overview, and counts", async ({ page }) => {
   const { frame } = await open(page, { desk: null, desks: { designs: [READY, { n: 2, title: "Docs desk", state: "working" }] } });
   const waits = frame.getByRole("navigation", { name: "What waits" });
-  await expect(waits.getByRole("heading", { level: 2 })).toHaveText("Needs you 8");
+  await expect(waits.locator("[data-need]")).toHaveText("8 need you");
   await shot(page, "all-draft-1440");
   await waits.getByRole("button", { name: /Read the draft of the Release desk/ }).click();
   await expect(frame.getByRole("main", { name: "Manage desks" })).toContainText("Being designed");

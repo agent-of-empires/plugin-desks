@@ -1,0 +1,3 @@
+reviews:
+  path_filters:
+    - "!page/desk.html" # built from page-src

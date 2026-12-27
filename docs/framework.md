@@ -86,7 +86,7 @@ event (a session's question file) wake it at once, also while it is Running: aoe
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
-tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with Open orchestrator. Two
+tick tries again; while it shows a prompt the status is `waiting`. The page warns of both, with the way to it. Two
 failed creates or sessions in a row stop it until Retry; only a session that ran a desk command and went Idle ends the row, as a
 brief typed into a first-run question ("Trust this folder?") ends the session instead. A session that fails, or that the maintainer archives or
 removes in aoe, is replaced by a new one with the full brief and the memory. `orch.onHost` marks the session made with
@@ -123,8 +123,8 @@ status changes are `session_status` events. On a change to Idle or Waiting the w
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on
 the event as `untrusted: {request, file}` and wakes the orchestrator, and on the item as `asks: {text, session, at}` until that
-session works again or the item ends (`desk_core.requests`). The page and the terminal show it in place of the item's note and
-on its card; nothing acts on it. The worker reads and writes in that folder only through
+session works again or the item ends (`desk_core.requests`). The page and the terminal show it on its card, and in place of the item's
+note when it is a question (`NEED-`, `PLAN-`, `QUESTION`); nothing acts on it. The worker reads and writes in that folder only through
 `desk_core.folder`: no symlink at any level below it, regular files only, a size cap, and the checks
 on the open file. Every role also has the posting files
 (`desk_core.desk.POSTING`): `reply.json` and `replies.json`, replies it drafted, each waking the
@@ -144,7 +144,14 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 (its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
-nothing changed costs no quota. Its checks and its merge state come from one GraphQL query for all
+nothing changed costs no quota. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
+reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
+account may have several counts, and of those seen the lowest stands until its reset. `<prefix>.state` has
+`readsWait {until, used?}` meanwhile, but not for a refusal's wait under 5 minutes, which makes a read late by no more than that.
+A refusal of GraphQL alone stops only the checks and the merge state: each PR's `next` then says `last read failed`
+and why. When others use 1% of the hour's requests a minute (at least 50) over 5 minutes, the desk's
+own reads left out, a `github_fast` event `{perMinute, left, resetAt}` tells each orchestrator once until the count starts again.
+Its checks and its merge state come from one GraphQL query for all
 the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
 the maintainer's own PRs in it, whose review threads it reads too.
 
@@ -225,14 +232,16 @@ not count. A new one is a `session_stalled` event `{key,
 session, stall: quota | error, line, capture}` that wakes the orchestrator at once; the same line is not told
 twice, and Running clears it. The orchestrator's own pane is read the same way when its status
 changes, but a stalled orchestrator reads no events, so its stall goes to the page instead
-(`orch.stall {kind, line, at}`), shown as a warning with Open orchestrator until it runs again.
+(`orch.stall {kind, line, at}`), shown as a warning with the way to it until it runs again.
 
 **Items.** An item is any job the desk follows (a work item, a PR under review, a release, a CI
 rerun, research). It needs a title; repo, issue, PR, branch and link are optional.
 `<prefix>.item.put` creates one (no key) or changes it, and writes its context: `about` (what
 the work is and why), `origin` (a string or `{text, url}`) and `now` (what is happening),
-Markdown and the page's HTML, at most 1200, 400 and 400 characters. Its stage is a free label of
+Markdown and the page's HTML, at most 1200, 400 and 400 characters. `pr: ""` or `issue: ""` takes that number off an item,
+with the PR's last read and a link that was its own; null is a field left out. Its stage is a free label of
 at most 40 characters, kept in lower case; the desk's `stages` are only suggestions and the page's order.
+`done` and `dropped` are not stages: end the item with `<prefix>.item.end`.
 `parked: true` on `<prefix>.item.put` puts it in the page's Parked group and `false` takes it
 out; omitting the field leaves it, and the stage stays. Its
 states: `open` (a card waits on the maintainer), `answered` (answered, not read yet), `active`
@@ -313,7 +322,8 @@ the reply has `answered` (how the question begins). The page asks about the open
 With no `key` the question is asked of the desk (`ask {text}`, refused while the desk is not set up): the worker makes an item
 for it at stage `asked`, with the question as its title (cut to 80 characters), its context and the first line of its
 feed, so it shows before the orchestrator reads it. The event is the same with that item's key, and the answer is the item's next
-`card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code reads its *Got it*: the brief has the orchestrator end the item.
+`card.put`, whose number goes on the feed line (`of: "desk"`) as `answered`. No code ends the item on *Got it*: the brief has the orchestrator do it.
+While the item is at stage `asked`, its summary has `message {status, at}`, worked out from the feed line and the card (once that line is past the last 30, from its time, kept on the item as `askedAt`): where the answer is and when they last wrote.
 `<prefix>.state` names the card they have open as `viewing` (the page's last `focus`, while that
 item exists). The *This card* / *Anything else* switch over a card beside a session goes with it as `focus {key, aside}`:
 with `aside`, `viewing` is absent. Every `focus` sets it anew, so another card is *This card*
@@ -446,7 +456,7 @@ address and when the text was on screen, also when a stranger's comment named it
 image shows. Any other aoe gets the image's text.
 
 **Split view.** The page entry declares `split_view`. The pane shows the orchestrator only:
-*Open orchestrator* on the desk's page is the one `openSession` call that fills it, and picking cards never changes it.
+*Orchestrator* (`page-src/src/components/OrchButton.tsx`) is the one `openSession` call that fills it, and picking cards never changes it.
 From a card a work session opens in a new tab: the page opens `/session/<id>` itself. On a phone it opens in place. The host's
 `selection` event says which session the pane shows; the page then hides the button that would
 open it again. The page never opens a pane by itself; only while the pane shows this desk's orchestrator
@@ -459,14 +469,12 @@ a time, the list or the card. Stack: the list above the card, when the page is n
 with a mouse, as next to a pane; beside a session an open card folds the list to a line, until *All cards*. Wide: the list beside the card.
 
 **The list's layout.** In the wide layout (720 px and wider) the list's right edge drags to resize it,
-from 224 px to half the frame (at most 960 px); dragged narrower than 160 px it hides, and a
-double-click goes back to the default width. "Hide the card list" beside the status folds it to a strip
-with Show and the Needs you count. The edge is a focusable separator: arrows resize it (Shift for
-64 px steps), Home and End go to the bounds, Enter hides it; `[` toggles the list outside a text
-field. The page's frame has no storage, so the page action `layout.set {listWidth?: px or null,
-listCollapsed?}` saves the layout in the worker's store per desk (bounded; null goes back to the
-default) and the payload carries it in `ctx.layout`, as `folds.set` does for the list's folds.
-Stacked, the list can be hidden but not resized; on a phone neither control shows.
+from 224 px to half the frame (at most 960 px); a double-click goes back to the default width. The
+edge is a focusable separator: arrows resize it (Shift for 64 px steps), Home and End go to the
+bounds. The page's frame has no storage, so the page action `layout.set {listWidth: px or null}`
+saves the width in the worker's store per desk (bounded; null goes back to the default) and the
+payload carries it in `ctx.layout`, as `folds.set` does for the list's folds. A `listCollapsed` there
+is from before, when the list could be hidden, and is not read. Stacked and on a phone the edge does not show.
 
 **Notifications.** The page action `notify.set {on}` keeps a desk's switch in its store; `ctx.notify` carries it, and
 `ctx.noPhone` is there when the last reply came from an aoe that sends nothing to a phone. `card.put` hands a new card to
@@ -504,18 +512,19 @@ The manifest has one page entry, `desks` (aoe takes pages from the manifest alon
 its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks, rev, progress, bodies}`
 (`rev` counts what was sent).
 
-- `desks: {rows: [{id, title, icon, need?, state?, why?, way?, first?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
+- `desks: {rows: [{id, title, icon, orch?, need?, state?, why?, way?, first?, late?, live?, left?, own?}], from, total, cards, need, drafts?, designs?, named?}` is the list for the
   tabs and the overview, at most 8 KiB of it (`desk.list {from}` moves on). `state` is `off`, `held`, `setup`, `paused`, `stopped`,
-  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one. `named` has the
+  `waits` (its session waits for an answer) or `busy`; `way` is how many items are under way, `first` the title of one, `late` how many of them are late; `live` counts its sessions at work and `left` its parked items. `named` has the
   token of a page's rename (`by`) with why it was not taken, or "".
   `cards` counts the cards that need an answer, `need` those, the desks that are stopped, held, waiting or not set up, and the `drafts`: how many
   desks being designed need the maintainer, the first five of them in `designs` (`{title, icon?, state}`).
 - `waiting: [{desk, key, title, num?, repo?, at?, ask?}]` has those cards, the longest waiting first, at most 12 KiB.
 - `labels: [{name, n}]` has the labels of two cards or more, 30 at most; `press: {by?, label?, what?, left, ms?, said: {by, n?, back?, note}}` is the newest answer to a label with `left` of it unread, and what became of the last press or Undo: `n` cards answered, or `back` taken back.
-- `progress: {<desk>: {rows?: [{key, title, stage?, note?, live?}], done?: {n, titles}}}` has the lines of the overview's boxes for
-  the desks in `desks.rows`: what is in progress, `live` while a session of the item works, and what was finished today (the
-  machine's day). Every desk's first item goes first, then each one's next; `way` less the rows is what was cut. It is at most
-  10 KiB, and is shortened to 6 or 3 KiB, the last without notes, before a desk's body is cut or left out for it.
+- `progress: {<desk>: {rows?: [{key, num?, title, status?, at?, live?, late?, left?, asked?, you?, open?}], done?: {n, rows: [{key, title, result?}], titles}}}` (`titles` again, for a page still open from before 0.20) has the jobs of
+  the desks in `desks.rows`: the maintainer's messages to the desk (`you`, the last one first; `open` with the answer's card open, not counted in `way`), those in progress, `live` while a session of the item works, then up to three that are parked (`left`, with when
+  their last card `asked`), and what was finished today (the machine's day). `status` is the one thing to say of a job, `at` since when: for a stage the item's `stageAt`,
+  which moves only when the stage or `parked` does. Every desk's first job and its count of done ones go first, then each one's next; `way` and `left` of the desk's row less the rows is what was cut. It is at most
+  10 KiB, and is shortened to 6 or 3 KiB, without results and with a short status, before a desk's body is cut or left out for it.
 - `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
   fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
@@ -526,15 +535,17 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
 
 Two names stand in place of a desk's id. `all` is the overview, where a page without a link starts: it is drawn from
 `desks`, `waiting` and `progress`, so it has no body and the page asks for none. A card opened from it on a wide frame shows beside what waits: the page then tells the
-worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
+worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, about, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
 the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per
 desk that needs the maintainer (`slots.py`), a link to the desk.
 
 The payload: `{v, status: {disk?, sandboxDisk?, github?}, items, focus, details?, omitted, ctx: {paused,
-noProjects, setup, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
-instructions?, media?}`. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
+noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
+instructions?, media?}`. `step: {state, since?, session?, reason?, hint?, again?, paused?, project?, folders?, note?}` is how far the setup of a desk with no instructions is
+(`Orchestrator.setup_step`, worked out from what is stored): `starting` since then, `ready` once the brief was typed, `failed` or `paused`; the desk's row has its `state` as `step`.
+Of a failed `aoe add` only the desk's own words are kept, by aoe's known errors (`create_error`): its output can hold a secret of a hook. With no project registered (`project`), `project.add {path}` has aoe register that folder; until then every tick looks for one. An item summary is `{key, title, url?, num?, repo?, stage, state, group, parked?, note?,
 result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the group of the list it is in (`group_of` in
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:

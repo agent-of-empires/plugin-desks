@@ -14,13 +14,15 @@ import { Button, Chip, FIELD, Fold, Msg, Note, TooLong } from "./ui";
 import { useSpeech } from "../speech";
 
 const LINE = clsx(FIELD, "h-9 min-h-0! tap:h-11");
-export function NewDesk({ d }: { d: Desk }) {
+/** `focus`: it was just opened by a press. */
+export function NewDesk({ d, focus }: { d: Desk; focus?: boolean }) {
   const icon = typed(d, "new:icon");
   return (
     <div data-new className="grid gap-3 px-3 pt-1 pb-3">
       <label className="grid gap-1">
         Name
         <input
+          autoFocus={focus}
           value={typed(d, "new:name")}
           disabled={d.ro}
           placeholder="Release desk"

@@ -14,39 +14,55 @@ export const STACK = "(width < 720px) and (height >= 600px) and (pointer: fine)"
 
 const media = (q: string) => (typeof matchMedia === "function" ? matchMedia(q) : null);
 
-function useMedia(q: string, now = () => !!media(q)?.matches) {
-  return useSyncExternalStore(
-    (cb) => {
-      const m = media(q);
-      if (!m) return () => {};
-      m.addEventListener("change", cb);
-      return () => m.removeEventListener("change", cb);
-    },
-    now,
-  );
+const useMedia = (q: string, now = () => !!media(q)?.matches) => useSyncExternalStore((cb) => watch([q], cb), now);
+
+const boxes = new Set<{ wide: boolean }>();
+const waiting = new Set<() => void>();
+function watch(queries: string[], cb: () => void) {
+  const all = queries.map(media);
+  for (const m of all) m?.addEventListener("change", cb);
+  waiting.add(cb);
+  return () => {
+    for (const m of all) m?.removeEventListener("change", cb);
+    waiting.delete(cb);
+  };
+}
+/** While `on`, a phone that is folded or unfolded keeps its layout: the other one has not the box that is typed in.
+ *  `wide`: so does a window that gets wide or narrow (isWide). */
+export function useKeepLayout(on = true, wide = false) {
+  useLayoutEffect(() => {
+    if (!on) return;
+    const box = { wide };
+    boxes.add(box);
+    return () => {
+      boxes.delete(box);
+      for (const cb of waiting) cb();
+    };
+  }, [on, wide]);
 }
 
 let phone = false;
 let width = 0;
 let held = false;
 /** Whether the layout is the phone's. A keyboard makes a wide touch screen's frame as low as a phone's on its side: from
- *  a text field on the layout stays, or the field would go with it, until the frame is higher or has another width. */
+ *  a text field on the layout stays, or the field would go with it, until the frame is higher or has another width, and
+ *  with a box open until that is closed (useKeepLayout). */
 export const isPhone = () => {
+  if (boxes.size) return phone;
   const now = !!media(PHONE)?.matches;
   held = now && !phone && innerWidth === width && (held || writing()) && !!media("(pointer: coarse)")?.matches;
   if (!held) [phone, width] = [now, innerWidth];
   return phone;
 };
+let wide = false;
 /** Neither of the two: the list beside the card. */
-export const isWide = () => !isPhone() && !media(STACK)?.matches;
+export const isWide = () => {
+  if (![...boxes].some((b) => b.wide)) wide = !isPhone() && !media(STACK)?.matches;
+  return wide;
+};
 /** Calls back when the frame turns wide or no longer is; returns the stop function. */
 export function watchWide(cb: (wide: boolean) => void) {
-  const all = [media(PHONE), media(STACK)];
-  const tell = () => cb(isWide());
-  for (const m of all) m?.addEventListener("change", tell);
-  return () => {
-    for (const m of all) m?.removeEventListener("change", tell);
-  };
+  return watch([PHONE, STACK], () => cb(isWide()));
 }
 export const usePhone = () => useMedia(PHONE, isPhone);
 export const useStacked = () => useMedia(STACK);

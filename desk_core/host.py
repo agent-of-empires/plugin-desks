@@ -39,16 +39,17 @@ TICK = float(os.environ.get("DESK_TICK", "30"))
 ALL = "all"  # the overview: what waits on every desk, and the desks
 ON_LABEL = ("answer", "undo")  # on ALL: one press for the cards of a label (labels.py)
 MANAGE = "manage"  # where desks are chosen, added and removed
+ABOUT_BYTES = 6 * 1024  # of the page's payload for what each desk is for, on Manage desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
-# and for what is in progress on them: bytes in all, and the characters of a title and of a note, the fullest first.
+# and for the jobs on them: bytes in all, and the characters of a title, of a status and of a result, the fullest first.
 # The last one is always sent; a longer one only when no desk's body has to make way for it.
-PROGRESS = ((10 * 1024, 120, 140), (6 * 1024, 90, 70), (3 * 1024, 60, 0))
-PROGRESS_ROWS = 8  # of a desk, at most
-DONE_SHOWN = 3  # titles of what a desk finished today
+PROGRESS = ((10 * 1024, 120, 140, 80), (6 * 1024, 90, 70, 0), (3 * 1024, 60, 40, 0))
+PROGRESS_ROWS = 24  # of a desk, at most
+DONE_SHOWN = 5  # of what a desk finished today
 PAGES = 8  # open pages the worker keeps in mind
 VIEWED_FOR = 10 * 60  # seconds a page counts as open after it last said so
 
@@ -792,7 +793,7 @@ class Host:
             pass
         elif method in ("plugin.settings.changed", "session.status.changed", "session.lifecycle.changed"):
             self.each(lambda w: w.handle(method, params), method)
-        elif method in PAGE_ACTIONS or method == "orch.retry":
+        elif method in PAGE_ACTIONS or method in ("orch.retry", "project.add"):
             self.page_action(method, params)
 
     def page_action(self, method, params):
@@ -855,12 +856,16 @@ class Host:
         late = sum(bool((it.get("due") or {}).get("late")) for it in way)
         word = ("stopped" if st["status"] == "blocked" else "waits" if st["status"] == "waiting" else "setup" if w.setting_up()
                 else "paused" if w.paused() else "busy" if st["status"] in ("thinking", "starting") else None)
-        why = word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
-        return {**row, **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
+        step = w.setup_step() if word in ("setup", "stopped") else None
+        why = step.get("reason") if step else word == "stopped" and (w.orch.public().get("failure") or {}).get("reason")
+        return {**row, **({"orch": st["session"]} if st["session"] else {}), **({"need": len(need)} if need else {}), **({"state": word} if word else {}),
+                **({"step": step["state"]} if step else {}),
                 **({"paused": True} if w.paused() else {}),  # also while the word says that it stopped or waits
                 **({"why": state.clip(why, 200)} if why else {}),
                 **({"way": len(way), "first": slots.at_word(way[0].get("title") or way[0]["key"], 60)} if way else {}),
-                **({"late": late} if late else {})}
+                **({"late": late} if late else {}),
+                **({"live": live} if (live := w.sessions_at_work()) else {}),
+                **({"left": left} if (left := len(w.left())) else {})}
 
     def waiting(self, whole=False):
         """The cards that wait for the maintainer, on every desk, the longest waiting first: in one line each, and
@@ -897,7 +902,7 @@ class Host:
                 shown.append(r)
         drafts = self.designing("waiting") or []
         cards = sum(r.get("need", 0) for r in rows)
-        need = cards + sum(r.get("state") in slots.STUCK for r in rows) + len(drafts)
+        need = cards + sum(map(slots.stuck, rows)) + len(drafts)
         message = self.broadcast.public()
         return {"desks": {"rows": shown, "from": at, "total": len(rows), "cards": cards, "need": need,
                           **({"message": message} if message else {}),
@@ -908,37 +913,44 @@ class Host:
                 **({"press": press} if (press := self.labels.public()) else {}),
                 "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
 
-    def progress(self, room, title, note):
-        """What is in progress on each desk of the list, and what it finished today, for the boxes on the overview:
-        every desk's first item, then what is done, then each one's next item, while they fit."""
+    def progress(self, room, title, status, result):
+        """The jobs on each desk of the list, and what it finished today, for the overview: every desk's first job and how
+        many are done, then each one's next job and the next one done, while they fit."""
         dids = [r["id"] for r in self.front_sent["desks"]["rows"] if r["id"] in self.workers]
-        lines = {did: self.workers[did].progress() for did in dids}
+        lines = {did: self.workers[did].progress(view.LEFT_ROWS) for did in dids}
         out = {}
 
         def put(did, what, v):
             nonlocal room
-            room -= state.size({did: {what: v}}) + 2
-            if room < 0:
-                return False
-            box = out.setdefault(did, {})
-            if what == "rows":
-                box.setdefault("rows", []).append(v)
-            else:
-                box[what] = v
-            return True
+            room -= state.size({did: {what: v}}) + 2 + (state.size(v["title"]) + 2 if what == "done" else 0)
+            if room >= 0:
+                box = out.setdefault(did, {})
+                if what == "rows":
+                    box.setdefault("rows", []).append(v)
+                elif what == "n":
+                    box["done"] = {"n": v, "rows": [], "titles": []}  # titles: for a page still open from before 0.20
+                else:
+                    box["done"]["rows"].append(v)
+                    box["done"]["titles"].append(v["title"])
+            return room >= 0
 
         def row(r):
-            r = {**r, "title": slots.at_word(r["title"], title), "stage": state.clip(r["stage"], 40),
-                 "note": note and slots.at_word(r["note"], note)}
+            r = {**r, "title": slots.at_word(r["title"], title), "status": slots.at_word(r["status"], status)}
             return {k: v for k, v in r.items() if v}
+
+        def ended(r):
+            return {k: v for k, v in {**r, "title": slots.at_word(r["title"], title), "result": result and slots.at_word(r["result"], result)}.items() if v}
 
         for n in range(PROGRESS_ROWS):
             for did in dids:
-                if n < len(lines[did][0]) and not put(did, "rows", row(lines[did][0][n])):
+                jobs, done = lines[did]
+                if n < len(jobs) and not put(did, "rows", row(jobs[n])):
                     return out
-            for did in dids if n == 0 else ():
+                if n == 0 and done and not put(did, "n", len(done)):
+                    return out
+            for did in dids if n < DONE_SHOWN else ():
                 done = lines[did][1]
-                if done and not put(did, "done", {"n": len(done), "titles": [slots.at_word(t, 60) for t in done[:DONE_SHOWN]]}):
+                if n < len(done) and not put(did, "done", ended(done[n])):
                     return out
         return out
 
@@ -957,7 +969,7 @@ class Host:
         return least, bodies
 
     def manage_body(self, limit):
-        """Manage desks: the ones to add, what removing each listed one would leave (its open cards
+        """Manage desks: the ones to add, what each listed one is for, what removing each listed one would leave (its open cards
         and its sessions), and the ones removed before, the last ones as far as they fit."""
         away = roster.removed(self.root, self.templates)
         fit, room = [], REMOVED_BYTES
@@ -967,7 +979,13 @@ class Host:
                 break
             fit.append(r)
         counts = {r["id"]: self.counts(r["id"]) for r in self.front_sent["desks"]["rows"]}
-        body = {"v": 1, "manage": True, "every": self.phone.all,
+        about, room = {}, ABOUT_BYTES
+        for did in counts:
+            text = self.registry[did].about
+            room -= state.size({did: text}) + 2
+            if text and room >= 0:
+                about[did] = text
+        body = {"v": 1, "manage": True, "about": about, "every": self.phone.all,
                 "starters": [{"id": did, "title": d.title, "icon": d.icon, "about": d.about}
                              for did, d in self.templates.items() if did not in self.registry],
                 "counts": {did: [n["cards"], n["sessions"]] for did, n in counts.items() if n["cards"] or n["sessions"]},

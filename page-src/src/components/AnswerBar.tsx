@@ -67,7 +67,7 @@ export function AnswerBar({ children }: { children: ReactNode }) {
         {children}
       </div>
       {/* the end of the answer, wherever the bar is held; on a desktop the card's lower edge */}
-      <div ref={end} data-answer-end aria-hidden className={clsx(!phone && "h-4 flex-none")} />
+      <div ref={end} aria-hidden className={clsx(!phone && "h-4 flex-none")} />
     </>
   );
 }

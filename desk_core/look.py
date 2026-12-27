@@ -24,7 +24,7 @@ def due(w):
     # the watch tells what is new on these
     watched = {(repo.lower(), n) for it in live for repo, n in follows(it)}
     seen = st["repos"] = {k: v for k, v in (st.get("repos") or {}).items() if k in repos}
-    read, found = False, None
+    read, found = not repos, None  # no repository: nothing to read, which is no failure to
     for key, repo in repos.items() if not low(w) else ():
         was = seen.get(key) or {}
         try:

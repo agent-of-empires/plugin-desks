@@ -63,6 +63,7 @@ test("the button is at the lower left in every box, also under long text and wit
     const box = main.locator(`[data-${name}]`);
     const text = box.getByRole("textbox", { name: name === "ask" ? /^Reply on / : /^Your question about / });
     const one = box.locator("[data-attach]");
+    await text.click();
     const first = await inFrame(one);
     await text.fill(LONG);
     await inFrame(one);
@@ -76,8 +77,113 @@ test("the button is at the lower left in every box, also under long text and wit
     // from the right: a second press at once where another button slid in counts as a double click
     for (const n of ["build.log", "shot.png"]) await box.getByRole("button", { name: `Remove ${n}` }).click();
     await expect(box.locator("[data-tile]")).toHaveCount(0);
+    await text.click();
     expect((await inFrame(one)).frame.height).toBeCloseTo(first.frame.height, 0);
   }
+});
+
+for (const speech of [true, false])
+  test(`desktop: a reply box has the button only while it is in use, ${speech ? "with" : "without"} a microphone`, async ({ page }) => {
+    const { frame, errors } = await open(page, { link: "w1", extra: speech ? { speech: {} } : {} });
+    const main = await loaded(frame);
+    const box = main.locator("[data-ask]");
+    const text = box.getByRole("textbox", { name: /^Reply on / });
+    const add = box.getByRole("button", { name: "Attach files" });
+    const mic = box.getByRole("button", { name: "Dictate" });
+    const around = box.locator("[data-attach]");
+    const title = main.getByRole("heading", { level: 3 });
+    const at = () => around.boundingBox();
+    await expect(add).toBeHidden();
+    await expect(mic).toHaveCount(speech ? 1 : 0);
+    await shot(page, `plus-closed-${speech}-1440`);
+    const shut = await at();
+    await text.click();
+    await expect(add).toBeVisible();
+    await shot(page, `plus-open-${speech}-1440`);
+    expect(await at()).toEqual(shut);
+    // the window to choose files takes the focus from the page's window, not from the box in it
+    const chooser = page.waitForEvent("filechooser");
+    await add.click();
+    const got = await chooser;
+    await text.evaluate((e) => (e.dispatchEvent(new FocusEvent("blur")), e.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))));
+    await expect(text).toBeFocused();
+    await page.waitForTimeout(100); // it would be drawn by now
+    await expect(add).toBeVisible();
+    await got.setFiles([LOG]);
+    await expect(box.locator("[data-tile=ready]")).toHaveCount(1);
+    await text.click();
+    const used = await at();
+    await title.click();
+    await expect(add).toBeHidden();
+    await expect(box.locator("[data-tile=ready]")).toBeVisible();
+    expect(await at()).toEqual(used); // nothing under the pointer moves
+    await shot(page, `plus-closed-file-${speech}-1440`);
+    // by keyboard the last file of a closed box leaves the focus in it
+    await box.getByRole("button", { name: "Remove build.log" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(text).toBeFocused();
+    await expect(add).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+test("desktop: a reply that no longer fits its line as the list is dragged wider gets its buttons under it, once", async ({ page }) => {
+  const { frame } = await open(page, { link: "w1", width: 1000 });
+  const main = await loaded(frame);
+  const text = main.getByRole("textbox", { name: "Reply on widgets#74" });
+  await text.click();
+  const at = async () => [(await text.boundingBox())!, (await main.getByRole("button", { name: "Attach files" }).boundingBox())!];
+  const beside = async () => at().then(([line, add]) => add.y < line.y + line.height);
+  // as many words as the line takes, in whichever font there is
+  let words = "Keep it";
+  for (let more = words; await beside(); more += " so") {
+    words = more;
+    await text.fill(`${more} so`);
+  }
+  await text.fill("");
+  await text.fill(words);
+  expect(await beside()).toBe(true);
+  await pageFrame(page).evaluate(() => {
+    const w = window as never as { turns: number };
+    w.turns = 0;
+    new MutationObserver((all) => (w.turns += all.length)).observe(document.querySelector("[data-reply], main textarea")!.parentElement!.parentElement!, { attributes: true, attributeFilter: ["class"] });
+  });
+  const edge = (await frame.getByRole("separator", { name: "Resize the card list" }).boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 250, edge.y + 200, { steps: 10 });
+  await page.mouse.up();
+  await expect(async () => {
+    const [tall, under] = await at();
+    expect(under.y).toBeGreaterThanOrEqual(tall.y + tall.height - 1);
+  }).toPass({ timeout: 3000 });
+  expect(await pageFrame(page).evaluate(() => (window as never as { turns: number }).turns)).toBe(1); // it does not flip back and forth
+});
+
+test("phone: the button is in the sheet, not in the box on the card, which keeps its files", async ({ page }) => {
+  const { frame, errors } = await open(page, { ...phone, link: "w1", extra: { strip: true, speech: {} } });
+  const box = (await loaded(frame)).locator("[data-ask]");
+  const add = (of: typeof box) => of.getByRole("button", { name: "Attach files" });
+  await expect(add(box)).toBeHidden();
+  await expect(box.getByRole("button", { name: "Dictate" })).toBeVisible();
+  await shot(page, "plus-closed-390");
+  await tap(page, box.getByRole("textbox", { name: /^Reply on / }));
+  const sheet = frame.locator("[data-sheet]").getByRole("dialog");
+  await expect(add(sheet)).toBeVisible();
+  await shot(page, "plus-open-390");
+  const chooser = page.waitForEvent("filechooser");
+  await tap(page, add(sheet));
+  await (await chooser).setFiles([LOG, await picture(page)]);
+  await expect(sheet.locator("[data-tile=ready]")).toHaveCount(2);
+  await expect(add(sheet)).toBeVisible();
+  await tap(page, sheet.getByRole("button", { name: "Done" }));
+  await expect(sheet).toHaveCount(0);
+  await expect(box.locator("[data-tile=ready]")).toHaveCount(2);
+  // a look at a picture does not open the box
+  await tap(page, box.getByRole("button", { name: "View shot.png" }));
+  await tap(page, frame.getByRole("dialog", { name: "shot.png" }).locator("[data-media-close]"));
+  await expect(add(box)).toBeHidden();
+  await shot(page, "plus-closed-file-390");
+  expect(errors).toEqual([]);
 });
 
 test("phone: in the sheet nothing moves while the text grows, and beside the button is still the text", async ({ page }) => {

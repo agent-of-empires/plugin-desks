@@ -157,8 +157,8 @@ class App:
                 if draft.fields.get(name) == params[to]:
                     draft.fields.pop(name, None)
                     draft.baseFields.discard(name)
-            if not draft.baseFields:
-                draft.fieldBase = None
+            draft.fieldBase = None
+            draft.baseFields.clear()
             self.note = note or "Done."
             if params["method"] in LEAVES and self.open == (do["desk"], do["key"]):
                 self.leave()
@@ -522,7 +522,7 @@ class App:
             draft.question = text
             return
         if do["act"] == "field":
-            if text == do.get("value", ""):
+            if text == do.get("value", "") and not self.sending:
                 draft.fields.pop(do["name"], None)
                 draft.baseFields.discard(do["name"])
                 if not draft.baseFields:

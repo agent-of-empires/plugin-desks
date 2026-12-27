@@ -91,7 +91,7 @@ for (const size of [
       const given = frame.locator("[data-given]");
       await expect(given).toContainText("You answered #52: Approve plan");
       await expect(frame.locator("[data-sent]")).toHaveCount(0);
-      const calm = one ? frame.getByRole("navigation", { name: "Cards" }) : frame.getByRole("heading", { name: "Nothing needs you" });
+      const calm = one ? frame.getByRole("navigation", { name: "Cards" }) : frame.locator("[data-need]", { hasText: "Nothing needs you" });
       await expect(calm).toBeVisible();
       // a row of its own at the bottom of the page: nothing is under it
       const box = (await given.boundingBox())!;

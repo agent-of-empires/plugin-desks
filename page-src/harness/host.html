@@ -76,6 +76,7 @@ H.desks.removed = H.desks.removed || [];
 const manageBody = () => ({
   v: 1, manage: true, every: H.desks.every ?? 0,
   starters: (H.desks.starters || []).filter((x) => !H.desks.meta.some((m) => m.id === x.id)),
+  about: Object.fromEntries((H.desks.starters || []).map((x) => [x.id, x.about])),
   counts: H.desks.counts || {},
   removed: H.desks.removed,
   designs: H.desks.designs || [],
@@ -148,6 +149,10 @@ function frameOf(f) {
 }
 window.__bodies = () => Object.fromEntries(H.desks.meta.map((m) => [m.id, bodyOf(m)]));
 const on = (id) => H.desks.on.includes(id);
+const count = (id, name, of) => {
+  const n = on(id) ? of(deskOf(id).payload || {}).length : 0;
+  return n ? { [name]: n } : {};
+};
 function deskList() {
   const all = H.desks.meta.map((m) => {
     const state = (H.desks.held || {})[m.id] ? "held" : H.desks.on.includes(m.id) ? (H.desks.state || {})[m.id] || (((deskOf(m.id).payload || {}).ctx || {}).paused ? "paused" : undefined) : "off";
@@ -155,14 +160,15 @@ function deskList() {
     const way = ((on(m.id) && (deskOf(m.id).payload || {}).items) || []).filter((x) => x.group === "wait");
     return {
       id: m.id, title: m.title, icon: m.icon, ...(m.own ? { own: true } : {}), ...(need ? { need } : {}), ...(state ? { state } : {}), ...(state === "paused" ? { paused: true } : {}), ...(H.desks.why || {})[m.id],
-      ...(way.length ? { way: way.length, first: way[0].title } : {}), ...(H.desks.way || {})[m.id],
+      ...(on(m.id) && deskOf(m.id).payload?.orch?.session ? { orch: deskOf(m.id).payload.orch.session } : {}),
+      ...(way.length ? { way: way.length, first: way[0].title } : {}), ...count(m.id, "live", (p) => (p.sessions || []).filter((x) => x.live)), ...count(m.id, "left", (p) => (p.items || []).filter((x) => x.group === "park")), ...(H.desks.way || {})[m.id],
       ...((H.desks.message?.to || []).includes(m.id) ? { told: state === "off" ? "off" : state === "paused" ? "paused" : (H.desks.read || []).includes(m.id) ? "read" : "waits" } : {}),
     };
   });
   const from = H.desks.from || 0;
   const cards = all.reduce((n, r) => n + (r.need || 0), 0);
   const drafts = (H.desks.designs || []).filter((x) => ["ready", "asks", "failed"].includes(x.state)).map(({ title, icon, state }) => ({ title, icon, state }));
-  const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state)).length;
+  const need = drafts.length + cards + all.filter((r) => ["stopped", "waits", "setup", "held"].includes(r.state) && r.step !== "starting").length;
   return { rows: all.slice(from, from + (H.desks.fit || all.length)), from, total: all.length, cards, need,
     ...(H.desks.message ? { message: { at: H.desks.message.at, text: H.desks.message.text, n: H.desks.message.to.length } } : {}),
     ...(drafts.length ? { drafts: drafts.length, designs: drafts.slice(0, 5) } : {}), ...(H.desks.named ? { named: H.desks.named } : {}) };
@@ -174,10 +180,15 @@ function progress() {
     const p = deskOf(m.id).payload || {};
     const label = (id) => ((p.desk?.stages || []).find((s) => s.id === id) || {}).label || id;
     const works = new Set((p.sessions || []).filter((x) => x.live).map((x) => x.key));
-    const rows = (p.items || []).filter((x) => x.group === "wait")
-      .map((x) => ({ key: x.key, title: x.title, ...(x.stage ? { stage: label(x.stage) } : {}), ...(x.note ? { note: x.note } : {}), ...(works.has(x.key) ? { live: true } : {}) }));
-    const done = (p.items || []).filter((x) => x.state === "done" && (x.closedAt || "").startsWith("2026-12-10")).map((x) => x.title);
-    const box = { ...(rows.length ? { rows } : {}), ...(done.length ? { done: { n: done.length, titles: done.slice(0, 3) } } : {}), ...(H.desks.progress || {})[m.id] };
+    const word = (s) => s && s[0].toUpperCase() + s.slice(1);
+    const job = (x) => ({ key: x.key, title: x.title, ...(x.num ? { num: x.num } : {}) });
+    const rows = [
+      ...(p.items || []).filter((x) => x.group === "wait")
+        .map((x) => ({ ...job(x), status: x.asks ? `Asks: ${x.asks.text}` : word(x.stage ? label(x.stage) : x.note || "In progress"), at: x.updatedAt, ...(works.has(x.key) ? { live: true } : {}) })),
+      ...(p.items || []).filter((x) => x.group === "park").slice(0, 3).map((x) => ({ ...job(x), left: true, status: "Left for now", at: x.updatedAt })),
+    ];
+    const done = (p.items || []).filter((x) => x.state === "done" && (x.closedAt || "").startsWith("2026-12-10")).map((x) => ({ key: x.key, title: x.title, ...(x.result ? { result: x.result } : {}) }));
+    const box = { ...(rows.length ? { rows } : {}), ...(done.length ? { done: { n: done.length, rows: done.slice(0, 5) } } : {}), ...(H.desks.progress || {})[m.id] };
     if (Object.keys(box).length) out[m.id] = box;
   }
   return out;
@@ -241,7 +252,6 @@ function setLayout(p, q, id) {
   const lay = { ...(p.ctx.layout || {}) };
   if ("listWidth" in q && q.listWidth === null) delete lay.listWidth;
   else if (typeof q.listWidth === "number") lay.listWidth = Math.round(Math.min(Math.max(q.listWidth, 224), 960));
-  if (typeof q.listCollapsed === "boolean") lay.listCollapsed = q.listCollapsed;
   p.ctx.layout = lay;
   sessionStorage.setItem(layoutKey(id), JSON.stringify(lay));
   p.ctx.rev += 1;
@@ -495,6 +505,17 @@ function onRequest({ data: m }) {
       else if (m.params.method === "undo" && p) undo(m.params.params);
       if (m.params.method === "orch.retry" && p) {
         p.orch = { status: "starting", session: null, gen: (p.orch.gen || 0) + 1 };
+        if (p.ctx.step) p.ctx.step = { state: "starting", since: new Date().toISOString() };
+        p.ctx.rev += 1;
+      }
+      if (m.params.method === "project.add" && p) {
+        const { path } = m.params.params;
+        if (/^\//.test(path)) {
+          p.ctx.step = { state: "starting", since: new Date().toISOString() };
+          p.ctx.noProjects = null;
+          p.orch = { status: "starting", session: null, gen: 0 };
+        } else p.ctx.msgs = { ...p.ctx.msgs, project: "Type the whole path of the folder, such as /home/you/project." };
+        p.ctx.msgAt = { ...p.ctx.msgAt, project: Date.now() / 1000 };
         p.ctx.rev += 1;
       }
       if (m.params.method === "desk.open") {

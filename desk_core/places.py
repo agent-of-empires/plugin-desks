@@ -15,10 +15,13 @@ from .times import EVERY, ts
 INSTRUCTIONS = "instructions"  # the page's own name for the view, never an item's key; "instructions.<id>" is one version
 DESK = "desk"  # the desk itself
 MANAGE = "manage"  # in place of a desk's id, as on the page
-STATES = {"off": "Off", "held": "Not started", "setup": "Not set up", "paused": "Paused", "stopped": "Stopped",
+STATES = {"off": "Off", "held": "Not started", "setup": "Needs setup", "paused": "Paused", "stopped": "Stopped",
           "waits": "Its session shows a prompt"}
+STEPS = {"starting": "Starting", "ready": "Ready", "failed": "Failed"}  # of the setup, in place of the state
+SLOW = 30  # seconds a start takes at most as a rule
 DESIGNS = {"starting": "Starting the designer", "working": "The designer is at work", "asks": "The designer's session shows a prompt",
            "fixing": "The designer corrects its draft", "ready": "Ready for you", "failed": "Stopped"}
+UNDER = {"style": "dim", "indent": 2, "more": True}  # a line that goes with the row over it
 ROLES = {"work": "Work session", "review": "Review session"}
 
 
@@ -36,6 +39,43 @@ def age(iso):
     except (ValueError, TypeError, AttributeError):
         return ""
     return f"{m}m" if m < 60 else f"{round(m / 60)}h" if m < 48 * 60 else f"{round(m / 1440)}d"
+
+
+def day(iso):
+    """"23 Nov", or the time of today."""
+    try:
+        at = ts(iso).astimezone()
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    return at.strftime("%H:%M") if at.date() == datetime.now().astimezone().date() else f"{at.day} {at:%b}"
+
+
+def need_text(n):
+    return f"{n} need{'s' * (n == 1)} you" if n else "Nothing needs you"
+
+
+def state_word(row):
+    return STEPS.get(row.get("step")) or STATES.get(row.get("state"))
+
+
+def took(iso):
+    """The seconds since then."""
+    try:
+        return max(0, int((datetime.now(timezone.utc) - ts(iso)).total_seconds()))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def word(row):
+    """What a desk does, in words (deskWord in model.ts)."""
+    if row.get("state") == "busy":
+        return f"Working on {row['way']}" if row.get("way") else "Working"
+    return state_word(row) or (f"Waiting on {some(row['live'], 'Session')}" if row.get("live") else "Idle")
+
+
+def status(row):
+    """A desk's one status: how many of its cards need the maintainer, else its state."""
+    return need_text(row["need"]) if row.get("need") else word(row)
 
 
 def session(w, sid):
@@ -65,6 +105,10 @@ def to(did, text, key):
 def warnings(w):
     """[(the line, its details, its session is where to look)], the worst first (warnings.ts)."""
     o, st, out = w.orch.public(), w.store.data.get("status") or {}, []
+    step = w.setup_step()
+    if step and step["state"] == "failed":  # the setup says the rest
+        out.append((f"Its orchestrator didn't start: {sentence(step['reason'])}", "", False))
+        o = {**o, "status": "", "failure": None}
     f = o["failure"]
     fix = f" Fix: {f['hint'].rstrip('.')}." if f and f["hint"] else ""
     code = f": {f['code']}" if f and f["code"] else ""
@@ -99,10 +143,46 @@ def warnings(w):
         out.append((f"Sandbox disk low: {inner['freeGB']} GB free, no new sandboxed sessions",
                     f"Sandboxes write to the disk of {inner.get('runtime')}'s virtual machine, and none starts with under {inner['floorGB']} GB free there. "
                     "The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.", False))
-    if w.no_projects:
+    if w.no_projects and not step:
         out.append((w.no_projects, "The desk reads the registered projects of the profile the aoe daemon serves, and watches those whose GitHub repository "
                     "your gh login can read. Register one with aoe project add, or serve the profile that has them.", False))
     return out
+
+
+def sentence(text):
+    text = text.strip().rstrip(".")
+    return f"{text[:1].upper()}{text[1:]}."
+
+
+def setup(w):
+    """The setup of a desk, a line for each step, and under them what the one it is at waits for (SetUp.tsx)."""
+    did, step, sid = w.desk.id, w.setup_step(), w.store.data["orch"]["session"]
+    at, s = step["state"], took(step.get("since"))
+    clock = f" {s // 60}:{s % 60:02}" if at == "starting" and s is not None else ""
+    second = {"starting": f"▸ Starting the orchestrator{clock}", "ready": "✓ Orchestrator started", "failed": "✗ The orchestrator didn't start",
+              "paused": "○ Start the orchestrator"}[at]
+    rows = [{"text": "✓ Desk added", "style": "dim"}, {"text": second, **({"style": "warn"} if at == "failed" else {"style": "dim"} if at == "ready" else {})},
+            {"text": ("▸" if at == "ready" else "○") + " Answer a few questions", **({} if at == "ready" else {"style": "dim"})},
+            {"text": "○ Agree to the desk's instructions", "style": "dim"}]
+    look = [{"text": "Answer questions" if at == "ready" else "Open its session", "open": session(w, sid)}] if sid else []
+    if at == "ready":
+        now = [{"text": "Its orchestrator asks you, one question at a time, in its session. Nothing runs until you agree to its instructions."}, *look]
+    elif at == "paused":
+        now = [{"text": "The desk is paused: its orchestrator starts when you resume it."}, *look]
+    elif at == "starting":
+        now = [{"text": "Taking longer than usual.", "style": "warn"}, *look] if s is not None and s >= SLOW else [{"text": "Usually under 30 seconds.", "style": "dim"}]
+    elif step.get("project"):
+        now = [{"text": f"{step['reason']} Choose one; aoe adds it to its projects."},
+               *(do(did, DESK, f"Use {p}", "project.add", "Add this folder to aoe's projects?", p, "The desk's orchestrator starts then.", params={"path": p})
+                 for p in step["folders"]),
+               field(did, DESK, "path", "Another folder", 1000, "The whole path, on the machine aoe runs on, such as /home/you/project."),
+               do(did, DESK, "Use that folder", "project.add", "Add that folder to aoe's projects?", "The desk's orchestrator starts then.", fields={"path": "path"})]
+    else:
+        now = [{"text": sentence(step["reason"])}, *([{"text": sentence(step["hint"]), "style": "dim"}] if step.get("hint") else []),
+               *([{"text": "The desk tries once more by itself soon.", "style": "dim"}] if step.get("again") else
+                 [{"text": "The desk is paused: it tries once more when you resume it.", "style": "dim"}] if step.get("paused") else []), *look]
+    note = [{"text": step["note"], "style": "dim"}] if step.get("note") else []
+    return [{"title": "Set up", "rows": [*rows, *now, *note]}]
 
 
 def intervals(did, key, own, shared):
@@ -124,9 +204,8 @@ def renaming(d):
 
 def desk(host, did, asks):
     """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
-    d, w, row = host.registry[did], host.workers.get(did), host.desk_row(did)
-    word = STATES.get(row.get("state")) or ("At work" if row.get("state") == "busy" else "Idle")
-    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word, "style": "dim"}, {"text": d.about}]}]
+    d, w = host.registry[did], host.workers.get(did)
+    out = [{"rows": [{"text": d.name, "style": "title"}, {"text": word(host.desk_row(did)), "style": "dim"}, {"text": d.about}]}]
     if not w:
         held = host.held.get(did)
         out.append({"rows": [{"text": held if held else "The desk is off. Its orchestrator gets no messages and can start no sessions.", "style": "warn"},
@@ -134,17 +213,18 @@ def desk(host, did, asks):
                                    params={"enabled": True})] if not held else [])]})
         return [*out, {"rows": [*renaming(d), remove(host, did)]}]
     sid = w.store.data["orch"]["session"]
-    for text, more, look in warnings(w):
+    failed = (w.setup_step() or {}).get("state") == "failed"
+    for text, more, look in warnings(w)[failed:]:  # the first is the failed start, which the setup has whole
         out.append({"rows": [{"text": text, "style": "warn"}, *([{"text": more, "style": "dim"}] if more else []),
                              *([{"text": "Open its session", "open": session(w, sid)}] if look and sid else [])]})
     if w.setting_up():
-        out.append({"rows": [{"text": "Not set up yet: its orchestrator asks you, one question at a time, in its session. Then it proposes the desk instructions."}]})
+        out += setup(w)
     out += asks
     # the words and the order of the desk's page (DeskPage.tsx)
     if w.orch.public()["status"] == "blocked":
         rows = [do(did, DESK, "Retry", "orch.retry", "Start a new orchestrator session?", "It removes the failed ones.")]
     else:
-        rows = [{"text": "Open orchestrator", "open": session(w, sid)}] if sid else []
+        rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
         if w.paused():
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
                      do(did, DESK, "Resume", "desk.pause", f"Resume the {d.name}?", "It catches up with what happened meanwhile.", params={"paused": False})]
@@ -253,10 +333,11 @@ def version(w, vid):
 def manage(host):
     told = host.said.get("msg")
     out = [{"rows": [{"text": "Manage desks" if host.registry else "Choose your desks", "style": "title"},
-                     {"text": "A desk is one job with an orchestrator of its own: it starts sessions, follows them, and brings you a card when it needs you.", "style": "dim"},
+                     {"text": "A desk handles one kind of job for you. It runs its own Sessions and brings you a card when it needs a decision.", "style": "dim"},
                      *([{"text": told, "style": "warn"}] if told else [])]}]
     out.append({"title": "Being designed", "rows": designs(host)})
-    out.append({"title": "Your desks", "rows": [to(did, f"{d.name}: {STATES.get(host.desk_row(did).get('state')) or 'On'}", DESK) for did, d in host.registry.items()]})
+    out.append({"title": "Your desks", "rows": [r for did, d in host.registry.items() for r in (
+        {**to(did, d.name, DESK), "note": status(host.desk_row(did))}, *([{"text": d.about, **UNDER}] if d.about else []))]})
     if len(host.workers) > 1:
         some_run = any(not w.paused() for w in host.workers.values())
         out[-1]["rows"].append(do("*", MANAGE, "Pause all desks" if some_run else "Resume all desks", "desk.pause", "Pause all desks?" if some_run else "Resume all desks?",
@@ -266,16 +347,16 @@ def manage(host):
         out.append(intervals(MANAGE, MANAGE, host.phone.all, host.phone.all))
     away = removed(host.root, host.templates)
     gone = {r["id"] for r in away}
-    rows = []
+    rows, verb = [], "Add" if host.registry else "Start"
     for did, d in host.templates.items():
         if did not in host.registry:
             empty = "It starts empty. Bring the removed one back to keep its cards." if did in gone else ""
-            rows += [do(MANAGE, MANAGE, f"Start the {d.title}", "desk.add", f"Start the {d.title}?", d.about, empty, params={"starters": [did]}),
-                     {"text": d.about, "style": "dim", "indent": 2, "more": True}]
+            rows += [do(MANAGE, MANAGE, f"{verb} the {d.title}", "desk.add", f"{verb} the {d.title}?", d.about, empty, params={"starters": [did]}),
+                     {"text": d.about, **UNDER}]
     out.append({"title": "Add a desk", "rows": rows})
     icon = [{"text": x.replace("-", " "), "indent": 2, "open": {"act": "set", "desk": MANAGE, "key": MANAGE, "name": "icon", "value": x}} for x in ICONS]
     out.append({"title": "Build your own", "rows": [
-        {"text": "Say what it is for, and a designer session drafts the desk. You read the draft here and approve it before the desk starts.", "style": "dim"},
+        {"text": "Say what it's for, and a designer drafts the desk with you. You read the draft here and approve it before the desk starts.", "style": "dim"},
         field(MANAGE, MANAGE, "name", "Name", NAME_MAX, "Such as: Release desk."),
         field(MANAGE, MANAGE, "purpose", "What it does for you", WORDS_MAX, "What it watches and where, what it does, and what it asks you first."),
         do(MANAGE, MANAGE, "Design the desk", "desk.add", "Have a designer draft this desk?", fields={"name": "name", "purpose": "purpose", "icon": "icon"})]})

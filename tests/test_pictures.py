@@ -12,6 +12,9 @@ from desk_core import media, state as S
 from tests.base import CONTEXT, Case
 from tests.helpers import page_of, png
 
+# the tests' runners set it, so that a runner that lost its ffmpeg fails instead of skipping these
+needs_ffmpeg = unittest.skipUnless(media.has_ffmpeg() or os.environ.get("NEEDS_FFMPEG"), "no ffmpeg here")
+
 
 class CardCase(Case):
     def setUp(self):
@@ -126,6 +129,7 @@ class Warned(CardCase):
         self.assertEqual(items[1]["full"]["size"], len((self.d / "a.png").read_bytes()))
         self.assertIn("too large to show as it is", items[2]["why"])
 
+    @needs_ffmpeg
     def test_a_card_with_no_session_shows_the_orchestrators_own_picture_also_after_it_was_replaced(self):
         self.w.orch.st["session"] = "O1"
         own = self.run_("state")["orchestrator"]["folder"]
@@ -161,6 +165,19 @@ class Warned(CardCase):
             out = self.run_("card.put", key="w1", body="new", media=[{"file": "a.png"}])
         self.assertIn("changed while its media was read", out["error"])
         self.assertEqual((self.item()["card"]["n"], self.item()["answer"]["button"]), (1, "Go"))
+
+    def test_a_pr_taken_off_while_the_files_were_read_refuses_the_card(self):
+        (self.d / "a.png").write_bytes(png())
+        self.run_("item.put", key="w1", pr=12)
+        real = media.prepare
+
+        def prepare(*a):
+            self.assertTrue(self.run_("item.put", key="w1", pr="")["ok"])
+            return real(*a)
+        with mock.patch.object(media, "prepare", prepare):
+            out = self.run_("card.put", key="w1", body="Merge it?", buttons=["Merge"], media=[{"file": "a.png"}])
+        self.assertIn("its PRs changed while the card's media was read", out["error"])
+        self.assertIsNone(self.item().get("card"))
 
     def test_one_that_fails_after_the_reply_is_an_event(self):
         (self.d / "a.png").write_bytes(png())
@@ -257,8 +274,7 @@ class InThePayload(unittest.TestCase):
             full += bool(alone["omitted"])
         self.assertGreater(full, 10)
 
-# the tests' runners set it, so that a runner that lost its ffmpeg fails instead of skipping these
-@unittest.skipUnless(media.has_ffmpeg() or os.environ.get("NEEDS_FFMPEG"), "no ffmpeg here")
+@needs_ffmpeg
 class WithFfmpeg(CardCase):
     @classmethod
     def setUpClass(cls):

@@ -1,16 +1,15 @@
 // The left pane: the items by group, one compact row each; on a phone In progress is split by stage. The
 // selected row is a soft filled pill, as in aoe's sidebar.
 import clsx from "clsx";
-import { ChevronRight, House, PanelLeftClose, PanelTopClose } from "lucide-react";
+import { ChevronRight, House, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import { toggleList } from "../listLayout";
-import { age, arr, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
+import { age, arr, asksOf, GROUPS, HOME, homeOf, lastAnswerNote, manyDesks, noteOf, oneRepo, refOf, stageLabel, subgroups, titleOf, when, type Entry } from "../model";
 import type { Desk } from "../useDesk";
 import { usePhone } from "../usePhone";
 import { useScroll } from "../useScroll";
 import { Labels } from "./Labels";
 import { SetUp } from "./SetUp";
-import { DeskHead } from "./Status";
+import { HeadRow } from "./Status";
 import { DoneToday, DueChip, Note, ShortLink } from "./ui";
 
 /** The row's chip: Sending while an answer is held, Sent for one the orchestrator has not read, and Dropped. */
@@ -41,10 +40,13 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
   const way = live !== undefined;
   const me = (d.s.payload?.ctx?.maintainer || "").toLowerCase();
   const by = it.author && it.author.toLowerCase() !== me ? it.author : "";
-  const stage = stageLabel(d.s.payload, it.stage);
+  const yours = asksOf(it) || it.waits ? undefined : it.message;
+  const stage = yours ? "" : stageLabel(d.s.payload, it.stage);
   // an ended row says how it ended, when the desk wrote no note
-  const note = noteOf(it) || (e.group === "done" ? it.result || "" : "");
-  const said = lastAnswerNote(it);
+  const said = yours ? "" : lastAnswerNote(it);
+  const note = yours
+    ? [`${yours.status} · ${age(yours.at)}`, lastAnswerNote(it)].filter(Boolean).join(" · ")
+    : noteOf(it) || (e.group === "done" ? it.result || "" : "");
   return (
     <li>
       <button
@@ -81,7 +83,7 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
               sel ? "text-text-primary" : "text-text-secondary",
             )}
           >
-            {bare && it.num ? `#${it.num}` : refOf(it)}
+            {it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : bare && it.num ? `#${it.num}` : refOf(it)}
           </b>
           <span title={phone ? undefined : titleOf(it)} className="min-w-0 flex-1 truncate text-note">{titleOf(it)}</span>
           <StateChip e={e} />
@@ -97,16 +99,16 @@ function Row({ d, e, sel, tab, at, live, bare }: { d: Desk; e: Entry; sel: boole
               <span data-author>{by}</span>
             </>
           )}
-          {said && (
-            <>
-              {((!way && stage) || by) && " · "}
-              <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
-            </>
-          )}
           {note && (
             <>
-              {((!way && stage) || by || said) && " · "}
-              <span data-row-note className={clsx(!it.asks && it.waits?.old && "text-status-warning")}>{note}</span>
+              {((!way && stage) || by) && " · "}
+              <span data-row-note className={clsx(!asksOf(it) && it.waits?.old && "text-status-warning")}>{note}</span>
+            </>
+          )}
+          {said && (
+            <>
+              {((!way && stage) || by || note) && " · "}
+              <span data-last-answer title={it.lastAnswer?.at ? when(it.lastAnswer.at) : undefined}>{said}</span>
             </>
           )}
         </span>
@@ -151,23 +153,7 @@ function Items({ d }: { d: Desk }) {
   const firstKey = d.list[0]?.key;
   return (
     <>
-      <div className="sticky top-0 z-10 mb-1 flex items-center gap-1 bg-page">
-        <DeskHead d={d} />
-        {!phone && (
-          <button
-            type="button"
-            data-list-hide
-            aria-label="Hide the card list"
-            aria-keyshortcuts="["
-            title="Hide the card list ( [ )"
-            onClick={() => toggleList(d)}
-            className="ml-auto grid size-7 flex-none cursor-pointer place-items-center rounded-md text-text-muted hover:bg-surface-900 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500"
-          >
-            <PanelLeftClose size={14} aria-hidden className="stack:hidden" />
-            <PanelTopClose size={14} aria-hidden className="hidden stack:block" />
-          </button>
-        )}
-      </div>
+      <HeadRow d={d} className="sticky top-0 z-10 mb-1 gap-1 bg-page" />
       {/* with one desk this is its overview; with more, All is */}
       {!phone && !manyDesks(s) && (
         <button
@@ -192,7 +178,7 @@ function Items({ d }: { d: Desk }) {
       {phone && p.ctx?.setup && <SetUp d={d} className="mx-1 mb-3" />}
       {GROUPS.map(({ name, label }) => {
         const n = d.all.filter((e) => e.group === name).length;
-        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} className="px-2 pt-1.5" /> : null;
+        const today = !phone && name === "wait" && done ? <DoneToday key={name} done={done} open={(key) => d.dispatch({ type: "select", key, view: true })} className="px-2 pt-1.5" /> : null;
         // what was done today stays when the last work ends
         if (!n && (name !== "need" || p.ctx?.setup)) return today;
         const folded = !!s.folded[name];

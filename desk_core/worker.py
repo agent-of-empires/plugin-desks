@@ -21,19 +21,20 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import attachments, card as cards
 from . import commands, due, folder as folders, look, media, requests, rules, stall, state, watch
 from .commands import ENDED, add_feed, aoe_worktree
 from .config import (AGENT, DESK_ORCH_FIELDS, DISK_FLOOR_GB, ORCH_SETTINGS, ORCH_VALUE_MAX, QUOTA_FLOOR, Config,
-                     aoe_app_dir, aoe_bin, aoe_profile, orch_effective, orch_overrides, orch_settings, orch_value_ok,
-                     repo_from_remote)
+                     aoe_app_dir, aoe_bin, aoe_profile, is_repo, orch_effective, orch_overrides, orch_settings,
+                     orch_value_ok, repo_from_remote, plain_folder)
 from .desk import File
 from .errors import CommandError
 from .gh import GhError, short_reason
 from .orchestrator import Orchestrator, clip, folder_name
 from .rpc import HostError, log
-from .state import GROUPS, WORDS_ID, asks_note, waits_note, build, clip, group_of, latest, ordered, own_words, words_id
+from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
 from .store import HISTORY_MAX, Store, write_text
 from .times import iso, ts
 
@@ -41,6 +42,8 @@ DAY = 86400
 ENDED_KEEP = 14 * DAY  # an item that ended stays this long after it closed
 RECENT = 6  # recently opened items, sent in full along with the focused one
 NO_PROJECTS = "No registered projects in this aoe profile"
+NO_PLACE = "The desk has no project to start sessions in."
+FOLDERS_SHOWN = 6  # to choose a project from
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
@@ -54,8 +57,8 @@ DESIGN_ACTIONS = ("design.start", "design.show", "design.change", "design.redo",
 ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with item.update {key, card, text}; "
              "anything to decide is a new card")
 # one asked of the desk: it is an item of its own, at this stage until the orchestrator moves it
-ASKED, ASK_TITLE = "asked", 80
-ASK_DESK_REPLY = ('asked of you, not about a card. Answer it with card.put {key, body: the answer first, in plain words, '
+ASK_TITLE = 80
+ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
 PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
@@ -195,7 +198,9 @@ class Worker:
         self.media_dir = self.store.path.parent / "media"  # the desk's copies of what its cards show
         self.cfg = Config({"desk_instructions": self.instructions(), "group": desk.group})
         self.projects = []
+        self.folder_note = ""  # about the project chosen on the setup card, until the desk is set up
         self.no_projects = None
+        self.folders = []  # with no project registered: the repositories aoe has sessions in, to choose one from
         self.projects_read = False
         self.settings = {}
         self.last_refresh = 0.0
@@ -345,6 +350,7 @@ class Worker:
                      "updatedAt": stamp()})
         if closed != "replaced" and " ".join(re.split(r"[\s_-]+", str(item.get("stage") or "").lower())) == GROUPS["need"].lower():
             item.pop("stage")  # an item needs you only while a card is open
+            item["stageAt"] = at
         self.media.pop(item["key"], None)
         return rec
 
@@ -402,7 +408,7 @@ class Worker:
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
         line = f"{line}\n\n{words}" if line and words else line or (f"Reply: {words}" if words else cards.summary(whole))
-        add_feed(it.setdefault("feed", []), {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
+        add_feed(it, {"at": iso(now()), "by": "you", "text": line, "card": a["n"], **({"files": files} if files else {})})
         it["lastFeed"] = iso(now())
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
@@ -494,10 +500,11 @@ class Worker:
                           f"have room. {self.host.disk_sessions()} sessions across the desks hold disk until purged: purge "
                           f"finished ones first, and if that is not enough, ask the maintainer to make room in {disk['runtime']}. "
                           'A session that the desk instructions start without a sandbox can start: plan it with "sandbox": false.')
-        r = self.gh.rate
-        if r and r.get("remaining", QUOTA_FLOOR) < QUOTA_FLOOR and r.get("reset", 0) > time.time():
-            raise CommandError(f"Not started: GitHub quota low, {r['remaining']} requests left until "
-                          f"{iso(datetime.fromtimestamp(r['reset'], timezone.utc))}.")
+        until = watch.low(self)
+        if until:
+            left = self.gh.rate.get("remaining", QUOTA_FLOOR)
+            how = f"low, {left} requests left" if left < QUOTA_FLOOR else "used up"
+            raise CommandError(f"Not started: GitHub quota {how} until {watch.iso_at(until)}.")
 
     def start_plan(self, item, role, title, project, brief, slug, branch=None, base=None, opts=None):
         """What the desk owns of a start: the item, the project, the branch and base, the brief
@@ -658,6 +665,8 @@ class Worker:
             self.restore_instructions(params)
         elif method == "orch.retry":
             self.retry_orchestrator(params)
+        elif method == "project.add":
+            self.add_project(params)
         elif method == "plugin.settings.changed":
             self.settings_changed(params)
         elif method == "session.status.changed":
@@ -726,6 +735,15 @@ class Worker:
     def setting_up(self):
         return not self.instructions().strip()
 
+    def setup_step(self):
+        """How far the setup is (Orchestrator.setup_step), or None once the desk is set up. No project is a start that failed:
+        `project`, with the `folders` to choose one from."""
+        if not self.setting_up():
+            return None
+        if self.no_projects and not self.orch.st["session"]:
+            return {"state": "failed", "reason": NO_PLACE, "hint": "choose a folder", "project": True, "folders": self.folders}
+        return {**self.orch.setup_step(self.orch_stall()), **({"note": self.folder_note} if self.folder_note else {})}
+
     def read_settings(self, keys=None):
         for key in keys or ORCH_SETTINGS:
             try:
@@ -783,13 +801,60 @@ class Worker:
                 repo = repo_from_remote(self.git_remote(path, remote)) if path else None
                 if repo:
                     break
-            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo})
+            out.append({"name": p.get("name") or path.rstrip("/").rsplit("/", 1)[-1], "path": path, "repo": repo,
+                        **({"git": False} if plain_folder(path) else {})})
         self.projects = out
         self.no_projects = None if out else NO_PROJECTS
+        self.folders = [] if out else self.known_folders()
         return out
+
+    def known_folders(self):
+        """The repositories aoe's sessions are in, a worktree's as the repository it is of, the latest session's first."""
+        try:
+            rows = (self.call("sessions.list", {}) or {}).get("sessions") or []
+        except HostError as e:
+            log(f"sessions.list: {e}")
+            return []
+        paths = [p for s in reversed(rows) for p in ([r.get("source_path") for r in s.get("workspace_repos") or []]
+                                                     or [(s.get("worktree") or {}).get("main_repo_path") or s.get("project_path")])]
+        return [p for p in dict.fromkeys(paths) if p and is_repo(p)][:FOLDERS_SHOWN]
+
+    def add_project(self, params):
+        """The maintainer chose the folder of a project: aoe registers it, for every profile, and the desks that had none start."""
+        self.msgs.pop("project", None)
+        path = os.path.expanduser(str(params.get("path") or "").strip())
+        why = (not_signed_in(params, "Projects are added") if not by_hand(params) else
+               "Type the whole path of the folder, such as /home/you/project." if not os.path.isabs(path) else
+               f"There is no folder {clip(path, 200)} on the machine aoe runs on." if not os.path.isdir(path) else "")
+        if not why:
+            code, out, _err = self.run_aoe(["project", "add", path, "--scope", "global"])
+            if code == 0 and "not a git repository" in (out or ""):  # aoe's note
+                self.folder_note = (f"{clip(os.path.basename(os.path.normpath(path)) or path, 60)} is not a git repository: "
+                                    "sessions work directly in the folder, without branches or a diff view.")
+            log(f"project add {path}: {code}")
+            self.list_projects()  # one that was registered meanwhile is as good
+            if self.no_projects:
+                why = f"aoe did not add it. Run aoe project add {shlex.quote(path)} on the computer that runs aoe to see why."
+        if why:
+            self.msg("project", why)
+        else:
+            self.orch.ensure()
+            self.host.each(lambda w: w is self or w.look_for_projects(), "project.add")
+        self.save()
+        self.push()
+
+    def look_for_projects(self):
+        """With no project registered, whether there is one now: the refresh is too far off for a desk that waits for it."""
+        if self.no_projects:
+            self.list_projects()
+            if not self.no_projects:
+                self.orch.ensure()
+                self.save()
+            self.push()
 
     def project_for(self, repo):
         hits = [p for p in self.projects if p["repo"] and p["repo"].lower() == (repo or "").lower()]
+        hits = [p for p in hits if "git" not in p] or hits  # a folder in a repository has its remote too
         named = [p for p in hits if p["name"].lower() == repo.split("/")[-1].lower()]
         return ((named or hits) or [{}])[0].get("path")
 
@@ -1072,8 +1137,8 @@ class Worker:
             files, about = sent[0], attachments.for_event(self, it, sent[0])
             self.take_question(params, f"ask {self.desk.id} {key}")
             at = iso(now())
-            add_feed(it.setdefault("feed", []), {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
-                                                 **({"card": n} if n else {}), **({"files": files} if files else {})})
+            add_feed(it, {"at": at, "by": "you", "text": text or attachments.words(files), "ask": True,
+                          **({"card": n} if n else {}), **({"files": files} if files else {})})
             it["lastFeed"] = at
             self.event({"type": "question", "key": key, "title": it.get("title"), **({"card": n} if n else {}), "text": text, **about,
                         "reply": ASK_REPLY}, urgent=True)
@@ -1224,16 +1289,13 @@ class Worker:
         self.push()
 
     def set_layout(self, params):
-        """The card list's width in px (null: back to the default) and whether it is hidden (the
-        page's desktop layout)."""
+        """The card list's width in px (null: back to the default) on a desktop page."""
         lay = dict(self.store.data["listLayout"])
         width = params.get("listWidth")
         if "listWidth" in params and width is None:
             lay.pop("listWidth", None)
         elif isinstance(width, (int, float)) and not isinstance(width, bool) and width == width:
             lay["listWidth"] = int(min(max(width, LIST_WIDTH[0]), LIST_WIDTH[1]))
-        if isinstance(params.get("listCollapsed"), bool):
-            lay["listCollapsed"] = params["listCollapsed"]
         if lay != self.store.data["listLayout"]:
             self.store.data["listLayout"] = lay
             self.save()
@@ -1262,6 +1324,8 @@ class Worker:
                "msgs": {k: v[0] for k, v in self.msgs.items()}, "msgAt": {k: round(v[1], 3) for k, v in self.msgs.items()}}
         if data["notify"] and self.host.phone.unable:
             ctx["noPhone"] = True
+        if step := self.setup_step():
+            ctx["step"] = step
         loose = self.loose_prs()
         if loose:
             ctx["loose"] = {"n": len(loose), "rows": [{"repo": x["repo"], "num": x["num"], "title": clip(x["untrusted"]["title"], 80)}
@@ -1305,21 +1369,36 @@ class Worker:
         mine = [(group_of(it, self.desk), it) for it in ordered(self.store.items, self.store.data["orch"]["order"])]
         return [it for g in ("late", "wait") for had, it in mine if had == g]
 
-    def progress(self):
-        """The desk's box on the overview: a line per item in progress, `live` while a session of it works, and the
-        titles of what it finished today, the last one first."""
+    def sessions_at_work(self):
+        return sum(s.get("lastStatus") == WORKS and self.session_is_live(s) for s in self.store.data["sessions"].values())
+
+    def left(self):
+        """The parked items, but for those with an open card."""
+        return [it for it in ordered(self.store.items, self.store.data["orch"]["order"]) if group_of(it, self.desk) == "park"]
+
+    def progress(self, left=None):
+        """The desk's jobs on the overview, a line each: the maintainer's messages (`you`), the last one first, with a card
+        open too; those in progress, `live` while a session of it works; then those left for now, `left` of them at
+        most. And what it finished today, the last one first."""
         live = {s.get("key") for s in self.store.data["sessions"].values()
                 if s.get("lastStatus") == WORKS and self.session_is_live(s)}
         labels = {s[0]: s[1] for s in self.desk.stages}
-        rows = [{"key": it["key"], "title": it.get("title") or it["key"], "note": asks_note(it) or waits_note(it) or it.get("note"),
-                 "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None,
-                 "stage": labels.get(str(it.get("stage") or "").lower(), it.get("stage")), "live": it["key"] in live}
-                for it in self.under_way()]
+        way = self.under_way()
+        yours = [(it, said) for it in [*self.needs_you(), *way] if (said := message(it))]
+        yours.sort(key=lambda x: x[1]["at"], reverse=True)
+        keys = {it["key"] for it, _ in yours}
+        rows = [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], **said,
+                 "late": it["due"]["at"] if (it.get("due") or {}).get("late") else None, "live": it["key"] in live}
+                for it, said in [*((it, {**(job_status(it, labels) if state.asks_note(it) or it.get("waits") else said), "you": True, "open": it["state"] == "open"})
+                                   for it, said in yours),
+                                 *((it, job_status(it, labels)) for it in way if it["key"] not in keys)]]
+        rows += [{"key": it["key"], "num": it.get("num"), "title": it.get("title") or it["key"], "left": True, **left_status(it)}
+                 for it in self.left()[:left]]
         today = now().astimezone().date()
         done = [it for it in self.store.items.values() if it.get("state") == "done" and it.get("closedAt")
                 and ts(it["closedAt"]).astimezone().date() == today]
         done.sort(key=lambda it: it["closedAt"], reverse=True)
-        return rows, [it.get("title") or it["key"] for it in done]
+        return rows, [{"key": it["key"], "title": it.get("title") or it["key"], "result": it.get("result")} for it in done]
 
     # periodic work -------------------------------------------------------------------------
     def tick(self):
@@ -1329,6 +1408,7 @@ class Worker:
             return
         if time.time() - self.last_sync >= (15 if self.orch.held() else 120):
             self.sync_sessions()
+        self.look_for_projects()
         self.relay()
         self.watch_files()
         watch.tick(self)

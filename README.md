@@ -37,7 +37,7 @@ aoe plugin install gh:agent-of-empires/plugin-desks
 ```
 
 Then serve the dashboard with a sign-in (`aoe serve --auth passphrase`), open the *Desks* page, and click
-**Set up with the orchestrator**. It needs an aoe that has `speech.input` (until a release after 1.30.0 has it, a build
+**Answer questions** once it says *Ready*. It needs an aoe that has `speech.input` (until a release after 1.30.0 has it, a build
 of aoe's current main: an older one refuses the plugin or shows no Stop while you dictate), Python 3.11 or later, and `gh` signed in.
 
 ## You set the rules

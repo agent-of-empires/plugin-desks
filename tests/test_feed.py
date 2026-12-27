@@ -37,7 +37,7 @@ class Feed(Case):
     def test_a_message_kept_from_before_the_update_still_shows_and_reaches_the_orchestrator(self):
         key = self.run_("item.put", title="Add a thing", **CONTEXT)["key"]
         at = "2026-12-14T10:00:00Z"
-        commands.add_feed(self.item(key).setdefault("feed", []), {"at": at, "by": "you", "text": "Use the v2 parser."})
+        commands.add_feed(self.item(key), {"at": at, "by": "you", "text": "Use the v2 parser."})
         self.w.store.data["orch"]["events"] = [{"type": "message", "key": key, "title": "Add a thing",
                                                 "text": "Use the v2 parser.", "at": at, "now": True}]
         out = self.run_("events")
@@ -193,12 +193,47 @@ class Questions(Case):
         self.assertEqual((got["key"], got["text"], got.get("card")), (key, text.strip(), None))
         self.assertIn("card.put", got["reply"])
 
+        said = lambda: [(r["key"], r["title"], r["status"], r["at"], r["open"]) for r in self.w.progress()[0]]
+        self.run_("item.put", key=key, title="PRs that wait on CI")
+        sent = it["feed"][0]["at"] = "2026-12-14T09:00:00Z"
+        self.assertEqual(said(), [(key, "PRs that wait on CI", "You asked · answering", sent, False)])
         self.run_("card.put", key=key, body="None do.", buttons=["Got it"])
         self.assertEqual((it["state"], it["feed"][0]["answered"]), ("open", 1))
+        self.assertEqual(said(), [(key, "PRs that wait on CI", "You asked · answered in a card", sent, True)])
+        it["asks"] = {"text": "DONE-LOOKUP", "session": "S1", "at": sent}  # a finished report, for the orchestrator
+        self.assertEqual(said()[0][2], "You asked · answered in a card")
         self.assertEqual(self.answer(key, text="And tomorrow?"), "")
+        self.assertEqual(said()[0][2:], ("You asked · answering", it["answer"]["at"], False))  # a reply is the next question
         self.read()
+        self.assertEqual(said()[0][2:], ("You asked · answering", it["history"][-1]["answer"]["at"], False))
         self.run_("card.put", key=key, body="Ask me then.", buttons=["Got it"])
         self.assertEqual((it["card"]["n"], it["feed"][0]["answered"]), (2, 1))
+        self.assertEqual(self.answer(key, button="Got it"), "")
+        self.assertEqual(said()[0][2:], ("You asked · answered in a card", it["history"][0]["answer"]["at"], False))
+        self.read()
+        self.run_("item.put", key=key, stage="build")  # it became work: a job like any other
+        self.assertEqual(self.w.progress()[0][0]["status"], "Build")
+
+    def test_a_message_stays_the_maintainers_through_many_lines_and_says_what_its_session_asks(self):
+        self.ask_desk("Which PRs wait on CI?")
+        (it,) = self.w.store.items.values()
+        said = lambda: self.w.progress()[0][0]
+        asked = it["feed"][0]["at"] = "2026-12-01T08:00:00Z"
+        for i in range(40):
+            self.run_("item.update", key=it["key"], text=f"Line {i}")
+        self.assertEqual([x["text"] for x in it["feed"]], [f"Line {i}" for i in range(10, 40)])  # the last 30, as the brief says
+        self.assertEqual((said()["status"], said()["at"]), ("You asked · answering", asked))
+        self.run_("card.put", key=it["key"], body="None.", buttons=["Got it"])
+        self.answer(it["key"], text="And tomorrow?")
+        self.read()
+        for body in ("Two.", "Three."):  # the second takes the first one's place
+            self.run_("card.put", key=it["key"], body=body, buttons=["Got it"])
+            self.assertEqual(said()["at"], it["history"][0]["answer"]["at"])
+        self.run_("card.drop", key=it["key"])
+        it["waits"] = {"for": "CI", "since": "2026-12-14T09:00:00Z"}
+        self.assertEqual((said()["status"], said()["you"]), ("Waits for CI", True))
+        it["asks"] = {"text": "QUESTION: which base?", "session": "S1", "at": "2026-12-14T09:00:00Z"}
+        self.assertEqual((said()["status"], said()["you"]), ("Asks: QUESTION: which base?", True))
 
     def test_a_long_text_is_whole_for_the_orchestrator_and_the_page_gets_the_rest_when_it_asks(self):
         long = ("Schöne Grüße 😀, dictated.\n" * 1000)[:20_000].strip()

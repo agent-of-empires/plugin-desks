@@ -1,5 +1,5 @@
-// The card list on a desktop: drag its edge to resize, hide it to a strip, from the keyboard too;
-// each desk keeps its own layout across a reload. A phone keeps its full-width list. SCREENSHOTS=1
+// The card list on a desktop: drag its edge to resize, from the keyboard too; each desk keeps
+// its own width across a reload. A phone keeps its full-width list. SCREENSHOTS=1
 // writes pictures of both desks at both widths.
 import { mkdirSync } from "node:fs";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
@@ -40,13 +40,13 @@ test("drag the edge: the list takes the width, and keeps it after a reload", asy
   await expect.poll(() => width(frame)).toBeGreaterThan(before + 130);
   const after = await width(frame);
   expect((await card(frame).boundingBox())!.width).toBeLessThan(cardBefore - 130);
-  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: after, listCollapsed: false }]);
+  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: after }]);
   await expect(edge(frame)).toHaveAttribute("aria-valuenow", String(after));
 
   // never wider than half the frame
   await drag(page, frame, 900);
   await expect.poll(() => width(frame)).toBe(720);
-  await expect.poll(async () => (await actions(page, "layout.set")).at(-1)).toEqual({ listWidth: 720, listCollapsed: false });
+  await expect.poll(async () => (await actions(page, "layout.set")).at(-1)).toEqual({ listWidth: 720 });
 
   await page.reload();
   await loaded(frame);
@@ -57,40 +57,26 @@ test("drag the edge: the list takes the width, and keeps it after a reload", asy
   expect(errors).toEqual([]);
 });
 
-test("Hide the card list: a strip with Show and the Needs you count, kept after a reload", async ({ page }) => {
+test("the list never hides: dragged far it stops at its narrowest, and one saved as hidden shows", async ({ page }) => {
   const { frame, errors } = await open(page, { link: "w1" });
-  const main = await loaded(frame);
-  const wide = (await main.boundingBox())!.width;
+  await loaded(frame);
   await shot(page, "w20-build-1440");
-  await nav(frame).getByRole("button", { name: "Hide the card list" }).click();
-  await expect(nav(frame)).toBeHidden();
-  const show = frame.getByRole("button", { name: "Show the card list" });
-  await expect(show).toBeFocused();
-  await expect(frame.locator("[data-rail-need]")).toHaveText("Needs you: 5");
-  expect((await main.boundingBox())!.width).toBeGreaterThan(wide + 250);
-  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
-  await shot(page, "w20-build-1440-hidden");
-
+  await drag(page, frame, -(await width(frame)));
+  await expect.poll(() => width(frame)).toBe(224);
+  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: 224 }]);
+  // what a version of Desks that could hide the list left
+  await page.evaluate(() => sessionStorage.setItem("harness-layout-build", JSON.stringify({ listWidth: 300, listCollapsed: true })));
   await page.reload();
   await loaded(frame);
-  await expect(nav(frame)).toBeHidden();
-  await show.click();
-  await expect(nav(frame)).toBeVisible();
-  await expect(nav(frame).getByRole("button", { name: "Hide the card list" })).toBeFocused();
+  await expect.poll(() => width(frame)).toBe(300);
+  await edge(frame).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await actions(page, "layout.set")).at(-1)).toEqual({ listWidth: 316 });
+  await expect.poll(() => width(frame)).toBe(316);
   expect(errors).toEqual([]);
 });
 
-test("dragged narrow, the list hides", async ({ page }) => {
-  const { frame } = await open(page, { link: "w1" });
-  await loaded(frame);
-  const w = await width(frame);
-  await drag(page, frame, -(w - 60));
-  await expect(nav(frame)).toBeHidden();
-  await expect(frame.getByRole("button", { name: "Show the card list" })).toBeVisible();
-  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: null, listCollapsed: true }]);
-});
-
-test("keyboard: on the edge, arrows resize it, Enter hides; [ toggles outside a text field", async ({ page }) => {
+test("keyboard: on the edge, arrows resize it", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
   const main = await loaded(frame);
   const w = await width(frame);
@@ -102,37 +88,28 @@ test("keyboard: on the edge, arrows resize it, Enter hides; [ toggles outside a 
   await expect.poll(() => width(frame)).toBe(w - 32);
   // the arrows moved the edge, not the selection
   await expect(main.getByRole("heading", { level: 3 })).toContainText(FULL.w1.title!);
-  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: w - 32, listCollapsed: false }]);
-  await page.keyboard.press("Enter");
-  await expect(nav(frame)).toBeHidden();
-  await page.keyboard.press("[");
-  await expect(nav(frame)).toBeVisible();
-  const reply = main.getByRole("textbox", { name: /Reply on/ });
-  await reply.click();
-  await page.keyboard.type("[");
-  await expect(nav(frame)).toBeVisible();
-  await expect(reply).toHaveValue("[");
+  await expect.poll(() => actions(page, "layout.set")).toEqual([{ listWidth: w - 32 }]);
 });
 
 test("each desk keeps its own layout", async ({ page }) => {
   const { frame } = await open(page, { link: "w1" });
   await loaded(frame);
-  await nav(frame).getByRole("button", { name: "Hide the card list" }).click();
-  await expect(nav(frame)).toBeHidden();
+  const w = await width(frame);
+  await drag(page, frame, 60);
+  await expect.poll(() => width(frame)).toBe(w + 60);
   const r = await open(page, { desk: "review" });
-  await expect(nav(r.frame)).toBeVisible();
+  await expect.poll(() => width(r.frame)).toBe(w);
   await shot(page, "w20-review-1440");
   await drag(page, r.frame, 100);
   await expect.poll(() => actions(page, "layout.set", "review")).toHaveLength(1);
   expect(await actions(page, "layout.set")).toEqual([]);
 });
 
-test("phone: no edge and no Hide; a hidden desktop list still shows full width", async ({ page }) => {
+test("phone: no edge; a list left hidden and wide on a desktop shows full width", async ({ page }) => {
   for (const id of ["build", "review"]) {
     const { frame, errors } = await open(page, { ...PHONE, desk: id });
     await expect(nav(frame)).toBeVisible();
     await expect(edge(frame)).toBeHidden();
-    await expect(frame.getByRole("button", { name: "Hide the card list" })).toBeHidden();
     await shot(page, `w20-${id}-390`);
     expect(errors).toEqual([]);
   }
@@ -142,7 +119,6 @@ test("phone: no edge and no Hide; a hidden desktop list still shows full width",
   const frame = page.frameLocator("#page");
   await expect(nav(frame)).toBeVisible();
   expect(Math.round((await nav(frame).boundingBox())!.width)).toBeGreaterThan(PHONE.width - 30);
-  await expect(frame.getByRole("button", { name: "Show the card list" })).toBeHidden();
   await nav(frame).locator("[data-key]").first().click();
   await expect(card(frame)).toBeVisible();
 });

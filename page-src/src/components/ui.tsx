@@ -12,6 +12,7 @@ import {
 } from "react";
 import { goesTo, webUrl } from "../links";
 import { dueText, overLine, tooMany, when } from "../model";
+import type { DoneRows } from "../types";
 import { WebLink } from "./WebLink";
 
 // Surfaces after aoe's web/src/lib/surfaces.ts: 8px controls, 12px cards, 32px desktop buttons
@@ -26,14 +27,35 @@ const FILL: Record<Intent, string> = {
   say: "border-accent-500 bg-accent-500 text-text-on-accent enabled:hover:brightness-110",
 };
 
-/** What a desk finished today: the titles that fit, and how many more. */
-export function DoneToday({ done, className }: { done: { n: number; titles: string[] }; className?: string }) {
-  const more = done.n - done.titles.length;
+/** What a desk finished today: a count, which opens to the last ones, each with its result. */
+export function DoneToday({ done, open, className }: { done: DoneRows; open: (key: string) => void; className?: string }) {
+  const [shown, setShown] = useState(false);
+  const rows = done.rows || [];
+  const more = done.n - rows.length;
+  const line = "cursor-pointer rounded-md text-left hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 tap:min-h-11";
   return (
-    <p data-done title={done.titles.join(", ")} className={clsx("m-0 truncate text-xs text-text-secondary", className)}>
-      <b className="font-medium">Done today:</b> {done.titles.join(", ")}
-      {more > 0 && ` +${more} more`}
-    </p>
+    <div data-done className={clsx("text-xs text-text-secondary", className)}>
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className={clsx(line, "inline-flex items-center gap-1")}>
+        {shown ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
+        {`${done.n} done today`}
+      </button>
+      {shown && (
+        <ul aria-label="Done today" className="m-0 list-none p-0">
+          {rows.map((x) => (
+            <li key={x.key}>
+              <button type="button" title={x.title} onClick={() => open(x.key)} className={clsx(line, "flex w-full min-w-0 items-start gap-1.5 py-1")}>
+                <Check size={13} aria-hidden className="mt-0.5 flex-none text-status-running" />
+                <span className="min-w-0">
+                  <span className="line-clamp-2 text-text-primary">{x.title}</span>
+                  {x.result && <span className="line-clamp-2">{x.result}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+          {more > 0 && <li className="py-1 pl-5">{`+${more} more on the desk`}</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -109,12 +131,12 @@ export function Button({
   );
 }
 
-/** The button under a text that was cut. `what`: the text's name, where one screen has several. */
-export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what?: string; className?: string }) {
+/** The button under a text that was cut. `what`: the text's name. */
+export function ShowAll({ all, onClick, what, className }: { all: boolean; onClick: () => void; what: string; className?: string }) {
   const label = all ? "Show less" : "Show all";
   const Icon = all ? ChevronUp : ChevronDown;
   return (
-    <Button small data-show-all aria-expanded={all} aria-label={what && `${label} of ${what}`} onClick={onClick} className={className}>
+    <Button small data-show-all aria-expanded={all} aria-label={`${label} of ${what}`} onClick={onClick} className={className}>
       {label}
       <Icon size={14} aria-hidden />
     </Button>
@@ -169,10 +191,11 @@ export function TooLong({ text, max, className }: { text: string; max?: number; 
   );
 }
 
-/** A box to write in. */
-/** The text of a field, for one whose frame holds more than the text. */
-export const FIELD_TEXT = "block min-h-16 w-full resize-y px-3 py-2 text-sm text-text-primary placeholder:text-text-dim tap:text-base";
+/** The text of a field, for one whose frame holds more than the text. It grows with its text and then scrolls, so it has no
+ *  handle to drag; only a browser that can't grow it shows one. `--rows`: its lines while it is empty (SpokenField.tsx). */
+export const FIELD_TEXT = "block field-sizing-content max-h-[40vh] min-h-[max(4rem,calc(var(--rows,2)*1lh+1rem))] w-full resize-y supports-[field-sizing:content]:resize-none px-3 py-2 text-sm text-text-primary placeholder:text-text-dim tap:text-base";
 export const FIELD_FRAME = "rounded-lg border border-surface-700 bg-surface-850";
+/** A box to write in. */
 export const FIELD = `${FIELD_TEXT} ${FIELD_FRAME} focus-visible:outline-2 focus-visible:outline-accent-500`;
 
 export type Tone = "ok" | "warn" | "err" | "none";
@@ -405,6 +428,7 @@ export function Popover({
   id,
   align = "end",
   top,
+  menu,
   className,
   children,
 }: {
@@ -416,6 +440,8 @@ export function Popover({
   align?: "start" | "end";
   /** at the top of the frame, for a button that can be anywhere on it */
   top?: boolean;
+  /** a list of choices (Menu.tsx): as wide as they are, also on a phone */
+  menu?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -425,7 +451,7 @@ export function Popover({
     if (!open || !anchor.current) return;
     const place = () => {
       const r = anchor.current!.getBoundingClientRect();
-      const narrow = innerWidth < 640;
+      const narrow = !menu && innerWidth < 640;
       const y = top ? { top: 8 } : r.top > innerHeight / 2 ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 };
       setPos(
         narrow
@@ -438,7 +464,7 @@ export function Popover({
     place();
     addEventListener("resize", place);
     return () => removeEventListener("resize", place);
-  }, [open, anchor, align, top]);
+  }, [open, anchor, align, top, menu]);
   useEffect(() => {
     if (!open) return;
     const back = anchor.current;
@@ -496,7 +522,7 @@ export function Popover({
     <div
       ref={panel}
       id={id}
-      role="dialog"
+      role={menu ? "menu" : "dialog"}
       aria-label={label}
       tabIndex={-1}
       // not yet placed: unseen, but a field in it can take the focus

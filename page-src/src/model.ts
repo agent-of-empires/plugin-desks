@@ -51,10 +51,13 @@ const manageOf = (body: unknown): ManageBody | null => ((body as ManageBody | nu
 export const offOf = (p: unknown): DeskOffBody | null =>
   p && typeof p === "object" && (p as DeskOffBody).off === true ? (p as DeskOffBody) : null;
 
-/** An item's note in a list: what its session said it stopped for, else what it waits for, else the desk's note
+/** What the item's session asks, if the line it stopped with is a question (is_question in state.py). */
+export const asksOf = (it: Item) => (it.asks && /^(PLAN-|QUESTION|NEED-(?!(\S*-)?slot\b))/.test(it.asks.text) ? it.asks : undefined);
+
+/** An item's note in a list: what its session asks, else what it waits for, else the desk's note
  *  (asks_note and waits_note in state.py). */
 export const noteOf = (it: Item) =>
-  it.asks ? `Asks: ${it.asks.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
+  asksOf(it) ? `Asks: ${it.asks!.text}` : it.waits ? `Waits for ${it.waits.for} · ${age(it.waits.since)}` : it.note || "";
 
 export const when = (iso?: string | null) => {
   const d = new Date(iso || "");
@@ -74,6 +77,12 @@ export function age(iso: string | null | undefined, now = Date.now()) {
   const m = Math.max(0, Math.round((now - t) / 60000));
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
+
+/** "23 Nov", or the time of today. */
+export const day = (iso: string) => {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? clock(iso) : `${d.getDate()} ${d.toLocaleDateString("en", { month: "short" })}`;
+};
 
 /** "by 22:00", with the day when that is not today; "3h late" once it is. */
 export function dueText(at: string, late?: boolean) {
@@ -450,13 +459,11 @@ export interface Busy {
   action?: string;
 }
 
-/** The card list's width bounds in px (the worker's LIST_WIDTH), and the drag width below which
- *  the list hides. */
+/** The card list's width bounds in px (the worker's LIST_WIDTH). */
 export const LIST_MIN = 224;
 export const LIST_MAX = 960;
-export const LIST_SNAP = 160;
 
-export type ListLayout = { width: number | null; collapsed: boolean };
+export type ListLayout = { width: number | null };
 
 /** The widest the list may be in a frame this wide: half of it, within the bounds. */
 export const listMax = (frame: number) => Math.round(Math.max(LIST_MIN, Math.min(LIST_MAX, frame / 2)));
@@ -544,6 +551,8 @@ export interface DeskState {
   aside: string;
   /** the box open for a question to a desk, and where */
   asking: { desk: string; at: AskAt } | null;
+  /** the messages each desk listed on All (`you`) when the last one was sent to it: another one is that one's row */
+  hadAsked: Record<string, string[]>;
   /** that question as typed, per desk; once `sent` it shows again only when the desk refused it.
    *  `was`: when the desk last refused one before it went out */
   typed: Record<string, { text: string; sent?: boolean; was?: number }>;
@@ -601,11 +610,12 @@ export const initialState: DeskState = {
   idx: 0,
   fromNeed: true,
   folded: DEFAULT_FOLDS,
-  layout: { width: null, collapsed: false },
+  layout: { width: null },
   view: "list",
   pane: { session: null },
   aside: "",
   asking: null,
+  hadAsked: {},
   typed: {},
   broadcast: { text: "", sending: false, why: "", out: null, held: false, desks: [], sent: 0, done: 0 },
   page: "desk",
@@ -665,6 +675,7 @@ export type Action =
   | { type: "selection"; pane: Pane }
   | { type: "aside"; on: boolean }
   | { type: "asking"; at: DeskState["asking"] }
+  | { type: "hadAsked"; desk: string }
   | { type: "typed"; desk: string; text: string; sent?: boolean }
   | { type: "broadcast"; is: Partial<DeskState["broadcast"]> }
   | { type: "payload"; payload: Payload | null; err: string; now: number }
@@ -673,7 +684,7 @@ export type Action =
   | { type: "home" }
   | { type: "select"; key: string; view?: boolean }
   | { type: "fold"; group: GroupName; folded: boolean }
-  | { type: "layout"; width?: number | null; collapsed?: boolean }
+  | { type: "layout"; width: number | null }
   | { type: "view"; view: "list" | "card" }
   | { type: "page"; page: DeskState["page"] }
   | { type: "reread"; n: number }
@@ -782,9 +793,37 @@ const bodyOf = (s: DeskState, desk: string) => (s.bodies[desk] as Payload | unde
 
 /** A desk's orchestrator session to open: none while the split pane shows it, or the worker had no room for the desk. */
 export const orchToOpen = (s: DeskState, desk = "") => {
-  const id = bodyOf(s, desk)?.orch?.session;
+  const id = bodyOf(s, desk)?.orch?.session || arr(s.desks?.rows).find((r) => r.id === desk)?.orch;
   return id && id !== s.pane.session ? id : undefined;
 };
+
+/** The keys that send, as this machine names them. */
+export const SEND_KEYS = /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
+
+/** What stands beside Ask for a desk's orchestrator: its session to open (none yet while it starts), its set up, or Retry
+ *  once it stopped. None where there is nothing to open: the desk is off, the split pane shows it, no body came for it. */
+export function orchWay(s: DeskState, desk: string): { way: "open" | "setup" | "retry"; name: string; session?: string; busy?: boolean } | undefined {
+  const state = arr(s.desks?.rows).find((r) => r.id === desk)?.state;
+  const p = bodyOf(s, desk);
+  const { name } = askOf(s, desk);
+  if (state === "off" || state === "held") return;
+  if (state === "stopped" || p?.orch?.status === "blocked") return { way: "retry", name, busy: !!keptOf(s, desk)?.busy?.retry };
+  const session = orchToOpen(s, desk);
+  if (!session && (p?.orch?.session || p?.orch?.status !== "starting")) return;
+  return { way: state === "setup" || p?.ctx?.setup ? "setup" : "open", name, session };
+}
+
+const keptOf = (s: DeskState, desk: string) => (desk === s.desk ? s : s.kept[desk]);
+
+/** Why a desk's orchestrator did not open, or could not be retried from All: the open desk says that in its banner. */
+export function orchSaid(s: DeskState, desk: string) {
+  const p = bodyOf(s, desk);
+  const retry = desk === s.desk ? "" : keptOf(s, desk)?.msgs?.retry || p?.ctx?.msgs?.retry;
+  return { name: askOf(s, desk).name, said: s.msgs[`open:${p?.orch?.session || orchToOpen(s, desk)}`] || retry || "" };
+}
+
+/** The orchestrator's state beside its button, which has its name: "Orchestrator waits" is "Waits". */
+export const besideOrch = (label: string) => label.replace(/^Orchestrator (.)/, (_, c: string) => c.toUpperCase());
 
 /** Characters of one text the maintainer writes, wherever they do (card.py). No box cuts at it: it says so, and sends nothing. */
 export const WORDS_MAX = 20_000;
@@ -837,6 +876,10 @@ const ASK_WAITS: Partial<Record<NonNullable<DeskRow["state"]>, string>> = {
   stopped: "Its orchestrator stopped: your question waits until you retry it.",
   waits: "Its orchestrator shows a prompt in its session: your question waits until you answer that.",
 };
+
+const yoursOn = (s: DeskState, desk: string, max?: number) => arr(s.progress[desk]?.rows).slice(0, max).filter((r) => r.you).map((r) => r.key);
+/** Whether the last message sent to the desk has its row among the desk's first `max` on All: a full list has none. */
+export const askListed = (s: DeskState, desk: string, max?: number) => yoursOn(s, desk, max).some((key) => !s.hadAsked[desk]?.includes(key));
 
 /** A question to a desk's orchestrator from the page: whether the desk takes one, what was typed, and what came of it. */
 export function askOf(s: DeskState, desk: string) {
@@ -919,7 +962,7 @@ function opens(s: DeskState): DeskState {
   return first ? { ...openCard(s, first.desk, first.key, true), armed: { key: first.key, at: Date.now() } } : s;
 }
 
-/** The card after or before the open one on All; with none open, the first (or last). */
+/** The card after or before the open one on All, or the first or last. */
 function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
   const q = queueOf(s).filter((c) => !isShut(s, c.desk));
   if (!q.length) return s;
@@ -929,8 +972,8 @@ function nextInAll(s: DeskState, to: "prev" | "next" | "first" | "last") {
     return openCard(s, last.desk, last.key, true);
   }
   const by = to === "prev" ? -1 : 1;
-  const at = s.desk === ALL ? -1 : placeIn(q, s.desk, selOf(s).key);
-  const next = at < 0 ? (by > 0 ? q[0] : undefined) : q[at + by];
+  const at = placeIn(q, s.desk, selOf(s).key);
+  const next = at < 0 ? undefined : q[at + by];
   return next ? openCard(s, next.desk, next.key, true) : s;
 }
 
@@ -1099,6 +1142,8 @@ function step(s: DeskState, a: Action): DeskState {
       return { ...s, aside: a.on ? selOf(s).key : "" };
     case "asking":
       return { ...s, asking: a.at };
+    case "hadAsked":
+      return { ...s, hadAsked: { ...s.hadAsked, [a.desk]: yoursOn(s, a.desk) } };
     case "broadcast":
       return { ...s, broadcast: { ...s.broadcast, ...a.is } };
     case "typed":
@@ -1134,7 +1179,7 @@ function step(s: DeskState, a: Action): DeskState {
       // the saved layout likewise, so a change made here stays until the worker sends it back
       const lay = p.ctx?.layout || {};
       if (!s.payload || JSON.stringify(lay) !== JSON.stringify(s.payload.ctx?.layout || {}))
-        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null, collapsed: !!lay.listCollapsed } };
+        s = { ...s, layout: { width: typeof lay.listWidth === "number" ? lay.listWidth : null } };
       let { busy, lastRev } = s;
       if (rev !== lastRev) {
         lastRev = rev;
@@ -1149,6 +1194,8 @@ function step(s: DeskState, a: Action): DeskState {
             if (said(k) || old) delete busy[k];
           } else if (k === "retry") {
             if (said(k) || old || p.orch?.status !== "blocked") delete busy[k];
+          } else if (k === "project") {
+            if (said(k) || old || !p.ctx?.step?.project) delete busy[k];
           } else if (k === "power") {
             if (said(k) || old || b.state === "true") delete busy[k];
           } else if (k === "notify") {
@@ -1178,7 +1225,7 @@ function step(s: DeskState, a: Action): DeskState {
     }
     case "go": {
       if (s.group?.shown) return s;
-      if (inAll(s) || (s.wide && s.desk === ALL)) return nextInAll(s, a.to);
+      if (inAll(s)) return nextInAll(s, a.to);
       const list = entries(s.payload, s.folded);
       if (!list.length) return s;
       const at = list.findIndex((e) => e.key === selOf(s).key);
@@ -1202,13 +1249,7 @@ function step(s: DeskState, a: Action): DeskState {
     case "fold":
       return { ...s, folded: { ...s.folded, [a.group]: a.folded } };
     case "layout":
-      return {
-        ...s,
-        layout: {
-          width: a.width === undefined ? s.layout.width : a.width,
-          collapsed: a.collapsed === undefined ? s.layout.collapsed : a.collapsed,
-        },
-      };
+      return { ...s, layout: { width: a.width } };
     case "view":
       return s.view === a.view ? s : { ...s, view: a.view };
     case "page":
@@ -1259,6 +1300,9 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (!p) return { tone: "none", label: "Connecting", sub: "" };
   const o = p.orch || {};
   const paused = p.ctx?.paused;
+  const step = p.ctx?.step;
+  if (step?.state === "failed")
+    return { tone: "err", label: "Failed", sub: step.project ? "needs a project" : step.again ? "retrying" : step.paused ? "paused" : step.session ? "open its session" : "needs Retry" };
   if (o.status === "blocked") return { tone: "err", label: "Stopped", sub: "needs Retry" };
   if (paused) return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
@@ -1267,6 +1311,7 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (o.status === "unsent") return { tone: "warn", label: "Orchestrator waits", sub: "for your unsent text" };
   const q = p.status?.github;
   if (q) return { tone: "warn", label: q.state === "low" ? "GitHub quota low" : "GitHub quota used up", sub: `resets ${clock(q.resetAt)}` };
+  if (step?.state === "ready") return { tone: "warn", label: "Ready", sub: "for your answers" };
   if (o.status === "starting") return { tone: "busy", label: "Starting", sub: "the orchestrator" };
   if (o.status === "thinking") return { tone: "busy", label: "Orchestrator thinking", sub: o.queued ? "more queued" : "" };
   const last = [o.at, p.status?.lastPass].filter(Boolean).sort().pop();
@@ -1367,12 +1412,25 @@ export function mediaName(m: MediaItem) {
 export const DESK_WORDS: Record<NonNullable<DeskRow["state"]>, { word: string; waits?: boolean; mark?: string }> = {
   off: { word: "Off", mark: "power" },
   held: { word: "Can't start", waits: true, mark: "triangle-alert" },
-  setup: { word: "Not set up", waits: true, mark: "circle-dashed" },
+  setup: { word: "Needs setup", waits: true, mark: "circle-dashed" },
   paused: { word: "Paused", mark: "pause" },
   stopped: { word: "Stopped", waits: true, mark: "octagon-alert" },
   waits: { word: "Orchestrator waits", waits: true, mark: "circle-alert" },
   busy: { word: "Working" },
 };
+
+/** The same for a desk that is being set up. While its orchestrator starts, it waits for nobody. */
+const STEP_WORDS: Partial<Record<NonNullable<DeskRow["step"]>, { word: string; waits?: boolean; mark?: string }>> = {
+  starting: { word: "Starting", mark: "circle-dashed" },
+  ready: { word: "Ready", waits: true, mark: "circle-alert" },
+  failed: { word: "Failed", waits: true, mark: "octagon-alert" },
+};
+
+export const stateOf = (r: DeskRow) => (r.step && STEP_WORDS[r.step]) || (r.state && DESK_WORDS[r.state]);
+
+/** What a desk does, in words (word() in places.py). */
+export const deskWord = (r: DeskRow) =>
+  r.state === "busy" && r.way ? `Working on ${r.way}` : r.state ? stateOf(r)!.word : r.live ? `Waiting on ${n(r.live, "Session")}` : "Idle";
 
 export const needText = (k: number) => (k ? `${k} need${k === 1 ? "s" : ""} you` : "Nothing needs you");
 
@@ -1392,7 +1450,7 @@ export function tabsOf(s: DeskState): { tabs: Tab[]; selected: string } {
   if (desks.total === 1) return { tabs: [desk === MANAGE ? { id: MANAGE, title: "Manage desks" } : { id: rows[0].id, title: rows[0].title, icon: rows[0].icon }], selected: desk };
   const all: Tab = { id: ALL, title: "All", icon: "layout-grid", count: desks.need, label: `All desks, ${needText(desks.need).toLowerCase()}` };
   const of = (r: DeskRow): Tab => {
-    const w = r.state && DESK_WORDS[r.state];
+    const w = stateOf(r);
     return {
       id: r.id,
       title: r.title,

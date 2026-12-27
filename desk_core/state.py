@@ -16,6 +16,7 @@ from .watch import quote
 LIMIT = 64 * 1024
 MARGIN = 1024  # headroom for the host's own framing of the payload
 ENDED = ("done", "dropped")
+ASKED = "asked"  # the stage of an item that is a message of the maintainer's to the desk, until its answer starts work
 SUMMARY = ("key", "title", "url", "num", "repo", "author", "stage", "state", "parked", "note", "asks", "result",
            "updatedAt", "session", "closedAt", "sessionGone", "lastFeed")
 SHORT = {"result": 400, "title": 200, "note": 300}
@@ -80,13 +81,54 @@ def group_of(it, desk=None):
     return (desk and desk.stage_group(it.get("stage"))) or "wait"
 
 
+def is_question(asks):
+    """Whether the line a session stopped with asks for something; DONE-, SLOT-, READY and a NEED- for a slot, as
+    NEED-rust-slot, are for the orchestrator."""
+    return bool(re.match(r"PLAN-|QUESTION|NEED-(?!(\S*-)?slot\b)", asks["text"]))
+
+
 def asks_note(it):
-    """What the item's session said it stopped for, as a row's note shows it (noteOf in model.ts)."""
-    return f"Asks: {it['asks']['text']}" if it.get("asks") else ""
+    """What the item's session asks, as a row's note shows it (asksOf in model.ts)."""
+    return f"Asks: {it['asks']['text']}" if it.get("asks") and is_question(it["asks"]) else ""
 
 
 def waits_note(it):
     return f"Waits for {it['waits']['for']}" if it.get("waits") else ""
+
+
+def job_status(it, labels):
+    """The one status of an item in progress, and since when. What its session asks or it waits for says more than its
+    stage; an item with no stage has its note. One stored before `stageAt` was has no time until it moves."""
+    if it.get("state") == "answered":
+        return {"status": "Answer sent", "at": (it.get("answer") or {}).get("at")}
+    if asks_note(it):
+        return {"status": asks_note(it), "at": it["asks"].get("at")}
+    if it.get("waits"):
+        return {"status": waits_note(it), "at": it["waits"].get("since")}
+    stage = str(it.get("stage") or "")
+    if stage:
+        label = labels.get(stage.lower(), stage)
+        return {"status": label[:1].upper() + label[1:], "at": it.get("stageAt")}
+    return {"status": it.get("note") or "In progress", "at": it.get("stageAt")}
+
+
+def message(it):
+    """Where the answer to a message the maintainer sent the desk is, and when they last wrote: a reply on its card is
+    the next question. None for any other item, and once the answer started work (another stage)."""
+    asked = it.get("askedAt") or next((x["at"] for x in reversed(it.get("feed") or []) if x.get("ask") and x.get("of") == "desk"), None)
+    if not asked or str(it.get("stage") or "").lower() != ASKED or it.get("state") in ENDED:
+        return None
+    answers = [a for a in (*(h.get("answer") for h in it.get("history") or []), it.get("answer")) if a]
+    replies = [a for a in answers if a.get("button") != "Got it" or a.get("text")]
+    read = answers and answers[-1] not in replies
+    return {"status": f"You asked · {'answered in a card' if read or it.get('state') == 'open' else 'answering'}",
+            "at": replies[-1].get("at") if replies else asked}
+
+
+def left_status(it):
+    """A parked item's: when its last card asked the maintainer, else since when it is parked."""
+    asked = next((h["at"] for h in reversed(it.get("history") or []) if h.get("at")), None)
+    return {"status": "Left for now", **({"asked": asked} if asked else {"at": it.get("stageAt")})}
 
 
 def last_answer(it):
@@ -120,6 +162,8 @@ def summary(it, short=SHORT, desk=None):
         if k in out:
             out[k] = clip(out[k], n)
     out.update(due_public(it))
+    if said := message(it):
+        out["message"] = said
     if it.get("card"):
         out["card"] = {"n": it["card"].get("n")}
     if hold := hold_ms(it):

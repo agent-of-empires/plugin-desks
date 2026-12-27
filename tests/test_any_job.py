@@ -1,6 +1,11 @@
 """Any job is an item: one with no repository, a stage that is a free label, a session the
 orchestrator takes on (any profile, any tool, no brief) as its first, a card's answer relayed to
 the session it names, no limit on sessions, taken-on ones counted, and the sessions by tool."""
+import os
+import shlex
+import tempfile
+from pathlib import Path
+
 from desk_core.state import build
 from tests.base import CONTEXT, Case, REPO, ask, answers
 from tests.helpers import page_of
@@ -35,6 +40,19 @@ class Items(Case):
         self.assertEqual((it["title"], it["state"], it["repo"], it["card"]["n"]), ("Cut 1.29?", "open", "other/repo", 1))
         self.assertEqual([o.get("rec", False) for o in it["card"]["questions"][0]["options"]], [True, False])
 
+    def test_item_put_refuses_done_and_dropped_as_stages(self):
+        out = self.run_("item.put", title="Look into it", stage="researching")
+        self.assertTrue(out["ok"], out)
+        for stage in ("done", "Dropped"):
+            out = self.run_("item.put", key="w1", stage=stage)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("item.end", out["error"])
+            self.assertEqual(self.item()["stage"], "researching")
+        out = self.run_("card.put", key="w1", body="Is it done?", buttons=["Yes"], stage="done")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("item.end", out["error"])
+        self.assertEqual(self.item()["stage"], "researching")
+
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
         self.assertEqual(self.item()["stage"], "new")
@@ -66,7 +84,10 @@ class Items(Case):
         out = self.run_("item.put", title="Parser split", stage="review", parked=True)
         self.assertEqual(out.get("parked"), True)
         self.assertEqual((self.item()["stage"], self.item().get("parked"), self.item()["state"]), ("review", True, "active"))
-        out = self.run_("item.put", key="w1", note="still parked")
+        old = "2026-11-02T10:00:00Z"
+        self.item()["stageAt"] = old
+        out = self.run_("item.put", key="w1", note="still parked", stage="review")
+        self.assertEqual(self.item()["stageAt"], old)  # the time in a state: a note does not move it
         self.assertTrue(out.get("parked"))
         self.assertTrue(self.item().get("parked"))
         self.assertEqual(self.item()["stage"], "review")
@@ -81,6 +102,7 @@ class Items(Case):
         self.assertTrue(page["items"][0]["parked"])
         out = self.run_("item.put", key="w1", parked=False)
         self.assertNotIn("parked", out)
+        self.assertGreater(self.item()["stageAt"], old)
         self.assertNotIn("parked", self.item())
         self.assertEqual(self.item()["stage"], "review")
         self.assertNotIn("parked", self.run_("state")["items"][0])
@@ -146,6 +168,18 @@ class Adopt(Case):
 
 class Briefs(Case):
     """Each plan has a brief of its own, and an attach gives the session that plan's job."""
+
+    def test_a_plan_in_a_folder_without_git_has_no_branch_and_its_brief_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key = self.run_("item.put", title="Tidy the notes")["key"]
+            out = self.run_("session.plan", key=key, role="work", project=folder, branch="x")
+            add = shlex.split(out["plan"]["suggestion"]["aoe add"])  # aoe refuses -w there
+            self.assertEqual((folder in add, "-w" in add, "-b" in add, "branch" in out["plan"]), (True, False, False, False))
+            self.assertIn("left out", out["warnings"][0])
+            self.assertTrue(Path(out["plan"]["brief"]).read_text().startswith(f"{folder} is not a git repository. Work directly in this folder"))
+            self.assertNotIn("branch", self.item(key))
+            os.mkdir(os.path.join(folder, ".git"))
+            self.assertIn("-w", shlex.split(self.run_("session.plan", key=key, role="work", project=folder)["plan"]["suggestion"]["aoe add"]))
 
     def attach(self, plan, sid):
         self.listed.append({"id": sid, "title": sid, "tool": "claude", "status": "Running"})

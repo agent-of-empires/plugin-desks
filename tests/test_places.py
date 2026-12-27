@@ -2,8 +2,12 @@
 a click on the page sends."""
 
 import json
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
 from desk_core import definition, roster, view
 from desk_core.designer import ICONS
+from desk_core.times import iso
 from desk_core.worker import DESIGN_ACTIONS
 from tests.helpers import by_terminal
 from tests.test_designer import DRAFT, Designs
@@ -64,10 +68,32 @@ class Places(Designs):
         self.assertEqual(self.press("build", "desk", "As all desks"), "ok")
         self.assertIsNone(self.w.store.data["every"])
 
+    def test_a_desk_being_set_up_shows_its_steps_and_what_the_one_it_is_at_waits_for(self):
+        self.w.store.data["instructions"] = None
+        st, page = self.w.store.data["orch"], lambda: self.texts("build", "desk", "Set up")
+        self.assertIn("✗ The orchestrator didn't start", page())
+        self.assertEqual(self.press("build", "desk", "Use that folder", path="src"), "refused: Type the whole path of the folder, such as /home/you/project.")
+        self.w.no_projects = None
+        ago = lambda s: iso(datetime.now(timezone.utc) - timedelta(seconds=s))
+        st.update({"status": "starting", "session": "S", "lastCreate": ago(12), "briefed": False})
+        self.assertRegex(page()[1], r"Starting the orchestrator 0:1\d")
+        self.assertEqual(page()[-1], "Usually under 30 seconds.")
+        st["lastCreate"] = ago(45)
+        self.assertEqual(page()[-2:], ["Taking longer than usual.", "Open its session"])
+        st["briefed"] = True
+        self.assertEqual((page()[1], page()[-1]), ("✓ Orchestrator started", "Answer questions"))
+        self.w.orch.forget()
+        self.w.orch.created(1, "Creating a session", "Error: no such profile: work")
+        self.assertEqual(page()[-3:], ["The session could not be created.", "Run aoe logs -n 50 on the computer that runs aoe to see why.",
+                                       "The desk tries once more by itself soon."])  # at once
+        self.w.store.data["paused"] = ago(1)
+        self.assertEqual(page()[-1], "The desk is paused: it tries once more when you resume it.")
+        self.assertEqual(self.host.desk_row("build")["step"], "failed")
+
     def test_a_desk_has_the_order_of_its_page(self):
         self.w.store.data["orch"]["session"] = "S"
         self.assertEqual(self.texts("build", "desk", "This desk"), [
-            "Open orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]",
+            "Orchestrator", "[ Pause ]", "Another name (now Build desk)", "[ Rename ]", "[ Notifications: off ]",
             "Orchestrator agent (now claude, global claude (default))",
             "Orchestrator model (now agent default, global agent default)", "[ Save orchestrator session ]", "Instructions"])
         self.assertEqual(self.texts("build", "desk")[-2:], ["[ Turn off ]", "[ Remove the desk ]"])
@@ -133,6 +159,12 @@ class Places(Designs):
         self.assertTrue(self.w.setting_up())
         self.assertNotIn("orch.set", [r["open"].get("method") for r in flat(self.view("build", "desk")) if "open" in r])
         self.assertNotIn("Save orchestrator session", "".join(self.texts("build", "desk")))
+
+    def test_manage_desks_says_one_status_for_each_desk_and_what_it_is_for(self):
+        (rows,) = [s["rows"] for s in self.view("manage", "manage")["sections"] if s.get("title") == "Your desks"]
+        self.assertEqual((rows[0]["text"], rows[0]["note"], rows[1]["text"]), ("Build desk", "Idle", self.w.desk.about))
+        with mock.patch.object(self.host, "desk_row", lambda did: {"id": did, "need": 2, "state": "busy"}):  # what waits wins
+            self.assertEqual(self.view("manage", "manage")["sections"][1]["rows"][0]["note"], "2 need you")
 
     def test_all_desks_pause_and_resume(self):
         self.assertEqual(self.press("manage", "manage", "Pause all"), "ok")
@@ -253,7 +285,7 @@ class Places(Designs):
         self.assertEqual(self.press("manage", "manage", "Bring back the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
         self.assertEqual(self.press("build", "desk", "Remove the desk"), "ok")
-        self.assertEqual(self.press("manage", "manage", "Start the Build desk"), "ok")
+        self.assertEqual(self.press("manage", "manage", "Add the Build desk"), "ok")
         self.assertIn("build", self.host.workers)
         self.assertIn("remove the one that is there first", "".join(self.texts("manage", "manage", "Removed")))
         self.assertEqual(len(roster.removed(self.root, self.host.templates)), 1)

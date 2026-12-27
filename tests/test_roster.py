@@ -129,6 +129,7 @@ class Remove(Roster):
 
     def test_the_page_says_first_what_the_desk_holds(self):
         self.assertEqual(self.page("manage")["counts"], {"build": [1, 1]})
+        self.assertEqual(self.page("manage")["about"]["build"], self.host.registry["build"].about)
         self.set("build", False)
         self.assertEqual(self.page("manage")["counts"], {"build": [1, 1]})
 

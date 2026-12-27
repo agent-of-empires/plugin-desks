@@ -1,7 +1,7 @@
 // All: what waits on every desk, where the page starts with more than one, and the desks: on a wide frame under nothing that
 // waits, else on a narrow one; the way from card to card over them; and the tabs in aoe's own header where it takes them. SCREENSHOTS=1 writes pictures to ../screenshots.
 import { mkdirSync } from "node:fs";
-import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { FULL, REVIEW_FULL, reviewPayload, RM, RP } from "../harness/fixtures";
 import { QUIET_LINES } from "../src/quietLines";
 import { actions, card, DESK_META, deskPage, deskTabs, loaded, open, opened, pageFrame, sentActions, SHOTS } from "./harness";
@@ -33,8 +33,9 @@ const desks = (n: number) => ({
 });
 const all = (f: FrameLocator) => f.getByRole("main", { name: "All desks" });
 const needs = (f: FrameLocator) => f.getByRole("list", { name: "Needs you" }).getByRole("button");
-/** The wide frame's column, or with nothing waiting the head over the work. */
+/** The page beside an open card. */
 const column = (f: FrameLocator) => f.getByRole("navigation", { name: "What waits" });
+const status = (f: FrameLocator) => f.locator("[data-need]");
 /** Nothing waits on any desk. */
 const CALM = { payload: "quiet" as const, extra: { review: { payload: { ...reviewPayload(), items: [] }, full: {} } } };
 const calm = (n: number) => ({ ...CALM, ...desks(n), desks: {} });
@@ -57,7 +58,8 @@ for (const size of NARROW)
     test(`${size.name}, ${n} desks: the page starts on what waits on all of them, then the desks`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...size, ...desks(n), desk: null });
       const count = n === 2 ? 7 : n === 5 ? 9 : 10;
-      await expect(all(frame).getByRole("heading", { level: 2 })).toHaveText(`${count} need you`);
+      await expect(all(frame).getByRole("heading", { level: 2 })).toHaveText("Desks");
+      await expect(status(frame)).toHaveText(`${count} need you`);
       await expect(needs(frame)).toHaveCount(count);
       if (n > 2) {
         await expect(needs(frame).nth(0)).toContainText("Set up the Release desk");
@@ -66,7 +68,7 @@ for (const size of NARROW)
       if (n === 12) await expect(needs(frame).nth(2)).toContainText("Redirect them, or let them go?"); // waits the longest
       const list = all(frame).getByRole("list", { name: "Desks" }).locator("[data-desk]");
       await expect(list).toHaveCount(n);
-      await expect(list.nth(0)).toContainText(/Build desk.*Idle.*under way/);
+      await expect(list.nth(0)).toContainText(/Build desk.*5 need you.*under way/);
       await expect(deskTabs(page).getByRole("tab", { selected: true })).toHaveText(`All ${count}`);
       if (size.touch) for (const b of await needs(frame).all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await fits(page)).toBe(true);
@@ -80,14 +82,16 @@ for (const size of NARROW)
 
 for (const size of WIDE) {
   for (const n of [2, 12])
-    test(`${size.name}, ${n} desks: the card that waits the longest is open beside what waits, and the desks are the tabs`, async ({ page }) => {
+    test(`${size.name}, ${n} desks: the card that waits the longest is open beside what waits, with the desks under it`, async ({ page }) => {
       const { frame, errors } = await open(page, { ...size, ...desks(n), desk: null });
       const count = n === 2 ? 7 : 10;
-      await expect(column(frame).getByRole("heading", { level: 2 })).toHaveText(`Needs you ${count}`);
+      await expect(status(frame)).toHaveText(`${count} need you`);
       await expect(needs(frame)).toHaveCount(count);
       await expect(marked(frame)).toHaveAttribute("data-key", `review:${RP}`);
       await onAll(page);
-      await expect(column(frame).locator("[data-desk], [data-orch], [data-way]")).toHaveCount(0);
+      const under = (await column(frame).getByRole("list", { name: "Desks" }).boundingBox())!;
+      expect(under.y).toBeGreaterThan((await needs(frame).last().boundingBox())!.y);
+      await expect(column(frame).locator("[data-desk]")).toHaveCount(n);
       const left = (await column(frame).boundingBox())!;
       const main = (await card(frame).boundingBox())!;
       expect(main.x).toBeGreaterThanOrEqual(left.x + left.width);
@@ -100,15 +104,19 @@ for (const size of WIDE) {
 
   test(`${size.name}, nothing waits: the work of each desk has the page, one under the other`, async ({ page }) => {
     const { frame, errors } = await open(page, { ...size, ...calm(5), desk: null });
-    await expect(column(frame).getByRole("heading", { level: 2 })).toHaveText("Nothing needs you");
+    await expect(status(frame)).toHaveText("Nothing needs you");
     const rows = all(frame).getByRole("region");
     await expect(rows).toHaveCount(5);
     const build = all(frame).getByRole("region", { name: "Build desk" });
-    await expect(build.locator("[data-desk]")).toContainText(/Build desk.*Idle/);
+    await expect(build.locator("[data-desk]")).toContainText(/Build desk.*Waiting on \d Session/);
     await expect(build.locator('[data-way="w8"]')).toContainText(FULL.w8.title!);
-    await expect(build.locator("[data-done]")).toContainText(`Done today: ${FULL.w11.title}`);
+    await build.getByRole("button", { name: "1 done today" }).click();
+    await expect(build.getByRole("list", { name: "Done today" })).toContainText(FULL.w11.title!);
     const at = await Promise.all((await rows.all()).map(async (b) => (await b.boundingBox())!));
     for (const [i, a] of at.slice(1).entries()) expect([a.x, a.y >= at[i].y + at[i].height]).toEqual([at[i].x, true]);
+    expect((await status(frame).boundingBox())!.x - (await page.locator("#page").boundingBox())!.x).toBe(24); // under aoe's first tab
+    const [name, word] = await Promise.all([build.getByTitle(FULL.w8.title!), build.locator('[data-way="w8"] [data-job-status]')].map(async (x) => (await x.boundingBox())!));
+    expect([word.x >= name.x + name.width, word.y < name.y + name.height]).toEqual([true, true]); // in one line
     expect(await fits(page)).toBe(true);
     expect((await sentActions(page)).map((a) => a.method)).toEqual([]); // there is nothing to ask the worker for
     await shot(page, `all-none-${size.width}`);
@@ -119,7 +127,7 @@ for (const size of WIDE) {
   });
 }
 
-test("desktop: a desk to set up and one that stopped wait with no card: their column is beside the work", async ({ page }) => {
+test("desktop: a desk to set up and one that stopped wait with no card: they are over the desks", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...calm(5), desks: { ...desks(5).desks, waiting: [] }, desk: null });
   await expect(needs(frame)).toHaveCount(2);
   await expect(needs(frame).nth(0)).toContainText("Set up the Release desk");
@@ -151,7 +159,7 @@ for (const size of [...NARROW, ...WIDE])
     expect(errors).toEqual([]);
   });
 
-test("desktop: 1 to 9 ask a desk's orchestrator, while All lists the desks, and nothing beside a card", async ({ page }) => {
+test("desktop: 1 to 9 ask a desk's orchestrator, while no card is open", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, ...calm(12), desk: null });
   await page.locator("#page").focus(); // a key reaches the frame that has the focus
   const box = frame.locator("[data-ask-desk]");
@@ -192,8 +200,8 @@ test("after the last answer the page says so in a line, over the work", async ({
     await page.waitForTimeout(1000); // its buttons take no click meant for the card before
     await card(frame).getByRole("button", { name: REVIEW_FULL[key].card!.buttons![0].label }).click();
   }
-  await expect(column(frame)).toContainText("Nothing needs you");
-  expect(QUIET_LINES).toContain(await column(frame).getByText("Nothing needs you").locator("+ p").innerText());
+  await expect(status(frame)).toHaveText("Nothing needs you");
+  expect(QUIET_LINES).toContain(await all(frame).locator("header + p").innerText());
   await expect(needs(frame)).toHaveCount(0);
   await expect(all(frame).getByRole("region")).toHaveCount(2);
 });
@@ -238,7 +246,7 @@ test("desktop: a card opens beside what waits, then the next one from any desk, 
   expect(errors).toEqual([]);
 });
 
-test("desktop: the keys go through what waits; Escape closes a picture, then the card on All", async ({ page }) => {
+test("desktop: the keys go through what waits; Escape closes a picture and leaves the card", async ({ page }) => {
   const { frame } = await open(page, { ...DESKTOP, desk: null });
   const keys = await needs(frame).evaluateAll((l) => l.map((x) => (x as HTMLElement).dataset.key));
   await column(frame).getByRole("heading", { level: 2 }).click(); // a key reaches the frame that was clicked
@@ -260,9 +268,7 @@ test("desktop: the keys go through what waits; Escape closes a picture, then the
   await expect(frame.getByRole("dialog")).toHaveCount(0);
   await expect(card(frame)).toBeVisible();
   await page.keyboard.press("Escape");
-  // on All Escape closes the card and the overview opens the longest waiting one by its own rule
-  await expect(marked(frame)).toHaveAttribute("data-key", keys[0]!);
-  await expect(card(frame)).toBeVisible();
+  await expect(marked(frame)).toHaveAttribute("data-key", "build:w3");
   // the draft is the desk's: there too
   await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
   await frame.getByRole("navigation", { name: "Cards" }).locator('[data-key="w3"]').click();
@@ -314,8 +320,8 @@ for (const theme of ["dark", "light"] as const)
       const way = Object.fromEntries(META.slice(2).map((m, i) => [m.id, { way: (i % 5) + 3, first: LONG }]));
       const progress = Object.fromEntries(
         META.slice(2).map((m, i) => [m.id, {
-          rows: Array.from({ length: (i % 4) + 1 }, (_, k) => ({ key: `w${k}`, title: LONG, stage: "A stage with a rather long name", note: LONG, live: k % 2 === 0 })),
-          done: { n: 5, titles: [LONG, LONG, LONG] },
+          rows: Array.from({ length: (i % 4) + 1 }, (_, k) => ({ key: `w${k}`, title: LONG, num: 5746, status: LONG, at: "2026-12-20T10:00:00Z", live: k % 2 === 0 })),
+          done: { n: 5, rows: [1, 2, 3].map((i) => ({ key: `e${i}`, title: LONG, result: LONG })) },
         }]),
       );
       const d = desks(12);
@@ -323,7 +329,7 @@ for (const theme of ["dark", "light"] as const)
       const waiting = Array.from({ length: 20 }, (_, i) => ({ desk: "docs", key: `x${i}`, title: LONG, ask: LONG, at: "2026-12-20T10:00:00Z" }));
       const over = (p: Page) =>
         pageFrame(p).evaluate(() =>
-          [...document.querySelectorAll("main[aria-label='All desks'] section, [data-way], nav[aria-label='What waits'], nav[aria-label='What waits'] li")]
+          [...document.querySelectorAll("[aria-label='All desks'] section, [data-way], [aria-label='What waits'], [aria-label='What waits'] li")]
             .filter((e) => {
               const r = e.getBoundingClientRect();
               return [...e.querySelectorAll("*")].some((x) => x.getBoundingClientRect().right > r.right + 1 && !x.closest(".sr-only"));
@@ -375,13 +381,52 @@ const two = {
   desks: {
     state: { d0: "paused" },
     way: { releases: { way: 5, first: "Collect" } },
-    progress: { releases: { rows: ["Collect", "Notes", "Check", "Tag", "Tell"].map((t) => ({ key: t, title: t, stage: "Work", live: true })), done: { n: 1, titles: ["Plan"] } } },
+    progress: { releases: { rows: ["Collect", "Notes", "Check", "Tag", "Tell"].map((t) => ({ key: t, title: t, status: "Work", live: true })), done: { n: 1, rows: [{ key: "Plan", title: "Plan" }] } } },
     waiting: [1, 2].map((i) => ({ desk: "docs", key: `x${i}`, title: `Page ${i}`, at: "2026-12-01T10:00:00Z", ask: "Read it?" })),
   },
 };
 
+for (const size of [NARROW[0], WIDE[1]])
+  test(`${size.name}: a job opens its item, and All leads back`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...calm(2), desk: null });
+    const job = all(frame).locator('[data-way="w8"]').getByRole("button");
+    await expect(job.locator("[data-job-status]")).toHaveText(/^Build · \d+d$/);
+    if (size.touch) expect((await job.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await job.click();
+    await expect(card(frame)).toContainText(FULL.w8.title!);
+    if (!size.touch) await expect(column(frame).locator('[data-way="w8"] [aria-current]')).toBeVisible();
+    await shot(page, `all-job-${size.width}`);
+    await deskTabs(page).getByRole("tab", { name: /^All desks/ }).click();
+    await expect(status(frame)).toHaveText("Nothing needs you");
+    await expect(card(frame)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+for (const size of [NARROW[0], WIDE[1]])
+  test(`${size.name}: your messages are first, each with where its answer is, and the orchestrator opens beside Ask`, async ({ page }) => {
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const rows = [
+      { key: "w8", title: "PRs that wait on CI", you: true, status: "You asked · answering", at: ago(3) },
+      { key: "w2", title: "Old links", you: true, open: true, status: "You asked · answered in a card", at: ago(6) },
+      { key: "w9", title: "Docs", status: "Build", at: ago(20) },
+    ];
+    const { frame, errors } = await open(page, { ...size, ...calm(2), desk: null, desks: { progress: { build: { rows, done: undefined } }, way: { build: { way: 2 } } } });
+    const box = all(frame).getByRole("region", { name: "Build desk" });
+    await expect(box.locator("[data-job-status]")).toHaveText(["You asked · answering · 3m", "You asked · answered in a card · 6m", "Build · 20m"]);
+    await expect(box.locator("[data-you]")).toHaveCount(2);
+    await expect(box.locator("[data-more-way]")).toHaveCount(0); // the one with a card is not counted as in progress
+    const session = box.getByRole("button", { name: "Open the Build orchestrator" });
+    const [a, b] = [(await session.boundingBox())!, (await box.locator("[data-orch]").boundingBox())!];
+    expect(b.x + b.width <= a.x && Math.abs(a.y - b.y) < 2).toBe(true);
+    if (size.touch) expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44);
+    await shot(page, `all-yours-${size.width}`);
+    await session.click();
+    await expect.poll(() => opened(page)).toEqual(["orch-2"]);
+    expect(errors).toEqual([]);
+  });
+
 test("phone: a folded box counts every late item, also those it has no row for", async ({ page }) => {
-  const rows = ["Collect", "Notes", "Check", "Tag"].map((t) => ({ key: t, title: t, stage: "Work", late: "2026-12-14T09:00:00Z" }));
+  const rows = ["Collect", "Notes", "Check", "Tag"].map((t) => ({ key: t, title: t, status: "Work", late: "2026-12-14T09:00:00Z" }));
   const { frame } = await open(page, {
     ...NARROW[0], desk: null,
     desks: { ...two.desks, way: { releases: { way: 4, first: "Collect", late: 4 } }, progress: { releases: { rows } }, waiting: [1, 2, 3, 4, 5, 6].map((i) => ({ ...two.desks.waiting[0], key: `x${i}` })) },
@@ -390,18 +435,106 @@ test("phone: a folded box counts every late item, also those it has no row for",
   await expect(all(frame).getByRole("region", { name: "Release desk" })).toContainText("4 late · 4 under way");
 });
 
+for (const width of [1440, 768])
+  test(`${width} px: the open box has its hint, Dictate, Cancel and Send along its lower edge`, async ({ page }) => {
+    const { frame } = await open(page, { width, height: 900, ...calm(2), desk: null, extra: { ...CALM.extra, speech: {} } });
+    await all(frame).getByRole("button", { name: "Ask the Build orchestrator" }).click();
+    const box = (await frame.locator("[data-attach]").boundingBox())!;
+    const at = async (l: Locator) => (await l.boundingBox())!;
+    const ask = frame.locator("[data-ask-desk]");
+    const text = await at(ask.getByRole("textbox"));
+    const row = [ask.getByText("Any reply comes back as a card on this desk."), ...["Dictate", "Cancel", "Send"].map((name) => ask.getByRole("button", { name }))];
+    let end = box.x;
+    for (const l of row) {
+      const b = await at(l);
+      expect(b.x).toBeGreaterThanOrEqual(end);
+      expect(b.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height);
+      end = b.x + b.width;
+    }
+    expect(box.x + box.width - end).toBeLessThan(12);
+    await shot(page, `all-composer-${width}`);
+    await page.keyboard.type("Half");
+    await page.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+  });
+
+test("beside an open card, under many that wait, the Ask box opens whole, and grows with its text", async ({ page }) => {
+  const { frame } = await open(page, { width: 1100, height: 700, desk: null });
+  await frame.getByRole("navigation", { name: "What waits" }).getByRole("button", { name: "Ask the Build orchestrator" }).click();
+  const ask = frame.locator("[data-ask-desk]");
+  await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+  const text = ask.getByRole("textbox");
+  const low = (await text.boundingBox())!.height;
+  await text.fill("One more line\n".repeat(12));
+  expect((await text.boundingBox())!.height).toBeGreaterThan(low);
+  await expect(ask.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+});
+
+for (const size of [...NARROW, ...WIDE])
+  test(`${size.name}: one press on All opens a desk's orchestrator, or retries one that stopped`, async ({ page }) => {
+    const { frame, errors } = await open(page, { ...size, ...desks(5), desk: null });
+    const lines = frame.locator("[data-open-orch]");
+    await expect(lines).toHaveText(["Orchestrator", "Orchestrator", "Set up", "Retry", "Orchestrator"].slice(0, await lines.count()));
+    for (const b of await lines.all()) {
+      const at = (await b.boundingBox())!;
+      if (size.touch) expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+      expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    }
+    const cut = (e: HTMLElement) => e.scrollWidth > e.clientWidth;
+    for (const name of ["Build desk", "Review desk", "Release desk"]) expect(await frame.locator("[data-desk] b").filter({ hasText: name }).evaluate(cut)).toBe(false);
+    await frame.getByRole("button", { name: "Open the Build orchestrator" }).click();
+    await expect.poll(() => opened(page)).toEqual(["orch-2"]);
+    await frame.getByRole("button", { name: "Retry the Docs and translations orchestrator" }).click();
+    await expect.poll(async () => (await sentActions(page)).filter((a) => a.method === "orch.retry").map((a) => a.params)).toEqual([{ desk: "docs" }]);
+    expect(await fits(page)).toBe(true);
+    await onAll(page);
+    expect(errors).toEqual([]);
+  });
+
+for (const width of [320, 360, 390, 430, 700, 1440])
+  test(`${width} px: each button beside a desk has a border, and its words fit`, async ({ page }) => {
+    const touch = width < 700; // the others have a mouse
+    const waiting = Array.from({ length: 6 }, (_, i) => ({ desk: "build", key: `w${i}`, title: `Card ${i}`, at: "2026-12-01T10:00:00Z" })); // so many fold the desks
+    for (const more of [{}, { waiting }]) {
+      const o = desks(5);
+      const { frame } = await open(page, { width, height: 844, touch, ...o, desks: { ...o.desks, ...more, why: { docs: { need: 12 } } }, desk: null });
+      const buttons = frame.locator("[data-box]").locator("[data-orch], [data-open-orch]");
+      await buttons.first().waitFor();
+      await expect(buttons.filter({ hasText: /^(Ask|Orchestrator|Set up|Retry)$/ })).toHaveCount(await buttons.count());
+      expect(await buttons.count()).toBeGreaterThan(5);
+      for (const b of await buttons.all()) {
+        await expect(b).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+        await expect(b).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        const at = (await b.boundingBox())!;
+        if (touch) expect(Math.min(at.width, at.height)).toBeGreaterThanOrEqual(44);
+        expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      }
+      for (const row of touch ? await all(frame).locator("[data-box]").all() : []) {
+        const left = await row.locator("[data-orch], [data-open-orch]").first().boundingBox();
+        for (const words of await row.locator("[data-desk] b, [data-desk] [data-status]").all()) {
+          expect(await words.evaluate((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).display !== "inline")).toBe(false);
+          const at = (await words.boundingBox())!;
+          expect(at.x + at.width <= left!.x || at.y + at.height <= left!.y).toBe(true);
+        }
+      }
+      expect(await fits(page)).toBe(true);
+    }
+  });
+
 test("phone, two cards wait: a box per desk with three of its jobs, and Ask in its line", async ({ page }) => {
   const { frame, errors } = await open(page, { ...NARROW[0], ...two, desk: null });
   const box = all(frame).getByRole("region", { name: "Release desk" });
   await expect(box.locator("[data-way]")).toHaveCount(3);
   await expect(box.locator("[data-more-way]")).toHaveText("+2 more");
-  await expect(box.locator("[data-done]")).toHaveText("Done today: Plan");
-  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask"]);
+  await expect(box.getByRole("button")).toHaveText([/^Release desk/, "Ask", "Orchestrator", /Collect/, /Notes/, /Check/, "+2 more", "1 done today"]);
   for (const b of await all(frame).getByRole("button").all()) {
     const at = (await b.boundingBox())!;
     expect(Math.min(at.width, at.height), await b.innerText()).toBeGreaterThanOrEqual(44);
   }
   await shot(page, "all-two-390");
+  await box.getByRole("button", { name: "+2 more" }).click();
+  await title(frame, "Release desk");
   expect(errors).toEqual([]);
 });
 
@@ -418,7 +551,7 @@ test("narrow, many cards wait: every card shows over the folded desks, and a key
 
 test("phone, nothing waits: a line under the heading that stays while it is looked at", async ({ page }) => {
   const { frame } = await open(page, { ...PHONE, touch: true, desk: null, on: [] });
-  const line = frame.getByRole("heading", { name: "Nothing needs you" }).locator("+ p");
+  const line = all(frame).locator("header + p");
   const first = await line.innerText();
   expect(QUIET_LINES).toContain(first);
   await page.waitForTimeout(3300); // past a poll

@@ -1,12 +1,15 @@
-// Bring the rig up (unless E2E_REUSE=1) and wait until the fake orchestrator has set the fresh
-// desk up: its instructions saved.
+// Bring the rig up with no project, which project.spec.ts chooses. With E2E_REUSE=1 the rig is up: wait until its fake
+// orchestrator has set the desk up, its instructions saved.
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { store } from "./rig";
 
 export default async function setup() {
   mkdirSync("../e2e-artifacts/screenshots", { recursive: true });
-  if (!process.env.E2E_REUSE) execFileSync("sh", ["../scripts/e2e/rig.sh", "up"], { stdio: "inherit" });
+  if (!process.env.E2E_REUSE) {
+    execFileSync("sh", ["../scripts/e2e/rig.sh", "up"], { stdio: "inherit", env: { ...process.env, E2E_NO_PROJECT: "1" } });
+    return;
+  }
   const until = Date.now() + 180_000;
   for (;;) {
     try {

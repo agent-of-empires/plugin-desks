@@ -4,13 +4,14 @@
 // the list sits above the card, and on a phone the two are views with a bar under the card (usePhone.ts). The page
 // itself never scrolls.
 import clsx from "clsx";
-import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, type LucideIcon, SquareArrowOutUpRight } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AskSaid } from "./components/AskDesk";
-import { CardView } from "./components/Cards";
+import { CardView, SessionGone } from "./components/Cards";
 import { DeskOff } from "./components/DeskOff";
 import { DeskPage } from "./components/DeskPage";
+import { OrchSaid } from "./components/OrchButton";
 import { HomeView } from "./components/Home";
 import { GroupView } from "./components/Labels";
 import { InstructionsView } from "./components/Instructions";
@@ -23,7 +24,7 @@ import { openSheet } from "./sheet";
 import { Button, Msg, Note } from "./components/ui";
 import { ImagesCtx } from "./links";
 import { askBox } from "./drafts";
-import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action } from "./model";
+import { ALL, arr, askedAbout, askedText, askKey, askOf, deskRow, deskTitle, HOME, inAll, MANAGE, placeIn, queueOf, refOf, selOf, titleOf, type Action, type DeskState } from "./model";
 import type { DeskStore } from "./store";
 import { warningsOf } from "./warnings";
 import { WarningBanner } from "./components/Warnings";
@@ -32,8 +33,15 @@ import { useAnswered } from "./components/timing";
 import { useDesk, type Desk } from "./useDesk";
 import { isPhone, usePhone } from "./usePhone";
 
+/** The desk that the key `n` asks now, if any: on All with no card or label open, where the desks are listed. */
+function askedBy(s: DeskState, n: number) {
+  if (s.desk !== ALL || s.group || isPhone()) return;
+  const id = arr(s.desks?.rows)[n - 1]?.id;
+  return id && askOf(s, id).asks ? id : undefined;
+}
+
 /** Under the card on a phone, in reach of the thumb: back, the card's place among all that wait, a question about the
- *  card, the card's session, and the card before and after. Words, no icons, or 390px is too narrow. */
+ *  card, the card's session, and the card before and after. */
 function CardBar({ d }: { d: Desk }) {
   const q = queueOf(d.s);
   const at = placeIn(q, d.s.desk, d.sel.key);
@@ -77,7 +85,6 @@ function CardBar({ d }: { d: Desk }) {
           <div className="flex items-center gap-1 *:[button]:flex-none @min-[24rem]:gap-1.5">
             <Button small onClick={() => d.dispatch({ type: "back" })} aria-label={back} className={tight}>
               <ArrowLeft size={15} aria-hidden />
-              <span className="hidden @min-[24rem]:inline">{d.s.fromAll ? "All" : "Cards"}</span>
             </Button>
             {/* with no room for all of it, the count wraps out of sight: the buttons keep their size */}
             <span className="flex h-4 min-w-0 flex-1 flex-wrap overflow-hidden font-mono text-xs whitespace-nowrap text-text-secondary tabular-nums before:h-4 before:content-['']">
@@ -90,10 +97,13 @@ function CardBar({ d }: { d: Desk }) {
             )}
             {session && (
               // a phone has no room for tabs: it opens in place of the page
-              <Button small aria-label="Open session" onClick={() => d.openSession(session)} className={tight}>
-                Session
+              <Button small onClick={() => d.openSession(session)} className="tap:px-2.5! @max-[24rem]:px-2!">
+                <SquareArrowOutUpRight size={13} aria-hidden className="@max-[24rem]:hidden" />
+                Work session
               </Button>
             )}
+            {/* in two lines where a wide font leaves no room for one */}
+            {it && <SessionGone s={it} className="min-w-0 px-1" />}
             {at >= 0 && step(-1, "Previous card", ChevronLeft)}
             {at >= 0 && step(1, "Next card", ChevronRight)}
           </div>
@@ -120,6 +130,8 @@ function Detail({ d, className }: { d: Desk; className?: string }) {
   return (
     <main
       aria-label="Card"
+      // folding the phone then leaves the card, not the list
+      onClickCapture={() => d.dispatch({ type: "view", view: "card" })}
       className={clsx(
         "card-shadow flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-700 bg-surface-900",
         className,
@@ -151,7 +163,7 @@ export default function App({ store }: { store: DeskStore }) {
     if (inAll(st)) {
       const key = `${st.desk}:${sel.key}`;
       target = [...document.querySelectorAll<HTMLElement>('nav[aria-label="What waits"] [data-key]')].find((el) => el.dataset.key === key) ?? null;
-    } else if (!st.layout.collapsed && !(phone && st.view === "card")) {
+    } else if (!(phone && st.view === "card")) {
       target = [...document.querySelectorAll<HTMLElement>('nav[aria-label="Cards"] [data-key]')].find((el) => el.dataset.key === sel.key) ?? null;
     }
     // a list folded to its line (beside a session) keeps the focus that line was given
@@ -161,7 +173,7 @@ export default function App({ store }: { store: DeskStore }) {
     const it = sel.entry?.item;
     if (statusRef.current) statusRef.current.textContent = it ? `Selected card: ${refOf(it)} ${titleOf(it)}` : "";
   }, [store]);
-  // arrows, j/k, g g and G, and Cmd/Ctrl+arrows move through the cards; `?` lists the shortcuts; Esc goes back.
+  // arrows, j/k, g g and G, and Cmd/Ctrl+arrows move through the cards; `?` lists the shortcuts; Esc leaves a phone's card and Instructions.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // no key is for the card behind it, wherever the focus is
@@ -181,7 +193,7 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       const typing = !!t?.matches?.("textarea,input,select,[contenteditable]");
-      const inDialog = !!t?.closest?.('[role="dialog"]');
+      const inDialog = !!t?.closest?.('[role="dialog"], [role="menu"]');
       const modal = () => !!document.querySelector("[data-sheet],[data-media-full],[data-shortcuts]");
       const send = (a: Action) => {
         const before = store.get();
@@ -219,12 +231,11 @@ export default function App({ store }: { store: DeskStore }) {
         setShortcuts(true);
         return;
       }
-      // 1 to 9 ask a desk's orchestrator from All while it lists the desks, in their order; also from its tab, just clicked
-      if (/^[1-9]$/.test(e.key) && (store.get().desk === ALL || inAll(store.get())) && !store.get().group) {
-        if (isPhone() || inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
-        const id = arr(store.get().desks?.rows)[+e.key - 1]?.id;
+      // 1 to 9 ask a desk's orchestrator from All while no card is open, in the order of the desks; also from its tab, just clicked
+      if (/^[1-9]$/.test(e.key) && store.get().desk === ALL && !store.get().group) {
+        if (inDialog || modal() || e.repeat || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+        const id = askedBy(store.get(), +e.key);
         if (!id) return;
-        if (!askOf(store.get(), id).asks) return;
         e.preventDefault();
         dispatch.current({ type: "asking", at: { desk: id, at: "list" } });
         return;
@@ -246,19 +257,9 @@ export default function App({ store }: { store: DeskStore }) {
         return;
       }
       if (e.metaKey || e.ctrlKey) return;
-      // [ hides or shows the card list on a desktop
-      if (e.key === "[") {
-        if (isPhone() || !store.get().payload || inAll(store.get())) return;
-        e.preventDefault();
-        if (e.repeat) return;
-        const hide = !store.get().layout.collapsed;
-        store.setLayout({ collapsed: hide });
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(hide ? "[data-list-show]" : "[data-list-hide]")?.focus({ preventScroll: true }));
-        return;
-      }
       if (e.key === "Escape") {
         const st = store.get();
-        if (inAll(st) || (isPhone() && st.page === "desk" && st.view === "card")) {
+        if (isPhone() && st.page === "desk" && st.view === "card") {
           e.preventDefault();
           send({ type: "back" });
         }
@@ -301,7 +302,7 @@ export default function App({ store }: { store: DeskStore }) {
   const { desk, view, page } = s;
   const about = page === "about";
   const all = inAll(s);
-  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge && !(about && w.key.startsWith("stopped:"))); // its page says it itself
+  const warnings = s.off || desk === MANAGE ? [] : warningsOf(d).filter((w) => !w.badge && !(about && w.key.startsWith("stopped:")) && !(w.setup && page === "desk" && !all)); // its page says it itself
   // a phone has no home: its card list is the home
   const phone = usePhone();
   const noCard = phone && !!p && view === "card" && d.sel.key === HOME;
@@ -315,12 +316,16 @@ export default function App({ store }: { store: DeskStore }) {
   const arming = useAnswered(d, HOME);
   // a card on the page has the row for Undo in the bar under it
   const bar = page === "desk" && !s.off && !group && (phone ? card && !noCard : !!d.sel.entry);
-  // the open desk's own; on All the card's desk's, and what another desk said to a question asked before the card opened
+  // the open desk's own; on All the card's desk's, and what each desk said to a question, or why its orchestrator did
+  // not open (a desk's own page says that itself)
   const news = (
     <>
       <WarningBanner warnings={warnings} footer={retryMsg && !about ? <Msg>{retryMsg}</Msg> : null} />
       {[desk, ...(all ? arr(s.desks?.rows).map((r) => r.id).filter((id) => id !== desk) : [])].map((id) => (
-        <AskSaid key={id} d={d} desk={id} className="flex-none px-4 pb-1.5" />
+        <Fragment key={id}>
+          <AskSaid d={d} desk={id} className="flex-none px-4 pb-1.5" />
+          {!about && <OrchSaid d={d} desk={id} className="flex-none px-4 pb-1.5" />}
+        </Fragment>
       ))}
     </>
   );
@@ -373,7 +378,7 @@ export default function App({ store }: { store: DeskStore }) {
         )}
       </div>
       <TextSheet />
-      {shortcuts && <Shortcuts onClose={closeShortcuts} />}
+      {shortcuts && <Shortcuts asks={[1, 2, 3, 4, 5, 6, 7, 8, 9].some((n) => askedBy(s, n))} onClose={closeShortcuts} />}
     </ImagesCtx>
   );
 }
