@@ -1,7 +1,7 @@
 // Manage desks: the choice on a new install, and later where one is added, removed or brought back.
 import clsx from "clsx";
 import { Sparkles } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ALL, arr, isShut, MANAGE, pauseOf } from "../model";
 import { clearForm, formOf, typed } from "../newDesk";
@@ -15,6 +15,7 @@ import { Every } from "./Every";
 import { Menu } from "./Menu";
 import { COLUMN, PageHead } from "./PageHead";
 import { RemoveDesk } from "./RemoveDesk";
+import { Tile } from "./SetUp";
 import { DeskIcon, Pager, RowState } from "./Tabs";
 import { Button, Msg, Note } from "./ui";
 
@@ -29,9 +30,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const ROW = "flex min-h-11 items-center gap-x-2.5 px-3 py-2";
 const LIST = "m-0 list-none divide-y divide-surface-700 rounded-lg border border-surface-700 p-0";
-
-const ADD = "rounded-lg border";
-const TICK = "mt-0.5 size-4 flex-none accent-brand-500 tap:size-5";
 
 /** What a row says: the desk's name, its status at the end, and what it is for under both. */
 function Words({ title, about, end, children }: { title: string; about?: string; end?: ReactNode; children?: ReactNode }) {
@@ -101,74 +99,22 @@ function DeskLine({ d, r, all }: { d: Desk; r: DeskRow; all: ManageBody }) {
   );
 }
 
-const OWN = "Say what it's for, and a designer drafts the desk with you.";
+const StartsEmpty = ({ id }: { id?: string }) => <span id={id} className="mt-0.5 block text-xs text-status-warning">Starts empty. Bring the removed one back to keep its cards.</span>;
 
-const StartsEmpty = () => <span className="mt-0.5 block text-xs text-status-warning">Starts empty. Bring the removed one back to keep its cards.</span>;
-
-/** Later: a starter that is not there, each in a row, and the maintainer's own. */
-function Add({ d, all, own, setOwn }: AddProps) {
+/** What adds a desk: `send` from the button `id`, and `button`, how each one looks meanwhile. */
+function useAdd(d: Desk) {
   const [sent, setSent] = useState("");
-  const add = useRef<HTMLButtonElement>(null);
-  const phone = usePhone();
-  useUnsent(!!own);
-  const { busy: speaking } = useSpeech("new:purpose");
-  const form = own && !speaking ? formOf(d) : null;
-  const inert = d.ro || !d.s.connected;
   const sending = d.s.busy[MANAGE]?.action === "desk.add";
-  const button = (id: string) => ({ pending: sending && sent === id ? ("sending" as const) : false, disabled: inert || (!!d.s.busy[MANAGE] && !(sending && sent === id)) });
-  const send = (id: string, params: { starters: string[]; forms?: object[] }) => {
-    setSent(id);
-    return d.changeDesks("desk.add", params);
+  return {
+    button: (id: string) => ({
+      pending: sending && sent === id ? ("sending" as const) : false,
+      disabled: d.ro || !d.s.connected || (!!d.s.busy[MANAGE] && !(sending && sent === id)),
+    }),
+    send: (id: string, params: { starters: string[]; forms?: object[] }) => {
+      setSent(id);
+      return d.changeDesks("desk.add", params);
+    },
   };
-  return (
-    <ul className={LIST}>
-      {arr(all.starters).map((x) => (
-        <li key={x.id} data-starter={x.id} className={ROW}>
-          <DeskIcon name={x.icon} className="text-text-secondary" />
-          <Words title={x.title} about={x.about}>
-            {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
-          </Words>
-          <Button small aria-label={`Add the ${x.title}`} {...button(x.id)} onClick={() => void send(x.id, { starters: [x.id] })}>
-            Add
-          </Button>
-        </li>
-      ))}
-      <li data-own>
-        <div className={ROW}>
-          <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
-          <Words title="Build your own" about={OWN} />
-          <Button small ref={add} aria-label="Add a desk of your own" aria-expanded={!!own} disabled={d.ro || !!own} onClick={() => setOwn("pressed")}>
-            Add
-          </Button>
-        </div>
-        {own && (
-          <>
-            <NewDesk d={d} focus={own === "pressed" && !phone} />
-            <div className="flex gap-2 px-3 pb-3">
-              <Button small main {...button("own")} disabled={button("own").disabled || !form} onClick={async () => {
-                if (form && (await send("own", { starters: [], forms: [form] }))) {
-                  clearForm(d);
-                  setOwn(null);
-                }
-              }}>
-                Design the desk
-              </Button>
-              <Button
-                small
-                onClick={() => {
-                  // what was typed stays for the next time; the button is enabled first, so that it can take the focus
-                  flushSync(() => setOwn(null));
-                  add.current?.focus();
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </>
-        )}
-      </li>
-    </ul>
-  );
 }
 
 /** The form for a desk of the maintainer's own: open with what was typed before, or by a press. */
@@ -180,74 +126,144 @@ interface AddProps {
   setOwn: (own: Own) => void;
 }
 
+/** That form, with its buttons. `opener`: what opened it. */
+function OwnDesk({ d, own, setOwn, add, opener }: Omit<AddProps, "all"> & { add: ReturnType<typeof useAdd>; opener: RefObject<HTMLButtonElement | null> }) {
+  const phone = usePhone();
+  useUnsent(true);
+  const { busy: speaking } = useSpeech("new:purpose");
+  const form = speaking ? null : formOf(d);
+  const button = add.button("own");
+  return (
+    <div>
+      <NewDesk d={d} focus={own === "pressed" && !phone} />
+      <div className="flex gap-2 px-3 pb-3">
+        <Button small main {...button} disabled={button.disabled || !form} onClick={async () => {
+          if (form && (await add.send("own", { starters: [], forms: [form] }))) {
+            clearForm(d);
+            setOwn(null);
+          }
+        }}>
+          Design the desk
+        </Button>
+        <Button
+          small
+          onClick={() => {
+            // what was typed stays for the next time; the button is enabled first, so that it can take the focus
+            flushSync(() => setOwn(null));
+            opener.current?.focus();
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Later: a starter that is not there, each in a row, and the maintainer's own. */
+function Add({ d, all, own, setOwn }: AddProps) {
+  const add = useAdd(d);
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <ul className={LIST}>
+      {arr(all.starters).map((x) => (
+        <li key={x.id} data-starter={x.id} className={ROW}>
+          <DeskIcon name={x.icon} className="text-text-secondary" />
+          <Words title={x.title} about={x.about}>
+            {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
+          </Words>
+          <Button small aria-label={`Add the ${x.title}`} {...add.button(x.id)} onClick={() => void add.send(x.id, { starters: [x.id] })}>
+            Add
+          </Button>
+        </li>
+      ))}
+      <li data-own>
+        <div className={ROW}>
+          <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
+          <Words title="Build your own" about="Say what it's for, and a designer drafts the desk with you." />
+          <Button small ref={opener} aria-label="Add a desk of your own" aria-expanded={!!own} disabled={d.ro || !!own} onClick={() => setOwn("pressed")}>
+            Add
+          </Button>
+        </div>
+        {own && <OwnDesk {...{ d, own, setOwn, add, opener }} />}
+      </li>
+    </ul>
+  );
+}
+
+const DOTS: Record<string, string> = { Working: "bg-accent-500", "Needs you": "bg-status-warning" };
+
 /** The choice on a new install: both starters are offered ticked. */
 function FirstDesks({ d, all, own, setOwn }: AddProps) {
   const starters = arr(all.starters);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const on = (id: string) => picked[id] ?? true;
   const chosen = starters.filter((x) => on(x.id)).map((x) => x.id);
-  useUnsent(!!own || Object.keys(picked).length > 0);
-  const { busy: speaking } = useSpeech("new:purpose");
-  const form = own && !speaking ? formOf(d) : null;
-  const start = chosen.length > 1 ? `Start ${chosen.length} desks` : chosen.length ? "Start the desk" : "";
-  const busy = d.s.busy[MANAGE]?.action === "desk.add";
+  useUnsent(Object.keys(picked).length > 0);
+  const add = useAdd(d);
+  const opener = useRef<HTMLButtonElement>(null);
+  const start = add.button("start");
   return (
-    <>
-      {starters.map((x) => (
-        <label
-          key={x.id}
-          data-starter={x.id}
-          className={clsx(
-            ADD,
-            "flex cursor-pointer items-start gap-3 px-3 py-2.5",
-            on(x.id) ? "border-brand-500/60 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
-          )}
-        >
-          <input
-            type="checkbox"
-            checked={on(x.id)}
-            disabled={d.ro}
-            onChange={(e) => setPicked({ ...picked, [x.id]: e.target.checked })}
-            className={TICK}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-2 font-medium text-text-primary">
-              <DeskIcon name={x.icon} className="text-text-secondary" />
-              {x.title}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <div role="group" aria-label="Desks to start with" className="grid gap-4 sm:grid-cols-2">
+        {starters.map((x) => (
+          <label
+            key={x.id}
+            data-starter={x.id}
+            className={clsx(
+              "grid min-w-0 cursor-pointer content-between gap-4 rounded-xl border p-5 has-focus-visible:outline-2 has-focus-visible:outline-accent-500 phone:p-4",
+              on(x.id) ? "border-brand-500/70 bg-surface-850" : "border-surface-700 hover:bg-surface-850",
+            )}
+          >
+            <span className="grid gap-3 phone:gap-2">
+              <span className="flex items-center gap-3">
+                <Tile icon={x.icon} />
+                <span className="min-w-0 flex-1 truncate text-title font-semibold text-text-primary">{x.title}</span>
+                <input
+                  type="checkbox"
+                  aria-label={x.title}
+                  aria-describedby={`about-${x.id} empty-${x.id}`}
+                  checked={on(x.id)}
+                  disabled={d.ro}
+                  onChange={(e) => setPicked({ ...picked, [x.id]: e.target.checked })}
+                  className="size-[18px] flex-none self-start accent-brand-500 outline-none tap:size-5"
+                />
+              </span>
+              <span id={`about-${x.id}`}>{x.about}</span>
+              {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty id={`empty-${x.id}`} />}
             </span>
-            <span className="mt-0.5 block text-note text-text-secondary">{x.about}</span>
-            {arr(all.removed).some((r) => r.id === x.id) && <StartsEmpty />}
-          </span>
-        </label>
-      ))}
-      <div data-own className={clsx(ADD, "p-0", own ? "border-brand-500/60 bg-surface-850" : "border-surface-700 hover:bg-surface-850")}>
-        <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
-          <input type="checkbox" checked={!!own} disabled={d.ro} onChange={(e) => setOwn(e.target.checked ? "pressed" : null)} className={TICK} />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-2 font-medium text-text-primary">
-              <Sparkles size={14} aria-hidden className="flex-none text-text-secondary" />
-              Build your own
-            </span>
-            <span className="mt-0.5 block">{OWN}</span>
-          </span>
-        </label>
-        {own && <NewDesk d={d} />}
+            {!!x.examples?.length && (
+              <span className="grid gap-2 border-t border-surface-700 pt-3">
+                <span className="text-xs">For example</span>
+                {x.examples.map(([title, status]) => (
+                  <span key={title} className="flex items-center gap-2.5 text-text-primary">
+                    <span aria-hidden className={clsx("size-2 flex-none rounded-full", DOTS[status] || "bg-surface-600")} />
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <span className={clsx("flex-none text-xs", status === "Needs you" ? "text-status-warning" : "text-text-secondary")}>{status}</span>
+                  </span>
+                ))}
+              </span>
+            )}
+          </label>
+        ))}
       </div>
-      <Button
-        main
-        pending={busy ? "sending" : false}
-        disabled={d.ro || !d.s.connected || (own ? !form : !chosen.length) || (!!d.s.busy[MANAGE] && !busy)}
-        onClick={async () => {
-          const ok = await d.changeDesks("desk.add", { starters: chosen, ...(form ? { forms: [form] } : {}) });
-          if (!ok || !form) return;
-          clearForm(d);
-          setOwn(null);
-          setPicked({});
-        }}
-      >
-        {own ? (start ? `${start} and design one` : "Design the desk") : start || "Start the desk"}
-      </Button>
-    </>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 phone:grid">
+        <Button main {...start} disabled={start.disabled || !chosen.length} onClick={() => void add.send("start", { starters: chosen })}>
+          {chosen.length > 1 ? `Start ${chosen.length} desks` : "Start the desk"}
+        </Button>
+        <button
+          ref={opener}
+          type="button"
+          aria-expanded={!!own}
+          disabled={d.ro || !!own}
+          onClick={() => setOwn("pressed")}
+          className="cursor-pointer rounded-sm underline decoration-surface-600 underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent-500 disabled:cursor-default disabled:opacity-45 tap:min-h-11"
+        >
+          or design your own desk
+        </button>
+      </div>
+      {own && <OwnDesk {...{ d, own, setOwn, add, opener }} />}
+    </div>
   );
 }
 
@@ -311,6 +327,7 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
       ) : (
         <div className={clsx(COLUMN, "space-y-6")}>
           <PageHead
+            first={first}
             title={first ? "Choose your desks" : "Manage desks"}
             back={
               // one desk has no All
@@ -322,7 +339,7 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
             }
           >
             A desk handles one kind of job for you. It runs its own Sessions and brings you a card when it needs a decision.
-            {first && " Pick the ones you want. You can add and remove desks at any time."}
+            {first && " Add or remove desks any time."}
           </PageHead>
           {msg && (
             <div>
@@ -352,9 +369,13 @@ export function Manage({ d, className }: { d: Desk; className?: string }) {
               </div>
             </Section>
           )}
-          <Section title={first ? "Desks to start with" : "Add a desk"}>
-            {first ? <FirstDesks {...{ d, all, own, setOwn }} /> : <Add {...{ d, all, own, setOwn }} />}
-          </Section>
+          {first ? (
+            <FirstDesks {...{ d, all, own, setOwn }} />
+          ) : (
+            <Section title="Add a desk">
+              <Add {...{ d, all, own, setOwn }} />
+            </Section>
+          )}
           {arr(all.removed).length > 0 && <Removed d={d} all={all} />}
         </div>
       )}

@@ -784,6 +784,10 @@ export const selOf = (s: DeskState) => resolveSel(entries(s.payload), s.cur, s.i
 
 export const manyDesks = (s: DeskState) => (s.desks?.total || 0) > 1;
 
+/** Every desk is still to be set up and has no item, so its row says how many `questions` it asks: All shows that alone (listed() in view.py). */
+export const allNew = ({ desks }: DeskState) =>
+  !!desks && desks.total > 1 && desks.rows.length === desks.total && !desks.drafts && desks.rows.every((r) => r.questions !== undefined);
+
 /** On a wide frame a card opened from All shows there, beside what waits: the page stays on All, while `desk` is the
  *  card's own, so that the card is the same one as on its desk. */
 export const inAll = (s: DeskState) =>
