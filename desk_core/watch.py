@@ -212,7 +212,7 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
             ask_again(st, me, new)
         for k in ("error", "errors", "gone"):
             st.pop(k, None)
-        if updated:
+        if updated and pic["head"] == st.get("head"):  # else REST is behind: read it again next time
             st["whole"] = whole if same else [updated, st["t"]]
         if pic_error:
             st["error"] = pic_error

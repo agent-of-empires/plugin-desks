@@ -166,6 +166,16 @@ class Watch(Watched):
         self.gh.fail = {"graphql"}
         self.assertEqual(reads(), 4)
 
+    def test_a_rest_read_behind_the_head_graphql_names_is_made_again(self):
+        def reads():
+            self.gh.reads.clear()
+            self.poll()
+            return len(self.gh.reads)
+        self.gh.merge = {12: {"updatedAt": "2026-12-15T10:00:00Z", "headRefOid": "h2"}}
+        self.assertEqual([reads(), reads()], [4, 4])  # REST still says h1
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.assertEqual([reads(), reads()], [4, 0])
+
     def test_new_reviews_comments_and_a_ci_failure_are_one_event_that_wakes_at_once(self):
         self.poll()
         r = self.gh.routes
