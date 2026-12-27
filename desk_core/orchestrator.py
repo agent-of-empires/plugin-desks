@@ -1023,7 +1023,7 @@ class Orchestrator:
         running = self.st["briefed"] and self.host_status == "Running"
         # aoe's send types into a prompt too, and Enter would answer it; the next tick tries again. The look
         # gave up the lock, so it may have read its events meanwhile
-        if running and (self.prompted() or not (text := self.message())):
+        if running and (self.prompted() or self.sending or not (text := self.message())):
             return
         kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]

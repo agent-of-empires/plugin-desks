@@ -137,6 +137,7 @@ class Designer:
         self.open = None  # the design whose draft the page shows in full
         self.half = {}  # design number -> the draft file that did not parse at the last read
         self.went = {}  # design number -> why its session looked gone at the last tick
+        self.sending = set()  # the design numbers whose line is being sent
         self.whole = {}  # design number -> (the rev the page was last sent, whether all of it was)
         self.aoe_dir = aoe_app_dir()
 
@@ -309,8 +310,9 @@ class Designer:
 
     def send(self, x):
         """The line that waits for the session. A session that is still starting gets it at a later tick."""
-        if not x.get("say"):
+        if not x.get("say") or x["n"] in self.sending:
             return
+        self.sending.add(x["n"])  # the call gives up the lock, and a tick or a status may come by
         try:
             self.host.call("sessions.message.send", {"session_id": x["session"], "message": x["say"]})
         except HostError as e:
@@ -319,7 +321,9 @@ class Designer:
             elif e.kind in GONE:
                 self.failed(x, "Its session is gone.")
             return
-        x.pop("say")
+        finally:
+            self.sending.discard(x["n"])
+        x.pop("say", None)
         x["ran"] = False
         if x["state"] == "asks":
             x["state"] = "working"

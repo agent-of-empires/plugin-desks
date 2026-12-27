@@ -98,6 +98,8 @@ class Host:
         self.designer = Designer(self)
         self.jobs = queue.Queue()
         self.actions = queue.Queue()
+        self.quick = queue.Queue()  # session statuses, aoe CLI results and a new desk's first read: not behind the ticks
+        self.tick_due = threading.Event()  # a __tick__ is queued or running
         self.lock = StateLock()
         self.threaded = False
         self.main_thread = None
@@ -464,7 +466,8 @@ class Host:
                     self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
                 if self.threaded:
-                    self.jobs.put(("__refresh__", {"desk": did}))
+                    new = not w.store.data["orch"]["session"]
+                    (self.quick if new else self.jobs).put(("__refresh__", {"desk": did}))
                 else:
                     w.refresh(force=True)
         self.push_page()
@@ -529,7 +532,7 @@ class Host:
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = (-1, "", str(e))
             if self.threaded:
-                self.jobs.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
+                self.quick.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
             else:
                 done(*res)
         if self.threaded:
@@ -552,7 +555,8 @@ class Host:
     def route(self, method, params):
         if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
             return self.attachments.open(params)
-        (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
+        q = self.actions if method in PAGE_ACTIONS else self.quick if method == "session.status.changed" else self.jobs
+        q.put((method, params))
 
     def provider_call(self, method, params):
         """build.state is the Build desk's; desk.state {"desk": "build"} is the same command, for the desk it names."""
@@ -633,7 +637,8 @@ class Host:
         self.threaded, self.main_thread = True, threading.get_ident()
         self.jobs.put(("__start__", {}))
         threading.Thread(target=self.sender, daemon=True).start()
-        threading.Thread(target=self.serve_actions, daemon=True).start()
+        for q in (self.actions, self.quick):
+            threading.Thread(target=self.serve_queue, args=(q,), daemon=True).start()
         threading.Thread(target=self.maker, daemon=True).start()
         threading.Thread(target=self.t.reader, daemon=True).start()
         if TICK > 0:
@@ -652,11 +657,15 @@ class Host:
                 self.handle(method, params)
             except Exception as e:  # a failed job never takes the worker down
                 log(f"{method} failed: {type(e).__name__}: {e}")
+            finally:
+                if method == "__tick__":
+                    self.tick_due.clear()
 
-    def serve_actions(self):
+    def serve_queue(self, q):
+        """A queue beside the jobs, in arrival order."""
         self.started.wait()
         while True:
-            method, params = self.actions.get()
+            method, params = q.get()
             self.job(method, params)
 
     def sender(self):
@@ -735,7 +744,9 @@ class Host:
 
     def ticker(self):
         while not self.t.closed.wait(TICK):
-            self.jobs.put(("__tick__", {}))
+            if not self.tick_due.is_set():  # a slow one is not followed by all those it held up
+                self.tick_due.set()
+                self.jobs.put(("__tick__", {}))
 
     def each(self, fn, what):
         for did, w in list(self.workers.items()):
