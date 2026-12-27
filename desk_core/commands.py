@@ -259,13 +259,16 @@ def prs_of(v, repo):
 
 
 def stage_of(p):
-    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent."""
+    """The item's stage label, any short line the orchestrator picks, in lower case; None when not sent.
+    "done" and "dropped" are not stages: end the item with item.end."""
     v = p.get("stage")
     if v is None:
         return None
     v = cards.lowered(plain(" ".join(str(v).split())))
     if not v or len(v) > STAGE_MAX:
         raise CommandError(f"stage: a short label, 1 to {STAGE_MAX} characters, such as \"building\"")
+    if v in ENDED:
+        raise CommandError(f'stage: "{v}" is not a stage; end the item with item.end instead')
     return v
 
 

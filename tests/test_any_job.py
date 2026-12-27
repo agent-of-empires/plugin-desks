@@ -40,6 +40,19 @@ class Items(Case):
         self.assertEqual((it["title"], it["state"], it["repo"], it["card"]["n"]), ("Cut 1.29?", "open", "other/repo", 1))
         self.assertEqual([o.get("rec", False) for o in it["card"]["questions"][0]["options"]], [True, False])
 
+    def test_item_put_refuses_done_and_dropped_as_stages(self):
+        out = self.run_("item.put", title="Look into it", stage="researching")
+        self.assertTrue(out["ok"], out)
+        for stage in ("done", "Dropped"):
+            out = self.run_("item.put", key="w1", stage=stage)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("item.end", out["error"])
+            self.assertEqual(self.item()["stage"], "researching")
+        out = self.run_("card.put", key="w1", body="Is it done?", buttons=["Yes"], stage="done")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("item.end", out["error"])
+        self.assertEqual(self.item()["stage"], "researching")
+
     def test_the_orchestrator_sets_each_stage_and_nothing_moves_it(self):
         self.started()
         self.assertEqual(self.item()["stage"], "new")

@@ -73,6 +73,9 @@ CHANGES = [
     (51, """\
 - Start no waiter or loop for a PR: the desk watches the PRs of its items and tells you. Tell your sessions the same. While "github" in {P}.state has "readsWait", the desk reads no PRs until that time.
 - A github_fast event: something on the account, other than the desk, uses about "perMinute" requests a minute. Look for a loop or a waiter among your own background tasks and your sessions, and stop it; if it is none of yours, tell the maintainer.""", None),
+    (52, """\
+- {P}.item.put "stage" refuses "done" and "dropped": they are not stages. End the item with {P}.item.end, which ends it as done or dropped and withdraws its open card.""", None),
+
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)
