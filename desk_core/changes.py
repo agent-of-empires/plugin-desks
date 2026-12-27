@@ -70,6 +70,8 @@ CHANGES = [
 - A project with "git": false in {P}.state is a plain folder without git: plan with it as "project"; its sessions work in the folder itself, with no worktree, branch, diff or PR, so leave -w, -b and --base-branch out of its `aoe add`, and start one session at a time there unless their files are apart.""", None),
     (50, """\
 - A wrong number comes off an item with {P}.item.put {{"key", "pr": ""}}, or "issue": "" for an issue's: the desk then stops reading that PR, and a link and number the item had from it become those of the number that stays. null still changes nothing. For an "unread" PR that does not exist, such as an issue's number sent as "pr", do this.""", None),
+    (51, """\
+- {P}.item.put "stage" is now checked: it must be one of the desk's declared stages, or "new" or "asked". Terminal-looking names ("done", "dropped", "complete", "finished") are not stages: end the item with {P}.item.end. "parked" is not a stage either: use "parked": true. An undeclared or terminal-looking stage is refused and the item is left as it was. Grouping stays lifecycle-first (open card -> Needs you, ended -> Done), then parked or the declared stage's group.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

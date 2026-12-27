@@ -168,6 +168,8 @@ def stage(s, what):
     grouped = isinstance(s, dict) and "group" in s
     has(s, what, ("id", "label", *(["group"] if grouped else [])))
     matches(f"{what}.id", s["id"], ID, "a lower case name")
+    if s["id"] in ("new", "asked", "parked"):
+        raise Bad(f'"{what}.id" is {shown(s["id"])}, a reserved stage id')
     line(f"{what}.label", s["label"], LABEL_MAX)
     if not grouped:
         return s["id"], s["label"]

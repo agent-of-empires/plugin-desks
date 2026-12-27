@@ -13,7 +13,7 @@ Q = [{"header": "Push", "question": "Push it?", "options": [{"label": "Yes", "de
       "rec": "Yes", "multi": True}]
 CALLS = [
     ("brief", {}), ("state", {}), ("state", {"states": ["done"]}), ("state", {"key": "KEY"}), ("state", {"limit": 20}), ("events", {"ack": 0}), ("events", {}),
-    ("item.put", {"title": "A job", "repo": REPO, "issue": 7, "pr": 8, "branch": "b", "link": "https://example.com/x", "stage": "plan",
+    ("item.put", {"title": "A job", "repo": REPO, "issue": 7, "pr": 8, "branch": "b", "link": "https://example.com/x", "stage": "working",
                   "parked": True, "note": "Waits.", **CONTEXT, "now": "n"}),
     ("item.put", {"key": "KEY", "pr": "#12", "parked": False, "origin": {"text": "An issue", "url": "https://example.com/7"}}),
     ("state", {"key": "KEY", "concise": True}),
@@ -23,7 +23,7 @@ CALLS = [
     ("session.attach", {"PLAN": True, "session": "N1", "profile": "", "sandbox": True, "tool": "claude"}),
     ("session.attach", {"title": "Taken on", "role": "job", "session": "N2", "sandbox": False, "tool": "claude"}),
     ("card.put", {"key": "KEY", "body": "Push?", "questions": Q, "session": "N1", "media": [{"file": "a.png", "caption": "c",
-                  "link": "https://example.com/v"}], "head": "a" * 40, "stage": "pr", "note": "Asks."}),
+                  "link": "https://example.com/v"}], "head": "a" * 40, "stage": "working", "note": "Asks."}),
     ("card.put", {"key": "KEY", "body": "Can you?", "buttons": ["Done", "Can't do it"], "rec": "Done"}),
     ("card.put", {"key": "KEY", "body": "Post?", "buttons": ["Post all", "Hold"], "replies": True, "session": "N1"}),
     ("card.put", {"key": "KEY", "body": "Post?", "buttons": ["Comment", "Hold"], "review": True, "session": "N1"}),
@@ -125,7 +125,7 @@ class Refused(Case):
         self.run_("card.put", key="w1", body="The plan?", buttons=["Yes"])
         self.write_file("replies", [{"pr": 1, "body": ""}])
         before = copy.deepcopy(self.w.store.data)
-        news = {"stage": "merge", "now": "NEW", "note": "New.", "body": "b"}
+        news = {"stage": "working", "now": "NEW", "note": "New.", "body": "b"}
         for wrong in ({"session": "nope"}, {"replies": True, "review": True, "session": "S1"}, {"replies": True},
                       {"replies": True, "session": "S1"}, {"review": True, "session": "S1", "pr": 3}, {"media": "a.png"},
                       {"pr": "x"}, {"origin": ""}, {"stage": "s" * 41}):
@@ -134,7 +134,7 @@ class Refused(Case):
                 self.assertFalse(out["ok"], (item, wrong))
                 self.assertEqual(self.w.store.data, before, (item, wrong, out))
         self.assertTrue(self.run_("card.put", key="w1", **news)["ok"])
-        self.assertEqual((self.item()["stage"], self.item()["now"], self.item()["card"]["n"]), ("merge", "NEW", 2))
+        self.assertEqual((self.item()["stage"], self.item()["now"], self.item()["card"]["n"]), ("working", "NEW", 2))
 
 
 class Named(Case):
