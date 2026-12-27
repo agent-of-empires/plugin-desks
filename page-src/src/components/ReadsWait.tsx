@@ -22,7 +22,7 @@ export function ReadsWait({ d }: { d: Desk }) {
           <CirclePause size={14} aria-hidden className="mt-[3px] flex-none" />
           <span className="min-w-0">
             <span className="font-medium text-text-primary">Not reading pull requests until {clock(until)}.</span>{" "}
-            GitHub's {used ? "request limit is reached" : "hourly request limit is running low"}. No new session starts until then either.
+            GitHub's {used ? "request limit is reached" : "hourly request limit is running low"}. No new work session starts until then either.
           </span>
         </p>
       )}
