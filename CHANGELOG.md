@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.3](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.2...v0.22.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **desk:** refuse done and dropped as item stages ([#235](https://github.com/agent-of-empires/plugin-desks/issues/235)) ([4768035](https://github.com/agent-of-empires/plugin-desks/commit/4768035a66a3cf6c4edda9c0ecea8098ff6f714b))
+* **desks:** tell a session still in setup what changed in its brief ([#241](https://github.com/agent-of-empires/plugin-desks/issues/241)) ([1d7c177](https://github.com/agent-of-empires/plugin-desks/commit/1d7c17701f555b8414fcbda7c86f8d03d6b0b283))
+
 ## [0.22.2](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.1...v0.22.2) (2026-12-27)
 
 
