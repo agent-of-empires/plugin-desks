@@ -250,6 +250,7 @@ export default function App({ store }: { store: DeskStore }) {
         }
         return;
       }
+      if (store.get().page !== "desk") return;
       // Cmd/Ctrl + Up/Down: the first or last card, as a desktop list
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
