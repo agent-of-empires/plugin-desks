@@ -1,4 +1,4 @@
-// One quiet line over the page while the desks read no pull requests, because GitHub's request limit is low or used up.
+// One quiet line over the page while the desks read no pull requests, because GitHub's request limit is low or reached.
 // It is the same for every desk, as the limit is, and goes when its time comes, also with no word from the worker.
 import { CirclePause } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,10 +10,10 @@ export function ReadsWait({ d }: { d: Desk }) {
   const [now, setNow] = useState(Date.now);
   const left = until ? new Date(until).getTime() - now : 0;
   useEffect(() => {
-    if (left <= 0) return;
-    const t = setTimeout(() => setNow(Date.now()), left);
+    if (!until || left <= 0) return;
+    const t = setTimeout(() => setNow(Date.now()), new Date(until).getTime() - Date.now()); // `now` may be hours old
     return () => clearTimeout(t);
-  }, [left]);
+  }, [until, left]);
   // there while it says nothing too: a screen reader tells what comes into it
   return (
     <div role="status" className="flex-none">
@@ -22,7 +22,7 @@ export function ReadsWait({ d }: { d: Desk }) {
           <CirclePause size={14} aria-hidden className="mt-[3px] flex-none" />
           <span className="min-w-0">
             <span className="font-medium text-text-primary">Not reading pull requests until {clock(until)}.</span>{" "}
-            GitHub's hourly request limit is {used ? "used up" : "running low"}. No new session starts until then either.
+            GitHub's {used ? "request limit is reached" : "hourly request limit is running low"}. No new session starts until then either.
           </span>
         </p>
       )}

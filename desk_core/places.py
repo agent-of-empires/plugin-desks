@@ -157,7 +157,7 @@ def reads_wait(host):
     """While the desks read no PRs: until when, and why (ReadsWait.tsx)."""
     x = host.reads_wait()
     return [{"rows": [{"text": f"Not reading pull requests until {when(x['until'])}."},
-                      {"text": f"GitHub's hourly request limit is {'used up' if x.get('used') else 'running low'}. No new session starts until then either.",
+                      {"text": f"GitHub's {'request limit is reached' if x.get('used') else 'hourly request limit is running low'}. No new session starts until then either.",
                        "style": "dim"}]}] if x else []
 
 

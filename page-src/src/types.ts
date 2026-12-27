@@ -452,7 +452,7 @@ export interface DeskRow {
 
 /** Every desk, or the part of them from `from` on that fits the page. */
 export interface DeskList {
-  /** the desks read no pull requests until then: GitHub's request limit is low, or `used` up */
+  /** the desks read no pull requests until then: GitHub's request limit is low, or reached (`used`) */
   readsWait?: { until: string; used?: boolean };
   rows: DeskRow[];
   from: number;
