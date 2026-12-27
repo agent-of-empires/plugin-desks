@@ -69,6 +69,21 @@ class Scan(Case):
 
 
 class Stall(Case):
+    def test_one_stall_read_by_two_threads_at_once_is_one_event(self):
+        self.started()
+        self.w.orch.take()
+        self.panes["S1"] = QUOTA_PANE
+        run, read = self.w.run_aoe, []
+
+        def beside(args, timeout=60):
+            if "capture" in args and not read:  # the lock is free: the other thread reads the same pane
+                read.append(True)
+                self.w.check_stall("S1")
+            return run(args, timeout)
+        self.w.run_aoe = beside
+        self.w.check_stall("S1")
+        self.assertEqual([e["type"] for e in self.w.orch.take()["events"]], ["session_stalled"])
+
     def test_a_session_that_turns_idle_on_a_quota_error_is_an_event_once(self):
         self.started()
         self.w.orch.take()

@@ -69,6 +69,22 @@ class Designs(Desks):
         return self.all()["design"]
 
 
+class Beside(Designs):
+    def test_the_line_goes_once_when_a_tick_runs_beside_it(self):
+        call, ticked = self.host.call, []
+
+        def beside(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send" and not ticked:  # the lock is free: the tick's thread goes on
+                ticked.append(True)
+                self.host.designer.tick()
+            return out
+        self.host.call = beside
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+        self.assertEqual(len(self.told()), 1)
+
+
 class Draft(Designs):
     def test_the_form_makes_one_session_with_a_brief_of_what_was_asked(self):
         self.settings = {"orchestrator_agent": "claude", "orchestrator_model": "opus"}

@@ -247,6 +247,71 @@ class OnAndOff(Desks):
         self.assertTrue(self.page("build")["off"])
 
 
+class Prompt(Desks):
+    """What says that a session is there goes ahead of the ticks, and a new desk does not wait behind the others."""
+
+    def queued(self, q):
+        return [q.get_nowait() for _ in range(q.qsize())]
+
+    def test_statuses_and_aoe_results_do_not_wait_for_a_slow_job(self):
+        seen, slow, free = [], threading.Event(), threading.Event()
+
+        def handle(method, params):
+            if method == "slow":
+                slow.set()
+                with self.host.lock.released():  # as a job does while gh or aoe answers
+                    free.wait(10)
+            elif method != "__start__":
+                seen.append(method)
+
+        def until(n):
+            return next((True for _ in range(500) if len(seen) >= n or threading.Event().wait(0.01)), False)
+        self.host.handle = handle
+        self.host.t.reader = lambda: None
+        with mock.patch("desk_core.host.TICK", 0), mock.patch("desk_core.host.subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            main = threading.Thread(target=self.host.run, daemon=True)
+            main.start()
+            try:
+                self.host.jobs.put(("slow", {}))
+                self.assertTrue(slow.wait(5))
+                self.host.spawn(["aoe"], lambda *res: None)
+                self.assertTrue(until(1), "the aoe result waits behind the slow job")
+                self.host.route("session.status.changed", {"session_id": "O1", "to": "Idle"})
+                self.assertTrue(until(2), "the status waits behind the slow job")
+                self.assertEqual(seen, ["__spawned__", "session.status.changed"])
+            finally:
+                free.set()
+                self.host.jobs.put(("__eof__", {}))
+                main.join(5)
+
+    def test_a_desk_with_no_orchestrator_session_is_first_read_ahead_of_the_other_jobs(self):
+        self.host.start()
+        self.host.workers["build"].store.data["orch"]["session"] = "O1"
+        self.host.workers["build"].save()
+        self.listed = [{"id": "O1", "title": "Build orchestrator", "status": "Idle"}]
+        self.restart_threaded()
+        first = [p["desk"] for m, p in self.queued(self.host.jobs) if m == "__refresh__"]
+        self.assertEqual(first, ["build"])
+        self.assertEqual([p["desk"] for m, p in self.queued(self.host.quick) if m == "__refresh__"], ["notes"])
+
+    def restart_threaded(self):
+        self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
+        self.host.call, self.host.disk_free_gb = self.host_call, lambda: 500.0
+        self.host.threaded, self.host.main_thread = True, threading.get_ident()
+        self.host.start()
+
+    def test_no_tick_is_queued_while_one_is_still_pending(self):
+        def ticks(n):
+            self.host.t.closed = mock.Mock(wait=mock.Mock(side_effect=[False] * n + [True]))
+            self.host.ticker()
+            return self.host.jobs.qsize()
+        self.host.handle = lambda method, params: None
+        self.assertEqual(ticks(3), 1)
+        self.host.job(*self.host.jobs.get_nowait())
+        self.assertEqual(ticks(2), 1)
+
+
 class Late(Desks):
     """`aoe add` ends after its desk was turned off."""
 
