@@ -317,12 +317,24 @@ def desk(host, did, asks, agent=None, probe=False):
         rows = [] if failed else [retry(did)]  # that is under the reason
     else:
         rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
-        if w.paused():
+        manual_paused = bool(w.store.data.get("paused"))
+        if manual_paused:
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
                      *([] if step else [resume(w)])]  # the setup has it
+        elif w.paused():
+            rows += [{"text": f"Paused by schedule until {when(w.schedule_paused_until())}.", "style": "dim"},
+                     *([] if step else [resume(w)])]
         else:
             rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                            params={"paused": True}))
+        # working hours
+        sched = w.store.data.get("schedule")
+        if isinstance(sched, dict):
+            rows.append({"text": f"Working hours: {','.join(str(d) for d in sched.get('days', []))} {sched.get('start')}-{sched.get('end')}", "style": "dim"})
+            rows.append(do(did, DESK, "Working hours off", "desk.schedule", f"Turn the {d.name}'s working hours off?", params={"enabled": False}))
+        else:
+            rows.append(do(did, DESK, "Working hours on", "desk.schedule", f"Turn the {d.name}'s working hours on?",
+                           "Mon-Fri 09:00-17:00.", params={"enabled": True, "days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}))
     on = w.store.data["notify"]
     about = ("This aoe shows them on the dashboard only. Update aoe to get them on your phone." if host.phone.unable else
              "On the phone, turn on push notifications in aoe's settings first.")

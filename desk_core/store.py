@@ -41,6 +41,8 @@ def empty():
         "recent": [],
         "feed": [],       # the desk's old conversation, from before the page dropped it: kept, not shown
         "paused": None,   # when the maintainer paused the desk (ISO time); None: running
+        "schedule": None,  # working-hours schedule: None off; else {days, start, end}
+        "scheduleHoldUntil": None,  # manual Resume holding the desk running through an off window (ISO time)
         "instructions": None,  # the desk instructions; None: not set up yet
         "rulesHistory": [],
         "notify": False,  # whether the maintainer wants a notification for each new card

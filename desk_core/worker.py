@@ -61,7 +61,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "desk.schedule", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -604,8 +604,92 @@ class Worker:
         """Run the aoe CLI with the lock given up; done(code, out, err) runs on the main loop."""
         self.host.spawn(argv, done, self)
 
+    def _schedule(self):
+        return self.store.data.get("schedule")
+
+    def _parse_hhmm(self, value):
+        if not isinstance(value, str):
+            return None
+        parts = value.strip().split(":")
+        if len(parts) != 2:
+            return None
+        try:
+            h, m = int(parts[0]), int(parts[1])
+        except ValueError:
+            return None
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            return None
+        return h * 60 + m
+
+    def _local_now(self):
+        return datetime.now(timezone.utc).astimezone()
+
+    def in_schedule_window(self, sched=None, dt=None):
+        """Whether `dt` (local) falls inside the working window of `sched`."""
+        sched = sched if sched is not None else self._schedule()
+        if not isinstance(sched, dict):
+            return True
+        if dt is None:
+            dt = self._local_now()
+        days = sched.get("days")
+        if not isinstance(days, list) or dt.weekday() not in days:
+            return False
+        start = self._parse_hhmm(sched.get("start"))
+        end = self._parse_hhmm(sched.get("end"))
+        if start is None or end is None or start >= end:
+            return False
+        mins = dt.hour * 60 + dt.minute
+        # seconds of the minute count as part of it: 09:00:30 is inside
+        if dt.second or dt.microsecond:
+            mins = dt.hour * 60 + dt.minute
+        return start <= mins < end
+
+    def schedule_paused_until(self):
+        """The next window start (ISO, UTC) when the desk is paused by its schedule; None otherwise."""
+        sched = self._schedule()
+        if not isinstance(sched, dict):
+            return None
+        hold = self.store.data.get("scheduleHoldUntil")
+        if hold:
+            try:
+                if ts(hold) > now():
+                    return None  # a hold keeps the desk running
+            except Exception:
+                pass
+        if self.in_schedule_window(sched):
+            return None
+        local = self._local_now()
+        days = [d for d in (sched.get("days") or []) if isinstance(d, int) and 0 <= d <= 6]
+        start = self._parse_hhmm(sched.get("start"))
+        if not days or start is None:
+            return None
+        sh, sm = divmod(start, 60)
+        for offset in range(0, 8):
+            d = local.date() + timedelta(days=offset)
+            if d.weekday() not in days:
+                continue
+            cand = datetime(d.year, d.month, d.day, sh, sm, tzinfo=local.tzinfo)
+            if cand > local:
+                return iso(cand.astimezone(timezone.utc))
+        return None
+
     def paused(self):
-        return self.store.data.get("paused")
+        manual = self.store.data.get("paused")
+        if manual:
+            return manual
+        sched = self._schedule()
+        if not isinstance(sched, dict):
+            return None
+        hold = self.store.data.get("scheduleHoldUntil")
+        if hold:
+            try:
+                if ts(hold) > now():
+                    return None  # held running
+            except Exception:
+                pass
+        if self.in_schedule_window(sched):
+            return None
+        return self.schedule_paused_until()
 
     def call(self, method, params=None, **kw):
         return self.host.call(method, params, **kw)
@@ -669,6 +753,8 @@ class Worker:
             self.media_made(**params["made"])
         elif method == "desk.pause":
             self.set_paused(params)
+        elif method == "desk.schedule":
+            self.set_schedule(params)
         elif method == "notify.set":
             self.set_notify(params)
         elif method == "orch.set":
@@ -1240,11 +1326,27 @@ class Worker:
             self.msg("pause", not_signed_in(params, "Pause and resume work"))
             return self.push()
         want = bool(params.get("paused"))
-        if want == bool(self.paused()):
-            return self.push()
-        self.store.data["paused"] = iso(now()) if want else None
-        log("desk paused" if want else "desk resumed: one catch-up refresh")
-        if not want:
+        manual = self.store.data.get("paused")
+        # no-op only when the manual state already is what is asked and the desk is not held by the schedule
+        if want:
+            if manual:
+                return self.push()
+        else:
+            if not manual and self.schedule_paused_until() is None:
+                return self.push()
+        if want:
+            self.store.data["paused"] = iso(now())
+            self.store.data["scheduleHoldUntil"] = None  # a manual pause overrides the schedule
+            log("desk paused")
+        else:
+            self.store.data["paused"] = None
+            sched = self._schedule()
+            if isinstance(sched, dict) and not self.in_schedule_window(sched):
+                # resuming during an off window keeps the desk running until the next window opens
+                self.store.data["scheduleHoldUntil"] = self.schedule_paused_until()
+            else:
+                self.store.data["scheduleHoldUntil"] = None
+            log("desk resumed: one catch-up refresh")
             self.orch.waited()
             self.orch.note("The maintainer paused the desk for a while and resumed it; this refresh catches up.")
         self.save()
@@ -1254,6 +1356,42 @@ class Worker:
                 self.jobs.put(("__refresh__", {"desk": self.desk.id}))
             else:
                 self.refresh(force=True)
+
+    def set_schedule(self, params):
+        """Working hours: None disables it; otherwise {days, start, end}."""
+        if not by_hand(params):
+            self.msg("schedule", not_signed_in(params, "Change the working hours"))
+            return self.push()
+        params = params if isinstance(params, dict) else {}
+        # disable
+        if params.get("enabled") is False or ("schedule" in params and params.get("schedule") in (None, False)):
+            self.store.data["schedule"] = None
+            self.store.data["scheduleHoldUntil"] = None
+            self.save()
+            self.push()
+            return
+        # build from a schedule object or top-level fields
+        sched = params.get("schedule")
+        if not isinstance(sched, dict):
+            sched = {"days": params.get("days"), "start": params.get("start"), "end": params.get("end")}
+        # validate
+        days = sched.get("days")
+        if not isinstance(days, list) or not days or not all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in days):
+            self.msg("schedule", "Working hours: days must be a non-empty list of weekdays 0 (Monday) to 6.")
+            return self.push()
+        days = sorted(set(days))
+        start = sched.get("start")
+        end = sched.get("end")
+        smin = self._parse_hhmm(start)
+        emin = self._parse_hhmm(end)
+        if smin is None or emin is None or smin >= emin:
+            self.msg("schedule", "Working hours: start and end must be HH:MM with start before end.")
+            return self.push()
+        self.store.data["schedule"] = {"days": days, "start": start.strip(), "end": end.strip()}
+        # enabling/changed schedule: drop a stale hold
+        self.store.data["scheduleHoldUntil"] = None
+        self.save()
+        self.push()
 
     def set_notify(self, params):
         """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
@@ -1336,7 +1474,8 @@ class Worker:
         self.msgs = {k: v for k, v in self.msgs.items() if v[1] > cutoff}
         data = self.store.data
         global_orch, effective_orch, active_orch = orch_settings(self.settings), self.effective_orch_settings(), self.active_orch_settings()
-        ctx = {"rev": self.rev, "paused": self.paused(), "noProjects": self.no_projects,
+        ctx = {"rev": self.rev, "paused": self.paused(), "schedule": self.store.data.get("schedule"),
+               "schedulePausedUntil": self.schedule_paused_until(), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "layout": data["listLayout"], "notify": data["notify"], "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
                "orchSession": {"own": orch_overrides(data.get("orchestrator")),
@@ -1428,6 +1567,28 @@ class Worker:
     # periodic work -------------------------------------------------------------------------
     def tick(self):
         self.release()  # should a timer be lost
+        # a hold that ran out no longer keeps the desk running
+        hold = self.store.data.get("scheduleHoldUntil")
+        before = self.paused()  # effective paused state, before any hold expiry
+        if hold:
+            try:
+                if ts(hold) <= now():
+                    self.store.data["scheduleHoldUntil"] = None
+            except Exception:
+                self.store.data["scheduleHoldUntil"] = None
+        after = self.paused()
+        # the schedule turned the desk from paused to running: catch up as a manual resume does
+        if before and not after:
+            log("desk resumed by schedule: one catch-up refresh")
+            self.orch.waited()
+            self.orch.note("The desk's working hours started; this refresh catches up.")
+            self.save()
+            self.push()
+            if self.threaded:
+                self.jobs.put(("__refresh__", {"desk": self.desk.id}))
+            else:
+                self.refresh(force=True)
+            return
         if not self.paused() and time.time() - self.last_refresh >= REFRESH_MINUTES * 60:
             self.refresh(force=True, quiet=True)
             return

@@ -305,6 +305,11 @@ export function DeskPage({ d }: { d: Desk }) {
           <span className="text-text-primary">{st.label}</span>
           {!stopped && st.sub}
         </p>
+        {p.ctx?.schedulePausedUntil && (
+          <p data-schedule-paused className={clsx("m-0 pt-0.5", MORE)}>
+            Paused by schedule until {when(p.ctx.schedulePausedUntil)}
+          </p>
+        )}
         {stopped && <Stopped p={p} />}
         {low.map((w) => (
           <div key={w.key} data-warning={w.key.split(":")[0]} className={clsx("flex items-start gap-2 pt-1.5", MORE)}>
@@ -328,6 +333,23 @@ export function DeskPage({ d }: { d: Desk }) {
               )}
               {p.ctx?.orchSession && !p.ctx.setup && <Orchestrator d={d} p={p} />}
               <Row label="Instructions" onClick={() => d.dispatch({ type: "page", page: "instructions" })} />
+              <Row
+                label="Working hours"
+                more={p.ctx?.schedule ? `${p.ctx.schedule.days.join(",")} ${p.ctx.schedule.start}-${p.ctx.schedule.end}` : "off"}
+                end={
+                  <Button
+                    small
+                    disabled={inert}
+                    onClick={() =>
+                      void d.setSchedule(
+                        p.ctx?.schedule ? { enabled: false } : { enabled: true, days: [0, 1, 2, 3, 4], start: "09:00", end: "17:00" },
+                      )
+                    }
+                  >
+                    {p.ctx?.schedule ? "Turn off" : "Turn on"}
+                  </Button>
+                }
+              />
               {deskRow(d.s)?.own && (
                 <div>
                   <Row label="Change this desk" more="A designer drafts it, you approve" open={change} disabled={inert} onClick={() => setChange(!change)} />

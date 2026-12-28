@@ -395,6 +395,8 @@ export interface SetupStep {
 export interface PayloadCtx {
   rev?: number;
   paused?: string | null;
+  schedule?: { days: number[]; start: string; end: string } | null;
+  schedulePausedUntil?: string | null;
   noProjects?: string | null;
   setup?: boolean;
   /** how far the setup of a desk with no instructions is */
