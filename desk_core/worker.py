@@ -611,19 +611,57 @@ class Worker:
     def _parse_hhmm(self, value):
         if not isinstance(value, str):
             return None
-        parts = value.strip().split(":")
-        if len(parts) != 2:
+        value = value.strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
             return None
-        try:
-            h, m = int(parts[0]), int(parts[1])
-        except ValueError:
-            return None
-        if not (0 <= h <= 23 and 0 <= m <= 59):
-            return None
+        h, m = int(value[:2]), int(value[3:])
         return h * 60 + m
 
     def _local_now(self):
         return now().astimezone()
+
+    _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    _WEEKDAY_ABBR = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+    def _parse_days(self, value):
+        """Days as 0..6 (Monday..Sunday): accept a list of ints or weekday names, or a comma-separated string."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            parts = [p.strip() for p in value.split(",") if p.strip()]
+        elif isinstance(value, (list, tuple)):
+            parts = list(value)
+        else:
+            return None
+        if not parts:
+            return None
+        out = []
+        for part in parts:
+            if isinstance(part, bool):
+                return None
+            if isinstance(part, int):
+                if 0 <= part <= 6:
+                    out.append(part)
+                    continue
+                return None
+            if isinstance(part, str):
+                p = part.strip().lower()
+                if p.isdigit():
+                    n = int(p)
+                    if 0 <= n <= 6:
+                        out.append(n)
+                        continue
+                    return None
+                # full or abbreviated name
+                for i, name in enumerate(self._WEEKDAYS):
+                    if p == name or p == self._WEEKDAY_ABBR[i]:
+                        out.append(i)
+                        break
+                else:
+                    return None
+                continue
+            return None
+        return out if out else None
 
     def in_schedule_window(self, sched=None, dt=None):
         """Whether `dt` (local) falls inside the working window of `sched`."""
@@ -633,16 +671,16 @@ class Worker:
         if dt is None:
             dt = self._local_now()
         days = sched.get("days")
-        if not isinstance(days, list) or dt.weekday() not in days:
+        if not isinstance(days, list) or not days:
+            return True
+        if dt.weekday() not in days:
             return False
         start = self._parse_hhmm(sched.get("start"))
         end = self._parse_hhmm(sched.get("end"))
         if start is None or end is None or start >= end:
             return False
-        mins = dt.hour * 60 + dt.minute
         # seconds of the minute count as part of it: 09:00:30 is inside
-        if dt.second or dt.microsecond:
-            mins = dt.hour * 60 + dt.minute
+        mins = dt.hour * 60 + dt.minute
         return start <= mins < end
 
     def schedule_paused_until(self):
@@ -660,7 +698,8 @@ class Worker:
         if self.in_schedule_window(sched):
             return None
         local = self._local_now()
-        days = [d for d in (sched.get("days") or []) if isinstance(d, int) and 0 <= d <= 6]
+        raw_days = sched.get("days")
+        days = [d for d in (raw_days if isinstance(raw_days, list) else []) if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6]
         start = self._parse_hhmm(sched.get("start"))
         if not days or start is None:
             return None
@@ -669,7 +708,7 @@ class Worker:
             d = local.date() + timedelta(days=offset)
             if d.weekday() not in days:
                 continue
-            cand = datetime(d.year, d.month, d.day, sh, sm, tzinfo=local.tzinfo)
+            cand = datetime(d.year, d.month, d.day, sh, sm).astimezone()
             if cand > local:
                 return iso(cand.astimezone(timezone.utc))
         return None
@@ -1365,21 +1404,22 @@ class Worker:
             self.msg("schedule", not_signed_in(params, "Change the working hours"))
             return self.push()
         params = params if isinstance(params, dict) else {}
-        before = self.paused()
+        before = self._last_paused
         # disable
         if params.get("enabled") is False or ("schedule" in params and params.get("schedule") in (None, False)):
+            old = self._schedule()
             self.store.data["schedule"] = None
             self.store.data["scheduleHoldUntil"] = None
-            self._after_schedule_change(before)
+            self._after_schedule_change(before, changed=old is not None)
             return
         # build from a schedule object or top-level fields
         sched = params.get("schedule")
         if not isinstance(sched, dict):
             sched = {"days": params.get("days"), "start": params.get("start"), "end": params.get("end")}
-        # validate
-        days = sched.get("days")
-        if not isinstance(days, list) or not days or not all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in days):
-            self.msg("schedule", "Working hours: days must be a non-empty list of weekdays 0 (Monday) to 6.")
+        # days may arrive as weekday names or a comma-separated string
+        days = self._parse_days(sched.get("days"))
+        if days is None:
+            self.msg("schedule", "Working hours: days must be a non-empty list of weekdays (0=Monday .. 6, or Mon..Sun).")
             return self.push()
         days = sorted(set(days))
         start = sched.get("start")
@@ -1389,21 +1429,25 @@ class Worker:
         if smin is None or emin is None or smin >= emin:
             self.msg("schedule", "Working hours: start and end must be HH:MM with start before end.")
             return self.push()
-        self.store.data["schedule"] = {"days": days, "start": start.strip(), "end": end.strip()}
+        old = self._schedule()
+        new_sched = {"days": days, "start": f"{smin // 60:02d}:{smin % 60:02d}", "end": f"{emin // 60:02d}:{emin % 60:02d}"}
+        changed = old != new_sched
+        self.store.data["schedule"] = new_sched
         # enabling/changed schedule: drop a stale hold
-        self.store.data["scheduleHoldUntil"] = None
-        self._after_schedule_change(before)
+        if changed:
+            self.store.data["scheduleHoldUntil"] = None
+        self._after_schedule_change(before, changed=changed)
 
-    def _after_schedule_change(self, before):
+    def _after_schedule_change(self, before, changed=True):
         """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
         after = self.paused()
         self._last_paused = after
         self.save()
         self.push()
-        if before and not after:
+        if changed and before and not after:
             log("desk resumed by schedule: one catch-up refresh")
             self.orch.waited()
-            self.orch.note("The desk's working hours started; this refresh catches up.")
+            self.orch.note("The desk's working hours changed; this refresh catches up.")
             if self.threaded:
                 self.jobs.put(("__refresh__", {"desk": self.desk.id}))
             else:
@@ -1491,7 +1535,7 @@ class Worker:
         data = self.store.data
         global_orch, effective_orch, active_orch = orch_settings(self.settings), self.effective_orch_settings(), self.active_orch_settings()
         ctx = {"rev": self.rev, "paused": self.paused(), "schedule": self.store.data.get("schedule"),
-               "schedulePausedUntil": self.schedule_paused_until(), "noProjects": self.no_projects,
+               "schedulePausedUntil": self.schedule_paused_until(), "scheduleHoldUntil": self.store.data.get("scheduleHoldUntil"), "noProjects": self.no_projects,
                "setup": self.setting_up(), "maintainer": self.cfg["maintainer"] or None, "folds": data["listFolds"],
                "layout": data["listLayout"], "notify": data["notify"], "every": data["every"], "everyAll": self.host.phone.all, "aside": bool(data.get("aside")),
                "orchSession": {"own": orch_overrides(data.get("orchestrator")),

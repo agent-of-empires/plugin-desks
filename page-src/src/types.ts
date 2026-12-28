@@ -397,6 +397,7 @@ export interface PayloadCtx {
   paused?: string | null;
   schedule?: { days: number[]; start: string; end: string } | null;
   schedulePausedUntil?: string | null;
+  scheduleHoldUntil?: string | null;
   noProjects?: string | null;
   setup?: boolean;
   /** how far the setup of a desk with no instructions is */

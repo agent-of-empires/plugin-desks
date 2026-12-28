@@ -318,6 +318,7 @@ def desk(host, did, asks, agent=None, probe=False):
     else:
         rows = [{"text": "Orchestrator", "open": session(w, sid)}] if sid else []
         manual_paused = bool(w.store.data.get("paused"))
+        hold = w.store.data.get("scheduleHoldUntil")
         if manual_paused:
             rows += [{"text": f"Paused since {when(w.paused())}: no orchestrator turns or new sessions. Your answers wait for it.", "style": "dim"},
                      *([] if step else [resume(w)])]  # the setup has it
@@ -325,13 +326,21 @@ def desk(host, did, asks, agent=None, probe=False):
             rows += [{"text": f"Paused by schedule until {when(w.schedule_paused_until())}.", "style": "dim"},
                      *([] if step else [resume(w)])]
         else:
+            if hold:
+                rows += [{"text": f"Running until {when(hold)}.", "style": "dim"}]
             rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                            params={"paused": True}))
         # working hours
+        DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         sched = w.store.data.get("schedule")
         if isinstance(sched, dict):
-            rows.append({"text": f"Working hours: {','.join(str(d) for d in sched.get('days', []))} {sched.get('start')}-{sched.get('end')}", "style": "dim"})
+            names = ", ".join(DAYS[d] for d in sched.get("days", []) if isinstance(d, int) and 0 <= d <= 6)
+            rows.append({"text": f"Working hours: {names} {sched.get('start')}-{sched.get('end')}", "style": "dim"})
             rows.append(do(did, DESK, "Working hours off", "desk.schedule", f"Turn the {d.name}'s working hours off?", params={"enabled": False}))
+            rows.append(do(did, DESK, "Working hours edit", "desk.schedule", f"Change the {d.name}'s working hours?",
+                           f"Current: {names} {sched.get('start')}-{sched.get('end')}.",
+                           fields={"days": "days", "start": "start", "end": "end"},
+                           defaults={"days": ",".join(str(dd) for dd in sched.get("days", [])), "start": sched.get("start"), "end": sched.get("end")}))
         else:
             rows.append(do(did, DESK, "Working hours on", "desk.schedule", f"Turn the {d.name}'s working hours on?",
                            "Mon-Fri 09:00-17:00.", params={"enabled": True, "days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}))

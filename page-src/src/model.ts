@@ -70,6 +70,12 @@ export const clock = (iso?: string | null) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
+/** "Monday 08:00": the local weekday and clock time of an ISO time. */
+export const dayClock = (iso?: string | null) => {
+  const d = new Date(iso || "");
+  return isNaN(d.getTime()) ? "" : `${d.toLocaleDateString([], { weekday: "long" })} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+};
+
 /** "3h", "2d": how long ago. */
 export function age(iso: string | null | undefined, now = Date.now()) {
   const t = new Date(iso || "").getTime();
@@ -1308,7 +1314,11 @@ export function deskStatus(p: Payload | null): DeskStatus {
   if (step?.state === "failed")
     return { tone: "err", label: "Failed", sub: step.project ? "needs a project" : step.again ? "retrying" : step.paused ? "paused" : step.session ? "open its session" : "needs Retry" };
   if (o.status === "blocked") return { tone: "err", label: "Stopped", sub: "needs Retry" };
-  if (paused) return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
+  if (paused) {
+    const until = p.ctx?.schedulePausedUntil;
+    if (until) return { tone: "warn", label: "Paused", sub: `until ${dayClock(until)}` };
+    return { tone: "warn", label: "Paused", sub: `since ${clock(paused)}` };
+  }
   if (o.status === "no_projects") return { tone: "warn", label: "No projects", sub: "nothing to watch" };
   if (o.status === "unavailable") return { tone: "err", label: "Orchestrator unavailable", sub: "retrying" };
   if (o.status === "waiting") return { tone: "warn", label: "Orchestrator waits", sub: "open its session" };

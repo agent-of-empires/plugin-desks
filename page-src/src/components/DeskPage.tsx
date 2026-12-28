@@ -3,8 +3,8 @@
 // desks there are is under Manage desks.
 import clsx from "clsx";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
-import { useState } from "react";
-import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
+import { useEffect, useState } from "react";
+import { age, dayClock, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
 import type { Listed, Payload } from "../types";
 import { useChoices } from "../useChoices";
@@ -261,6 +261,41 @@ function Stopped({ p }: { p: Payload }) {
   );
 }
 
+function WorkingHours({ d, p, inert }: { d: Desk; p: Payload; inert: boolean }) {
+  const sched = p.ctx?.schedule;
+  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const [days, setDays] = useState<number[]>(() => (sched?.days as number[] | undefined) ?? [0, 1, 2, 3, 4]);
+  const [start, setStart] = useState(sched?.start ?? "09:00");
+  const [end, setEnd] = useState(sched?.end ?? "17:00");
+  useEffect(() => {
+    setDays((sched?.days as number[] | undefined) ?? [0, 1, 2, 3, 4]);
+    setStart(sched?.start ?? "09:00");
+    setEnd(sched?.end ?? "17:00");
+  }, [JSON.stringify(sched)]);
+  const toggle = (i: number) =>
+    setDays((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i].sort((a, b) => a - b)));
+  return (
+    <div className="pb-3 pt-1">
+      <div className="flex flex-wrap gap-2 text-sm">
+        {DAYS.map((name, i) => (
+          <label key={i} className="flex items-center gap-1">
+            <input type="checkbox" checked={days.includes(i)} disabled={inert} onChange={() => toggle(i)} />
+            {name}
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <input type="time" value={start} disabled={inert} onChange={(e) => setStart(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <span className="text-sm">to</span>
+        <input type="time" value={end} disabled={inert} onChange={(e) => setEnd(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <Button small disabled={inert} onClick={() => void d.setSchedule({ enabled: true, days, start, end })}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function DeskPage({ d }: { d: Desk }) {
   const p = d.s.payload!;
   const { desk } = d.s;
@@ -305,9 +340,9 @@ export function DeskPage({ d }: { d: Desk }) {
           <span className="text-text-primary">{st.label}</span>
           {!stopped && st.sub}
         </p>
-        {p.ctx?.schedulePausedUntil && (
-          <p data-schedule-paused className={clsx("m-0 pt-0.5", MORE)}>
-            Paused by schedule until {when(p.ctx.schedulePausedUntil)}
+        {!stopped && p.ctx?.scheduleHoldUntil && !p.ctx?.paused && (
+          <p data-schedule-running className={clsx("m-0 pt-0.5", MORE)}>
+            Running until {dayClock(p.ctx.scheduleHoldUntil)}
           </p>
         )}
         {stopped && <Stopped p={p} />}
@@ -335,7 +370,7 @@ export function DeskPage({ d }: { d: Desk }) {
               <Row label="Instructions" onClick={() => d.dispatch({ type: "page", page: "instructions" })} />
               <Row
                 label="Working hours"
-                more={p.ctx?.schedule ? `${p.ctx.schedule.days.join(",")} ${p.ctx.schedule.start}-${p.ctx.schedule.end}` : "off"}
+                more={p.ctx?.schedule ? `${(p.ctx.schedule.days || []).map((dd: number) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][dd] ?? dd).join(", ")} ${p.ctx.schedule.start}-${p.ctx.schedule.end}` : "off"}
                 end={
                   <Button
                     small
@@ -350,6 +385,7 @@ export function DeskPage({ d }: { d: Desk }) {
                   </Button>
                 }
               />
+              {p.ctx?.schedule && <WorkingHours d={d} p={p} inert={inert} />}
               {deskRow(d.s)?.own && (
                 <div>
                   <Row label="Change this desk" more="A designer drafts it, you approve" open={change} disabled={inert} onClick={() => setChange(!change)} />
