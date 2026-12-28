@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.23.1...v0.24.0) (2026-12-28)
+
+
+### Features
+
+* choose a desk's agent and model from lists ([#264](https://github.com/agent-of-empires/plugin-desks/issues/264)) ([5a68bc0](https://github.com/agent-of-empires/plugin-desks/commit/5a68bc06ab30494315e5af2bfdc4eefe888e4666))
+* offer aoe's agents, models and profiles in a new desk's setup ([#265](https://github.com/agent-of-empires/plugin-desks/issues/265)) ([38b8647](https://github.com/agent-of-empires/plugin-desks/commit/38b86474264ce228987862d73f79fb3e1cd5995c))
+* open All from the title on the home page ([#261](https://github.com/agent-of-empires/plugin-desks/issues/261)) ([9ec04f9](https://github.com/agent-of-empires/plugin-desks/commit/9ec04f9bb676de7317abd86235243ac44acd1a5a))
+
 ## [0.23.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.23.0...v0.23.1) (2026-12-28)
 
 
