@@ -136,10 +136,10 @@ def warnings(w):
         out.append((o["reason"] or "Your unsent text in the orchestrator is holding the desk's messages.", "", True))
     disk, inner = w.disk(), w.host.sandbox_disk.state()
     if disk and disk["low"]:
-        out.append((f"Disk low: {disk['freeGB']} GB free, no new sessions", f"No session starts with under {disk['floorGB']} GB free. The orchestrator purges "
-                    "finished ones, and sessions start again by themselves once there is room.", False))
+        out.append((f"Disk low: {disk['freeGB']} GB free, no new work sessions", f"No work session starts with under {disk['floorGB']} GB free. The orchestrator purges "
+                    "finished ones, and work sessions start again by themselves once there is room.", False))
     if inner and inner["low"]:
-        out.append((f"Sandbox disk low: {inner['freeGB']} GB free, no new sandboxed sessions",
+        out.append((f"Sandbox disk low: {inner['freeGB']} GB free, no new sandboxed work sessions",
                     f"Sandboxes write to the disk of {inner.get('runtime')}'s virtual machine, and none starts with under {inner['floorGB']} GB free there. "
                     "The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.", False))
     if w.no_projects and not step:

@@ -354,7 +354,7 @@ class Places(Designs):
         self.assertIn(("Build desk", "Didn't start"), [(s.get("title"), s.get("note")) for s in self.view()["sections"]])
         self.assertIn("Its orchestrator didn't start: The desk has no project to start sessions in.", self.texts(title="Build desk"))
         self.host.workers["build"].disk = lambda: {"freeGB": 2, "floorGB": 10, "low": True}
-        self.assertIn("Disk low: 2 GB free, no new sessions", self.texts(title="Build desk"))
+        self.assertIn("Disk low: 2 GB free, no new work sessions", self.texts(title="Build desk"))
         build.data["orch"]["status"] = "waiting"
         self.host.workers["notes"].no_projects = None
         self.host.workers["notes"].store.data["paused"] = iso(datetime.now(timezone.utc))

@@ -97,15 +97,15 @@ export function warningsOf(d: Desk): Warning[] {
   if (disk?.low)
     out.push({
       key: `disk:${disk.floorGB}`,
-      text: `Disk low: ${disk.freeGB} GB free, no new sessions`,
-      detail: `No session starts with under ${disk.floorGB} GB free. The orchestrator purges finished ones, and sessions start again by themselves once there is room.`,
+      text: `Disk low: ${disk.freeGB} GB free, no new work sessions`,
+      detail: `No work session starts with under ${disk.floorGB} GB free. The orchestrator purges finished ones, and work sessions start again by themselves once there is room.`,
       severity: 3,
       badge: both ?? `${disk.freeGB} GB free`,
     });
   if (inner?.low)
     out.push({
       key: `sandbox-disk:${inner.floorGB}`,
-      text: `Sandbox disk low: ${inner.freeGB} GB free, no new sandboxed sessions`,
+      text: `Sandbox disk low: ${inner.freeGB} GB free, no new sandboxed work sessions`,
       detail: `Sandboxes write to the disk of ${inner.runtime}'s virtual machine, and none starts with under ${inner.floorGB} GB free there. The Mac itself may still have room. The orchestrator purges finished sessions, and sandboxed ones start again by themselves once there is room.`,
       severity: 3,
       badge: both ?? `${inner.freeGB} GB free`,

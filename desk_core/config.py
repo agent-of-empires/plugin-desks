@@ -25,7 +25,7 @@ ORCH_VALUE_MAX = 80
 ORCH_VALUE = re.compile(rf"^[^\s\x00-\x1f\x7f-][^\s\x00-\x1f\x7f]{{0,{ORCH_VALUE_MAX - 1}}}$")
 ORCH_AGENT = re.compile(rf"^[^\s\x00-\x1f\x7f-](?:[^\s\x00-\x1f\x7f]| ){{0,{ORCH_VALUE_MAX - 1}}}$")  # aoe's custom agents may have spaces in their names
 
-# no new session below this many GB free on the volume of aoe's data folder (a sandboxed session
+# no new work session below this many GB free on the volume of aoe's data folder (a sandboxed session
 # builds in its container's layer, several GB each). Not a setting; the env var is for test rigs.
 DISK_FLOOR_GB = float(os.environ.get("DESK_DISK_FLOOR_GB", "40"))
 # and no new sandboxed one below this many on the disk its container writes to, where that is another one
