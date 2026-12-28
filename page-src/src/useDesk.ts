@@ -38,6 +38,7 @@ export function useDesk(store: DeskStore) {
     setPaused: store.setPaused,
     setNotify: store.setNotify,
     setOrchSettings: store.setOrchSettings,
+    readChoices: store.readChoices,
     setEvery: store.setEvery,
     setOn: store.setOn,
     renameDesk: store.renameDesk,

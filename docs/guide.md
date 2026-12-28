@@ -278,6 +278,7 @@ new cards ask for `notifications`. The version that shows the desks in the termi
 and adds an agent, *Desks*: aoe shows its start command, which looks for this plugin's program in aoe's folder.
 The version with the row *Desks* in aoe's terminal interface asks for that program's command.
 The version with dictation asks for `speech.input`.
+The version that lists the agents and models to choose from asks for `acp.capabilities.read` and `acp.capabilities.probe`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, and choose your desks. Each desk's orchestrator starts at once, which is usually under 30 seconds. With no project registered, the desk
@@ -347,7 +348,8 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `session.integration` | The rule by which a *Desks* session reads Waiting. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
-| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
+| `acp.capabilities.read`, `acp.capabilities.probe` | The models to choose from for a desk's orchestrator. The probe starts the agent once with no prompt, to ask it for its models: while that list is open, once an hour at most. |
+| `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
 | `net` | `gh` talks to GitHub's API. |
 | `fs.read`, `fs.write` | Each desk's store and definition, `desk.json` and `definition.json` in `~/.agent-of-empires/plugin-data/agent-of-empires.desks/<desk>/` (mode 0600, written atomically), beside them `registry.json` (which desks there are), `designs.json` (the ones being designed), `terminal.key` (what the terminal view signs with), `broadcast.json` (the last message to the desks), `notify.json` (when notifications come), `uploads/` and `drafts.json` (what is attached or typed on the page and not sent), `removed/` and, in each orchestrator's folder, `attachments/` (the files you sent), and each session's brief, answers and result files in its aoe artifact folder. |
 
@@ -406,7 +408,10 @@ A saved change that a session is started with replaces the orchestrator's sessio
 yourself, such as `claude` where nothing was set, changes nothing.
 
 Each desk can also override **agent** and **model** on its own page, opened from its status: *Agent* and *Model*, below
-its notifications. Or in the terminal, under *This desk*. Blank uses the global setting; blanking a set override returns to it. A desk that sets an agent but no model
+its notifications, or in the terminal under *This desk*. Both are lists from aoe: the agents installed on this computer and your custom
+ones, and the models that agent has. The first entry is the default, by name: the global setting. *Other…* takes a model aoe has no entry
+for. aoe learns an agent's models when it first runs in the structured view; for an agent without one, such as `cursor`, it has no list. A
+saved agent that is not installed any more, or a model that is not in the list, stays chosen and is marked. A desk that sets an agent but no model
 uses that agent's default model rather than the global one, so a desk pinned to another agent does not inherit a model
 chosen for the global agent. A change restarts only that desk's orchestrator, at its next Idle, and a global agent or
 model change leaves a desk that overrides it alone. Running work sessions are untouched.

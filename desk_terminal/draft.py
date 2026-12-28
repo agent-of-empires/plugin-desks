@@ -7,6 +7,7 @@ class Draft:
         self.card = None  # the number of the card the picks are for
         self.reply, self.question, self.sent = "", "", False
         self.old = []  # words for a card that is gone
+        self.find = {}  # name -> what its choices are searched for
         self.fields = {}  # name -> words for what a row sends, changed from the row's value
         self.fieldBase = None  # the saved overrides the field drafts started from
         self.baseFields = set()  # the fields covered by fieldBase
@@ -35,6 +36,20 @@ class Draft:
             self.old += [x for x in (*self.other.values(), *self.edits.values()) if x.strip()]
         self.clear()
         self.card, self.sent = form["card"], False
+
+    def put(self, name, value, saved, base=None):
+        """A field's new value; the saved one again is no change. base: the saved values it was chosen beside."""
+        if value == saved:
+            self.fields.pop(name, None)
+            self.baseFields.discard(name)
+            if not self.baseFields:
+                self.fieldBase = None
+            return
+        if base is not None:
+            if self.fieldBase is None:
+                self.fieldBase = dict(base)
+            self.baseFields.add(name)
+        self.fields[name] = value
 
     def tick(self, ids):
         """What can be ticked, as it is now: a label's cards, or the desks to start with. All are ticked as it opens; a new or changed one was not read, so it is not."""
@@ -114,7 +129,7 @@ def filled(view, draft):
     """The view with the maintainer's marks and words in it. draft(do): the Draft a row belongs to."""
     out = []
     for s in view.get("sections") or []:
-        new, edited = [], set()
+        new, edited, chosen = [], set(), None
         for r in s.get("rows") or []:
             do = r.get("open") or {}
             act, d = do.get("act"), draft(do) if "act" in do else None
@@ -152,9 +167,18 @@ def filled(view, draft):
                     continue
                 text = f"[ {text} {f'{n} desks' if n > 1 else 'the desk'} ]"
             elif act == "set":
-                text = f"{mark(d.fields.get(do['name']) == do['value'], do)} {text}"
+                on = d.fields.get(do["name"], do.get("saved")) == do["value"]
+                if on and "saved" in do:
+                    chosen = text
+                elif do["value"] and d.find.get(do["name"], "").lower() not in f"{text} {do['value']}".lower():
+                    continue
+                text = f"{mark(on, do)} {text}"
+            elif act == "find":
+                text += f": {d.find[do['name']]}" if d.find.get(do["name"]) else ""
             elif act == "field":
-                words = one_line(d.fields.get(do["name"], do.get("value", "")))
+                words = "" if chosen else one_line(d.fields.get(do["name"], ""))
+                if "saved" in do:  # the last of the choices
+                    text, chosen = f"{mark(words, do)} {text}", chosen or words
                 text += f": {words}" if words else ""
             elif act in ("reply", "ask"):
                 words = one_line(d.reply if act == "reply" else d.question)
@@ -165,7 +189,7 @@ def filled(view, draft):
             if act == "edit" and do["i"] in d.edits:
                 new[-1]["text"] += " (edited)"
                 new.append({"text": "Back to the draft", "indent": r.get("indent"), "open": {**do, "act": "unedit"}})
-        out.append({**s, "rows": new})
+        out.append({**s, "rows": new, **({"note": chosen} if chosen else {})})
     return {**view, "sections": out}
 
 

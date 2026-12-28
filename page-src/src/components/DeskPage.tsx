@@ -2,69 +2,25 @@
 // in the middle, what the orchestrator can be told to do in the bar at the foot. What concerns one desk is here; which
 // desks there are is under Manage desks.
 import clsx from "clsx";
-import { ArrowLeft, ChevronRight, TriangleAlert } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import { age, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
-import type { Payload } from "../types";
+import type { Listed, Payload } from "../types";
+import { useChoices } from "../useChoices";
 import type { Desk } from "../useDesk";
 import { warningsOf } from "../warnings";
+import { Choose, type Option } from "./Choose";
 import { EditDesk } from "./Designs";
 import { Every } from "./Every";
 import { OrchButton } from "./OrchButton";
 import { useRename } from "./Rename";
+import { LABEL, MORE, Row } from "./Row";
 import { StatusDot } from "./Status";
-import { Button, FIELD, Msg } from "./ui";
+import { Button, Msg } from "./ui";
 import { useUnsent } from "../useUnsent";
 
-const LABEL = "text-note text-text-primary phone:text-title";
-const MORE = "text-xs text-text-secondary phone:text-note";
-const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500";
 const LINE = "border-surface-700/70";
-
-/** The chevron's tip, not its box, ends at the rows' edge. */
-const Go = ({ open }: { open?: boolean }) => (
-  <ChevronRight size={16} aria-hidden className={clsx("-mr-[5.33px] flex-none text-text-dim transition-transform", open && "rotate-90")} />
-);
-
-function Row({ label, more, value, end, open, disabled, onClick }: {
-  label: string;
-  more?: ReactNode;
-  value?: string;
-  /** the row's control, where the row itself opens nothing */
-  end?: ReactNode;
-  open?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
-  const row = "flex min-h-14 w-full items-center gap-4 py-2 text-left phone:min-h-15";
-  const words = (
-    <span className="min-w-0 flex-1">
-      <span className={clsx("block", LABEL)}>{label}</span>
-      {more && <span className={clsx("block", MORE)}>{more}</span>}
-    </span>
-  );
-  if (!onClick)
-    return (
-      <div className={row}>
-        {words}
-        {end}
-      </div>
-    );
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      aria-expanded={open}
-      onClick={onClick}
-      className={clsx(row, FOCUS, "cursor-pointer hover:text-text-bright disabled:cursor-default disabled:opacity-45")}
-    >
-      {words}
-      {value && <span className={clsx("max-w-[60%] truncate", MORE)}>{value}</span>}
-      <Go open={open} />
-    </button>
-  );
-}
 
 /** Whether each new card on the desk sends a notification. */
 function Notifications({ d, p }: { d: Desk; p: Payload }) {
@@ -149,9 +105,9 @@ type OrchDraft = {
   baseModel: string;
 };
 
-const ORCH_FIELD = `${FIELD} h-8 min-h-0! px-3 py-0 text-text-primary tap:h-11`;
+const listOf = <T,>(x: Listed<T>, option: (x: T) => Option) => (Array.isArray(x) ? x.map(option) : []);
 
-/** This desk's orchestrator agent and model; blank uses the global setting. A change reaches the running session at its
+/** This desk's orchestrator agent and model, "" for the default. A change reaches the running session at its
  *  next idle moment. A field you did not edit follows a change saved elsewhere; a save the worker finds outdated is
  *  refused, and its reason shows under the fields. */
 function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
@@ -163,6 +119,9 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
     agent: savedAgent, model: savedModel, savedAgent, savedModel, baseAgent: savedAgent, baseModel: savedModel,
   }));
   const [confirm, setConfirm] = useState(false);
+  const [open, setOpen] = useState<"agent" | "model" | null>(null);
+  const glob = info.global.agent || "claude";
+  const lists = useChoices(d, form.agent || glob, open === "model");
 
   if (form.savedAgent !== savedAgent || form.savedModel !== savedModel) {
     setConfirm(false);
@@ -170,7 +129,7 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
       // A field you did not edit follows the change saved elsewhere. One you edited keeps its words and the values they
       // were typed against, so the worker refuses a save the maintainer was not shown.
       const step = (words: string, base: string, saved: string) =>
-        words.trim() === base || words.trim() === saved ? { words: saved, base: saved } : { words, base };
+        words === base || words === saved ? { words: saved, base: saved } : { words, base };
       const a = step(f.agent, f.baseAgent, savedAgent);
       const m = step(f.model, f.baseModel, savedModel);
       return { agent: a.words, model: m.words, savedAgent, savedModel, baseAgent: a.base, baseModel: m.base };
@@ -180,17 +139,18 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
   const msg = d.s.msgs.orch || p.ctx?.msgs?.orch;
   const off = d.ro || !d.s.connected || !!sent;
   const changes: { agent?: string; model?: string } = {};
-  if (form.agent.trim() !== savedAgent) changes.agent = form.agent.trim();
-  if (form.model.trim() !== savedModel) changes.model = form.model.trim();
+  if (form.agent !== savedAgent) changes.agent = form.agent;
+  if (form.model !== savedModel) changes.model = form.model;
   const dirty = "agent" in changes || "model" in changes;
   useUnsent(dirty || confirm);
   const now = info.now ? `${info.now.agent}${info.now.model ? ` / ${info.now.model}` : ""}` : null;
   const targetInfo = info.target ?? info.now ?? { agent: "", model: "" };
   const target = `${targetInfo.agent}${targetInfo.model ? ` / ${targetInfo.model}` : ""}`;
-  // what the words in the form would switch to, by the same inheritance the worker uses: a blank agent is the global
-  // agent, and a blank model is the agent's default as soon as the desk sets an agent
-  const plainAgent = form.agent.trim() || info.global.agent || "claude (default)";
-  const plainModel = form.model.trim() || (form.agent.trim() ? "" : info.global.model || "");
+  // what the form would switch to, by the same inheritance the worker uses: the default model is the agent's own as soon as
+  // the desk sets an agent
+  const plainAgent = form.agent || glob;
+  const shared = form.agent ? "" : info.global.model;
+  const plainModel = form.model || shared;
   const want = `${plainAgent}${plainModel ? ` / ${plainModel}` : ""}`;
   const switchTo = (to: string) =>
     now === null
@@ -198,53 +158,55 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
       : to !== now
         ? `Switches to ${to} at its next idle moment. Running sessions are untouched.`
         : "No change: the running session already uses this.";
-  const edit = (fld: "agent" | "model", value: string) => {
+  // choosing the saved value again clears the baseline it was chosen against
+  const model = (value: string) => (f: OrchDraft) => ({ ...f, model: value, baseModel: value === savedModel ? savedModel : f.baseModel });
+  const pick = (fld: "agent" | "model", value: string) => {
+    if (value === form[fld]) return;
     setConfirm(false);
-    setForm((f) => {
-      const saved = fld === "agent" ? savedAgent : savedModel;
-      const next = fld === "agent" ? { ...f, agent: value } : { ...f, model: value };
-      // typing a field back to its saved value clears the baseline it was typed against
-      if (value.trim() === saved) {
-        if (fld === "agent") next.baseAgent = saved;
-        else next.baseModel = saved;
-      }
-      return next;
-    });
+    if (fld === "model") return setForm(model(value));
+    // another agent has other models: its default, or the saved one with the saved agent
+    setForm((f) => model(value === savedAgent ? savedModel : "")({ ...f, agent: value, baseAgent: value === savedAgent ? savedAgent : f.baseAgent }));
   };
+  const agents = listOf(lists.agents, (a): Option => ({ value: a.id, name: a.id, mark: a.custom ? "Custom" : a.deprecated ? "Deprecated" : undefined }));
+  const why = lists.gone[savedAgent];
+  if (why && savedAgent) agents.unshift({ value: savedAgent, name: savedAgent, mark: why, bad: true });
+  const models = listOf(lists.models, (m): Option => ({ value: m.id, name: m.name }));
+  const cant = lists.gone[plainAgent];
+  const unlisted = form.model && models.length > 0 && !models.some((m) => m.value === form.model);
+  const shows = (fld: "agent" | "model") => ({ open: open === fld, setOpen: (on: boolean) => setOpen(on ? fld : null), disabled: off, pick: (v: string) => pick(fld, v), again: lists.again });
   return (
     // Ctrl/Cmd+Enter in here is not for the open card's button
     <div data-orch-session onKeyDown={(e) => e.key === "Enter" && e.stopPropagation()}>
-      <Row
+      <Choose
+        {...shows("agent")}
         label="Agent"
-        more={`Blank uses the global agent (${info.global.agent || "claude (default)"}). ${
-          now === null ? "No orchestrator session is running." : `Now: ${now}.`
-        }`}
-        end={
-          <input
-            id="orch-agent"
-            aria-label="Orchestrator agent"
-            value={form.agent}
-            placeholder={info.global.agent || "claude (default)"}
-            disabled={off}
-            onChange={(e) => edit("agent", e.target.value)}
-            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
-          />
+        plural="agents"
+        more={
+          <>
+            {now === null ? "No orchestrator session is running." : `Now: ${now}.`}
+            {cant && <span className="block text-status-warning">{`${plainAgent} is ${cant[0].toLowerCase()}${cant.slice(1)}. Choose another agent.`}</span>}
+          </>
         }
+        value={form.agent}
+        blank={{ value: "", name: `Default: ${glob}`, mark: lists.gone[glob], bad: true }}
+        listed={lists.agents}
+        options={agents}
+        none="No agents installed"
+        free={lists.agents === "failed" ? "The agent's name in aoe" : undefined}
       />
-      <Row
+      <Choose
+        {...shows("model")}
         label="Model"
-        more="Blank uses the global model, or the agent's default when this desk sets an agent."
-        end={
-          <input
-            id="orch-model"
-            aria-label="Orchestrator model"
-            value={form.model}
-            placeholder={form.agent.trim() ? "Agent default" : info.global.model || "Agent default"}
-            disabled={off}
-            onChange={(e) => edit("model", e.target.value)}
-            className={`${ORCH_FIELD} w-full max-w-[55%] min-[720px]:w-64 min-[720px]:max-w-none`}
-          />
-        }
+        plural="models"
+        more={unlisted && <span className="text-status-warning">{`${form.model} is not in aoe's list for ${plainAgent}. Choose another model if the orchestrator doesn't start.`}</span>}
+        value={form.model}
+        blank={{ value: "", name: `Default: ${shared ? (models.find((m) => m.value === shared)?.name ?? shared) : "the agent's own"}` }}
+        saved={form.agent === savedAgent ? savedModel : ""}
+        listed={lists.models}
+        options={models}
+        none={`aoe has no list of models for ${plainAgent}.`}
+        later={`aoe has no models for ${plainAgent} yet: it learns them when ${plainAgent} first runs in the structured view.`}
+        free={`The model's name as ${plainAgent} takes it`}
       />
       <Row
         label={confirm ? "Change the orchestrator session?" : "Orchestrator session changes"}

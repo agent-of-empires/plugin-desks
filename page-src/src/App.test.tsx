@@ -7,7 +7,14 @@ import type { Bridge, Listener } from "./bridge";
 import { age, draftKey, repliesLine, unsent } from "./model";
 import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
-import type { DeskRow, Frame, Payload, Tab } from "./types";
+import type { Choices, DeskRow, Frame, Payload, Tab } from "./types";
+
+const CHOICES: Choices = {
+  agents: [{ id: "claude" }, { id: "omp" }, { id: "pi" }],
+  models: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }],
+  gone: {},
+  reading: false,
+};
 
 type Call = { method: string; params?: Record<string, unknown> };
 
@@ -452,187 +459,113 @@ describe("the desk", () => {
     expect([box.getAttribute("aria-checked"), box.disabled]).toEqual(["true", true]);
   });
 
-  it("with no orchestrator session, a change is for the next one", async () => {
+  type Session = NonNullable<NonNullable<Payload["ctx"]>["orchSession"]>;
+  /** The desk's page with its orchestrator's session as given; `again` is a change that was saved elsewhere. */
+  const orchestrator = async (is: Partial<Session>, choices: Partial<Choices> = {}) => {
+    const claude = { agent: "claude", model: "" };
     const data = deskPayload();
-    const plain = { agent: "claude", model: "" };
-    data.ctx = { ...data.ctx, orchSession: { own: {}, global: plain, now: null, target: plain } } as Payload["ctx"];
+    const put = (x: Partial<Session>) => {
+      data.ctx = { ...data.ctx, rev: (data.ctx?.rev || 0) + 1, orchSession: { own: {}, global: claude, now: claude, target: claude, ...x } } as Payload["ctx"];
+    };
+    put(is);
     const t = await setup(data);
+    const call = t.bridge.call;
+    const offer = { ...CHOICES, ...choices };
+    t.bridge.call = <T,>(method: string, params?: object) => {
+      const q = (params as { params?: { choices?: string } } | undefined)?.params;
+      return q?.choices ? (t.calls.push({ method: "choices", params: q }), Promise.resolve(structuredClone(offer) as T)) : call<T>(method, params);
+    };
     const m = await settings(t.user);
-    expect(m.getByText("The next session starts with claude. Running sessions are untouched.")).toBeTruthy();
-    await t.user.type(m.getByRole("textbox", { name: "Orchestrator agent" }), "pi");
-    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
-    expect(m.getByText("The next session starts with pi. Running sessions are untouched.")).toBeTruthy();
-  });
+    const line = (name: string) => m.getByRole("button", { name: new RegExp(`^${name}`) }) as HTMLButtonElement;
+    const choose = async (name: "Agent" | "Model", what: string) => {
+      await t.user.click(line(name));
+      await t.user.click(m.getByRole("button", { name: what }));
+    };
+    const save = async () => {
+      await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+      return m.queryByRole("button", { name: "Change the session" });
+    };
+    const again = async (x: Partial<Session>) => {
+      put(x);
+      await act(() => t.store.poll());
+    };
+    return { ...t, m, line, choose, save, again, offer };
+  };
 
-  it("the orchestrator session control sends orch.set after a confirm", async () => {
-    const data = deskPayload();
-    data.ctx = {
-      ...data.ctx,
-      orchSession: {
-        own: {},
-        global: { agent: "omp", model: "omp-big" },
-        now: { agent: "omp", model: "omp-big" },
-        target: { agent: "omp", model: "omp-big" },
-      },
-    } as Payload["ctx"];
-    const t = await setup(data);
-    const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
-    const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
-    expect(m.getByText(/Now: omp \/ omp-big/)).toBeTruthy();
-    expect((m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(model.placeholder).toBe("omp-big");
-    await t.user.type(agent, " pi ");
-    expect(model.placeholder).toBe("Agent default");
-    await t.user.clear(agent);
-    expect(model.placeholder).toBe("omp-big");
-    await t.user.type(agent, " pi ");
-    await t.user.type(model, " aoe-free ");
-    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
+  it("the orchestrator's agent and model are chosen from aoe's lists and sent after a confirm", async () => {
+    const omp = { agent: "omp", model: "opus" };
+    const t = await orchestrator({ global: omp, now: omp, target: omp });
+    expect([t.line("Agent").textContent, t.line("Model").textContent]).toEqual([expect.stringContaining("Default: omp"), expect.stringContaining("Default: Opus")]);
+    await t.choose("Agent", "pi");
+    expect(t.m.queryByRole("group", { name: "Orchestrator agents" })).toBeNull();
+    expect(document.activeElement).toBe(t.line("Agent"));
+    expect(t.line("Model").textContent).toContain("Default: the agent's own"); // the global model goes with the global agent
+    await t.choose("Model", "Sonnet");
+    const yes = await t.save();
     expect(sent(t.calls, "orch.set")).toEqual([]);
-    // the confirmation names the values the form holds, not the saved target the desk has not switched to yet
-    expect(m.getByText(/Switches to pi \/ aoe-free at its next idle moment/)).toBeTruthy();
-    await t.user.click(m.getByRole("button", { name: "Cancel" }));
-    expect(sent(t.calls, "orch.set")).toEqual([]);
-    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
-    await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "aoe-free", base: {} }]);
-    expect([agent.disabled, model.disabled]).toEqual([true, true]);
+    expect(t.m.getByText(/Switches to pi \/ sonnet at its next idle moment/)).toBeTruthy();
+    await t.user.click(yes!);
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "sonnet", base: {} }]);
+    expect(t.line("Agent").disabled).toBe(true);
   });
 
-  it("the orchestrator session editor syncs an untouched field and sends only the edited one", async () => {
-    const data = deskPayload();
-    data.ctx = {
-      ...data.ctx,
-      orchSession: {
-        own: {},
-        global: { agent: "omp", model: "omp-big" },
-        now: { agent: "omp", model: "omp-big" },
-        target: { agent: "omp", model: "omp-big" },
-      },
-    } as Payload["ctx"];
-    const t = await setup(data);
-    const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
-    const model = m.getByRole("textbox", { name: "Orchestrator model" }) as HTMLInputElement;
-    await t.user.type(model, "fast");
-    data.ctx = {
-      ...data.ctx,
-      rev: (data.ctx?.rev || 0) + 1,
-      orchSession: {
-        own: { agent: "pi" },
-        global: { agent: "omp", model: "omp-big" },
-        now: { agent: "omp", model: "omp-big" },
-        target: { agent: "pi", model: "" },
-      },
-    } as Payload["ctx"];
-    await act(() => t.store.poll());
-    expect([agent.value, model.value]).toEqual(["pi", "fast"]);
-    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
-    await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    expect(sent(t.calls, "orch.set")).toEqual([{ model: "fast", base: { agent: "pi" } }]);
+  it("the models are the chosen agent's, which is asked itself while their list is open", async () => {
+    const t = await orchestrator({ own: { agent: "pi", model: "opus" } });
+    await t.choose("Agent", "claude");
+    await t.user.click(t.line("Model"));
+    expect(t.calls.filter((c) => c.method === "choices").map((c) => [c.params!.agent, c.params!.probe])).toEqual([["pi", false], ["claude", false], ["claude", true]]);
+    await t.user.click(t.line("Model"));
+    await t.choose("Agent", "pi"); // the saved agent again, and its model with it
+    expect((t.m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("the orchestrator session editor keeps what you typed over an external change, and names the saved values it was typed against", async () => {
-    const data = deskPayload();
-    data.ctx = {
-      ...data.ctx,
-      orchSession: {
-        own: { agent: "old" },
-        global: { agent: "claude", model: "" },
-        now: { agent: "old", model: "" },
-        target: { agent: "old", model: "" },
-      },
-    } as Payload["ctx"];
-    const t = await setup(data);
-    const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
-    const save = m.getByRole("button", { name: "Save orchestrator session" }) as HTMLButtonElement;
-    await t.user.clear(agent);
-    await t.user.type(agent, "mine");
-    data.ctx = {
-      ...data.ctx,
-      rev: (data.ctx?.rev || 0) + 1,
-      orchSession: {
-        own: { agent: "new" },
-        global: { agent: "claude", model: "" },
-        now: { agent: "new", model: "" },
-        target: { agent: "new", model: "" },
-      },
-    } as Payload["ctx"];
-    await act(() => t.store.poll());
-    expect(agent.value).toBe("mine");
-    expect(save.disabled).toBe(false);
-    await t.user.click(save);
-    // the confirmation names what the words in the form would switch to, not the saved target they were not shown
-    expect(m.getByText(/Switches to mine at its next idle moment/)).toBeTruthy();
-    await t.user.click(m.getByRole("button", { name: "Change the session" }));
-    // and the save names the values the words were typed against, so the worker refuses it as out of date
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "mine", base: { agent: "old" } }]);
+  it("a saved agent and model that aoe does not have any more stay in the list and say so", async () => {
+    const t = await orchestrator({ own: { agent: "codex", model: "old" } }, { gone: { codex: "Not installed" } });
+    expect(t.m.getByText("codex is not installed. Choose another agent.")).toBeTruthy();
+    expect(t.m.getByText(/^old is not in aoe's list for codex\./)).toBeTruthy();
+    await t.user.click(t.line("Agent"));
+    expect(t.m.getByRole("button", { name: /^codex ?Not installed$/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("an orchestrator field returned to its saved value follows a later external update", async () => {
-    const data = deskPayload();
-    data.ctx = {
-      ...data.ctx,
-      orchSession: {
-        own: {},
-        global: { agent: "claude", model: "" },
-        now: { agent: "claude", model: "" },
-        target: { agent: "claude", model: "" },
-      },
-    } as Payload["ctx"];
-    const t = await setup(data);
-    const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
-    await t.user.type(agent, "mine");
-    await t.user.clear(agent);
-    data.ctx = {
-      ...data.ctx,
-      rev: (data.ctx?.rev || 0) + 1,
-      orchSession: {
-        own: { agent: "new" },
-        global: { agent: "claude", model: "" },
-        now: { agent: "new", model: "" },
-        target: { agent: "new", model: "" },
-      },
-    } as Payload["ctx"];
-    await act(() => t.store.poll());
-    expect(m.queryByRole("alert")).toBeNull();
-    expect(agent.value).toBe("new");
+  it("a list that can't be read is tried again, and takes a typed name meanwhile", async () => {
+    const t = await orchestrator({}, { agents: "failed" });
+    await t.user.click(t.line("Agent"));
+    expect(t.m.getByRole("status").textContent).toContain("The list of agents could not be read.");
+    await t.user.click(t.m.getByRole("button", { name: "Other…" }));
+    await t.user.keyboard("mine{Enter}");
+    expect(t.line("Agent").textContent).toContain("mine");
+    await t.user.click(t.line("Agent"));
+    t.offer.agents = CHOICES.agents;
+    await t.user.click(t.m.getByRole("button", { name: "Try again" }));
+    expect(t.calls.filter((c) => c.method === "choices").at(-1)!.params!.again).toBe(true);
+    expect(await t.m.findByRole("button", { name: "pi" })).toBeTruthy();
   });
 
-  it("an external saved-value change closes an open orchestrator confirmation", async () => {
-    const data = deskPayload();
-    data.ctx = {
-      ...data.ctx,
-      orchSession: {
-        own: {},
-        global: { agent: "claude", model: "" },
-        now: { agent: "claude", model: "" },
-        target: { agent: "claude", model: "" },
-      },
-    } as Payload["ctx"];
-    const t = await setup(data);
-    const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" }) as HTMLInputElement;
-    await t.user.type(agent, "mine");
-    await t.user.click(m.getByRole("button", { name: "Save orchestrator session" }));
-    expect(m.getByRole("button", { name: "Change the session" })).toBeTruthy();
-    data.ctx = {
-      ...data.ctx,
-      rev: (data.ctx?.rev || 0) + 1,
-      orchSession: {
-        own: { agent: "new" },
-        global: { agent: "claude", model: "" },
-        now: { agent: "new", model: "" },
-        target: { agent: "new", model: "" },
-      },
-    } as Payload["ctx"];
-    await act(() => t.store.poll());
-    expect(m.queryByRole("button", { name: "Change the session" })).toBeNull();
-    expect(sent(t.calls, "orch.set")).toEqual([]);
-    expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();
+  it("a long list is searched", async () => {
+    const t = await orchestrator({}, { models: Array.from({ length: 40 }, (_, i) => ({ id: `m-${i}`, name: `Model ${i}` })) });
+    await t.user.click(t.line("Model"));
+    expect(t.m.getByText(/^11 more/)).toBeTruthy(); // the default is one of the 30 shown
+    await t.user.type(t.m.getByRole("searchbox", { name: "Search models" }), "m-39");
+    expect(within(t.m.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Model 39", "Other…"]);
+  });
+
+  it("a choice stays over a change saved elsewhere, with the values it was made beside; an untouched one follows", async () => {
+    const t = await orchestrator({ own: { agent: "omp" } });
+    await t.choose("Agent", "pi");
+    await t.save();
+    await t.again({ own: { agent: "claude", model: "opus" } });
+    expect(t.m.queryByRole("button", { name: "Change the session" })).toBeNull(); // it was asked about other values
+    expect([t.line("Agent").textContent, t.line("Model").textContent]).toEqual([expect.stringContaining("pi"), expect.stringContaining("Opus")]);
+    await t.user.click((await t.save())!);
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", base: { agent: "omp", model: "opus" } }]);
+  });
+
+  it("the default chosen again follows a later change elsewhere", async () => {
+    const t = await orchestrator({});
+    await t.choose("Agent", "pi");
+    await t.choose("Agent", "Default: claude");
+    await t.again({ own: { agent: "omp" } });
+    expect(t.line("Agent").textContent).toContain("omp");
   });
 
   it("the orchestrator session editor reports that no session is running before a launch", async () => {
@@ -673,8 +606,7 @@ describe("the desk", () => {
   it("Ctrl+Enter in the orchestrator session editor does not press the open card's button", async () => {
     const t = await openCard("w2");
     const m = await settings(t.user);
-    const agent = m.getByRole("textbox", { name: "Orchestrator agent" });
-    await t.user.click(agent);
+    m.getByRole("button", { name: /^Agent/ }).focus();
     await t.user.keyboard("{Control>}{Enter}{/Control}");
     expect(sent(t.calls, "answer")).toEqual([]);
   });
@@ -684,14 +616,14 @@ describe("the desk", () => {
     data.ctx = { ...data.ctx, setup: true } as Payload["ctx"];
     const t = await setup(data);
     const m = await settings(t.user);
-    expect(m.queryByRole("textbox", { name: "Orchestrator agent" })).toBeNull();
+    expect(m.queryByRole("button", { name: /^Agent/ })).toBeNull();
   });
   it("the desk's own page holds the orchestrator session", async () => {
     const t = await setup(deskPayload());
     const m = await deskPage(t.user);
     expect(m.getByRole("switch", { name: /^Notifications/ })).toBeTruthy();
-    expect(m.getByRole("textbox", { name: "Orchestrator agent" })).toBeTruthy();
-    expect(m.getByRole("textbox", { name: "Orchestrator model" })).toBeTruthy();
+    expect(m.getByRole("button", { name: /^Agent/ })).toBeTruthy();
+    expect(m.getByRole("button", { name: /^Model/ })).toBeTruthy();
     expect(m.getByRole("button", { name: "Save orchestrator session" })).toBeTruthy();
   });
   it("read-only: no focus action, nothing to send", async () => {

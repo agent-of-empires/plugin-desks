@@ -25,6 +25,7 @@ UNDER = {"style": "dim", "indent": 2, "more": True}  # a line that goes with the
 EMPTY = "It starts empty. Bring the removed one back to keep its cards."
 DOTS = {WORKS: "code", NEEDS: "warn", QUEUED: "dim"}  # an example's colour
 ROLES = {"work": "Work session", "review": "Review session"}
+LONG = 8  # choices from which on they can be searched
 
 
 def when(iso):
@@ -94,9 +95,8 @@ def do(did, key, text, method, title, *say, **more):
     return {"text": f"[ {text} ]", "open": {"act": "do", "desk": did, "key": key, "method": method, "title": title, "say": [x for x in say if x], **more}}
 
 
-def field(did, key, name, label, most, hint, value="", base=None):
-    return {"text": label, "open": {"act": "field", "desk": did, "key": key, "name": name, "title": label, "max": most, "hint": hint,
-                                    **({"value": value} if value else {}), **({"base": base} if base is not None else {})}}
+def field(did, key, name, label, most, hint):
+    return {"text": label, "open": {"act": "field", "desk": did, "key": key, "name": name, "title": label, "max": most, "hint": hint}}
 
 
 def to(did, text, key):
@@ -232,8 +232,69 @@ def renaming(d):
             do(d.id, DESK, "Rename", "desk.rename", f"Rename the {d.name}?", fields={"name": "name"})]
 
 
-def desk(host, did, asks):
-    """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator."""
+def choosing(did, name, title, blank, listed, gone, base, warn=(), **also):
+    """What can be chosen for one of the orchestrator's settings, folded under what is chosen (Choose.tsx has the same words).
+    blank: the default, by name; listed: [(value, its name, a mark)] or why there is none; gone: the saved value, listed or not;
+    also: what a choice does to another field."""
+    kind, plural = title.lower(), f"{title.lower()}s"
+    say = f"aoe has no list of {plural} for this agent." if listed == [] else "" if isinstance(listed, list) else {
+        "failed": f"The list of {plural} could not be read. It is tried again.",
+        "later": "aoe has no models for this agent yet: it learns them when the agent first runs in the structured view."}.get(listed, f"Reading the {plural}…")
+    rows = [("", blank, ""), *(listed if isinstance(listed, list) else [])]
+    if gone and gone not in [x[0] for x in rows]:
+        rows.insert(1, (gone, gone, "" if say else "Not in the list"))
+    to = {"desk": did, "key": DESK, "name": name, "saved": base.get(name, ""), "base": base, **also}
+    other = kind == "model" or listed == "failed"
+    return {"title": title, "note": blank, "fold": True, "rows": [
+        *warn, *([{"text": say, "style": "dim"}] if say else []),
+        *([{"text": f"Search {plural}", "open": {"act": "find", **to, "title": f"Search {plural}", "max": ORCH_VALUE_MAX, "hint": "A part of the name."}}]
+          if len(rows) > LONG else []),
+        *({"text": f"{label} ({mark})" if mark else label, "indent": 2, "open": {"act": "set", **to, "value": value}} for value, label, mark in rows),
+        *([{"text": "Other…", "indent": 2, "open": {"act": "field", **to, "title": f"Other {kind}", "max": ORCH_VALUE_MAX,
+                                                    "hint": f"The {kind}'s name as the agent takes it." if kind == "model" else "The agent's name in aoe."}}] if other else [])]}
+
+
+def orchestrator(w, agent, probe):
+    """The orchestrator's agent and model. agent: the one picked and not saved yet, whose models are listed."""
+    did, glob, active, eff = w.desk.id, orch_settings(w.settings), w.active_orch_settings(), w.effective_orch_settings()
+    own = orch_overrides(w.store.data.get("orchestrator"))
+    picked = agent if isinstance(agent, str) else own.get("agent", "")
+    got = w.choices(picked or glob.get("agent") or AGENT, probe)
+    marks = {"custom": "Custom", "deprecated": "Deprecated"}
+    agents, models, gone = got["agents"], got["models"], got["gone"]
+    if isinstance(agents, list):
+        agents = [(x["id"], x["id"], ", ".join(m for k, m in marks.items() if x.get(k))) for x in agents]
+        agents[:0] = [(x, x, gone[x]) for x in [own.get("agent")] if x in gone]
+    if isinstance(models, list):
+        models = [(m["id"], m["name"], "") for m in models]
+    default = glob.get("agent") or AGENT
+    names = {m[0]: m[1] for m in models} if isinstance(models, list) else {}
+    shared = "" if picked else glob.get("model") or ""
+
+    def named(s):
+        return " / ".join(x for x in (s.get("agent") or AGENT, s.get("model")) if x)
+    now = "No orchestrator session is running." if active is None else f"Now: {named(active)}."
+    if active is not None and named(eff) != named(active):
+        now += f" Changes to {named(eff)} at its next idle moment."
+    saved = "The orchestrator's next session starts with this." if active is None else "The orchestrator restarts at its next idle moment."
+    blank = {"agent": f"Default: {default}{f' ({gone[default]})' if default in gone else ''}",
+             "model": f"Default: {names.get(shared, shared)}" if shared else "Default: the agent's own"}
+    picked_model = own.get("model") if picked == own.get("agent", "") else ""
+    unlisted = [{"text": f"{picked_model} is not in aoe's list for {picked or default}. Choose another model if the orchestrator doesn't start.",
+                 "style": "warn"}] if picked_model and names and picked_model not in names else []
+    warn = [{"text": f"{x} is {gone[x][0].lower()}{gone[x][1:]}. Choose another agent.", "style": "warn"} for x in [picked or default] if x in gone]
+    return [
+        choosing(did, "agent", "Agent", blank["agent"], agents, own.get("agent", ""), own, warn, **{"with": {"model": own.get("model", "")}}),
+        choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted),
+        {"rows": [{"text": now, "style": "dim"},
+                  do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {w.desk.name}'s orchestrator session?",
+                     f"{saved} Running sessions are untouched.", fields={"agent": "agent", "model": "model"},
+                     defaults={"agent": own.get("agent", ""), "model": own.get("model", "")}, blank=blank, params={"base": own})]}]
+
+
+def desk(host, did, asks, agent=None, probe=False):
+    """One desk: how it is, what is wrong, and what can be done with it. asks: the rows of its cards, and to ask its orchestrator.
+    agent, probe: what is picked for the orchestrator there, and whether the list of models is open."""
     d, w = host.registry[did], host.workers.get(did)
     step = (w and w.setup_step()) or {}
     failed = step.get("state") == "failed"
@@ -267,38 +328,14 @@ def desk(host, did, asks):
     rows += [*renaming(d),
              do(did, DESK, f"Notifications: {'on' if on else 'off'}", "notify.set", "No more notifications?" if on else
                 "Notify your phone about each new card?", "" if on else about, params={"on": not on})]
-    if not w.setting_up():  # a change of session retires the idle setup orchestrator and its conversation
-        eff, active, glob = w.effective_orch_settings(), w.active_orch_settings(), orch_settings(w.settings)
-        global_agent = glob.get("agent") or f"{AGENT} (default)"
-        global_model = glob.get("model") or "agent default"
-        target_agent, target_model = eff.get("agent") or AGENT, eff.get("model") or "agent default"
-        if active is None:
-            now_agent, now_model = "no session", "no session"
-        else:
-            now_agent, now_model = active.get("agent") or AGENT, active.get("model") or "agent default"
-            if (target_agent, target_model) != (now_agent, now_model):
-                rows.append({"text": f"Orchestrator session changes to {target_agent} / {target_model} at its next idle moment.", "style": "dim"})
-        base = orch_overrides(w.store.data.get("orchestrator"))
-        change, saved = ("A change applies when its next session starts.", "The orchestrator's next session starts with this.") if active is None else (
-            "A change restarts the orchestrator at its next idle moment.", "The orchestrator restarts at its next idle moment.")
-        rows += [
-            field(did, DESK, "agent", f"Orchestrator agent (now {now_agent}, global {global_agent})", ORCH_VALUE_MAX,
-                  f"Blank uses the global setting. {change}",
-                  base.get("agent", ""), base),
-            field(did, DESK, "model", f"Orchestrator model (now {now_model}, global {global_model})", ORCH_VALUE_MAX,
-                  f"Blank uses the global model, or the agent's default when the desk sets its own agent. {change}",
-                  base.get("model", ""), base),
-            do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {d.name}'s orchestrator session?",
-               f"{saved} Running sessions are untouched.",
-               fields={"agent": "agent", "model": "model"}, defaults={"agent": base.get("agent", ""), "model": base.get("model", "")},
-               params={"base": base}),
-        ]
     rows.append(to(did, "Instructions", INSTRUCTIONS))
     off = do(did, DESK, "Turn off", "desk.set", f"Turn the {d.name} off?", "The orchestrator gets no messages and can start no sessions. Its session and "
              "the desk's data stay, and you can turn it on again here.", params={"enabled": False})
     out.append({"title": "This desk", "rows": [*rows, off], "fold": True} if failed else {"title": "This desk", "rows": rows})
     if on:
         out.append(intervals(did, DESK, w.store.data["every"], host.phone.all))
+    if not w.setting_up():  # a change of session retires the idle setup orchestrator and its conversation
+        out += orchestrator(w, agent, probe)
     if d.own:
         out.append({"title": "Change this desk", "rows": [
             field(did, DESK, "note", "What should change", WORDS_MAX, "Its name, what it does, its stages, how its sessions work."),

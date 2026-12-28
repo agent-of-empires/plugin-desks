@@ -1,0 +1,81 @@
+"""What a desk's settings offer to choose from (desk_core/choices.py)."""
+import json
+import unittest
+from unittest import mock
+
+from desk_core import choices
+from desk_core.rpc import HostError
+
+AGENTS = """Supported AI coding agents:
+
+  ✓ claude       installed
+  ✗ droid        not installed -- npm install -g droid
+  ✓ gemini       installed
+      ⚠ deprecated since 2026-06-18: use another one
+  ✓ desks        installed (plugin: agent-of-empires.desks)
+  ✓ goose        installed (plugin: acme.goose)
+
+4/5 agents installed.
+"""
+SETTINGS = {"session.custom_agents": {"My agent": "/opt/bin/claude --model opus", "empty": ""}, "session.agent_detect_as": None}
+OPUS = {"id": "opus", "display_name": "Opus"}
+
+
+def catalog(*models, status="discovered"):
+    return {"agents": [{"id": "claude", "catalog_status": status, "models": [{"id": "default", "display_name": "Default"}, *models] if models else []}]}
+
+
+class ChoicesTest(unittest.TestCase):
+    def setUp(self):
+        self.agents, self.rpc, self.asked, self.argv = AGENTS, {"acp.capabilities.get": catalog(OPUS)}, [], []
+        self.c = choices.Choices(lambda: "aoe", self.call)
+        patch = mock.patch.object(choices, "run", self.run_aoe)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def call(self, method, params=None):
+        self.asked.append((method, params))
+        got = self.rpc[method]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    def run_aoe(self, argv):
+        self.argv.append(argv)
+        if argv[-1] == "agents":
+            return (0, self.agents, "") if self.agents else (1, "", "no config")
+        return 0, f"{argv[-1]} = {json.dumps(SETTINGS[argv[-1]])}\n", ""
+
+    def test_the_agents_are_the_installed_ones_and_the_custom_ones_of_the_profile(self):
+        got = self.c.look("claude", {"droid", "clade", "claude"}, "work", wait=5)
+        self.assertEqual(got["agents"], [{"id": "claude"}, {"id": "gemini", "deprecated": True}, {"id": "goose"}, {"id": "My agent", "custom": True}])
+        self.assertEqual(got["gone"], {"droid": "Not installed", "clade": "Not in aoe"})
+        self.assertTrue(all(a[:3] == ["aoe", "-p", "work"] for a in self.argv), self.argv)
+        # with the structured view on, only what has one
+        self.assertEqual([a["id"] for a in self.c.look("claude", acp=True, profile="work", wait=5)["agents"]], ["claude", "My agent"])
+
+    def test_a_custom_agent_has_the_models_of_the_one_it_starts(self):
+        self.assertEqual(self.c.look("My agent", wait=5)["models"], [{"id": "opus", "name": "Opus"}])
+        self.assertEqual(self.c.look("goose", wait=5)["models"], [])  # aoe has none for it
+
+    def test_the_agent_itself_is_asked_while_its_models_are_looked_at_so_a_new_one_shows(self):
+        self.assertEqual(len(self.c.look("claude", wait=5)["models"]), 1)
+        self.assertNotIn("acp.capabilities.probe", dict(self.asked))
+        self.rpc["acp.capabilities.probe"] = catalog(OPUS, {"id": "opus-next", "display_name": "Opus Next"})
+        for _ in range(2):  # once an hour
+            self.assertEqual([m["id"] for m in self.c.look("claude", probe=True, wait=5)["models"]], ["opus", "opus-next"])
+        self.assertEqual([p for m, p in self.asked if m.endswith("probe")], [{"agent_id": "claude"}])
+
+    def test_an_agent_that_never_ran_has_its_models_later(self):
+        self.rpc = {"acp.capabilities.get": catalog(status="undiscovered"), "acp.capabilities.probe": catalog(status="undiscovered")}
+        self.assertIsNone(self.c.look("claude", wait=5)["models"])  # nobody looks at them yet
+        self.assertEqual(self.c.look("claude", probe=True, wait=5)["models"], "later")
+
+    def test_a_list_that_can_not_be_read_says_so_and_is_read_again_on_request(self):
+        self.agents, self.rpc["acp.capabilities.get"] = "", HostError({"message": "forbidden"})
+        got = self.c.look("claude", {"claude"}, wait=5)
+        self.assertEqual((got["agents"], got["models"], got["gone"], got["reading"]), ("failed", "failed", {}, False))
+        self.agents, self.rpc["acp.capabilities.get"] = AGENTS, catalog(OPUS)
+        self.assertEqual(self.c.look("claude", wait=5)["agents"], "failed")
+        got = self.c.look("claude", again=True, wait=5)
+        self.assertEqual((len(got["agents"]), len(got["models"])), (4, 1))
