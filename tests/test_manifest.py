@@ -43,7 +43,7 @@ class Manifest(unittest.TestCase):
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
                                      "fs.read", "fs.write", "browser_open", "notifications", "session.integration",
-                                     "speech.input"})
+                                     "speech.input", "acp.capabilities.read", "acp.capabilities.probe"})
 
     def test_the_guide_says_that_a_new_permission_needs_an_approval(self):
         guide = (ROOT / "docs/guide.md").read_text()
@@ -53,6 +53,7 @@ class Manifest(unittest.TestCase):
         self.assertIn("ask for `notifications`", guide)
         self.assertIn("asks for `session.integration`", guide)
         self.assertIn("asks for `speech.input`", guide)
+        self.assertIn("asks for `acp.capabilities.read` and `acp.capabilities.probe`", guide)
 
     def test_only_dictation_needs_api_above_43(self):
         # speech.input needs 74, split_view 43, sidebar placement 41. Still unused above 35: 36
@@ -104,7 +105,7 @@ class Manifest(unittest.TestCase):
             self.assertLessEqual(set(c), {"name", "timeout_ms", "max_bytes"})
             self.assertTrue(1 <= c["timeout_ms"] <= 60000, c)  # the host refuses the manifest past 60000
         every = {f"desk.{n}": t for n, (_, t) in CORE.items()}  # any desk's, named in the params
-        self.assertEqual(len(every), 13)
+        self.assertEqual(len(every), 14)
         for desk in registry().values():  # every desk's commands, on or off: an off desk's refuse
             every.update(desk.commands())
             self.assertEqual(set(handlers(desk)), set(desk.commands()))  # every command has a handler

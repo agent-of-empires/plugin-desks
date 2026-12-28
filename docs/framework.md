@@ -431,6 +431,7 @@ from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a t
 one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
 plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
 `desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
+`desks.media {choices: desk, agent, probe?, again?}` gives what the desk's orchestrator can run on (`desk_core/choices.py`).
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
@@ -496,7 +497,7 @@ a notification that counts under the cap, so it goes up to 2 minutes later when 
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new starter also adds
-its 13 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
 fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example.
 
 | Field | What |

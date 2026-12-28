@@ -11,8 +11,8 @@ How the Build desk works: it takes an idea or an issue to a merged pull request,
 SETUP = """\
 1. Which repositories should the desk build in? Offer the projects from {P}.state.
 2. Which issues should it pick up without being asked (a label, issues assigned to them, none: only what they ask for)?
-3. How do they want work sessions started, and which harness for which job? Ask for the aoe profile, sandboxed or not, the harness (`aoe add --tool`, whatever aoe offers), its permission flags and the model, and whether a second session on another harness should review a change. Offer: sandboxed, in the harness's auto mode (Claude: `--extra-args '--permission-mode auto'`), never a mode that skips permission prompts.
-4. Which harnesses do they have credits on, and how should work spread across them? You may check each harness's remaining usage with its CLI before choosing.
+3. How do they want work sessions started, and which harness for which job? Ask one after another, each with its choices: the aoe profile (not when there is only one), the harness (`aoe add --tool`), its model, sandboxed or not, its permission flags, and whether a second session on another harness should review a change. Offer: sandboxed, in the harness's auto mode (Claude: `--extra-args '--permission-mode auto'`), never a mode that skips permission prompts.
+4. Which harnesses do they have credits on (several can be picked), and how should work spread across them? You may check each harness's remaining usage with its CLI before choosing.
 5. How many work sessions at a time, if they want a limit? Nothing enforces one: you keep to the number the instructions give. A sandboxed session is a container that holds several GB until it is purged.
 6. What are this machine's limits: memory, free disk (and the container disk, if sessions are sandboxed), and does CI run on it too? How many heavy builds (a full compile or test suite) may run at once, and who watches the machine's health?
 7. When does work need a plan approved before building? Offer: anything beyond one small file, and none for a fix the issue spells out.

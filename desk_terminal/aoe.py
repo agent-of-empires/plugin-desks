@@ -62,8 +62,8 @@ def called(name, params):
     return got
 
 
-def view(desk=None, key=None, order=None):
-    got = called("desks.view", {"desk": desk, "key": key} if key else {"order": order} if order else {})
+def view(desk=None, key=None, order=None, **chosen):
+    got = called("desks.view", {"desk": desk, "key": key, **chosen} if key else {"order": order} if order else {})
     if not got.get("ok"):
         raise Failed(clean(got.get("error")) or "the answer could not be read")
     return got

@@ -31,7 +31,7 @@ import { askBox, createDrafts, replyBox } from "./drafts";
 import { createFiles, type Draft, type Files, type Reply } from "./files";
 import { createPictures, type Pictures } from "./pictures";
 import { QUIET_LINES } from "./quietLines";
-import type { Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
+import type { Choices, Context, Frame, Item, LabelCard, ManageBody, Media, Payload, Piece } from "./types";
 import { unpacked } from "./unpack";
 import { writing } from "./useUnsent";
 import { isPhone, isWide, watchWide } from "./usePhone";
@@ -103,6 +103,8 @@ export interface DeskStore {
     changes: { agent?: string; model?: string },
     base?: { agent?: string; model?: string },
   ): Promise<{ agent?: string; model?: string } | undefined>;
+  /** what the orchestrator can run on; what can't be read is "failed" */
+  readChoices(q: { choices: string; agent: string; probe: boolean; again: boolean }): Promise<Choices>;
   /** The minutes between two batches of notifications: a desk's (null: as all desks), or with MANAGE all desks'. */
   setEvery(every: number | null, desk: string): Promise<void>;
   /** Turn the desk on or off; off keeps its data and leaves its orchestrator session alone. */
@@ -728,6 +730,15 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
         return;
       }
       follow(key, () => state.desk !== desk || !state.busy[key], 15_000);
+    },
+    async readChoices(q) {
+      const none: Choices = { agents: "failed", models: "failed", gone: {}, reading: false };
+      try {
+        const got = await bridge.call<Partial<Choices>>("request", { name: "desks.media", params: q });
+        return got.agents === undefined ? none : { ...none, ...got };
+      } catch {
+        return none;
+      }
     },
     async setOrchSettings(changes, base) {
       const { desk } = state;

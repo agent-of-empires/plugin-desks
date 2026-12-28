@@ -601,6 +601,16 @@ function onRequest({ data: m }) {
       window.__requests.push({ name, ...q });
       if (name === "desks.attach") return void attach(m.id, q);
       if (name !== "desks.media") return reply(m.id, null, { code: "failed", message: name });
+      // as desk_core/choices.py answers for `agent`; a page's own answers, one a request, are in H.choices
+      if (q.choices) {
+        const c = H.choices?.length > 1 ? H.choices.shift() : H.choices?.[0];
+        const models = { claude: [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]], pi: [["aoe-free", "aoe free"], ["aoe-large", "aoe large"]] };
+        return reply(m.id, {
+          agents: [{ id: "claude" }, { id: "codex" }, { id: "gemini", deprecated: true }, { id: "pi" }, { id: "claude-review", custom: true }],
+          models: (models[q.agent === "claude-review" ? "claude" : q.agent] || []).map(([id, name]) => ({ id, name })),
+          gone: {}, reading: false, ...c,
+        });
+      }
       if (q.label) return reply(m.id, { rows: labelled()[q.label] || [] });
       if (q.key) return reply(m.id, { n: null, items: [], ...(H.media || {})[q.key], key: q.key });
       if (!(H.files || {})[q.id] && q.pass && !passes.has(q.pass)) return reply(m.id, { locked: true });

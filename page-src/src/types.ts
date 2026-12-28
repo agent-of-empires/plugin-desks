@@ -271,6 +271,18 @@ export interface MediaItem {
   why?: string;
 }
 
+/** A list aoe gives, or why there is none. "later": aoe learns it when the agent first runs in the structured view; "unasked": aoe
+ *  could not ask the agent; null: nothing is known of it yet. */
+export type Listed<T> = T[] | "reading" | "failed" | "later" | "unasked" | null;
+
+/** What a desk's orchestrator can run on (desk_core/choices.py). `gone`: the agents in use that are not offered, and why. */
+export interface Choices {
+  agents: Listed<{ id: string; custom?: boolean; deprecated?: boolean }>;
+  models: Listed<{ id: string; name: string }>;
+  gone: Record<string, { mark: string; why: string }>;
+  reading: boolean;
+}
+
 export interface Media {
   key: string;
   /** the card it is of */

@@ -537,6 +537,13 @@ class Worker:
         """The normalized orchestrator settings for this desk: global defaults plus its own agent/model override."""
         return orch_effective(self.settings, self.store.data.get("orchestrator"))
 
+    def choices(self, agent, probe=False, again=False, wait=0):
+        """What the desk's orchestrator can run on (choices.py); agent: whose models, None for the desk's."""
+        glob, own = orch_settings(self.settings), orch_overrides(self.store.data.get("orchestrator"))
+        base = glob.get("agent") or AGENT
+        agent = agent if isinstance(agent, str) and agent else own.get("agent") or base
+        return self.host.choices.look(agent, {agent, base, own.get("agent")}, self.cfg.get("profile") or "", bool(glob.get("acp")), probe, again, wait)
+
     def active_orch_settings(self):
         """The settings the selected orchestrator session was started with, or None when no session is selected."""
         orch = self.store.data.get("orch") or {}

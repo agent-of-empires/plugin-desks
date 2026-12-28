@@ -19,6 +19,9 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 # session.integration: the status rule of the terminal program's row ([[agent_integrations]] below).
 # speech.input: dictation in the page's text boxes (plugin API 74; a nightly at 74 from before it refuses this
 #   plugin). aoe records; the page gets the text and the loudness.
+# acp.capabilities.read, acp.capabilities.probe: the lists to choose an agent and a model from, for an orchestrator and in the setup. The probe
+#   starts the agent once, with no prompt, to ask it for its models: while the list of models is open or the setup asks, once an hour at most,
+#   or after 3 minutes when it named none or could not be asked. The count starts anew with the plugin.
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
 #   phone from plugin API 51 on; an older one shows it on the dashboard only. From API 54 on aoe shows no toast for it.
 capabilities = [
@@ -33,6 +36,8 @@ capabilities = [
   "browser_open",
   "notifications",
   "speech.input",
+  "acp.capabilities.read",
+  "acp.capabilities.probe",
 ]
 
 [runtime]
@@ -104,6 +109,10 @@ name = "desk.state"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "desk.choices"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "desk.view.set"
 timeout_ms = 10000
 
@@ -157,6 +166,10 @@ name = "build.state"
 timeout_ms = 10000
 
 [[provider_calls]]
+name = "build.choices"
+timeout_ms = 30000
+
+[[provider_calls]]
 name = "build.view.set"
 timeout_ms = 10000
 
@@ -207,6 +220,10 @@ timeout_ms = 30000
 [[provider_calls]]
 name = "review.state"
 timeout_ms = 10000
+
+[[provider_calls]]
+name = "review.choices"
+timeout_ms = 30000
 
 [[provider_calls]]
 name = "review.view.set"
