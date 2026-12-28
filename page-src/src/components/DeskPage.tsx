@@ -3,7 +3,7 @@
 // desks there are is under Manage desks.
 import clsx from "clsx";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { age, dayClock, deskRow, deskStatus, deskTitle, MANAGE, manyDesks, orchSaid, pauseOf, when } from "../model";
 import { typed } from "../newDesk";
 import type { Listed, Payload } from "../types";
@@ -267,11 +267,6 @@ function WorkingHours({ d, p, inert }: { d: Desk; p: Payload; inert: boolean }) 
   const [days, setDays] = useState<number[]>(() => (sched?.days as number[] | undefined) ?? [0, 1, 2, 3, 4]);
   const [start, setStart] = useState(sched?.start ?? "09:00");
   const [end, setEnd] = useState(sched?.end ?? "17:00");
-  useEffect(() => {
-    setDays((sched?.days as number[] | undefined) ?? [0, 1, 2, 3, 4]);
-    setStart(sched?.start ?? "09:00");
-    setEnd(sched?.end ?? "17:00");
-  }, [JSON.stringify(sched)]);
   const toggle = (i: number) =>
     setDays((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i].sort((a, b) => a - b)));
   return (
@@ -385,7 +380,7 @@ export function DeskPage({ d }: { d: Desk }) {
                   </Button>
                 }
               />
-              {p.ctx?.schedule && <WorkingHours d={d} p={p} inert={inert} />}
+              {p.ctx?.schedule && <WorkingHours key={JSON.stringify(p.ctx.schedule)} d={d} p={p} inert={inert} />}
               {deskRow(d.s)?.own && (
                 <div>
                   <Row label="Change this desk" more="A designer drafts it, you approve" open={change} disabled={inert} onClick={() => setChange(!change)} />
