@@ -410,13 +410,16 @@ export function answerParams(
   files: string[] = [],
 ): { params: Record<string, unknown> } | { msg: string } {
   const c = it.card;
-  if (!c) return { msg: "There is no card to answer now." };
-  if (c.cut) return { msg: CUT_MSG };
+  const history = arr(it.history);
+  const lastCard = history.length ? history[history.length - 1].n : undefined;
+  const reopen = !c && (it.state === "done" || it.state === "dropped" || it.group === "queued" || it.group === "done");
+  if (!c && !reopen) return { msg: "There is no card to answer now." };
+  if (c?.cut) return { msg: CUT_MSG };
   const text = reply.trim();
   if (tooMany(text)) return { msg: "Your reply is too long to send." };
   // diff: this page shows it, and the worker takes an Approve of new instructions from no other
-  const params: Record<string, unknown> = { key: it.key, card: c.n, ...(c.diff ? { diff: true } : {}) };
-  const qs = arr(c.questions);
+  const params: Record<string, unknown> = { key: it.key, ...(c ? { card: c.n, ...(c.diff ? { diff: true } : {}) } : lastCard ? { card: lastCard } : {}) };
+  const qs = c ? arr(c.questions) : [];
   if (qs.length) {
     const left = unanswered(it, forms);
     if (left.length && !text) return { msg: `Answer every question first (${names(left.map((q) => q.header))}), or write a reply.` };
@@ -429,13 +432,13 @@ export function answerParams(
       out[q.id] = { picks, ...(a.otherOn && a.other.trim() ? { other: a.other.trim() } : {}) };
     }
     if (Object.keys(out).length) params.answers = out;
-  } else if (arr(c.buttons).length && (button || !(text || files.length))) {
+  } else if (c && arr(c.buttons).length && (button || !(text || files.length))) {
     if (!arr(c.buttons).some((b) => b.label === button)) return { msg: "Pick one of the card's buttons." };
     params.button = button;
   } else if (!text && !files.length) return { msg: "Write your reply first." };
   if (text) params.text = text;
   if (files.length) params.files = files;
-  if (arr(c.replies).length) {
+  if (c && arr(c.replies).length) {
     const r = replyEdits(it, edits);
     if ("msg" in r) return r;
     if (r.list.length) params.replies = r.list;

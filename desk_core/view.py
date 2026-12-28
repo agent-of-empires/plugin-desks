@@ -30,7 +30,7 @@ from collections import Counter
 from . import places, slots, state
 from .card import OTHER, WORDS_MAX, part, picked
 from .labels import cards as count
-from .state import asks_note, is_question, message, waits_note
+from .state import asks_note, group_of, is_question, message, waits_note
 from .plain import raw, web
 from .plain import rows as text_rows
 from .places import DESK, INSTRUCTIONS, MANAGE, age, day, session, when
@@ -40,7 +40,7 @@ ALL, LABEL = "all", "label."  # in place of a desk's id and an item's key: a lab
 LEFT_ROWS = 3  # jobs of a desk that are left for now; the group Parked has them all
 FOLDED = ("waiting", "queued", "park", "done")
 # the page's actions that the terminal has too; the first ones only on a desk that is on
-AT_WORK = {"answer", "undo", "ask", "focus", "folds.set", "desk.pause", "orch.retry", "project.add", "notify.set", "orch.set", "instructions.restore"}
+AT_WORK = {"answer", "undo", "ask", "reply", "focus", "folds.set", "desk.pause", "orch.retry", "project.add", "notify.set", "orch.set", "instructions.restore"}
 ACTS = AT_WORK | {"notify.every", "desk.set", "desk.rename", "desk.add", "desk.remove", "desk.restore", *DESIGN_ACTIONS}
 # why a question to a desk waits (ASK_WAITS in model.ts)
 WAITS = {"paused": "The desk is paused: your question waits until you resume it.",
@@ -314,6 +314,10 @@ def card(w, it, href):
         out += ask(w, it, c, page)
     elif it.get("answer"):
         out.append({"title": "You answered", "rows": answer_rows(it["answer"])})
+    elif it.get("state") in ("done", "dropped") or group_of(it, w.desk) in ("queued", "done") or str(it.get("stage") or "").lower() in ("queued", "done"):
+        out.append({"title": "Your reply", "rows": [{"text": "Your reply", "open": {"act": "reply", "desk": w.desk.id, "key": it["key"],
+                                         "title": "Your reply", "send": f"Send this reply? {named(it)}", "max": WORDS_MAX,
+                                         "hint": "In your own words, on this card."}}]})
     out.append({"rows": [about(w, it)]})
     ctx = f.get("context") or {}
     why = [*text_rows(ctx.get("about")), *({"text": f"From: {r['text']}"} if i == 0 else r for i, r in enumerate(text_rows(ctx.get("origin")))),

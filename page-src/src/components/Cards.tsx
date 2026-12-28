@@ -1136,7 +1136,8 @@ function partsOf(d: Desk, s: Item) {
   const cut = !!F?.card?.cut;
   // on its way back it is the form already, so that the answer does not flash up in between
   const back = st === "answered" && d.s.busy[s.key]?.action === "undo";
-  const asks = !!F?.card && !cut && (st === "open" || back);
+  const reopen = !F?.card && !cut && (st === "done" || st === "dropped" || s.group === "queued" || s.group === "done");
+  const asks = (!!F?.card && !cut && (st === "open" || back)) || reopen;
   // the context folds away while there is something else to read
   const folds = !!F && hasContext(F) && (!!F.card || updatesOf(F).length > 0);
   return {

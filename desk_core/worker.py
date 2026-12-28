@@ -61,7 +61,7 @@ ASK_REPLY = ("not an answer: the card stays open. Answer on the item's feed with
 ASK_TITLE = 80
 ASK_DESK_REPLY = ('asked of you, not about a card. First give its item a short clear title: item.put {key, title}. Answer it with card.put {key, body: the answer first, in plain words, '
                   'buttons: ["Got it"] or the choices to decide}. If it asks for work, that card asks before anything starts')
-PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
+PAGE_ACTIONS = {"desk.open", "desk.rename", "desk.list", "desk.add", "desk.remove", "desk.restore", "desks.message", *DESIGN_ACTIONS, "focus", "answer", "undo", "ask", "reply", "draft.open", "draft.set", "desk.pause", "notify.set", "notify.every", "orch.set", "instructions.restore", "folds.set", "layout.set"}
 
 
 def now():
@@ -697,7 +697,7 @@ class Worker:
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
-        elif method in ("focus", "answer", "undo", "ask"):
+        elif method in ("focus", "answer", "undo", "ask", "reply"):
             getattr(self, method)(params)
 
     def start(self):
@@ -1090,12 +1090,18 @@ class Worker:
     def answer(self, params):
         """The maintainer's answer to a card: kept (Undo while the orchestrator has not read it), and
         the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        # a queued or done item has no open card to answer: a reply reopens it to Working
+        if it and not it.get("card") and (it.get("state") in ENDED or group_of(it, self.desk) in ("queued", "done")
+                or str(it.get("stage") or "").lower() in ("queued", "done")):
+            return self.reply(params)
         if not by_hand(params):
             why = not_signed_in(params, "Answers go")
         else:
             why = self.answered_with(params, now())
         if why:
-            self.msg(str(params.get("key") or ""), why)
+            self.msg(key, why)
         self.answers_kept()
 
     def answered_with(self, params, at, press=None):
@@ -1125,6 +1131,90 @@ class Worker:
 
     def answers_kept(self):
         self.release_later()
+        self.save()
+        self.push()
+
+    def reply(self, params):
+        """A reply on a queued or done card: recorded on the item's feed, the item reopened to Working,
+        and the orchestrator woken to respond. Code attaches no meaning to it."""
+        key = str(params.get("key") or "")
+        it = self.store.items.get(key)
+        if not by_hand(params):
+            self.msg(key, not_signed_in(params, "Replies go"))
+            self.save()
+            self.push()
+            return
+        if not it:
+            self.msg(key, "That item is gone.")
+            self.save()
+            self.push()
+            return
+        stage_group = group_of(it, self.desk)
+        queued_or_done = it.get("state") in ENDED or stage_group in ("queued", "done") or str(it.get("stage") or "").lower() in ("queued", "done")
+        if not queued_or_done:
+            self.msg(key, "That item is not queued or done.")
+            self.save()
+            self.push()
+            return
+        text = str(params.get("text") or "").strip()
+        if why := cards.too_long(text, "your reply"):
+            self.msg(key, why)
+            self.save()
+            self.push()
+            return
+        files, why = self.host.attachments.named(self, params.get("files"))
+        if why:
+            self.msg(key, why)
+            self.save()
+            self.push()
+            return
+        if not text and not files:
+            self.msg(key, "Write your reply first.")
+            self.save()
+            self.push()
+            return
+        # which closed card this replies to: the one named, else the last one the item has
+        n = params.get("card")
+        try:
+            n = commands.num_of(n, "card") if n is not None else None
+        except CommandError as e:
+            self.msg(key, str(e))
+            self.save()
+            self.push()
+            return
+        if n is None:
+            hist = it.get("history") or []
+            n = hist[-1].get("n") if hist else None
+        # claim the attached files for the item
+        try:
+            if files:
+                self.host.attachments.claim(self, it, files)
+        except OSError as e:
+            self.msg(key, f"Nothing sent: the files could not be kept ({e}).")
+            self.save()
+            self.push()
+            return
+        at = iso(now())
+        line = text or attachments.words(files)
+        if text and files:
+            line = text
+        add_feed(it, {"at": at, "by": "you", "text": line, **({"card": n} if n else {}), **({"files": files} if files else {})})
+        it["lastFeed"] = at
+        # reopen: queued or done -> Working
+        if it.get("state") in ENDED:
+            it["state"] = "active"
+        it["stage"] = "working"
+        it["stageAt"] = at
+        it.pop("parked", None)
+        it["updatedAt"] = stamp()
+        self.msgs.pop(key, None)
+        if files:
+            try:
+                self.host.attachments.sent(f"reply {self.desk.id} {key}@{n if n else 0}")
+            except Exception:
+                pass
+        self.event({"type": "question", "key": key, "title": it.get("title"), "text": text,
+                    "reply": True, "urgent": True}, wake=True, urgent=True)
         self.save()
         self.push()
 
