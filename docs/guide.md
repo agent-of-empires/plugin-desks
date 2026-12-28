@@ -79,7 +79,7 @@ while you are on another. Two windows can show two desks at once.
 
 The dashboard overview's *Desks* section has a row per desk that needs you, with how many cards wait or why else, and a tap
 opens the desk: one that stopped, shows a prompt, waits for your setup answers or can't start is there too. A paused desk stays while
-cards wait on it. When no desk needs you, one row says so.
+cards wait on it. When no desk needs you, one row says so. The section's title, *Desks*, opens **All**.
 
 **On and off.** **Turn off** is on the desk's page, with a confirm step. A desk that is off starts no orchestrator and no
 sessions, its commands refuse with the reason, its page has **Turn on**, and its orchestrator

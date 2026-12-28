@@ -441,6 +441,7 @@ class SideBySide(Desks):
 
         def rows():
             self.host.push_home()
+            self.assertEqual(self.home_pane()["href"], "/plugins/agent-of-empires.desks/desks")  # the title opens All
             return [(r["label"], r["value"], r.get("sublabel"), r.get("value_tone", r.get("tone"))) for r in self.home_pane()["blocks"]]
         self.assertEqual(rows(), [("Nothing needs you", "Open desks", None, "neutral")])
         self.put_card("notes", "A note item")

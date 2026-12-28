@@ -184,9 +184,11 @@ test("a question from All is an item at once, and its answer a card; aoe's homep
   await expect(card.locator("[data-waits]")).toHaveCount(0);
   await shot(page, "ask-2-answer-card");
 
-  // aoe's homepage has a row for the desk, which opens it
+  // aoe's homepage has a title that opens All and a row for the desk, which opens it
   await page.goto(new URL(page.url()).origin);
-  const row = page.getByTestId("plugin-home-panes").getByRole("link", { name: /Build desk/ });
+  const home = page.getByTestId("plugin-home-panes");
+  await expect(home.getByRole("link", { name: "Desks", exact: true })).toHaveAttribute("href", "/plugins/agent-of-empires.desks/desks");
+  const row = home.getByRole("link", { name: /Build desk/ });
   await expect(row).toContainText(/needs? you/);
   await shot(page, "ask-3-homepage");
   await row.click();
