@@ -217,7 +217,6 @@ class Worker:
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
-        self.heard = {}  # session id -> when session.status.changed last told its status
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
 
@@ -681,8 +680,6 @@ class Worker:
             self.settings_changed(params)
         elif method == "session.status.changed":
             sid, to = params.get("session_id"), params.get("to")
-            if sid:
-                self.heard[sid] = time.monotonic()
             if sid and sid == self.store.data["orch"]["session"]:
                 self.orch_status(to)
                 self.save()
@@ -1906,7 +1903,6 @@ class Worker:
 
     def sync_sessions(self):
         self.last_sync = time.time()
-        since = time.monotonic()
         # as it was before the listing: a session added while aoe lists is not one that is gone
         o = self.store.data["orch"]
         listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}
@@ -1923,14 +1919,12 @@ class Worker:
                 continue
             if sid in data["sessions"] and not s.get("stale"):
                 data["sessions"][sid]["worktree"] = aoe_worktree(s)
-            # one told while aoe listed is newer than the row
-            status = s.get("status") if self.heard.get(sid, 0) < since else None
             # sessions.list reads the disk, and aoe never stores a structured session's live status there:
             # only session.status.changed tells it
-            if sid in data["sessions"] and status and not self.structured_row(sid, o):
-                pending.append((sid, status, s))
-            if sid and sid == o["session"] and status and self.orch_view() != "acp":
-                self.orch_status(status)
+            if sid in data["sessions"] and s.get("status") and not self.structured_row(sid, o):
+                pending.append((sid, s["status"], s))
+            if sid and sid == o["session"] and s.get("status") and self.orch_view() != "acp":
+                self.orch_status(s["status"])
             elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.host_status is None:
                 # the read at start failed, and an idle session says nothing more: try its history again
                 if st := self.acp_orch_status():

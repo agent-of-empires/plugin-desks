@@ -12,9 +12,8 @@ between them.
 ## What the core owns
 
 **Host.** One per process (`desk_core.host`): JSON-RPC over stdio with aoe, one job thread that
-runs every desk's jobs in order under one lock, page actions on their own thread, session statuses
-and aoe CLI results on another so that they do not wait behind the ticks, the first read of a desk
-with no orchestrator on one of its own, a sender
+runs every desk's jobs under one lock, in the order they come except that the ticks which wait go
+after every other job, page actions on their own thread, a sender
 thread for `ui.state.set`, one GitHub client (so the quota floor is shared) and the disk
 reading. It reads at start which desks there are (below) and which are on from their definitions, and the page action
 `desk.set {enabled}` turns one on or off. It starts a Worker for each desk that is on and stops the Worker

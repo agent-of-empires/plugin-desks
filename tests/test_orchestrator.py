@@ -685,21 +685,6 @@ class WhileAoeAdds(Desk):
         self.w.sync_sessions()
         self.assertEqual(self.o["session"], "O1")
 
-    def test_a_status_that_came_while_the_sessions_were_listed_is_not_undone(self):
-        self.w.orch.refresh()
-        self.added()
-        self.status_of("O1", "Idle")
-        call = self.w.call
-
-        def listing(m, p=None, **kw):
-            if m == "sessions.list":
-                self.status_of("O1", "Running")
-                return {"sessions": [{"id": "O1", "status": "Idle"}]}
-            return call(m, p, **kw)
-        self.w.call = listing
-        self.w.sync_sessions()
-        self.assertEqual(self.w.orch.host_status, "Running")
-
     def test_a_status_that_came_while_a_message_was_typed_is_not_undone(self):
         self.w.orch.refresh()
         call = self.w.orch.call

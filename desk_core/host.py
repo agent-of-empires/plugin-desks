@@ -9,6 +9,7 @@ and its page turns it on. One whose definition can't be read or whose start fail
 way, and its page says why."""
 import base64
 import contextlib
+import itertools
 import os
 import queue
 import subprocess
@@ -88,6 +89,20 @@ def last(d, token, v):
         del d[old]
 
 
+class Jobs(queue.PriorityQueue):
+    """The job thread's queue: every other job before the ticks that wait, the rest in arrival order."""
+
+    def __init__(self):
+        super().__init__()
+        self.arrived = itertools.count()  # no two alike, so params are never compared
+
+    def _put(self, job):
+        super()._put((job[0] == "__tick__", next(self.arrived), job))
+
+    def _get(self):
+        return super()._get()[2]
+
+
 class Host:
     def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
@@ -96,9 +111,8 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.designer = Designer(self)
-        self.jobs = queue.Queue()
+        self.jobs = Jobs()
         self.actions = queue.Queue()
-        self.quick = queue.Queue()  # session statuses and aoe CLI results: not behind the ticks
         self.tick_due = threading.Event()  # a __tick__ is queued or running
         self.lock = StateLock()
         self.threaded = False
@@ -465,12 +479,10 @@ class Host:
                     del self.workers[did]
                     self.hold(did, f"Its start failed ({type(e).__name__}: {e}). It is tried again within a minute.")
                     continue
-                if not self.threaded:
-                    w.refresh(force=True)
-                elif w.store.data["orch"]["session"]:
+                if self.threaded:
                     self.jobs.put(("__refresh__", {"desk": did}))
-                else:  # its own thread: the read makes the session, whose aoe result and statuses must not wait for its end
-                    threading.Thread(target=self.job, args=("__refresh__", {"desk": did}), daemon=True).start()
+                else:
+                    w.refresh(force=True)
         self.push_page()
         self.push_home()
 
@@ -533,7 +545,7 @@ class Host:
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = (-1, "", str(e))
             if self.threaded:
-                self.quick.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
+                self.jobs.put(("__spawned__", {"done": done, "res": res, "worker": worker}))
             else:
                 done(*res)
         if self.threaded:
@@ -556,8 +568,7 @@ class Host:
     def route(self, method, params):
         if method == "draft.open":  # at once: the page's next request, which does not queue, has the pass
             return self.attachments.open(params)
-        q = self.actions if method in PAGE_ACTIONS else self.quick if method == "session.status.changed" else self.jobs
-        q.put((method, params))
+        (self.actions if method in PAGE_ACTIONS else self.jobs).put((method, params))
 
     def provider_call(self, method, params):
         """build.state is the Build desk's; desk.state {"desk": "build"} is the same command, for the desk it names."""
@@ -638,8 +649,7 @@ class Host:
         self.threaded, self.main_thread = True, threading.get_ident()
         self.jobs.put(("__start__", {}))
         threading.Thread(target=self.sender, daemon=True).start()
-        for q in (self.actions, self.quick):
-            threading.Thread(target=self.serve_queue, args=(q,), daemon=True).start()
+        threading.Thread(target=self.serve_actions, daemon=True).start()
         threading.Thread(target=self.maker, daemon=True).start()
         threading.Thread(target=self.t.reader, daemon=True).start()
         if TICK > 0:
@@ -662,11 +672,10 @@ class Host:
                 if method == "__tick__":
                     self.tick_due.clear()
 
-    def serve_queue(self, q):
-        """A queue beside the jobs, in arrival order."""
+    def serve_actions(self):
         self.started.wait()
         while True:
-            method, params = q.get()
+            method, params = self.actions.get()
             self.job(method, params)
 
     def sender(self):

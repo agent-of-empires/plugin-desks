@@ -248,98 +248,30 @@ class OnAndOff(Desks):
 
 
 class Prompt(Desks):
-    """What says that a session is there goes ahead of the ticks, and a new desk does not wait behind the others."""
+    """What says that a session is there goes ahead of the ticks, and no tick is queued behind another."""
 
-    def queued(self, q):
-        return [q.get_nowait() for _ in range(q.qsize())]
+    def queued(self):
+        return [self.host.jobs.get_nowait() for _ in range(self.host.jobs.qsize())]
 
-    def serving(self, handle):
-        """The host's jobs go to `handle`; returns what ends the threads that serve a queue beside them."""
-        def h(method, params):
-            if method == "__stop__":
-                raise SystemExit  # ends its thread
-            handle(method, params)
-        serve, threads = self.host.serve_queue, []
-
-        def serve_queue(q):
-            threads.append((threading.current_thread(), q))
-            serve(q)
-        self.host.handle, self.host.serve_queue = h, serve_queue
-
-        def stop():
-            for _, q in threads:
-                q.put(("__stop__", {}))
-            for t, _ in threads:
-                t.join(5)
-                self.assertFalse(t.is_alive())
-        return stop
-
-    def test_statuses_and_aoe_results_do_not_wait_for_a_slow_job(self):
-        seen, slow, free = [], threading.Event(), threading.Event()
-
-        def handle(method, params):
-            if method == "slow":
-                slow.set()
-                with self.host.lock.released():  # as a job does while gh or aoe answers
-                    free.wait(10)
-            elif method != "__start__":
-                seen.append(method)
-
-        def until(n):
-            return next((True for _ in range(500) if len(seen) >= n or threading.Event().wait(0.01)), False)
-        stop = self.serving(handle)
-        self.host.t.reader = self.host.sender = self.host.maker = lambda: None
-        with mock.patch("desk_core.host.TICK", 0), mock.patch("desk_core.host.subprocess.run") as run:
+    def test_what_says_that_a_session_is_there_goes_ahead_of_queued_ticks_in_arrival_order(self):
+        self.host.threaded = True
+        self.host.jobs.put(("__tick__", {}))
+        self.host.route("session.lifecycle.changed", {"session_id": "O1", "kind": "restored"})
+        self.host.route("session.status.changed", {"session_id": "O1", "to": "Idle"})
+        with mock.patch.object(threading.Thread, "start", threading.Thread.run), \
+                mock.patch("desk_core.host.subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-            main = threading.Thread(target=self.host.run, daemon=True)
-            main.start()
-            try:
-                self.host.jobs.put(("slow", {}))
-                self.assertTrue(slow.wait(5))
-                self.host.spawn(["aoe"], lambda *res: None)
-                self.assertTrue(until(1), "the aoe result waits behind the slow job")
-                self.host.route("session.status.changed", {"session_id": "O1", "to": "Idle"})
-                self.assertTrue(until(2), "the status waits behind the slow job")
-                self.assertEqual(seen, ["__spawned__", "session.status.changed"])
-            finally:
-                free.set()
-                self.host.jobs.put(("__eof__", {}))
-                main.join(5)
-                stop()
+            self.host.spawn(["aoe"], lambda *res: None)
+        self.assertEqual([m for m, _ in self.queued()],
+                         ["session.lifecycle.changed", "session.status.changed", "__spawned__", "__tick__"])
 
-    def test_a_new_desk_s_first_read_holds_up_neither_the_other_jobs_nor_what_it_started(self):
-        self.host.start()
-        self.host.workers["build"].store.data["orch"]["session"] = "O1"
-        self.host.workers["build"].save()
-        self.listed = [{"id": "O1", "title": "Build orchestrator", "status": "Idle"}]
-        self.host = Host(self.host.templates, io.StringIO(), io.StringIO(), gh=self.gh, root=self.root)
-        self.host.call, self.host.disk_free_gb = self.host_call, lambda: 500.0
+    def test_a_new_desk_s_first_read_is_a_job_ahead_of_queued_ticks(self):
         self.host.threaded, self.host.main_thread = True, threading.get_ident()
-        stuck, free, spawned, read = threading.Event(), threading.Event(), threading.Event(), []
-
-        def handle(method, params):
-            if method == "__spawned__":
-                spawned.set()
-            elif method == "__refresh__":
-                read.append(params["desk"])
-                stuck.set()
-                with self.host.lock.released():  # as a read does while gh answers
-                    free.wait(10)
-        stop = self.serving(handle)
-        with mock.patch("desk_core.host.subprocess.run") as run:
-            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
-            try:
-                self.host.start()
-                self.host.started.set()
-                threading.Thread(target=self.host.serve_queue, args=(self.host.quick,), daemon=True).start()
-                self.assertTrue(stuck.wait(5), "the new desk is not read")
-                self.host.spawn(["aoe"], lambda *res: None)
-                self.assertTrue(spawned.wait(5), "the aoe result waits behind the first read")
-                self.assertEqual(read, ["notes"])
-                self.assertEqual([p["desk"] for m, p in self.queued(self.host.jobs) if m == "__refresh__"], ["build"])
-            finally:
-                free.set()
-                stop()
+        self.host.jobs.put(("__tick__", {}))
+        self.host.start()
+        jobs = self.queued()
+        self.assertEqual([p["desk"] for m, p in jobs if m == "__refresh__"], ["build", "notes"])
+        self.assertEqual(jobs[-1][0], "__tick__")
 
     def test_no_tick_is_queued_while_one_is_still_pending(self):
         def ticks(n):
