@@ -15,6 +15,7 @@ from .times import iso, ts
 
 WATCH_EVERY = 300  # seconds between two reads of one PR
 CLOSED_EVERY = 15 * 60  # of a closed PR: mostly a 304, which costs no quota
+WHOLE_EVERY = 3600  # a PR whose updatedAt stands is read over REST again after this long
 WATCH_PER_TICK = 6  # PRs read in one tick at most, the longest unread first
 SLOW_FACTOR = 2  # under twice the quota floor, each PR is read half as often
 NEW_MAX = 20  # entries in one event
@@ -145,15 +146,22 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
         if not first:
             upgrade(st, it.get("card") or {})
         st.update({"shape": SHAPE, "sift": True})
+        st.pop("whole", None)
     me = (w.maintainer or "").lower()
     if not st.get("mine") and st.get("me") != me:  # it may be theirs, read while their login was unknown
         st.pop("etags", None)
+        st.pop("whole", None)
     st["me"] = me
     before, st["t"] = st.get("t") or 0, time.time()
     etags = st.setdefault("etags", {})
     new, unread = [], False
+    # [updatedAt, when] of the last REST read that went through; gone while one is under way, so a failed one is made again
+    updated, whole = (pic or {}).get("updated"), st.pop("whole", None)
+    same = bool(updated and whole and whole[0] == updated and st["t"] - whole[1] < WHOLE_EVERY)
 
     def get(name, path):
+        if same:  # as a 304 would say, without asking
+            return None
         status, body, etag = w.gh.get_cached(path, etags.get(name))
         if etag:
             etags[name] = etag
@@ -204,6 +212,8 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
             ask_again(st, me, new)
         for k in ("error", "errors", "gone"):
             st.pop(k, None)
+        if updated and pic["head"] == st.get("head"):  # else REST is behind: read it again next time
+            st["whole"] = whole if same else [updated, st["t"]]
         if pic_error:
             st["error"] = pic_error
     except LimitError:  # nothing is wrong with the PR: it is read again when the desk may
@@ -613,7 +623,7 @@ def findings(st):
     return sorted(rows, key=lambda f: f["at"])
 
 
-SLIM = ("said", "etags")  # what only a live PR's next read needs and an ended item drops
+SLIM = ("said", "etags", "whole")  # what only a live PR's next read needs and an ended item drops
 HEAVY = (*SLIM, "settled")  # what a concise read of an item leaves out as well
 
 

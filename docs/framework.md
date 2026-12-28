@@ -68,7 +68,8 @@ statuses only the latest waits. Its own GitHub reads are who is signed in and th
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 
 **The look for new work.** (`desk_core.look`) At each refresh the worker reads, with one conditional
-request a repository (the registered projects' and the live items'), the last 50 updated issues and
+request a repository (the registered projects' and the live items'; desks that read one within 5 minutes
+of each other share the request), the last 50 updated issues and
 PRs. One that changed since the last look, other than a PR the watch follows, becomes a `changed`
 event `{repo, items: [{num, what: issue | pr, state, title, by}], more?}` and the refresh message goes
 out with the next message (20 minutes at most, below). With nothing changed it waits, at most 2 hours, for what this look does not see (a repository
@@ -144,7 +145,8 @@ sync); a session in a project's own checkout, or one the desk knows nothing of, 
 (its `repo` and `pr`, and the others in `otherPrs`) that are due: every 5 minutes, every 10 while the quota is under twice its
 floor, none below the floor or while paused, at most 6 PRs a tick, the longest unread first. One
 read is the PR, its reviews and its conversation (every page of each), its newest 100 review comments, each a conditional request with the last answer's ETag, so a PR where
-nothing changed costs no quota. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
+nothing changed costs no quota. While the PR's `updatedAt`, which the GraphQL query below reads, stands, these requests are not
+made, but once an hour. After a refusal for GitHub's limit (`desk_core.gh`) nothing is asked until `Retry-After` or the
 reset GitHub names, else for a minute, doubled each time up to an hour, also while GitHub's count still shows requests left: an
 account may have several counts, and of those seen the lowest stands until its reset. The page's frame and `<prefix>.state` have
 `readsWait {until, used?}` meanwhile, but not for a refusal's wait under 5 minutes, which makes a read late by no more than that.
@@ -155,9 +157,9 @@ Its checks and its merge state come from one GraphQL query for all
 the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
 the maintainer's own PRs in it, whose review threads it reads too.
 
-A desk with 25 open PRs sends 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
+A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
-count against the REST quota, and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
+count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
 The search for open PRs below adds 4 points.
 
 The CI word judges the latest run of each check (an older cancelled or failed run was superseded)

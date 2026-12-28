@@ -12,6 +12,7 @@ import time
 
 WAIT = 60  # after a refusal that says no time; doubled at each further one, up to WAIT_MOST
 WAIT_MOST = 3600
+SHARED_FOR = 300  # seconds the desks share one read of a list
 FAST_OVER = 300  # seconds between two looks at how fast the requests left fall
 FAST = 100  # the part of the hour's requests that others may use in a minute: 50 of 5,000
 
@@ -58,6 +59,7 @@ class Gh:
         self.fast = None  # {perMinute, left, reset, at}: others use the quota unusually fast
         self.marks = {}  # a count's reset -> what was left of it when last looked at, for `fast`
         self.used = 0  # what the desk itself used
+        self.lists = {}  # path -> (when, etag, body): what get_shared last read
         # around each gh process the worker gives up its lock, so page actions never wait on GitHub
         self.waiting = contextlib.nullcontext
 
@@ -73,6 +75,19 @@ class Gh:
 
     def get(self, path):
         return self.get_cached(path)[1]
+
+    def get_shared(self, path):
+        """A list that several desks read: one conditional read in SHARED_FOR, the same body to each. A desk tells what is
+        new in it by what it saw itself."""
+        now = time.time()
+        at, etag, was = self.lists.get(path, (0, None, None))
+        if 0 <= now - at < SHARED_FOR:
+            return was
+        status, body, etag = self.get_cached(path, etag)
+        body = was if status == 304 else body
+        if self.lists.get(path, (0,))[0] <= now:  # a read begun later may have ended while this one ran
+            self.lists[path] = (now, etag, body)
+        return body
 
     def get_cached(self, path, etag=None):
         """A conditional read: (status, body, etag). With the etag of an earlier answer, GitHub answers

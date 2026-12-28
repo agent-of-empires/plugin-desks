@@ -13,7 +13,7 @@ PAGES = 5  # pages of 100 checks, and of 100 review threads, read for one PR
 CHECKS = """statusCheckRollup{contexts(first:100%s){pageInfo{hasNextPage endCursor} nodes{__typename
  ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d) checkSuite{workflowRun{event workflow{name}}}}
  ... on StatusContext{context state createdAt isRequired(pullRequestNumber:%d)}}}}"""
-MERGE = """headRefOid isDraft mergeable mergeStateStatus reviewDecision isInMergeQueue autoMergeRequest{enabledAt}
+MERGE = """headRefOid updatedAt isDraft mergeable mergeStateStatus reviewDecision isInMergeQueue autoMergeRequest{enabledAt}
  baseRef{refUpdateRule{requiredStatusCheckContexts}
   rules(first:50){nodes{parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}
  timelineItems(last:3,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename
@@ -93,7 +93,7 @@ def picture(pr, suites, checks):
     if last.get("__typename") == "RemovedFromMergeQueueEvent" and last.get("reason") != "merged":
         left = {"at": last.get("createdAt") or "", "by": (last.get("actor") or {}).get("login") or "",
                 "why": str(last.get("reason") or "").replace("_", " ")}
-    return {"head": pr.get("headRefOid") or "", **ci(checks, suites, required),
+    return {"head": pr.get("headRefOid") or "", "updated": pr.get("updatedAt") or "", **ci(checks, suites, required),
             # None while GitHub works it out
             "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(pr.get("mergeable")),
             "merge": "draft" if pr.get("isDraft") else str(pr.get("mergeStateStatus") or "").lower(), "review": str(pr.get("reviewDecision") or "").lower(),

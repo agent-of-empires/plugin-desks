@@ -30,6 +30,9 @@ class WatchGh:
         self.queries = 0
         self.merge = {}  # PR number -> fields of its GraphQL answer
         self.mine = []  # the maintainer's open PRs, as a search gives them
+        self.lists = {}
+
+    get_shared = Gh.get_shared
 
     def get(self, path):
         return {"login": "alice"} if path == "user" else None
@@ -141,6 +144,37 @@ class Watch(Watched):
         self.gh.reads.clear()
         self.assertEqual(self.poll(advance=10), [])  # not due yet
         self.assertEqual(self.gh.reads, [])
+
+    def test_a_pr_whose_updated_at_stands_is_not_read_over_rest_for_an_hour(self):
+        def reads(advance=watch.WATCH_EVERY):
+            self.gh.reads.clear()
+            self.poll(advance)
+            return len(self.gh.reads)
+
+        def updated(at):
+            self.gh.merge = {12: {"updatedAt": at}}
+        updated("2026-12-15T10:00:00Z")
+        self.assertEqual([reads(), reads(), reads()], [4, 0, 0])
+        updated("2026-12-15T11:00:00Z")
+        self.assertEqual([reads(), reads()], [4, 0])
+        self.assertEqual(reads(watch.WHOLE_EVERY), 4)
+        updated("2026-12-15T12:00:00Z")
+        self.gh.fail = {f"{P}/issues/12/comments?per_page=100"}
+        self.assertEqual(reads(), 3)  # the last one fails
+        self.gh.fail = set()
+        self.assertEqual([reads(), reads()], [4, 0])
+        self.gh.fail = {"graphql"}
+        self.assertEqual(reads(), 4)
+
+    def test_a_rest_read_behind_the_head_graphql_names_is_made_again(self):
+        def reads():
+            self.gh.reads.clear()
+            self.poll()
+            return len(self.gh.reads)
+        self.gh.merge = {12: {"updatedAt": "2026-12-15T10:00:00Z", "headRefOid": "h2"}}
+        self.assertEqual([reads(), reads()], [4, 4])  # REST still says h1
+        self.gh.routes[f"{P}/pulls/12"] = pr(head="h2")
+        self.assertEqual([reads(), reads()], [4, 0])
 
     def test_new_reviews_comments_and_a_ci_failure_are_one_event_that_wakes_at_once(self):
         self.poll()
