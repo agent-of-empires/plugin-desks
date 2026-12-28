@@ -280,13 +280,14 @@ function WorkingHours({ d, p, inert }: { d: Desk; p: Payload; inert: boolean }) 
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 pt-2">
-        <input type="time" value={start} disabled={inert} onChange={(e) => setStart(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <input type="time" aria-label="Start time" value={start} disabled={inert} onChange={(e) => setStart(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
         <span className="text-sm">to</span>
-        <input type="time" value={end} disabled={inert} onChange={(e) => setEnd(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
+        <input type="time" aria-label="End time" value={end} disabled={inert} onChange={(e) => setEnd(e.target.value)} className="rounded border border-surface-700 bg-surface-900 px-2 py-1 text-sm" />
         <Button small disabled={inert} onClick={() => void d.setSchedule({ enabled: true, days, start, end })}>
           Save
         </Button>
       </div>
+      {(d.s.msgs.schedule || p.ctx?.msgs?.schedule) && <Msg className="pt-2">{d.s.msgs.schedule || p.ctx?.msgs?.schedule}</Msg>}
     </div>
   );
 }
@@ -418,6 +419,11 @@ export function DeskPage({ d }: { d: Desk }) {
           </Button>
         ) : (
           <>
+            {paused && p.ctx?.schedulePausedUntil && (
+              <Button small disabled={inert} title="Keep the desk paused past its next working window" onClick={() => void d.setPaused(true)}>
+                Pause
+              </Button>
+            )}
             <Button
               small
               pending={busy ? "sending" : false}

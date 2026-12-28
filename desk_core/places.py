@@ -324,26 +324,31 @@ def desk(host, did, asks, agent=None, probe=False):
                      *([] if step else [resume(w)])]  # the setup has it
         elif w.paused():
             rows += [{"text": f"Paused by schedule until {when(w.schedule_paused_until())}.", "style": "dim"},
-                     *([] if step else [resume(w)])]
+                     *([] if step else [resume(w),
+                                       do(did, DESK, "Pause", "desk.pause", f"Pause the {w.desk.name}?", "No orchestrator turns and no new sessions; your answers wait.",
+                                          params={"paused": True})])]
         else:
             if hold:
                 rows += [{"text": f"Running until {when(hold)}.", "style": "dim"}]
             rows.append(do(did, DESK, "Pause", "desk.pause", f"Pause the {d.name}?", "No orchestrator turns and no new sessions; your answers wait.",
                            params={"paused": True}))
-        # working hours
-        DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        sched = w.store.data.get("schedule")
-        if isinstance(sched, dict):
-            names = ", ".join(DAYS[d] for d in sched.get("days", []) if isinstance(d, int) and 0 <= d <= 6)
-            rows.append({"text": f"Working hours: {names} {sched.get('start')}-{sched.get('end')}", "style": "dim"})
-            rows.append(do(did, DESK, "Working hours off", "desk.schedule", f"Turn the {d.name}'s working hours off?", params={"enabled": False}))
-            rows.append(do(did, DESK, "Working hours edit", "desk.schedule", f"Change the {d.name}'s working hours?",
-                           f"Current: {names} {sched.get('start')}-{sched.get('end')}.",
-                           fields={"days": "days", "start": "start", "end": "end"},
-                           defaults={"days": ",".join(str(dd) for dd in sched.get("days", [])), "start": sched.get("start"), "end": sched.get("end")}))
-        else:
-            rows.append(do(did, DESK, "Working hours on", "desk.schedule", f"Turn the {d.name}'s working hours on?",
-                           "Mon-Fri 09:00-17:00.", params={"enabled": True, "days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}))
+    # working hours (available even while the orchestrator is stopped)
+    DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    sched = w.store.data.get("schedule")
+    if isinstance(sched, dict):
+        names = ", ".join(DAYS[d] for d in sched.get("days", []) if isinstance(d, int) and 0 <= d <= 6)
+        rows.append({"text": f"Working hours: {names} {sched.get('start')}-{sched.get('end')}", "style": "dim"})
+        rows.append(do(did, DESK, "Working hours off", "desk.schedule", f"Turn the {d.name}'s working hours off?", params={"enabled": False}))
+        rows.append(field(did, DESK, "days", "Days (0=Mon..6, or Mon..Sun)", 40, "Weekdays, such as Mon,Wed,Fri or 0,2,4."))
+        rows.append(field(did, DESK, "start", "Start time", 5, "HH:MM, such as 09:00."))
+        rows.append(field(did, DESK, "end", "End time", 5, "HH:MM, such as 17:00."))
+        rows.append(do(did, DESK, "Working hours edit", "desk.schedule", f"Change the {d.name}'s working hours?",
+                       f"Current: {names} {sched.get('start')}-{sched.get('end')}.",
+                       fields={"days": "days", "start": "start", "end": "end"},
+                       defaults={"days": ",".join(str(dd) for dd in sched.get("days", [])), "start": sched.get("start"), "end": sched.get("end")}))
+    else:
+        rows.append(do(did, DESK, "Working hours on", "desk.schedule", f"Turn the {d.name}'s working hours on?",
+                       "Mon-Fri 09:00-17:00.", params={"enabled": True, "days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}))
     on = w.store.data["notify"]
     about = ("This aoe shows them on the dashboard only. Update aoe to get them on your phone." if host.phone.unable else
              "On the phone, turn on push notifications in aoe's settings first.")

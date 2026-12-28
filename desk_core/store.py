@@ -128,6 +128,15 @@ class Store:
         for s in base["sessions"].values():
             if isinstance(s, dict):
                 s.pop("slot", None)
+        # a working-hours schedule must have the right shape; otherwise treat it as off
+        sched = base.get("schedule")
+        ok = (isinstance(sched, dict) and isinstance(sched.get("days"), list)
+              and all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in sched["days"])
+              and isinstance(sched.get("start"), str) and isinstance(sched.get("end"), str))
+        if sched is not None and not ok:
+            base["schedule"] = None
+        if not isinstance(base.get("scheduleHoldUntil"), (str, type(None))):
+            base["scheduleHoldUntil"] = None
         return base
 
     def set_aside(self, why):

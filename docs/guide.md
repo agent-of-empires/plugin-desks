@@ -91,6 +91,8 @@ that desk alone stops, and its page says what is wrong with which file.
 **Going back** to a version of the plugin without desks of your own: turn those desks off first. That version refuses their
 commands, while their orchestrators would run on. Their data stays.
 
+**Working hours.** A desk can carry an optional schedule of weekdays and a start and end time (in the machine's timezone). Outside that window the desk is paused by schedule and behaves like a paused desk, reusing the same catch-up refresh when the window opens. A manual pause overrides the schedule; resuming during an off window holds the desk running through that window (`Running until ...`). Set it from the desk's page (*Working hours* row: *Turn on* for Monday-Friday 09:00-17:00, then the weekday checkboxes and start/end time inputs, *Turn off* to disable) or from the terminal view under *This desk*. While schedule-paused, both *Resume* and *Pause* are offered, so the desk can be kept stopped past the next window.
+
 **Removing a desk** (*⋯* on its row under **Manage desks**) asks first. Its orchestrator session is archived, and its folder moves whole to
 `removed/` in the plugin's data folder. Open cards wait with it. Work sessions that still run are left running, and no desk
 follows them until you bring it back. **Bring back** restores its cards, instructions and history,

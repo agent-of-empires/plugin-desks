@@ -688,6 +688,8 @@ class Worker:
         sched = self._schedule()
         if not isinstance(sched, dict):
             return None
+        if self.store.data.get("paused"):
+            return None  # a manual pause takes precedence; no scheduled resume
         hold = self.store.data.get("scheduleHoldUntil")
         if hold:
             try:
@@ -704,14 +706,16 @@ class Worker:
         if not days or start is None:
             return None
         sh, sm = divmod(start, 60)
+        best = None
         for offset in range(0, 8):
             d = local.date() + timedelta(days=offset)
             if d.weekday() not in days:
                 continue
-            cand = datetime(d.year, d.month, d.day, sh, sm).astimezone()
-            if cand > local:
-                return iso(cand.astimezone(timezone.utc))
-        return None
+            for fold in (0, 1):
+                cand = datetime(d.year, d.month, d.day, sh, sm, fold=fold).astimezone()
+                if cand > local and (best is None or cand < best):
+                    best = cand
+        return iso(best.astimezone(timezone.utc)) if best is not None else None
 
     def paused(self):
         manual = self.store.data.get("paused")
@@ -1441,7 +1445,8 @@ class Worker:
     def _after_schedule_change(self, before, changed=True):
         """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
         after = self.paused()
-        self._last_paused = after
+        if changed:
+            self._last_paused = after
         self.save()
         self.push()
         if changed and before and not after:

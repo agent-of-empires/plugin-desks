@@ -720,8 +720,18 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
     },
     async setSchedule(params, desk = state.desk) {
       if (isReadOnly(state)) return;
-      await act("desk.schedule", params, desk);
-      await poll();
+      const key = "schedule";
+      dispatch({ type: "msg", key, text: null, desk });
+      dispatch({ type: "busy", key, busy: { at: Date.now(), state: JSON.stringify(params) } });
+      try {
+        await act("desk.schedule", params, desk);
+        await poll();
+      } catch (e) {
+        dispatch({ type: "busy", key, busy: null, desk });
+        dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
+        return;
+      }
+      dispatch({ type: "busy", key, busy: null, desk });
     },
     async setNotify(on) {
       const { desk } = state;
