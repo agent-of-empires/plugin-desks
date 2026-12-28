@@ -139,7 +139,7 @@ class Places(Designs):
     def test_the_orchestrators_agent_and_model_are_chosen_from_aoes_lists(self):
         look = self.offer()
         self.w.settings = {"orchestrator_agent": "omp", "orchestrator_model": "opus"}
-        self.assertEqual(self.texts("build", "desk", "Agent"), ["Default: omp", "claude", "pi", "My agent (Custom)"])
+        self.assertEqual(self.texts("build", "desk", "Agent"), ["Default: omp", "claude", "pi", "My agent (Custom)", "Other…"])
         self.assertEqual(self.texts("build", "desk", "Model"), ["Default: Opus", "Opus", "Other…"])
         do = next(r["open"] for r in flat(self.view("build", "desk")) if r["text"].startswith("[ Save orchestrator session"))
         self.assertIn("The orchestrator's next session starts with this.", " ".join(do["say"]))  # none runs now
@@ -148,16 +148,18 @@ class Places(Designs):
         self.assertEqual(self.w.orch_session_settings(), {"agent": "pi", "model": "fast"})
         self.assertIn("fast (Not in the list)", self.texts("build", "desk", "Model"))
         self.assertIn("fast is not in aoe's list for pi.", "".join(self.texts("build", "desk", "Model")))
-        # another agent is picked and not saved: its models are listed, without the saved agent's
+        # another agent is picked and not saved: its models are listed, without the saved agent's, which isn't saved with it either
         self.assertEqual(self.texts("build", "desk", "Model", agent="claude"), ["Default: the agent's own", "Opus", "Other…"])
         self.assertEqual(look.call_args.args[0], "claude")
+        do = next(r["open"] for r in flat(self.view("build", "desk", agent="claude")) if r["text"].startswith("[ Save orchestrator session"))
+        self.assertEqual(do["defaults"], {"agent": "pi", "model": ""})
         self.assertIn("Not changed", self.press("build", "desk", "Save orchestrator session", agent="-x"))
         self.assertEqual(self.press("build", "desk", "Save orchestrator session", agent="", model=""), "ok")
         self.assertEqual(self.w.store.data["orchestrator"], {})
 
     def test_a_saved_agent_that_is_gone_and_lists_that_can_not_be_read_say_so(self):
         self.w.store.data["orchestrator"] = {"agent": "codex"}
-        self.offer(gone={"codex": "Not installed"}, models="reading")
+        self.offer(gone={"codex": {"mark": "Not installed", "why": "codex is not installed. Choose another agent."}}, models="reading")
         self.assertEqual(self.texts("build", "desk", "Agent")[:3], ["codex is not installed. Choose another agent.", "Default: claude", "codex (Not installed)"])
         self.assertEqual(self.texts("build", "desk", "Model"), ["Reading the models…", "Default: the agent's own", "Other…"])
         self.offer(agents="failed")

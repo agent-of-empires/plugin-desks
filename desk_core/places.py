@@ -232,26 +232,25 @@ def renaming(d):
             do(d.id, DESK, "Rename", "desk.rename", f"Rename the {d.name}?", fields={"name": "name"})]
 
 
-def choosing(did, name, title, blank, listed, gone, base, warn=(), **also):
+def choosing(did, name, title, blank, listed, saved, base, warn=(), **also):
     """What can be chosen for one of the orchestrator's settings, folded under what is chosen (Choose.tsx has the same words).
-    blank: the default, by name; listed: [(value, its name, a mark)] or why there is none; gone: the saved value, listed or not;
+    blank: the default, by name; listed: [(value, its name, a mark)] or why there is none; saved: the value to go back to, listed or not;
     also: what a choice does to another field."""
     kind, plural = title.lower(), f"{title.lower()}s"
     say = f"aoe has no list of {plural} for this agent." if listed == [] else "" if isinstance(listed, list) else {
         "failed": f"The list of {plural} could not be read. It is tried again.",
         "later": "aoe has no models for this agent yet: it learns them when the agent first runs in the structured view."}.get(listed, f"Reading the {plural}…")
     rows = [("", blank, ""), *(listed if isinstance(listed, list) else [])]
-    if gone and gone not in [x[0] for x in rows]:
-        rows.insert(1, (gone, gone, "" if say else "Not in the list"))
-    to = {"desk": did, "key": DESK, "name": name, "saved": base.get(name, ""), "base": base, **also}
-    other = kind == "model" or listed == "failed"
+    if saved and saved not in [x[0] for x in rows]:
+        rows.insert(1, (saved, saved, "" if say else "Not in the list"))
+    to = {"desk": did, "key": DESK, "name": name, "saved": saved, "base": base, **also}
     return {"title": title, "note": blank, "fold": True, "rows": [
         *warn, *([{"text": say, "style": "dim"}] if say else []),
         *([{"text": f"Search {plural}", "open": {"act": "find", **to, "title": f"Search {plural}", "max": ORCH_VALUE_MAX, "hint": "A part of the name."}}]
           if len(rows) > LONG else []),
         *({"text": f"{label} ({mark})" if mark else label, "indent": 2, "open": {"act": "set", **to, "value": value}} for value, label, mark in rows),
-        *([{"text": "Other…", "indent": 2, "open": {"act": "field", **to, "title": f"Other {kind}", "max": ORCH_VALUE_MAX,
-                                                    "hint": f"The {kind}'s name as the agent takes it." if kind == "model" else "The agent's name in aoe."}}] if other else [])]}
+        {"text": "Other…", "indent": 2, "open": {"act": "field", **to, "title": f"Other {kind}", "max": ORCH_VALUE_MAX,
+                                                 "hint": "The model's name as the agent takes it." if kind == "model" else "The agent's name in aoe."}}]}
 
 
 def orchestrator(w, agent, probe):
@@ -264,7 +263,7 @@ def orchestrator(w, agent, probe):
     agents, models, gone = got["agents"], got["models"], got["gone"]
     if isinstance(agents, list):
         agents = [(x["id"], x["id"], ", ".join(m for k, m in marks.items() if x.get(k))) for x in agents]
-        agents[:0] = [(x, x, gone[x]) for x in [own.get("agent")] if x in gone]
+        agents[:0] = [(x, x, gone[x]["mark"]) for x in [own.get("agent")] if x in gone]
     if isinstance(models, list):
         models = [(m["id"], m["name"], "") for m in models]
     default = glob.get("agent") or AGENT
@@ -277,19 +276,19 @@ def orchestrator(w, agent, probe):
     if active is not None and named(eff) != named(active):
         now += f" Changes to {named(eff)} at its next idle moment."
     saved = "The orchestrator's next session starts with this." if active is None else "The orchestrator restarts at its next idle moment."
-    blank = {"agent": f"Default: {default}{f' ({gone[default]})' if default in gone else ''}",
+    blank = {"agent": f"Default: {default}{f' ({gone[default]["mark"]})' if default in gone else ''}",
              "model": f"Default: {names.get(shared, shared)}" if shared else "Default: the agent's own"}
-    picked_model = own.get("model") if picked == own.get("agent", "") else ""
+    picked_model = own.get("model", "") if picked == own.get("agent", "") else ""  # another agent never gets the saved one's model
     unlisted = [{"text": f"{picked_model} is not in aoe's list for {picked or default}. Choose another model if the orchestrator doesn't start.",
                  "style": "warn"}] if picked_model and names and picked_model not in names else []
-    warn = [{"text": f"{x} is {gone[x][0].lower()}{gone[x][1:]}. Choose another agent.", "style": "warn"} for x in [picked or default] if x in gone]
+    warn = [{"text": gone[x]["why"], "style": "warn"} for x in [picked or default] if x in gone]
     return [
         choosing(did, "agent", "Agent", blank["agent"], agents, own.get("agent", ""), own, warn, **{"with": {"model": own.get("model", "")}}),
         choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted),
         {"rows": [{"text": now, "style": "dim"},
                   do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {w.desk.name}'s orchestrator session?",
                      f"{saved} Running sessions are untouched.", fields={"agent": "agent", "model": "model"},
-                     defaults={"agent": own.get("agent", ""), "model": own.get("model", "")}, blank=blank, params={"base": own})]}]
+                     defaults={"agent": own.get("agent", ""), "model": picked_model}, blank=blank, params={"base": own})]}]
 
 
 def desk(host, did, asks, agent=None, probe=False):

@@ -520,7 +520,7 @@ describe("the desk", () => {
   });
 
   it("a saved agent and model that aoe does not have any more stay in the list and say so", async () => {
-    const t = await orchestrator({ own: { agent: "codex", model: "old" } }, { gone: { codex: "Not installed" } });
+    const t = await orchestrator({ own: { agent: "codex", model: "old" } }, { gone: { codex: { mark: "Not installed", why: "codex is not installed. Choose another agent." } } });
     expect(t.m.getByText("codex is not installed. Choose another agent.")).toBeTruthy();
     expect(t.m.getByText(/^old is not in aoe's list for codex\./)).toBeTruthy();
     await t.user.click(t.line("Agent"));
@@ -549,15 +549,15 @@ describe("the desk", () => {
     expect(within(t.m.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Model 39", "Other…"]);
   });
 
-  it("a choice stays over a change saved elsewhere, with the values it was made beside; an untouched one follows", async () => {
+  it("a choice stays over a change saved elsewhere, with the values it was made beside, and never gets the model saved for another agent", async () => {
     const t = await orchestrator({ own: { agent: "omp" } });
     await t.choose("Agent", "pi");
     await t.save();
     await t.again({ own: { agent: "claude", model: "opus" } });
     expect(t.m.queryByRole("button", { name: "Change the session" })).toBeNull(); // it was asked about other values
-    expect([t.line("Agent").textContent, t.line("Model").textContent]).toEqual([expect.stringContaining("pi"), expect.stringContaining("Opus")]);
+    expect([t.line("Agent").textContent, t.line("Model").textContent]).toEqual([expect.stringContaining("pi"), expect.stringContaining("Default: the agent's own")]);
     await t.user.click((await t.save())!);
-    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", base: { agent: "omp", model: "opus" } }]);
+    expect(sent(t.calls, "orch.set")).toEqual([{ agent: "pi", model: "", base: { agent: "omp" } }]);
   });
 
   it("the default chosen again follows a later change elsewhere", async () => {

@@ -131,7 +131,8 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
       const step = (words: string, base: string, saved: string) =>
         words === base || words === saved ? { words: saved, base: saved } : { words, base };
       const a = step(f.agent, f.baseAgent, savedAgent);
-      const m = step(f.model, f.baseModel, savedModel);
+      // the model goes with the agent: one picked here never gets the model saved for another
+      const m = a.words === savedAgent ? step(f.model, f.baseModel, savedModel) : { words: f.model, base: f.baseModel };
       return { agent: a.words, model: m.words, savedAgent, savedModel, baseAgent: a.base, baseModel: m.base };
     });
   }
@@ -168,10 +169,10 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
     setForm((f) => model(value === savedAgent ? savedModel : "")({ ...f, agent: value, baseAgent: value === savedAgent ? savedAgent : f.baseAgent }));
   };
   const agents = listOf(lists.agents, (a): Option => ({ value: a.id, name: a.id, mark: a.custom ? "Custom" : a.deprecated ? "Deprecated" : undefined }));
-  const why = lists.gone[savedAgent];
-  if (why && savedAgent) agents.unshift({ value: savedAgent, name: savedAgent, mark: why, bad: true });
+  const marked = (x: string) => ({ mark: lists.gone[x]?.mark, bad: lists.gone[x]?.mark === "Not installed" });
+  for (const x of new Set([form.agent, savedAgent])) if (x && lists.gone[x]) agents.unshift({ value: x, name: x, ...marked(x) });
   const models = listOf(lists.models, (m): Option => ({ value: m.id, name: m.name }));
-  const cant = lists.gone[plainAgent];
+  const cant = lists.gone[plainAgent]?.why;
   const unlisted = form.model && models.length > 0 && !models.some((m) => m.value === form.model);
   const shows = (fld: "agent" | "model") => ({ open: open === fld, setOpen: (on: boolean) => setOpen(on ? fld : null), disabled: off, pick: (v: string) => pick(fld, v), again: lists.again });
   return (
@@ -184,15 +185,16 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
         more={
           <>
             {now === null ? "No orchestrator session is running." : `Now: ${now}.`}
-            {cant && <span className="block text-status-warning">{`${plainAgent} is ${cant[0].toLowerCase()}${cant.slice(1)}. Choose another agent.`}</span>}
+            {cant && <span className="block text-status-warning">{cant}</span>}
           </>
         }
         value={form.agent}
-        blank={{ value: "", name: `Default: ${glob}`, mark: lists.gone[glob], bad: true }}
+        blank={{ value: "", name: `Default: ${glob}`, ...marked(glob) }}
+        saved={savedAgent}
         listed={lists.agents}
         options={agents}
         none="No agents installed"
-        free={lists.agents === "failed" ? "The agent's name in aoe" : undefined}
+        free="The agent's name in aoe"
       />
       <Choose
         {...shows("model")}

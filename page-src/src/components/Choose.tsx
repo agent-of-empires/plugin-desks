@@ -36,8 +36,8 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
   /** there is a list, and it is empty */
   none: string;
   later?: string;
-  /** a value outside the list makes sense: what to type */
-  free?: string;
+  /** what to type under "Other…" */
+  free: string;
   open: boolean;
   setOpen: (open: boolean) => void;
   disabled?: boolean;
@@ -91,7 +91,7 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
                 )}
               </button>
             ))}
-            {free && other === null && (
+            {other === null && (
               <button type="button" disabled={disabled} onClick={() => setOther("")} className={clsx(CARD, "border-surface-700/60 bg-surface-900 hover:border-surface-600")}>
                 <span className={NAME}>Other…</span>
               </button>
@@ -99,7 +99,7 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
           </div>
           {fits.length > SHOWN && <p className="m-0 text-xs text-text-secondary phone:text-note">{`${fits.length - SHOWN} more: search for a part of the name.`}</p>}
           {words && !fits.length && <p className="m-0 text-xs text-text-secondary phone:text-note">{`No name has “${find.trim()}” in it.`}</p>}
-          {free && other !== null && (
+          {other !== null && (
             <div className="flex items-center gap-2">
               <input
                 autoFocus

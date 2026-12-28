@@ -17,7 +17,7 @@ AGENTS = """Supported AI coding agents:
 
 4/5 agents installed.
 """
-SETTINGS = {"session.custom_agents": {"My agent": "/opt/bin/claude --model opus", "empty": ""}, "session.agent_detect_as": None}
+SETTINGS = {"session.custom_agents": {"My agent": "/opt/bin/claude --model opus", "empty": "", "--help": "claude"}, "session.agent_detect_as": None}
 OPUS = {"id": "opus", "display_name": "Opus"}
 
 
@@ -46,13 +46,14 @@ class ChoicesTest(unittest.TestCase):
             return (0, self.agents, "") if self.agents else (1, "", "no config")
         return 0, f"{argv[-1]} = {json.dumps(SETTINGS[argv[-1]])}\n", ""
 
-    def test_the_agents_are_the_installed_ones_and_the_custom_ones_of_the_profile(self):
+    def test_the_agents_are_the_installed_ones_and_the_custom_ones_that_can_be_saved(self):
         got = self.c.look("claude", {"droid", "clade", "claude"}, "work", wait=5)
         self.assertEqual(got["agents"], [{"id": "claude"}, {"id": "gemini", "deprecated": True}, {"id": "goose"}, {"id": "My agent", "custom": True}])
-        self.assertEqual(got["gone"], {"droid": "Not installed", "clade": "Not in aoe"})
+        self.assertEqual({x: g["mark"] for x, g in got["gone"].items()}, {"droid": "Not installed", "clade": "Not in the list"})
         self.assertTrue(all(a[:3] == ["aoe", "-p", "work"] for a in self.argv), self.argv)
         # with the structured view on, only what has one
-        self.assertEqual([a["id"] for a in self.c.look("claude", acp=True, profile="work", wait=5)["agents"]], ["claude", "My agent"])
+        got = self.c.look("claude", {"goose"}, acp=True, profile="work", wait=5)
+        self.assertEqual(([a["id"] for a in got["agents"]], got["gone"]["goose"]["mark"]), (["claude", "My agent"], "No structured view"))
 
     def test_a_custom_agent_has_the_models_of_the_one_it_starts(self):
         self.assertEqual(self.c.look("My agent", wait=5)["models"], [{"id": "opus", "name": "Opus"}])
@@ -61,7 +62,7 @@ class ChoicesTest(unittest.TestCase):
     def test_the_agent_itself_is_asked_while_its_models_are_looked_at_so_a_new_one_shows(self):
         self.assertEqual(len(self.c.look("claude", wait=5)["models"]), 1)
         self.assertNotIn("acp.capabilities.probe", dict(self.asked))
-        self.rpc["acp.capabilities.probe"] = catalog(OPUS, {"id": "opus-next", "display_name": "Opus Next"})
+        self.rpc["acp.capabilities.probe"] = catalog(OPUS, {"id": "opus-next", "display_name": "Opus Next"}, {"id": "two words"})
         for _ in range(2):  # once an hour
             self.assertEqual([m["id"] for m in self.c.look("claude", probe=True, wait=5)["models"]], ["opus", "opus-next"])
         self.assertEqual([p for m, p in self.asked if m.endswith("probe")], [{"agent_id": "claude"}])
@@ -70,6 +71,10 @@ class ChoicesTest(unittest.TestCase):
         self.rpc = {"acp.capabilities.get": catalog(status="undiscovered"), "acp.capabilities.probe": catalog(status="undiscovered")}
         self.assertIsNone(self.c.look("claude", wait=5)["models"])  # nobody looks at them yet
         self.assertEqual(self.c.look("claude", probe=True, wait=5)["models"], "later")
+        self.rpc["acp.capabilities.probe"] = catalog(OPUS)  # its sign-in is fixed: it is asked again within minutes, not an hour
+        self.assertEqual(self.c.look("claude", probe=True, wait=5)["models"], "later")
+        with mock.patch.object(choices.time, "monotonic", return_value=choices.time.monotonic() + choices.SILENT + 1):
+            self.assertEqual(self.c.look("claude", probe=True, wait=5)["models"], [{"id": "opus", "name": "Opus"}])
 
     def test_a_list_that_can_not_be_read_says_so_and_is_read_again_on_request(self):
         self.agents, self.rpc["acp.capabilities.get"] = "", HostError({"message": "forbidden"})

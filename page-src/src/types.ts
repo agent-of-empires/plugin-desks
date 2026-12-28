@@ -275,11 +275,11 @@ export interface MediaItem {
  *  known of it yet. */
 export type Listed<T> = T[] | "reading" | "failed" | "later" | null;
 
-/** What a desk's orchestrator can run on (desk_core/choices.py). `gone`: the agents in use that can't be started, and why. */
+/** What a desk's orchestrator can run on (desk_core/choices.py). `gone`: the agents in use that are not offered, and why. */
 export interface Choices {
   agents: Listed<{ id: string; custom?: boolean; deprecated?: boolean }>;
   models: Listed<{ id: string; name: string }>;
-  gone: Record<string, string>;
+  gone: Record<string, { mark: string; why: string }>;
   reading: boolean;
 }
 

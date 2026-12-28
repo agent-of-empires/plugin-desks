@@ -13,9 +13,13 @@ from .sandbox_disk import Unknown, run
 
 FRESH = 60  # seconds a list counts
 PROBED = 60 * 60  # and what an agent itself said of its models: asking it starts it once, without a prompt
+SILENT = 3 * 60  # and that it said nothing: aoe gives no error for one that hangs or is signed out
 RETRY = 10  # seconds until what failed is asked again by itself
 LINE = re.compile(r"^\s+([✓✗]) (\S+)\s+(.*)$")
 READING, FAILED, LATER = "reading", "failed", "later"  # in place of a list
+TRY = "Choose another agent if the orchestrator doesn't start."
+GONE = {"Not installed": "{} is not installed. Choose another agent.", "Not in the list": "{} is not in aoe's list. " + TRY,
+        "No structured view": "{} has no structured view. " + TRY}  # the mark of an agent in use that is not offered -> its sentence
 
 
 def parse(out):
@@ -40,7 +44,7 @@ class Choices:
 
     def look(self, agent, named=(), profile="", acp=False, probe=False, again=False, wait=0):
         """{agents, models, gone, reading}. agents: [{id, custom?, deprecated?}]; models: `agent`'s [{id, name}], or None while nothing
-        is known of them; or "reading", "failed", or "later": aoe learns them when the agent first runs in the structured view. gone: of `named`, those aoe can't start, and why. probe: ask the agent itself for its
+        is known of them; or "reading", "failed", or "later": aoe learns them when the agent first runs in the structured view. gone: of `named`, those that are not offered: {name: {mark, why}}. probe: ask the agent itself for its
         models, when that is long ago. again: don't wait to repeat what failed. wait: how many seconds to wait for it all."""
         until, about = time.monotonic() + wait, ("agents", profile)
         runs = [self.start(about, lambda: self.read_agents(profile), FRESH, again),
@@ -49,21 +53,27 @@ class Choices:
             x.wait(max(0, until - time.monotonic()))
         agents, offered = self.last(about), self.last("models")
         known = agents if isinstance(agents, dict) else {}
-        gone = {x: "Not installed" if x in known["missing"] else "Not in aoe" for x in named if x and known and x not in known["agents"]}
         models = offered
         if isinstance(offered, dict):
             row = self.row(offered, agent, known)
             if row and probe and agent not in known.get("missing", ()):
-                runs.append(self.start(("probe", row["id"]), lambda: self.probe(row["id"]), PROBED, again))
+                about = ("probe", row["id"])
+                runs.append(self.start(about, lambda: self.probe(row["id"]), SILENT if self.last(about) is False else PROBED, again))
                 if runs[-1]:
                     runs[-1].wait(max(0, until - time.monotonic()))
                 row = self.row(self.last("models"), agent, known)
-            models = [{"id": m["id"], "name": m.get("display_name") or m["id"]} for m in (row or {}).get("models") or [] if m["id"] != "default"]
+            models = [{"id": m["id"], "name": m.get("display_name") or m["id"]} for m in (row or {}).get("models") or []
+                      if m["id"] != "default" and config.orch_value_ok("model", m["id"])]
             if not models and row and row.get("catalog_status") == "undiscovered":
                 models = READING if runs[-1] and not runs[-1].is_set() else LATER if probe else None
+        marks = {}
         if known:
             ids = {x["id"] for x in offered["agents"]} if acp and isinstance(offered, dict) else None  # which have a structured view
             agents = [{"id": x, **marks} for x, marks in known["agents"].items() if ids is None or x in ids or known["base"].get(x) in ids]
+            on = {x["id"] for x in agents}
+            marks = {x: "No structured view" if x in known["agents"] else "Not installed" if x in known["missing"] else "Not in the list"
+                     for x in named if x and x not in on}
+        gone = {x: {"mark": mark, "why": GONE[mark].format(x)} for x, mark in marks.items()}
         return {"agents": agents, "models": models, "gone": gone, "reading": any(x and not x.is_set() for x in runs)}
 
     def row(self, offered, agent, known):
@@ -76,10 +86,11 @@ class Choices:
         got = self.call("acp.capabilities.probe", {"agent_id": agent})
         with self.lock:
             self.kept["models"] = got, "", time.monotonic()
-        return True
+        return any(x["id"] == agent and x.get("catalog_status") != "undiscovered" for x in got.get("agents") or [])
 
     def read_agents(self, profile):
-        """{agents: {name: its marks}, missing: the ones not installed, base: {a custom agent: the one it starts}}"""
+        """{agents: {name: its marks}, missing: the ones not installed, base: {a custom agent: the one it starts}}. aoe 1.31 gives
+        the custom agents of its global config whatever -p says: one that only the profile has is typed."""
         cli = [self.aoe(), *(["-p", profile] if profile else [])]
         with ThreadPoolExecutor(3) as pool:
             listed = pool.submit(run, [*cli, "agents"])
@@ -88,7 +99,7 @@ class Choices:
         if code:
             raise Unknown(f"aoe agents: {err.strip()[:200] or f'exit {code}'}")
         rows = parse(out)
-        custom = {k: v for k, v in custom.items() if isinstance(v, str) and v.strip()}
+        custom = {k: v for k, v in custom.items() if isinstance(v, str) and v.strip() and config.orch_value_ok("agent", k)}
         agents = {**{x: {"deprecated": True} if old else {} for x, on, old in rows if on}, **{k: {"custom": True} for k in custom}}
         return {"agents": agents, "missing": [x for x, on, _ in rows if not on and x not in custom],
                 "base": {k: detect.get(k) or os.path.basename(v.split()[0]) for k, v in custom.items()}}
