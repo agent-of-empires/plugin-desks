@@ -32,6 +32,10 @@ FEED_MAX, LINE_MAX = 30, 1000  # an item's feed: its last 30 lines, each at most
 REPORTS_MAX = 10  # reports kept on one card's record
 BRIEF_MAX = 8000  # characters of a plan's "brief"
 CONTEXT_MAX = {"about": 1200, "origin": 400, "now": 400}
+CHOICES_WAIT = 20  # seconds to read what there is to choose from
+UNLISTED = "aoe does not list this agent. It can work all the same, as a custom one that only a profile has does: take it when they named it."
+MODELS_NONE = "aoe knows no models of this agent: offer its default, and ask for the name only if they want another."
+MODELS_LEFT = {"reading": "The models are still being read: run it again.", "failed": "The models could not be read: run it again, or offer the agent's default."}
 SETTING_UP = ("the desk is not set up yet: ask the maintainer how they want it to work, as your brief says, "
               "and save their instructions with instructions.put first")
 
@@ -204,6 +208,26 @@ def state(w, p):
     if cursor is not None:  # the first page has the rest of the desk; a next page holds the items and what changes
         return {k: out[k] for k in ("ok", "items", "more", "viewing", "paused", "pending") if k in out}
     return out
+
+
+def choices(w, p):
+    """What sessions can start with, for the setup's questions: aoe's profiles and agents, or the models of one agent."""
+    agent = p.get("agent")
+    names = None if agent else w.profiles()
+    with w.lock.released():
+        got = w.choices(agent, bool(agent), True, CHOICES_WAIT)
+    if agent:
+        mark = got["gone"].get(agent, {}).get("mark")
+        if mark == "Not installed":
+            raise CommandError(f"{agent} is not installed; {w.desk.prefix}.choices without an agent lists the ones there are")
+        models = got["models"] or "none"  # a list, or why there is none
+        notes = [UNLISTED] * (mark == "Not in the list") + ([] if isinstance(models, list) else [MODELS_LEFT.get(models, MODELS_NONE)])
+        return {"ok": True, "agent": agent, "models": models if isinstance(models, list) else [], **({"note": " ".join(notes)} if notes else {})}
+    default, agents = w.default_profile(), got["agents"]
+    notes = [f"aoe's {what} could not be read: run it again, or ask for the name."
+             for what, there in (("profiles", names), ("agents", isinstance(agents, list))) if not there]
+    return {"ok": True, "profiles": [{"id": x, **({"default": True} if x == default else {})} for x in sorted(names or [])],
+            "agents": agents if isinstance(agents, list) else [], **({"note": " ".join(notes)} if notes else {})}
 
 
 def view_set(w, p):
@@ -899,6 +923,7 @@ def instructions_put(w, p):
 # name -> (handler, timeout_ms); the manifest names each with the desk's prefix
 CORE = {
     "brief": (brief, 10000), "events": (events, 30000), "state": (state, 10000), "view.set": (view_set, 10000),
+    "choices": (choices, 30000),
     "item.put": (put_item, 10000), "item.update": (update_item, 10000), "item.end": (end_item, 10000),
     "card.put": (put_card, 10000), "card.drop": (drop_card, 10000),
     "session.plan": (session_plan, 10000), "session.attach": (attach, 30000), "session.forget": (forget, 10000),

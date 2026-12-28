@@ -24,6 +24,7 @@ ITEM = {**of("title repo branch base link stage note about now", number="issue p
 COMMANDS = {
     "brief": {},
     "events": of(number="ack"),
+    "choices": of("agent"),
     "state": of("key cursor", number="limit", flag="concise", list_="states"),
     "view.set": of("memory", list_="order"),
     "item.put": {**KEY, **ITEM, **of(flag="parked", list_="settled")},

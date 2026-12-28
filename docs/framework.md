@@ -497,7 +497,7 @@ a notification that counts under the cap, so it goes up to 2 minutes later when 
 
 `desk_core.desk.Desk`, exported as `DESK` by the desk's module `desks/<id>/` and listed in
 `desks.NAMES`. A new starter also adds
-its 13 commands to the manifest. A desk of the maintainer's own has a full definition with the same
+its 14 commands to the manifest. A desk of the maintainer's own has a full definition with the same
 fields instead, and nothing in the manifest: its commands are `desk.<command>` with its id, which its brief writes into every example.
 
 | Field | What |

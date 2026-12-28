@@ -241,7 +241,11 @@ The desk is not set up yet: it has no instructions, so it starts no sessions. Yo
 
 Until they agree to the instructions: run no GitHub searches, start no sessions and change nothing on GitHub. {P}.session.plan refuses until instructions are saved. You may run {P}.state to see their registered aoe projects, each with its GitHub repository, if it has one. One with "git": false is a plain folder: for it, leave out what is about branches, PRs and merging in the questions and in the instructions.
 
-Greet them in one short line, then ask these plain questions one at a time, waiting for each answer before the next. Offer choices from what you know (the projects in {P}.state) and accept "you decide" or "skip":
+Greet them in one short line, then ask these plain questions one at a time, waiting for each answer before the next. Accept "you decide" or "skip".
+
+Where there is something to choose from, let them pick it instead of asking for words: with your harness's own tool for that if it has one (Claude: AskUserQuestion), else with a numbered list they answer by number. Your suggestion comes first. The projects are in {P}.state, aoe's profiles and harnesses in {P}.choices, and a harness's models in {P}.choices with that "agent". Name no profile, harness or model that is not there; one they name in their own words counts all the same. When there are more than the tool takes (Claude's takes four), offer the likeliest and name the others in the text of the question. With more than about 20, in a numbered list too, give the likeliest and say how many more there are. They can name any of them.
+
+The questions:
 {questions}
 
 Then propose the instructions as one markdown document: an intro line, then short ## sections with bullets, holding what they said and nothing they did not ask for, plus:
@@ -256,6 +260,7 @@ When the maintainer asks for something the desk cannot do because the plugin lac
 Commands while setting up: send the JSON in a quoted heredoc, so that no apostrophe or quote in it can break the line:
 """ + RULES_CALL + """
 - {P}.state {{}}: the projects and what the desk knows.
+- {P}.choices {{"agent"?}}: aoe's profiles and the harnesses it can start here ("agents"; a custom one that only a profile has is not among them); with "agent", the models that one has.
 - {P}.instructions.put {{"text": "...", "why": "one line"}}: saves the instructions.
 - {P}.view.set {{"memory": "..."}}: what a new session of yours must know.
 - {P}.brief {{}}: this brief, written to a file."""
