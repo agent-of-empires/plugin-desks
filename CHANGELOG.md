@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.23.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.3...v0.23.0) (2026-12-28)
+
+
+### Features
+
+* choose the first desks from tiles ([#243](https://github.com/agent-of-empires/plugin-desks/issues/243)) ([5780308](https://github.com/agent-of-empires/plugin-desks/commit/5780308c0d7dcb450e03076ef73df5963b6167d6))
+* **desks:** add per-desk orchestrator agent and model overrides ([#114](https://github.com/agent-of-empires/plugin-desks/issues/114)) ([a009bd8](https://github.com/agent-of-empires/plugin-desks/commit/a009bd8b1d3d9d6bbf2cb233124c7e05043758e4))
+* say until when no pull request is read ([#246](https://github.com/agent-of-empires/plugin-desks/issues/246)) ([7865027](https://github.com/agent-of-empires/plugin-desks/commit/78650275de7e23941de0c507578352f039848c6f))
+* show the setup of a desk as one card ([#225](https://github.com/agent-of-empires/plugin-desks/issues/225)) ([e35daef](https://github.com/agent-of-empires/plugin-desks/commit/e35daef4d6db5ecfe456d3ad802bba408c6274c0))
+
+
+### Bug Fixes
+
+* close the question to remove a desk when another desk opens ([#245](https://github.com/agent-of-empires/plugin-desks/issues/245)) ([d1f4583](https://github.com/agent-of-empires/plugin-desks/commit/d1f45834cc2e9e9af04de8cf9b28dfc4d9147d13))
+* point to the desk's own agent when its session can't start ([#247](https://github.com/agent-of-empires/plugin-desks/issues/247)) ([8b3bfb3](https://github.com/agent-of-empires/plugin-desks/commit/8b3bfb369ab09bc4947296e058b68e2482ee2356))
+* say in two more terminal places that no pull request is read ([#248](https://github.com/agent-of-empires/plugin-desks/issues/248)) ([ca757f8](https://github.com/agent-of-empires/plugin-desks/commit/ca757f8dc9c3f4821a5d8b1faad58da947f81e01))
+* say that no new work session starts while no pull request is read ([#249](https://github.com/agent-of-empires/plugin-desks/issues/249)) ([bfdedaa](https://github.com/agent-of-empires/plugin-desks/commit/bfdedaa9c87a13472961c88b8174599212cde61d))
+
 ## [0.22.3](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.2...v0.22.3) (2026-12-27)
 
 
