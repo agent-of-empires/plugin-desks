@@ -137,6 +137,7 @@ class Designer:
         self.open = None  # the design whose draft the page shows in full
         self.half = {}  # design number -> the draft file that did not parse at the last read
         self.went = {}  # design number -> why its session looked gone at the last tick
+        self.sending = set()  # (design number, session) whose line is being sent
         self.whole = {}  # design number -> (the rev the page was last sent, whether all of it was)
         self.aoe_dir = aoe_app_dir()
 
@@ -302,25 +303,34 @@ class Designer:
         self.tell(x, f"You design a desk. Read {at / 'brief.md'} and do what it says.")
 
     def tell(self, x, line):
-        x.update({"state": "working", "say": line, "ran": False})
+        x.update({"state": "working", "say": line, "ran": False, "tells": x.get("tells", 0) + 1})
         x.pop("why", None)
         self.send(x)
         self.save()
 
     def send(self, x):
         """The line that waits for the session. A session that is still starting gets it at a later tick."""
-        if not x.get("say"):
+        line, sid, tells = x.get("say"), x.get("session"), x.get("tells")
+        if not line or (x["n"], sid) in self.sending:
             return
+        self.sending.add((x["n"], sid))  # the call gives up the lock, and a tick, a status or a click may come by
+        x["ran"] = False  # before the call: a Running that comes during it counts
+        error = None
         try:
-            self.host.call("sessions.message.send", {"session_id": x["session"], "message": x["say"]})
+            self.host.call("sessions.message.send", {"session_id": sid, "message": line})
         except HostError as e:
-            if e.kind in PROMPTED:
+            error = e
+        finally:
+            self.sending.discard((x["n"], sid))
+        if (x.get("session"), x.get("say"), x.get("tells")) != (sid, line, tells):
+            return  # started over, failed or told again meanwhile: what came of this line says nothing now
+        if error:
+            if error.kind in PROMPTED:
                 x["state"] = "asks"
-            elif e.kind in GONE:
+            elif error.kind in GONE:
                 self.failed(x, "Its session is gone.")
             return
         x.pop("say")
-        x["ran"] = False
         if x["state"] == "asks":
             x["state"] = "working"
 

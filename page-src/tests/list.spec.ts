@@ -287,7 +287,7 @@ test("warnings: Retry on a stopped orchestrator in the banner, the rest on the d
   await frame.getByRole("button", { name: "2 disks low. Details" }).click();
   const details = frame.getByRole("main", { name: "This desk" });
   await expect(w).toHaveCount(0); // the reason and Retry are on the page, once
-  await expect(details).toContainText("Disk low: 12 GB free, no new sessions");
+  await expect(details).toContainText("Disk low: 12 GB free, no new work sessions");
   await details.getByRole("button", { name: "Retry" }).click();
   await expect.poll(() => actions(page, "orch.retry")).toEqual([{}]);
   await expect(details.getByRole("button", { name: "Retry" })).toHaveCount(0);

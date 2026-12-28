@@ -69,6 +69,61 @@ class Designs(Desks):
         return self.all()["design"]
 
 
+class Beside(Designs):
+    def during_the_first_send(self, then):
+        call, done = self.host.call, []
+
+        def beside(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send" and not done:  # the lock is free: another thread goes on
+                done.append(True)
+                then()
+            return out
+        self.host.call = beside
+        self.do("desk.add", starters=[], forms=[FORM])
+        self.ended()
+
+    def redo(self):
+        """The page's Start over, as the thread of the page's actions runs it."""
+        self.host.handle("design.redo", {"n": 1, "origin": "dashboard", "by": "tab.1"})
+
+    def test_a_design_started_over_while_its_line_goes_still_briefs_the_new_session(self):
+        def redo():
+            self.redo()
+            self.ended(sid="D2")
+        self.during_the_first_send(redo)
+        self.assertEqual((len(self.told("D1")), len(self.told("D2"))), (1, 1))
+
+    def test_a_line_that_went_to_the_session_before_a_start_over_says_nothing_of_the_new_one(self):
+        self.during_the_first_send(self.redo)  # the new session is not there yet
+        self.assertEqual(self.designs(), [(1, "starting")])
+        self.ended(sid="D2")
+        self.assertEqual((len(self.told("D2")), self.designs()), (1, [(1, "working")]))
+
+    def test_a_line_told_again_while_it_goes_is_sent_again(self):
+        self.ready()
+        long, call = "No tags on Fridays.\n" * 100, self.host.call
+
+        def beside(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send":
+                self.host.call = call
+                self.write({**DRAFT, "about": "Not on Fridays."})  # the draft is there before the send returns
+                self.do("design.change", n=1, text=long + "Nor on Mondays.")
+            return out
+        self.host.call = beside
+        self.do("design.change", n=1, text=long)
+        self.assertEqual(len(self.told()), 2)  # the second change still waits
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.told()[-2], self.told()[-1])  # both name change.md
+        self.assertEqual(len(self.told()), 3)  # the brief and the two changes
+
+    def test_a_running_that_came_while_the_line_went_counts(self):
+        self.during_the_first_send(
+            lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))
+        self.assertTrue(self.host.designer.designs[0]["ran"])
+
+
 class Draft(Designs):
     def test_the_form_makes_one_session_with_a_brief_of_what_was_asked(self):
         self.settings = {"orchestrator_agent": "claude", "orchestrator_model": "opus"}
