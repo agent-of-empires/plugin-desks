@@ -1631,6 +1631,9 @@ class Worker:
             return
         prof = (self.cfg.get("profile") or "") if orch else self.profile_of(sid)
         acp = self.orch_view() == "acp" if orch else self.is_acp(sid, prof)
+        old = (self.store.data.get("orchStall") if orch else rec.get("stall")) or {}
+        if orch and old.get("session") != sid:
+            old = {}
         if acp:
             hit = self.acp_stall(sid, prof)
             if hit is False:
@@ -1656,10 +1659,6 @@ class Worker:
             else:
                 rec.pop("stall", None)
             return
-        # read now: another thread may have raised it while the lock was free
-        old = (self.store.data.get("orchStall") if orch else rec.get("stall")) or {}
-        if orch and old.get("session") != sid:
-            old = {}
         if not acp and (old.get("kind"), old.get("line")) == (hit["kind"], hit["line"]):
             return  # told already
         at = iso(now())

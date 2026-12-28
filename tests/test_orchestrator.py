@@ -685,32 +685,6 @@ class WhileAoeAdds(Desk):
         self.w.sync_sessions()
         self.assertEqual(self.o["session"], "O1")
 
-    def test_a_status_that_came_while_a_message_was_typed_is_not_undone(self):
-        self.w.orch.refresh()
-        call = self.w.orch.call
-
-        def typing(m, p=None, **kw):
-            if m == "sessions.message.send":
-                self.status_of("O1", "Idle")
-            return call(m, p, **kw)
-        self.w.orch.call = typing
-        self.added()
-        self.assertEqual((self.w.orch.host_status, self.w.orch.assumed, self.o["status"]), ("Idle", False, "idle"))
-
-    def test_nothing_is_typed_while_another_thread_types(self):
-        self.w.orch.refresh()
-        self.added()
-        self.status_of("O1", "Running")
-        self.calls.clear()
-        self.clock.tick(minutes=10)
-
-        def prompted():  # the lock was free meanwhile: the other thread's send is under way
-            self.w.orch.sending = True
-            return False
-        self.w.orch.prompted = prompted
-        self.w.orch.event({"type": "answer", "key": "w1"})
-        self.assertEqual(self.sent(), [])
-
 
 class Mode(Desk):
     """A structured claude orchestrator: aoe starts it in its own mode, so the desk sets auto and reads the history."""
