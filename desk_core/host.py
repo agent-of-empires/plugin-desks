@@ -9,6 +9,7 @@ and its page turns it on. One whose definition can't be read or whose start fail
 way, and its page says why."""
 import base64
 import contextlib
+import itertools
 import os
 import queue
 import subprocess
@@ -88,6 +89,20 @@ def last(d, token, v):
         del d[old]
 
 
+class Jobs(queue.PriorityQueue):
+    """The job thread's queue: every other job before the ticks that wait, the rest in arrival order."""
+
+    def __init__(self):
+        super().__init__()
+        self.arrived = itertools.count()  # no two alike, so params are never compared
+
+    def _put(self, job):
+        super()._put((job[0] == "__tick__", next(self.arrived), job))
+
+    def _get(self):
+        return super()._get()[2]
+
+
 class Host:
     def __init__(self, registry, inp=sys.stdin, out=sys.stdout, gh=None, root=None):
         NAME[0] = "desks"
@@ -96,8 +111,9 @@ class Host:
         self.by_prefix = {d.prefix: did for did, d in self.templates.items()}
         self.said = {}  # what Manage desks answers to its last click, {msg, msgAt}
         self.designer = Designer(self)
-        self.jobs = queue.Queue()
+        self.jobs = Jobs()
         self.actions = queue.Queue()
+        self.tick_due = threading.Event()  # a __tick__ is queued or running
         self.lock = StateLock()
         self.threaded = False
         self.main_thread = None
@@ -652,6 +668,9 @@ class Host:
                 self.handle(method, params)
             except Exception as e:  # a failed job never takes the worker down
                 log(f"{method} failed: {type(e).__name__}: {e}")
+            finally:
+                if method == "__tick__":
+                    self.tick_due.clear()
 
     def serve_actions(self):
         self.started.wait()
@@ -735,7 +754,9 @@ class Host:
 
     def ticker(self):
         while not self.t.closed.wait(TICK):
-            self.jobs.put(("__tick__", {}))
+            if not self.tick_due.is_set():  # a slow one is not followed by all those it held up
+                self.tick_due.set()
+                self.jobs.put(("__tick__", {}))
 
     def each(self, fn, what):
         for did, w in list(self.workers.items()):

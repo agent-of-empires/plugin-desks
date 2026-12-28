@@ -247,6 +247,43 @@ class OnAndOff(Desks):
         self.assertTrue(self.page("build")["off"])
 
 
+class Prompt(Desks):
+    """What says that a session is there goes ahead of the ticks, and no tick is queued behind another."""
+
+    def queued(self):
+        return [self.host.jobs.get_nowait() for _ in range(self.host.jobs.qsize())]
+
+    def test_what_says_that_a_session_is_there_goes_ahead_of_queued_ticks_in_arrival_order(self):
+        self.host.threaded = True
+        self.host.jobs.put(("__tick__", {}))
+        self.host.route("session.lifecycle.changed", {"session_id": "O1", "kind": "restored"})
+        self.host.route("session.status.changed", {"session_id": "O1", "to": "Idle"})
+        with mock.patch.object(threading.Thread, "start", threading.Thread.run), \
+                mock.patch("desk_core.host.subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            self.host.spawn(["aoe"], lambda *res: None)
+        self.assertEqual([m for m, _ in self.queued()],
+                         ["session.lifecycle.changed", "session.status.changed", "__spawned__", "__tick__"])
+
+    def test_a_new_desk_s_first_read_is_a_job_ahead_of_queued_ticks(self):
+        self.host.threaded, self.host.main_thread = True, threading.get_ident()
+        self.host.jobs.put(("__tick__", {}))
+        self.host.start()
+        jobs = self.queued()
+        self.assertEqual([p["desk"] for m, p in jobs if m == "__refresh__"], ["build", "notes"])
+        self.assertEqual(jobs[-1][0], "__tick__")
+
+    def test_no_tick_is_queued_while_one_is_still_pending(self):
+        def ticks(n):
+            self.host.t.closed = mock.Mock(wait=mock.Mock(side_effect=[False] * n + [True]))
+            self.host.ticker()
+            return self.host.jobs.qsize()
+        self.host.handle = lambda method, params: None
+        self.assertEqual(ticks(3), 1)
+        self.host.job(*self.host.jobs.get_nowait())
+        self.assertEqual(ticks(2), 1)
+
+
 class Late(Desks):
     """`aoe add` ends after its desk was turned off."""
 

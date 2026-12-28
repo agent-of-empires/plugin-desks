@@ -216,6 +216,7 @@ class Worker:
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.default_name = None  # of aoe's default profile, once asked
         self.default_asked = 0.0  # when it was last asked
+        self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
 
@@ -644,6 +645,11 @@ class Worker:
             self.release()
         elif method == "__spawned__":
             params["done"](*params["res"])
+            if not self.orch.creating:
+                to = self.early.get(self.store.data["orch"]["session"])
+                self.early.clear()
+                if to and self.orch.host_status is None:  # a message typed since says more than what came before it
+                    self.orch_status(to)
             self.save()
             self.push()
         elif method == "__refresh__":
@@ -679,6 +685,8 @@ class Worker:
                 self.save()
                 self.push()
             elif sid:
+                if self.orch.creating and sid not in self.store.data["sessions"]:
+                    self.early[sid] = to
                 self.session_status(sid, to, params)
         elif method == "session.lifecycle.changed":
             self.on_lifecycle(params)
@@ -1894,13 +1902,15 @@ class Worker:
 
     def sync_sessions(self):
         self.last_sync = time.time()
+        # as it was before the listing: a session added while aoe lists is not one that is gone
+        o = self.store.data["orch"]
+        listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(self.store.data["sessions"])}
         try:
             sessions = self.all_rows()
         except HostError as e:
             log(f"sessions.list: {e}")
             return
         data, o = self.store.data, self.store.data["orch"]
-        listed_then = {"session": o["session"], "old": set(o["old"]), "sessions": set(data["sessions"])}
         pending = []  # statuses wait until forget_gone reconciles the archived flags
         for s in sessions:
             sid = s.get("id")

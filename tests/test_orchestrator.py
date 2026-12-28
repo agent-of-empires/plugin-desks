@@ -647,6 +647,45 @@ class MigrateHome(Desk):
         self.assertEqual(self.o["session"], "O1")
 
 
+class WhileAoeAdds(Desk):
+    """What happens to the new session while `aoe add` runs, or beside a read of the sessions."""
+
+    def setUp(self):
+        super().setUp()
+        self.ends = []
+        self.w.orch.spawn = lambda argv, done: self.ends.append(done)  # it keeps the callable it was made with
+
+    def status_of(self, sid, to):
+        self.w.handle("session.status.changed", {"session_id": sid, "to": to})
+
+    def added(self):
+        self.w.handle("__spawned__", {"done": self.ends[0], "res": self.create})
+
+    def test_an_idle_that_came_before_the_id_briefs_a_structured_session(self):
+        self.w.settings = {"orchestrator_acp": True}
+        self.w.orch.sleep = lambda s: None
+        self.w.run_aoe = lambda args, timeout=60: (
+            0, '{"seq": 1, "CurrentModeChanged": {"current_mode_id": "auto"}}' if "history" in args else "", "")
+        self.w.orch.refresh()
+        self.status_of("O1", "Idle")
+        self.added()
+        self.assertEqual((self.o["modeSet"], self.o["briefed"], len(self.sent())), (True, True, 1))
+        self.assertEqual(self.w.early, {})
+
+    def test_a_session_added_while_the_sessions_are_listed_is_not_taken_for_gone(self):
+        self.w.orch.refresh()
+        call = self.w.call
+
+        def listing(m, p=None, **kw):
+            if m == "sessions.list":
+                self.added()
+                return {"sessions": []}
+            return call(m, p, **kw)
+        self.w.call = listing
+        self.w.sync_sessions()
+        self.assertEqual(self.o["session"], "O1")
+
+
 class Mode(Desk):
     """A structured claude orchestrator: aoe starts it in its own mode, so the desk sets auto and reads the history."""
     def setUp(self):
