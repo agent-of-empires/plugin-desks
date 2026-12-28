@@ -303,14 +303,14 @@ class Designer:
         self.tell(x, f"You design a desk. Read {at / 'brief.md'} and do what it says.")
 
     def tell(self, x, line):
-        x.update({"state": "working", "say": line, "ran": False})
+        x.update({"state": "working", "say": line, "ran": False, "tells": x.get("tells", 0) + 1})
         x.pop("why", None)
         self.send(x)
         self.save()
 
     def send(self, x):
         """The line that waits for the session. A session that is still starting gets it at a later tick."""
-        line, sid = x.get("say"), x.get("session")
+        line, sid, tells = x.get("say"), x.get("session"), x.get("tells")
         if not line or (x["n"], sid) in self.sending:
             return
         self.sending.add((x["n"], sid))  # the call gives up the lock, and a tick, a status or a click may come by
@@ -322,8 +322,8 @@ class Designer:
             error = e
         finally:
             self.sending.discard((x["n"], sid))
-        if (x.get("session"), x.get("say")) != (sid, line):
-            return  # started over or failed meanwhile: what came of this line says nothing now
+        if (x.get("session"), x.get("say"), x.get("tells")) != (sid, line, tells):
+            return  # started over, failed or told again meanwhile: what came of this line says nothing now
         if error:
             if error.kind in PROMPTED:
                 x["state"] = "asks"

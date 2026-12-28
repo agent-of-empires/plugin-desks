@@ -100,6 +100,24 @@ class Beside(Designs):
         self.ended(sid="D2")
         self.assertEqual((len(self.told("D2")), self.designs()), (1, [(1, "working")]))
 
+    def test_a_line_told_again_while_it_goes_is_sent_again(self):
+        self.ready()
+        long, call = "No tags on Fridays.\n" * 100, self.host.call
+
+        def beside(m, p=None, **kw):
+            out = call(m, p, **kw)
+            if m == "sessions.message.send":
+                self.host.call = call
+                self.write({**DRAFT, "about": "Not on Fridays."})  # the draft is there before the send returns
+                self.do("design.change", n=1, text=long + "Nor on Mondays.")
+            return out
+        self.host.call = beside
+        self.do("design.change", n=1, text=long)
+        self.assertEqual(len(self.told()), 2)  # the second change still waits
+        self.host.handle("__tick__", {})
+        self.assertEqual(self.told()[-2], self.told()[-1])  # both name change.md
+        self.assertEqual(len(self.told()), 3)  # the brief and the two changes
+
     def test_a_running_that_came_while_the_line_went_counts(self):
         self.during_the_first_send(
             lambda: self.host.handle("session.status.changed", {"session_id": "D1", "to": "Running"}))
