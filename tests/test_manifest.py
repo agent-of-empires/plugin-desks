@@ -43,7 +43,8 @@ class Manifest(unittest.TestCase):
         self.assertLessEqual(set(caps), documented_capabilities())
         self.assertEqual(set(caps), {"runtime.worker", "session.read", "session.message", "process.spawn", "net",
                                      "fs.read", "fs.write", "browser_open", "notifications", "session.integration",
-                                     "speech.input", "acp.capabilities.read", "acp.capabilities.probe"})
+                                     "speech.input", "acp.capabilities.read", "acp.capabilities.probe",
+                                     "session.transcript.provide"})
 
     def test_the_guide_says_that_a_new_permission_needs_an_approval(self):
         guide = (ROOT / "docs/guide.md").read_text()
@@ -54,6 +55,7 @@ class Manifest(unittest.TestCase):
         self.assertIn("asks for `session.integration`", guide)
         self.assertIn("asks for `speech.input`", guide)
         self.assertIn("asks for `acp.capabilities.read` and `acp.capabilities.probe`", guide)
+        self.assertIn("asks for `session.transcript.provide`", guide)
 
     def test_only_dictation_needs_api_above_43(self):
         # speech.input needs 74, split_view 43, sidebar placement 41. Still unused above 35: 36

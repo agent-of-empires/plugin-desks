@@ -32,6 +32,7 @@ from .rpc import NAME, Transport, log
 from .sandbox_disk import SandboxDisk
 from .seal import REFUSED, Seal
 from .store import data_dir
+from .transcript import Transcript
 from .attachments import Attachments
 from .broadcast import Broadcast
 from .worker import DESIGN_ACTIONS, DONE, PAGE_ACTIONS, TERMINAL, StateLock, Worker, by_hand, not_signed_in
@@ -148,6 +149,7 @@ class Host:
         self.slot_sent = {}
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.phone = Phone(self)
+        self.transcript = Transcript(self)
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
         self.choices = Choices(aoe_bin, self.t.call)
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
@@ -784,6 +786,7 @@ class Host:
             self.each(lambda w: w.tick(), "tick")
             self.attachments.sweep()
             self.phone.tell()
+            self.transcript.tell()
             self.sandbox_disk.watch(any(s.get("sandbox") for w in self.workers.values() for s in w.store.data["sessions"].values()))
             self.push_home()
         elif method == "__phone__":

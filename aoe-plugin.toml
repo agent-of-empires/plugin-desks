@@ -24,6 +24,8 @@ description = "Desks for GitHub work, each with its own orchestrator terminal se
 #   or after 3 minutes when it named none or could not be asked. The count starts anew with the plugin.
 # notifications: a notification for each new card, on the desks whose switch is on (off at first). It reaches the
 #   phone from plugin API 51 on; an older one shows it on the dashboard only. From API 54 on aoe shows no toast for it.
+# session.transcript.provide: feed desks tool (desk-terminal) sessions their cards and answers through
+#   sessions.transcript.append, so a device opted into aoe's structured view renders them as cards.
 capabilities = [
   "runtime.worker",
   "session.read",
@@ -38,6 +40,7 @@ capabilities = [
   "speech.input",
   "acp.capabilities.read",
   "acp.capabilities.probe",
+  "session.transcript.provide",
 ]
 
 [runtime]

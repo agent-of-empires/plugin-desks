@@ -279,6 +279,7 @@ and adds an agent, *Desks*: aoe shows its start command, which looks for this pl
 The version with the row *Desks* in aoe's terminal interface asks for that program's command.
 The version with dictation asks for `speech.input`.
 The version that lists the agents and models to choose from asks for `acp.capabilities.read` and `acp.capabilities.probe`.
+The version that shows the desks' cards as a *Desks* session's structured transcript asks for `session.transcript.provide`.
 
 Then register the projects the desks work in (any aoe project with a GitHub remote), open the
 *Desks* page signed in, and choose your desks. Each desk's orchestrator starts at once, which is usually under 30 seconds. With no project registered, the desk
@@ -338,6 +339,7 @@ changes; then read the new card, choose again, and find your earlier words under
 - Without a browser where you sit, as over SSH, it shows the address instead of opening it.
 - For the desks in the dashboard's terminal, start them as a session: `aoe add --scratch --tool desks -t Desks -l`. Its row reads Waiting
   while something needs you. That is why aoe lists *Desks* among the agents for a new session; it is not an agent. Started in a project, it runs nothing from it.
+Its cards and answers are also fed as the session's pane transcript, so a device opted into aoe's structured view for it shows them as cards.
 
 ## Grants, and why
 
@@ -347,6 +349,7 @@ changes; then read the new card, choose again, and find your earlier words under
 | `session.read` | `sessions.list`, `projects.list`, status and lifecycle events, and the page bridge's `plugins.uiState`. |
 | `session.message` | One-line messages typed into each orchestrator's terminal and, for your answers, into a session's (`sessions.message.send`). |
 | `session.integration` | The rule by which a *Desks* session reads Waiting. |
+| `session.transcript.provide` | Feed each desk-terminal (*Desks*) session its cards and answers as turns (`sessions.transcript.append`), so a device opted into aoe's structured view draws them as cards. Only a session of this plugin's own `desks` tool is fed; a desk orchestrator's session belongs to its agent's plugin. |
 | `speech.input` | Dictation in the page's text boxes. aoe would let an open page record without a press; this one starts only when you press a microphone. |
 | `acp.capabilities.read`, `acp.capabilities.probe` | The models to choose from for a desk's orchestrator, and in the setup's questions. The probe starts the agent once with no prompt, to ask it for its models: while that list is open or when the setup asks for it, once an hour at most, and again after 3 minutes when it named none or could not be asked. The count starts anew with the plugin. |
 | `process.spawn` | The program behind the row *Desks* in the terminal. Run `gh` (who is signed in, the quota left, each item's PRs and your open ones for the GitHub watch), `git remote get-url`, `aoe add` to create the orchestrators and designers (terminal view, or structured with `orchestrator_acp`), and `aoe session archive` for one that is done; `aoe agents` and `aoe settings explain`, for the agents to choose from; and, for a session in another aoe profile, `aoe profile list`, `aoe -p <profile> list --json`, `session show` and `send`; `aoe session capture` to read a stopped session's last pane lines for a stall, and, for a structured session, `aoe acp status` (is it one) and `aoe acp history` (its recent notices). |
