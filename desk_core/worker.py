@@ -47,6 +47,7 @@ FOLDERS_SHOWN = 6  # to choose a project from
 FOLD_GROUPS = tuple(GROUPS)
 LOOSE_SHOWN = 8  # open PRs on no item the page lists
 REFRESH_MINUTES = 15
+DEFAULT_PROFILE_RETRY = 300  # seconds before aoe is asked again for a default profile it could not name
 # aoe session show's status words, as sessions.list writes them
 WORKS = "Running"  # a session's aoe status while its agent works
 SHOW_STATUS = {"idle": "Idle", "waiting": "Waiting", "stopped": "Stopped", "error": "Error", "running": "Running",
@@ -214,6 +215,7 @@ class Worker:
         self.parked_known = False  # whether self.parked was built from a listing
         self.orch_seen_status = None  # the orchestrator's last aoe status, for its stall check
         self.default_name = None  # of aoe's default profile, once asked
+        self.default_asked = 0.0  # when it was last asked
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
 
@@ -1795,7 +1797,8 @@ class Worker:
 
     def default_profile(self):
         """The name of aoe's default profile, or None while aoe can't say."""
-        if self.default_name is None:
+        if self.default_name is None and time.time() - self.default_asked >= DEFAULT_PROFILE_RETRY:
+            self.default_asked = time.time()  # before run_aoe, which gives the lock up: no second lookup meanwhile
             code, out, _err = self.run_aoe(["profile", "list"])
             m = re.search(r"^\s*\*?\s*([A-Za-z0-9._-]+)\s+\(default\)\s*$", out, re.M) if code == 0 else None
             self.default_name = m and m.group(1)

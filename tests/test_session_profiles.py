@@ -63,6 +63,26 @@ class OtherProfile(Case):
         self.assertEqual([a for a in self.aoe_calls if "list" in a or "show" in a], [["profile", "list"]])
         self.assertEqual(self.w.store.data["sessions"]["S1"]["lastStatus"], "Idle")
 
+    def test_a_default_profile_aoe_cannot_name_is_asked_again_only_after_a_while(self):
+        self.started()
+        sessions = self.w.store.data["sessions"]
+        sessions["S1"]["profile"] = "main"
+        sessions["S2"] = {**sessions["S1"], "session": "S2"}
+        self.listed.append({**self.listed[0], "id": "S2"})
+        self.aoe_calls.clear()
+        self.w.run_aoe = lambda args, timeout=60: (self.aoe_calls.append(list(args)), (1, "", "daemon down"))[1]
+        self.w.sync_sessions()
+        self.w.sync_sessions()
+        self.assertEqual(self.aoe_calls.count(["profile", "list"]), 1)
+        self.w.run_aoe = lambda args, timeout=60: Case.fake_aoe(self, args, timeout)
+        self.w.default_asked -= W.DEFAULT_PROFILE_RETRY
+        for row in self.listed:
+            row["status"] = "Idle"
+        self.aoe_calls.clear()
+        self.w.sync_sessions()
+        self.assertEqual([a for a in self.aoe_calls if "list" in a or "show" in a], [["profile", "list"]])
+        self.assertEqual([sessions[sid]["lastStatus"] for sid in ("S1", "S2")], ["Idle", "Idle"])
+
     def test_an_attach_refuses_an_unknown_profile_or_a_session_missing_from_it(self):
         attach = self.run_("session.plan", key=self.work_item(), role="work")["plan"]["attach"]
         self.listed.append({"id": "S1", "title": "t", "tool": "claude", "status": "Running"})  # in the plugin's profile
