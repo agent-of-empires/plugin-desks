@@ -1092,9 +1092,10 @@ class Worker:
         the orchestrator woken once its hold ends (release). Code reads no meaning into it."""
         key = str(params.get("key") or "")
         it = self.store.items.get(key)
-        # a queued or done item has no open card to answer: a reply reopens it to Working
-        if it and not it.get("card") and (it.get("state") in ENDED or group_of(it, self.desk) in ("queued", "done")
-                or str(it.get("stage") or "").lower() in ("queued", "done")):
+        # an explicit reply on a queued or done item (no open card) reopens it to Working;
+        # a stale card-answer retry keeps the "That card is gone." path
+        if (it and not it.get("card") and params.get("reply")
+                and (it.get("state") in ENDED or group_of(it, self.desk) in ("queued", "done"))):
             return self.reply(params)
         if not by_hand(params):
             why = not_signed_in(params, "Answers go")
@@ -1149,8 +1150,13 @@ class Worker:
             self.save()
             self.push()
             return
+        if it.get("card") or it.get("answer"):
+            self.msg(key, "That item has an open card: answer it instead.")
+            self.save()
+            self.push()
+            return
         stage_group = group_of(it, self.desk)
-        queued_or_done = it.get("state") in ENDED or stage_group in ("queued", "done") or str(it.get("stage") or "").lower() in ("queued", "done")
+        queued_or_done = it.get("state") in ENDED or stage_group in ("queued", "done")
         if not queued_or_done:
             self.msg(key, "That item is not queued or done.")
             self.save()
@@ -1198,7 +1204,7 @@ class Worker:
         line = text or attachments.words(files)
         if text and files:
             line = text
-        add_feed(it, {"at": at, "by": "you", "text": line, **({"card": n} if n else {}), **({"files": files} if files else {})})
+        add_feed(it, {"at": at, "by": "you", "text": line, "reopen": True, **({"card": n} if n else {}), **({"files": files} if files else {})})
         it["lastFeed"] = at
         # reopen: queued or done -> Working
         if it.get("state") in ENDED:
@@ -1208,13 +1214,15 @@ class Worker:
         it.pop("parked", None)
         it["updatedAt"] = stamp()
         self.msgs.pop(key, None)
+        try:
+            self.host.attachments.sent(f"reply {self.desk.id} {key}@0")
+        except Exception:
+            pass
+        event = {"type": "question", "key": key, "title": it.get("title"), "text": text,
+                 "reply": True, "urgent": True}
         if files:
-            try:
-                self.host.attachments.sent(f"reply {self.desk.id} {key}@{n if n else 0}")
-            except Exception:
-                pass
-        self.event({"type": "question", "key": key, "title": it.get("title"), "text": text,
-                    "reply": True, "urgent": True}, wake=True, urgent=True)
+            event.update(attachments.for_event(self, it, files))
+        self.event(event, wake=True, urgent=True)
         self.save()
         self.push()
 

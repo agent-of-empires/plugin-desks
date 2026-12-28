@@ -244,12 +244,13 @@ export const draftKey = (it: Item) => `${it.key}@${it.card?.n ?? 0}`;
  *  it and what the orchestrator reported doing. */
 export function updatesOf(it: Item): FeedEntry[] {
   const recorded = (e: FeedEntry) => {
+    if (e.reopen) return false;
     const h = e.card ? arr(it.history).find((x) => x.n === e.card) : undefined;
     return !!h && (e.by === "you" ? !!h.answer : arr(h.reports).some((r) => r.at === e.at));
   };
   if (it.feed?.some((e) => e?.ask)) {
     // a question and its answer stay in the updates, the answer right under the question
-    const all = arr(it.feed).filter((e) => e && e.text && (e.ask || e.re || !recorded(e)));
+    const all = arr(it.feed).filter((e) => e && e.text && (e.ask || e.re || e.reopen || !recorded(e)));
     return all.flatMap((e) => (e.re && all.some((q) => q.ask && q.at === e.re) ? [] : [e, ...all.filter((a) => e.ask && a.re === e.at)]));
   }
   return arr(it.feed).filter((e) => e && e.text && !recorded(e));
@@ -412,13 +413,13 @@ export function answerParams(
   const c = it.card;
   const history = arr(it.history);
   const lastCard = history.length ? history[history.length - 1].n : undefined;
-  const reopen = !c && (it.state === "done" || it.state === "dropped" || it.group === "queued" || it.group === "done");
+  const reopen = !c && !it.answer && (it.state === "done" || it.state === "dropped" || it.group === "queued" || it.group === "done");
   if (!c && !reopen) return { msg: "There is no card to answer now." };
   if (c?.cut) return { msg: CUT_MSG };
   const text = reply.trim();
   if (tooMany(text)) return { msg: "Your reply is too long to send." };
   // diff: this page shows it, and the worker takes an Approve of new instructions from no other
-  const params: Record<string, unknown> = { key: it.key, ...(c ? { card: c.n, ...(c.diff ? { diff: true } : {}) } : lastCard ? { card: lastCard } : {}) };
+  const params: Record<string, unknown> = { key: it.key, ...(reopen ? { reply: true } : {}), ...(c ? { card: c.n, ...(c.diff ? { diff: true } : {}) } : lastCard ? { card: lastCard } : {}) };
   const qs = c ? arr(c.questions) : [];
   if (qs.length) {
     const left = unanswered(it, forms);

@@ -314,7 +314,7 @@ def card(w, it, href):
         out += ask(w, it, c, page)
     elif it.get("answer"):
         out.append({"title": "You answered", "rows": answer_rows(it["answer"])})
-    elif it.get("state") in ("done", "dropped") or group_of(it, w.desk) in ("queued", "done") or str(it.get("stage") or "").lower() in ("queued", "done"):
+    elif (not it.get("card") and not it.get("answer") and (it.get("state") in ("done", "dropped") or group_of(it, w.desk) in ("queued", "done"))):
         out.append({"title": "Your reply", "rows": [{"text": "Your reply", "open": {"act": "reply", "desk": w.desk.id, "key": it["key"],
                                          "title": "Your reply", "send": f"Send this reply? {named(it)}", "max": WORDS_MAX,
                                          "hint": "In your own words, on this card."}}]})
@@ -439,7 +439,7 @@ def answer_rows(a):
 
 def recorded(x, h):
     """Whether a closed card's record already shows this line of the feed (updatesOf in model.ts)."""
-    if x.get("ask") or x.get("re"):  # a question and its answer stay in the updates
+    if x.get("ask") or x.get("re") or x.get("reopen"):  # a question, its answer and a reopen reply stay in the updates
         return False
     return bool(h) and (bool(h.get("answer")) if x.get("by") == "you" else any(r.get("at") == x.get("at") for r in h.get("reports") or []))
 
