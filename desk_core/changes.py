@@ -76,6 +76,8 @@ CHANGES = [
     (52, """\
 - {P}.item.put "stage" refuses "done" and "dropped": they are not stages. End the item with {P}.item.end, which ends it as done or dropped and withdraws its open card.""", None),
     (53, "", None),  # only the setup's questions: a desk that is set up has nothing to hear
+    (54, """\
+- {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

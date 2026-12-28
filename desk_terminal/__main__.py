@@ -152,9 +152,6 @@ class App:
         elif params["method"] == "ask":
             draft.question = "" if draft.question == params["text"] else draft.question  # what was written meanwhile stays
             self.note = f"Sent. {clean(do.get('hint'))}"
-        elif params["method"] == "reply":
-            draft.reply = "" if draft.reply == params.get("text") else draft.reply
-            self.note = "Sent."
         elif params["method"] == "answer" and "cards" in params:
             draft.gave[params["by"]] = params.get("text", "")
             if not note and draft.reply == params.get("text"):  # a note names cards it did not reach: the words stay for them
@@ -563,12 +560,6 @@ class App:
                 return
             params = {"method": "ask", **to, **({"card": do["card"]} if "card" in do else {}), "text": draft.question}
             self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
-        elif do["act"] == "reply" and not form:
-            if not draft.reply.strip():
-                self.note = "Write your reply first."
-                return
-            params = {"method": "reply", **to, "text": draft.reply}
-            self.box = Confirm({**do, "title": do.get("send") or do["title"]}, rows(draft.reply), params, self.clock())
         elif do["act"] == "do":
             defaults, blank = do.get("defaults") or {}, do.get("blank") or {}
             words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}

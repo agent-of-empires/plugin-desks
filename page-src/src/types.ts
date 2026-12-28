@@ -116,8 +116,6 @@ export interface FeedEntry {
   answered?: number;
   /** the orchestrator's answer to the question asked at this time */
   re?: string;
-  /** a reply that reopened a queued or done item: stays in the updates */
-  reopen?: boolean;
 }
 
 /** One closed card. */

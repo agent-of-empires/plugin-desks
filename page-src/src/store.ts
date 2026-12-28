@@ -432,11 +432,10 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
 
   // an answer or Undo: busy until a push shows the item moved on (or the worker refused), also when another
   // desk is shown by then
-  const send = async (key: string, method: string, params: Record<string, unknown>, pressed: string, settled?: (ok: boolean) => void) => {
+  const send = async (key: string, method: string, params: Record<string, unknown>, pressed: string) => {
     const { desk } = state;
     const c = summary(key);
-    const before = { state: c?.state, updatedAt: c?.updatedAt, stage: c?.stage };
-    dispatch({ type: "busy", key, busy: { state: before.state, updatedAt: before.updatedAt, at: Date.now(), action: pressed } });
+    dispatch({ type: "busy", key, busy: { state: c?.state, updatedAt: c?.updatedAt, at: Date.now(), action: pressed } });
     try {
       await act(method, params);
     } catch (e) {
@@ -444,16 +443,7 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       dispatch({ type: "msg", key, text: "Could not send that: " + errText(e), desk });
       return;
     }
-    const asked = follow(key, () => state.desk !== desk || !state.busy[key]);
-    if (!settled) return;
-    void asked.then(() => {
-      // the worker took it: the item moved on, with no refusal for it
-      const kept = state.desk === desk ? state : state.kept[desk];
-      const body = state.bodies[desk] as Payload | undefined;
-      const after = arr(body?.items as Item[] | undefined).find((x) => x.key === key);
-      const refused = !!kept?.msgs?.[key] || !!body?.ctx?.msgs?.[key];
-      settled(!refused && !!after && (after.updatedAt !== before.updatedAt || after.state !== before.state || after.stage !== before.stage));
-    });
+    follow(key, () => state.desk !== desk || !state.busy[key]);
   };
 
   const openDesk = (id: string) => dispatch(id === state.desk ? { type: "home" } : { type: "desk", id });
@@ -562,26 +552,14 @@ export function createDeskStore(bridge: Bridge, pollMs = POLL_MS): DeskStore {
       const it = fullOf(state, key);
       if (!it || state.busy[key] || isReadOnly(state)) return;
       dispatch({ type: "msg", key, text: null });
-      const dk = draftKey(it);
-      const box = replyBox(state.desk, dk);
+      const box = replyBox(state.desk, draftKey(it));
       if (files.waits(box)) return;
-      const r = answerParams(it, state.forms, state.drafts[dk] || "", button, state.edits, idsOf(box));
+      const r = answerParams(it, state.forms, state.drafts[draftKey(it)] || "", button, state.edits, idsOf(box));
       if ("msg" in r) {
         dispatch({ type: "msg", key, text: r.msg });
         return;
       }
-      // a no-card reply whose draft the worker acknowledged as key@0: once it took the reply, let the
-      // submitted text and files go, unless newer ones took their place meanwhile
-      const desk = state.desk;
-      const reply = r.params.reply === true;
-      const text = state.drafts[dk] || "";
-      const ids = idsOf(box);
-      await send(key, "answer", r.params, button ?? "submit", reply ? (ok) => {
-        if (!ok) return;
-        const cur = state.desk === desk ? state : state.kept[desk];
-        if (text && cur?.drafts?.[dk] === text) dispatch({ type: "draft", key: dk, text: "", desk });
-        if (ids.length) files.sent(box, ids);
-      } : undefined);
+      await send(key, "answer", r.params, button ?? "submit");
     },
     undo,
     async undoGiven(desk, key) {

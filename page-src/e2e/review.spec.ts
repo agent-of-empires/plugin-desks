@@ -113,12 +113,9 @@ test("approve: the recommended button first and filled, pending at once; a doubl
   // the orchestrator's report on the card
   expect(it.history?.at(-1)?.reports?.map((r) => r.text)).toEqual([
     `Posted: [PR #11 approve review](https://github.com/acme/widgets/pull/11#pullrequestreview-1010)`]);
-  // the done card, opened again, offers only the reply box and its Send, with no review buttons left
+  // the done card, opened again, offers nothing to press
   await onCard(page, 11);
-  await expect(replyBox(frame)).toBeVisible();
-  await expect(actions(frame).getByRole("button")).toHaveCount(1);
-  await expect(actions(frame).getByRole("button")).toHaveText("Send");
-  await expect(actions(frame).getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(actions(frame)).toHaveCount(0);
   // the page shows a link inert, its target as the tooltip
   await expect(main(frame).locator('[title="https://github.com/acme/widgets/pull/11#pullrequestreview-1010"]').first()).toHaveText("PR #11 approve review");
   await shot(page, "review-1-done");
