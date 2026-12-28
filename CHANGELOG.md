@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.1](https://github.com/agent-of-empires/plugin-desks/compare/v0.23.0...v0.23.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desk:** detect and brief a new session ahead of the waiting ticks ([#251](https://github.com/agent-of-empires/plugin-desks/issues/251)) ([defc518](https://github.com/agent-of-empires/plugin-desks/commit/defc518d1f1a7deb0737d5b6fbd0d6300c377572))
+* say in the disk notices that no new work session starts ([#254](https://github.com/agent-of-empires/plugin-desks/issues/254)) ([dc61da0](https://github.com/agent-of-empires/plugin-desks/commit/dc61da0902100f16c618f7a1dae0dd7089500641))
+
+
+### Performance
+
+* **desk:** read less from aoe and GitHub each round ([#252](https://github.com/agent-of-empires/plugin-desks/issues/252)) ([25a0392](https://github.com/agent-of-empires/plugin-desks/commit/25a0392a04b581e453dca971497b8172e0b41510))
+
 ## [0.23.0](https://github.com/agent-of-empires/plugin-desks/compare/v0.22.3...v0.23.0) (2026-12-28)
 
 
