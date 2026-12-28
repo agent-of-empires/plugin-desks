@@ -276,7 +276,8 @@ def orchestrator(w, agent, probe):
     if active is not None and named(eff) != named(active):
         now += f" Changes to {named(eff)} at its next idle moment."
     saved = "The orchestrator's next session starts with this." if active is None else "The orchestrator restarts at its next idle moment."
-    blank = {"agent": f"Default: {default}{f' ({gone[default]["mark"]})' if default in gone else ''}",
+    mark = f" ({gone[default]['mark']})" if default in gone else ""
+    blank = {"agent": f"Default: {default}{mark}",
              "model": f"Default: {names.get(shared, shared)}" if shared else "Default: the agent's own"}
     picked_model = own.get("model", "") if picked == own.get("agent", "") else ""  # another agent never gets the saved one's model
     unlisted = [{"text": f"{picked_model} is not in aoe's list for {picked or default}. Choose another model if the orchestrator doesn't start.",
