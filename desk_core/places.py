@@ -235,11 +235,12 @@ def renaming(d):
 def choosing(did, name, title, blank, listed, saved, base, warn=(), **also):
     """What can be chosen for one of the orchestrator's settings, folded under what is chosen (Choose.tsx has the same words).
     blank: the default, by name; listed: [(value, its name, a mark)] or why there is none; saved: the value to go back to, listed or not;
-    also: what a choice does to another field."""
+    also: what a choice does to another field; of: the agent whose models these are."""
     kind, plural = title.lower(), f"{title.lower()}s"
     say = f"aoe has no list of {plural} for this agent." if listed == [] else "" if isinstance(listed, list) else {
         "failed": f"The list of {plural} could not be read. It is tried again.",
-        "later": "aoe has no models for this agent yet: it learns them when the agent first runs in the structured view."}.get(listed, f"Reading the {plural}…")
+        "later": "aoe has no models for this agent yet: it learns them when the agent first runs in the structured view.",
+        "unasked": "aoe could not ask this agent for its models. It is asked again in a few minutes."}.get(listed, f"Reading the {plural}…")
     rows = [("", blank, ""), *(listed if isinstance(listed, list) else [])]
     if saved and saved not in [x[0] for x in rows]:
         rows.insert(1, (saved, saved, "" if say else "Not in the list"))
@@ -263,7 +264,7 @@ def orchestrator(w, agent, probe):
     agents, models, gone = got["agents"], got["models"], got["gone"]
     if isinstance(agents, list):
         agents = [(x["id"], x["id"], ", ".join(m for k, m in marks.items() if x.get(k))) for x in agents]
-        agents[:0] = [(x, x, gone[x]["mark"]) for x in [own.get("agent")] if x in gone]
+        agents[:0] = [(x, x, gone[x]["mark"]) for x in dict.fromkeys([own.get("agent"), picked]) if x in gone]
     if isinstance(models, list):
         models = [(m["id"], m["name"], "") for m in models]
     default = glob.get("agent") or AGENT
@@ -285,7 +286,7 @@ def orchestrator(w, agent, probe):
     warn = [{"text": gone[x]["why"], "style": "warn"} for x in [picked or default] if x in gone]
     return [
         choosing(did, "agent", "Agent", blank["agent"], agents, own.get("agent", ""), own, warn, **{"with": {"model": own.get("model", "")}}),
-        choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted),
+        choosing(did, "model", "Model", blank["model"], models, picked_model, own, unlisted, of=picked),
         {"rows": [{"text": now, "style": "dim"},
                   do(did, DESK, "Save orchestrator session", "orch.set", f"Change the {w.desk.name}'s orchestrator session?",
                      f"{saved} Running sessions are untouched.", fields={"agent": "agent", "model": "model"},

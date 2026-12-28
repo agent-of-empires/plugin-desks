@@ -76,6 +76,14 @@ class ChoicesTest(unittest.TestCase):
         with mock.patch.object(choices.time, "monotonic", return_value=choices.time.monotonic() + choices.SILENT + 1):
             self.assertEqual(self.c.look("claude", probe=True, wait=5)["models"], [{"id": "opus", "name": "Opus"}])
 
+    def test_an_agent_that_could_not_be_asked_is_not_started_again_at_once(self):
+        self.rpc = {"acp.capabilities.get": catalog(status="undiscovered"), "acp.capabilities.probe": HostError({"message": "timed out"})}
+        now = choices.time.monotonic()
+        for later, asked in ((0, 1), (choices.RETRY + 1, 1), (choices.SILENT + 1, 2)):  # it may have started before the time was up
+            with mock.patch.object(choices.time, "monotonic", return_value=now + later):
+                self.assertEqual(self.c.look("claude", probe=True, again=True, wait=5)["models"], "unasked")
+            self.assertEqual([m for m, _ in self.asked].count("acp.capabilities.probe"), asked)
+
     def test_a_list_that_can_not_be_read_says_so_and_is_read_again_on_request(self):
         self.agents, self.rpc["acp.capabilities.get"] = "", HostError({"message": "forbidden"})
         got = self.c.look("claude", {"claude"}, wait=5)

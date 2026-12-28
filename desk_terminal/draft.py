@@ -167,6 +167,8 @@ def filled(view, draft):
                     continue
                 text = f"[ {text} {f'{n} desks' if n > 1 else 'the desk'} ]"
             elif act == "set":
+                if do["value"] and "of" in do and do["of"] != d.fields.get("agent", do["base"].get("agent", "")):
+                    continue  # a model of the agent that was picked before: the next look brings the new one's
                 on = d.fields.get(do["name"], do.get("saved")) == do["value"]
                 if on and "saved" in do:
                     chosen = text

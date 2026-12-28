@@ -162,6 +162,9 @@ class Places(Designs):
         self.offer(gone={"codex": {"mark": "Not installed", "why": "codex is not installed. Choose another agent."}}, models="reading")
         self.assertEqual(self.texts("build", "desk", "Agent")[:3], ["codex is not installed. Choose another agent.", "Default: claude", "codex (Not installed)"])
         self.assertEqual(self.texts("build", "desk", "Model"), ["Reading the models…", "Default: the agent's own", "Other…"])
+        # so does one that is picked, not saved, and gone since
+        self.offer(gone={"omp": {"mark": "Not installed", "why": "omp is not installed. Choose another agent."}})
+        self.assertIn("omp (Not installed)", self.texts("build", "desk", "Agent", agent="omp"))
         self.offer(agents="failed")
         self.assertEqual(self.texts("build", "desk", "Agent"), ["The list of agents could not be read. It is tried again.", "Default: claude", "codex", "Other…"])
 

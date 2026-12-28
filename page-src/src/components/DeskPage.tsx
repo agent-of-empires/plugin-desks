@@ -207,7 +207,11 @@ function Orchestrator({ d, p }: { d: Desk; p: Payload }) {
         listed={lists.models}
         options={models}
         none={`aoe has no list of models for ${plainAgent}.`}
-        later={`aoe has no models for ${plainAgent} yet: it learns them when ${plainAgent} first runs in the structured view.`}
+        later={
+          lists.models === "unasked"
+            ? `aoe could not ask ${plainAgent} for its models. Open this list again in a few minutes.`
+            : `aoe has no models for ${plainAgent} yet: it learns them when ${plainAgent} first runs in the structured view.`
+        }
         free={`The model's name as ${plainAgent} takes it`}
       />
       <Row

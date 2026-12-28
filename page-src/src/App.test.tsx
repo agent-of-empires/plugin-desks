@@ -7,6 +7,7 @@ import type { Bridge, Listener } from "./bridge";
 import { age, draftKey, repliesLine, unsent } from "./model";
 import { ASK_MS, createDeskStore, RELOAD_RETRY_MS } from "./store";
 import { PHONE, STACK } from "./usePhone";
+import { writing } from "./useUnsent";
 import type { Choices, DeskRow, Frame, Payload, Tab } from "./types";
 
 const CHOICES: Choices = {
@@ -547,6 +548,22 @@ describe("the desk", () => {
     expect(t.m.getByText(/^11 more/)).toBeTruthy(); // the default is one of the 30 shown
     await t.user.type(t.m.getByRole("searchbox", { name: "Search models" }), "m-39");
     expect(within(t.m.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Model 39", "Other…"]);
+    await t.user.click(t.line("Agent")); // closes the models, and their search with them
+    t.offer.models = CHOICES.models;
+    await t.user.click(t.m.getByRole("button", { name: "pi" }));
+    await t.user.click(t.line("Model"));
+    expect(await t.m.findByRole("button", { name: "Sonnet" })).toBeTruthy();
+  });
+
+  it("a name typed under Other… keeps the page from loading a new version until it is used", async () => {
+    const t = await orchestrator({});
+    await t.user.click(t.line("Model"));
+    await t.user.click(t.m.getByRole("button", { name: "Other…" }));
+    await t.user.keyboard("mine");
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(writing()).toBe(true);
+    await t.user.click(t.line("Model"));
+    expect(writing()).toBe(false);
   });
 
   it("a choice stays over a change saved elsewhere, with the values it was made beside, and never gets the model saved for another agent", async () => {

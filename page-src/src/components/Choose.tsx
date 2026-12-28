@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { Listed } from "../types";
+import { useUnsent } from "../useUnsent";
 import { Row } from "./Row";
 import { Button, FIELD } from "./ui";
 
@@ -35,6 +36,7 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
   options: Option[];
   /** there is a list, and it is empty */
   none: string;
+  /** why there is none, when that is the agent's doing */
   later?: string;
   /** what to type under "Other…" */
   free: string;
@@ -65,11 +67,12 @@ export function Choose({ label, plural, more, value, blank, saved, listed, optio
   const words = find.trim().toLowerCase();
   const fits = words ? all.filter((o) => `${o.name} ${o.value}`.toLowerCase().includes(words)) : all;
   const said =
-    listed === "failed" ? `The list of ${plural} could not be read.` : listed === "later" ? later : !Array.isArray(listed) ? `Reading the ${plural}…` : listed.length ? "" : none;
+    listed === "failed" ? `The list of ${plural} could not be read.` : listed === "later" || listed === "unasked" ? later : !Array.isArray(listed) ? `Reading the ${plural}…` : listed.length ? "" : none;
   const typed = other?.trim();
+  useUnsent(!!typed);
   return (
     <div data-choose={plural} onKeyDown={(e) => open && e.key === "Escape" && (e.stopPropagation(), close())}>
-      <Row ref={row} label={label} more={more} value={on.name} open={open} controls={id} disabled={disabled} onClick={() => (open ? close() : setOpen(true))} />
+      <Row ref={row} label={label} more={more} value={on.name} open={open} controls={id} disabled={disabled} onClick={() => (open ? close() : (setFind(""), setOpen(true)))} />
       {open && (
         <div id={id} role="group" aria-label={`Orchestrator ${plural}`} className="grid gap-2 pb-4">
           {all.length > LONG && (

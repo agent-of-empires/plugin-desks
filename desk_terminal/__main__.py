@@ -508,7 +508,7 @@ class App:
             return
         if do["act"] == "field":
             if "saved" in do:  # the Other of a list: emptied, the saved choice is back
-                draft.put(do["name"], one_line(text) or do["saved"], do["saved"], do["base"])
+                self.chose(draft, do, one_line(text) or do["saved"])
             else:
                 draft.put(do["name"], text, None if self.sending else "")
             return
@@ -597,6 +597,16 @@ class App:
         else:
             self.note = "This card takes no answer now."
 
+    def chose(self, draft, do, value):
+        """One of a list, picked or typed. While a save is on its way the saved values are about to change, so also those are kept."""
+        def put(name, value, saved):
+            draft.put(name, value, None if self.sending else saved, do["base"])
+        if draft.fields.get(do["name"], do["saved"]) != value:
+            for name, saved in (do.get("with") or {}).items():  # another agent has other models
+                put(name, saved if value == do["saved"] else "", saved)
+                draft.find.pop(name, None)
+        put(do["name"], value, do["saved"])
+
     def choose(self, do):
         """A part of the answer, or a question."""
         act, draft = do["act"], self.draft(do)
@@ -616,11 +626,7 @@ class App:
         elif act == "unedit":
             draft.edits.pop(do["i"], None)
         elif act == "set" and "saved" in do:
-            if draft.fields.get(do["name"], do["saved"]) != do["value"]:
-                for name, saved in (do.get("with") or {}).items():  # another agent has other models
-                    draft.put(name, saved if do["value"] == do["saved"] else "", saved, do["base"])
-                    draft.find.pop(name, None)
-            draft.put(do["name"], do["value"], do["saved"], do["base"])
+            self.chose(draft, do, do["value"])
         elif act == "set":
             if draft.fields.get(do["name"]) == do["value"]:
                 draft.fields.pop(do["name"], None)

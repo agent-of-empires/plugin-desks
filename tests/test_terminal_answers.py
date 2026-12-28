@@ -414,8 +414,8 @@ class Places(unittest.TestCase):
         self.app.sent(do, {**sent, "name": "Release desks"}, "")
         self.assertEqual(self.app.unsent(), [])
 
-    def settings(self, agent="", model="", models=("aoe-free",)):
-        """A desk's own page, as places.orchestrator builds it."""
+    def settings(self, agent="", model="", models=("aoe-free",), of=None):
+        """A desk's own page, as places.orchestrator builds it. of: the agent whose models these are."""
         to, base = {"desk": "build", "key": "desk"}, {k: v for k, v in (("agent", agent), ("model", model)) if v}
 
         def choice(name, value, text, **more):
@@ -426,10 +426,11 @@ class Places(unittest.TestCase):
         listed = {"title": "Search models", "max": 80, "hint": ""}
         self.at("build", "desk", [])
         self.app.took(("build", "desk"), self.app.list, {"ok": True, "head": "", "page": "/desks", "sections": [
-            {"title": "Agent", "note": "Default: claude", "rows": [choice("agent", x, x or "Default: claude", **also) for x in ("", "pi", "omp")]},
+            {"title": "Agent", "note": "Default: claude", "rows": [*(choice("agent", x, x or "Default: claude", **also) for x in ("", "pi", "omp")),
+                {"text": "Other agent", "open": {"act": "field", **to, "name": "agent", "saved": agent, "base": base, **listed, **also}}]},
             {"title": "Model", "note": "Default: the agent's own", "rows": [
                 {"text": "Search models", "open": {"act": "find", **to, "name": "model", **listed}},
-                *(choice("model", x, x or "Default: the agent's own") for x in ("", *models)),
+                *(choice("model", x, x or "Default: the agent's own", of=agent if of is None else of) for x in ("", *models)),
                 {"text": "Other…", "open": {"act": "field", **to, "name": "model", "saved": model, "base": base, **listed, "title": "Other model"}}]},
             {"rows": [{"text": "[ Save ]", "open": self.do}]}]}, "")
 
@@ -448,6 +449,25 @@ class Places(unittest.TestCase):
         self.assertEqual((self.app.draft(self.do).fields, self.app.unsent()), ({}, []))
         self.click("( ) omp")
         self.assertEqual(self.save(), {"method": "orch.set", "desk": "build", "base": {"agent": "pi", "model": "aoe-free"}, "agent": "omp", "model": ""})
+
+    def test_a_typed_agent_starts_with_its_default_model_and_never_shows_those_of_the_one_before(self):
+        self.settings("pi", "aoe-free")
+        self.click("Other agent")
+        self.type("omp\x1b")
+        self.assertEqual(self.app.draft(self.do).fields, {"agent": "omp", "model": ""})
+        self.assertNotIn("aoe-free", "\n".join(self.draw()))
+        self.settings("pi", "aoe-free", of="omp")  # the next look
+        self.assertIn("( ) aoe-free", "\n".join(self.draw()))
+
+    def test_the_old_agent_chosen_again_while_a_save_is_on_its_way_stays(self):
+        self.settings("pi")
+        self.click("( ) omp")
+        sent = self.save()
+        self.click("( ) pi")
+        self.app.sent(self.do, sent, "")
+        self.settings("omp")
+        self.assertRegex("\n".join(self.draw()), r"Agent +pi")
+        self.assertEqual({k: v for k, v in self.save().items() if k in ("base", "agent")}, {"base": {"agent": "omp"}, "agent": "pi"})
 
     def test_models_are_searched_and_one_outside_the_list_is_typed(self):
         self.settings(models=("aoe-free", "big"))
