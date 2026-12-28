@@ -157,9 +157,9 @@ Its checks and its merge state come from one GraphQL query for all
 the PRs of the tick (`desk_core.picture`), one point of GraphQL's own 5,000 an hour, and one more for each of
 the maintainer's own PRs in it, whose review threads it reads too.
 
-A desk with 25 open PRs sends 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
+A desk with 25 open PRs sends at most 1,200 conditional requests an hour (4 a PR every 5 minutes; a PR with
 more than 100 comments or reviews one more for each further 100), of which only the changed ones
-count against the REST quota, and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
+count against the REST quota (usually far fewer are sent, since a PR whose `updatedAt` stands is skipped), and 60 GraphQL queries: 60 points, and 300 more when all 25 are the maintainer's own.
 The search for open PRs below adds 4 points.
 
 The CI word judges the latest run of each check (an older cancelled or failed run was superseded)
