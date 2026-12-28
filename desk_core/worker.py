@@ -219,6 +219,7 @@ class Worker:
         self.early = {}  # session id -> status aoe gave while `aoe add` ran: it may be the new orchestrator's
         self.acp_known = {}  # (profile, session id) -> True for a structured session (`aoe acp status` shows events); a no is not kept
         self.orch = self.make_orch()
+        self._last_paused = self.paused()  # effective paused state at the last tick, for schedule transitions
 
     @property
     def maintainer(self):
@@ -622,7 +623,7 @@ class Worker:
         return h * 60 + m
 
     def _local_now(self):
-        return datetime.now(timezone.utc).astimezone()
+        return now().astimezone()
 
     def in_schedule_window(self, sched=None, dt=None):
         """Whether `dt` (local) falls inside the working window of `sched`."""
@@ -1349,6 +1350,7 @@ class Worker:
             log("desk resumed: one catch-up refresh")
             self.orch.waited()
             self.orch.note("The maintainer paused the desk for a while and resumed it; this refresh catches up.")
+        self._last_paused = self.paused()
         self.save()
         self.push()
         if not want:
@@ -1363,12 +1365,12 @@ class Worker:
             self.msg("schedule", not_signed_in(params, "Change the working hours"))
             return self.push()
         params = params if isinstance(params, dict) else {}
+        before = self.paused()
         # disable
         if params.get("enabled") is False or ("schedule" in params and params.get("schedule") in (None, False)):
             self.store.data["schedule"] = None
             self.store.data["scheduleHoldUntil"] = None
-            self.save()
-            self.push()
+            self._after_schedule_change(before)
             return
         # build from a schedule object or top-level fields
         sched = params.get("schedule")
@@ -1390,8 +1392,22 @@ class Worker:
         self.store.data["schedule"] = {"days": days, "start": start.strip(), "end": end.strip()}
         # enabling/changed schedule: drop a stale hold
         self.store.data["scheduleHoldUntil"] = None
+        self._after_schedule_change(before)
+
+    def _after_schedule_change(self, before):
+        """Save a schedule change; when it lets the desk run again, catch up as a manual resume does."""
+        after = self.paused()
+        self._last_paused = after
         self.save()
         self.push()
+        if before and not after:
+            log("desk resumed by schedule: one catch-up refresh")
+            self.orch.waited()
+            self.orch.note("The desk's working hours started; this refresh catches up.")
+            if self.threaded:
+                self.jobs.put(("__refresh__", {"desk": self.desk.id}))
+            else:
+                self.refresh(force=True)
 
     def set_notify(self, params):
         """Whether each new card on this desk is told with a notification, on the phone too (phone.py)."""
@@ -1569,7 +1585,7 @@ class Worker:
         self.release()  # should a timer be lost
         # a hold that ran out no longer keeps the desk running
         hold = self.store.data.get("scheduleHoldUntil")
-        before = self.paused()  # effective paused state, before any hold expiry
+        before = self._last_paused  # effective paused state at the previous tick
         if hold:
             try:
                 if ts(hold) <= now():
@@ -1577,6 +1593,7 @@ class Worker:
             except Exception:
                 self.store.data["scheduleHoldUntil"] = None
         after = self.paused()
+        self._last_paused = after
         # the schedule turned the desk from paused to running: catch up as a manual resume does
         if before and not after:
             log("desk resumed by schedule: one catch-up refresh")
