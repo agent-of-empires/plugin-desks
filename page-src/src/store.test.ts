@@ -120,6 +120,71 @@ it("a desk shows once the text kept of it is here, never with an empty box that 
   expect(store.get().drafts["w1@2"]).toBe("Like th");
 });
 
+describe("a no-card reply's draft", () => {
+  const replyBox = "reply build w11@0";
+  /** A store on the done item w11; its answer is held until `release` when hold is set. */
+  const make = (hold: boolean) => {
+    const payload = deskPayload("w11");
+    let release: (() => void) | undefined;
+    let seen = () => {};
+    const called = new Promise<void>((ok) => (seen = ok));
+    const bridge: Bridge = {
+      ready: Promise.resolve(),
+      async call<T>(method: string, params?: object): Promise<T> {
+        if (method === "plugins.uiState") return uiBody({ build: payload }, undefined, "build") as T;
+        if (method === "request") return ("upload" in (params as { params: object }).params ? { got: 2, type: "text/plain" } : {}) as T;
+        if (method === "action" && (params as { method: string }).method === "answer") {
+          const take = async () => {
+            const it = payload.items!.find((x) => x.key === "w11")!;
+            Object.assign(it, { stage: "working", state: "active", updatedAt: "2026-12-10T14:30:00Z" });
+            payload.ctx = { ...payload.ctx!, rev: payload.ctx!.rev! + 1 };
+            await store.poll();
+          };
+          if (!hold) return (await take(), null) as T;
+          seen();
+          await new Promise<void>((ok) => (release = () => void take().then(ok)));
+        }
+        return null as T;
+      },
+      subscribe(l) {
+        l("context", { readOnly: false, cityhall: false, pluginId: PLUGIN, pageId: "desks", link: "build" });
+        return () => {};
+      },
+    };
+    const store = createDeskStore(bridge, 60_000);
+    store.start();
+    return { store, called, release: () => release?.() };
+  };
+
+  it("clears the submitted text and files once the worker took it", async () => {
+    const { store } = make(false);
+    await store.poll();
+    store.dispatch({ type: "draft", key: "w11@0", text: "Please reopen this." });
+    store.files.add(replyBox, [new File(["x\n"], "a.log", { type: "text/plain" })]);
+    await vi.waitFor(() => expect(store.files.waits(replyBox)).toBe(false));
+    await store.answer("w11");
+    await vi.waitFor(() => expect(store.get().drafts["w11@0"]).toBeUndefined());
+    expect(store.files.list(replyBox)).toEqual([]);
+  });
+
+  it("keeps newer text and files added while it was sent", async () => {
+    const { store, called, release } = make(true);
+    await store.poll();
+    store.dispatch({ type: "draft", key: "w11@0", text: "Please reopen this." });
+    store.files.add(replyBox, [new File(["x\n"], "a.log", { type: "text/plain" })]);
+    await vi.waitFor(() => expect(store.files.waits(replyBox)).toBe(false));
+    const answering = store.answer("w11");
+    await called;
+    store.dispatch({ type: "draft", key: "w11@0", text: "A newer thought." });
+    store.files.add(replyBox, [new File(["y\n"], "b.log", { type: "text/plain" })]);
+    await vi.waitFor(() => expect(store.files.waits(replyBox)).toBe(false));
+    release();
+    await answering;
+    await vi.waitFor(() => expect(store.files.list(replyBox).map((f) => f.name)).toEqual(["b.log"]));
+    expect(store.get().drafts["w11@0"]).toBe("A newer thought.");
+  });
+});
+
 it("a question refused before the click's own reply came has its files in the box again", async () => {
   const payload = deskPayload();
   const bridge: Bridge = {
