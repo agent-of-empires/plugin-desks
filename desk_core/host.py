@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from . import definition, roster, slots, state, view, watch
+from .choices import Choices
 from .commands import CORE
 from .config import PLUGIN_ID, aoe_app_dir, aoe_bin, aoe_profile
 from .designer import Designer, No, form
@@ -43,6 +44,7 @@ MANAGE = "manage"  # where desks are chosen, added and removed
 ABOUT_BYTES = 6 * 1024  # of the page's payload for what each desk is for, on Manage desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+CHOICES_WAIT = 8  # seconds the page's request waits for the lists; then it asks again
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
 WAITING_BYTES = 12 * 1024  # and for the cards that wait on them all
@@ -147,6 +149,7 @@ class Host:
         self.making = queue.Queue()  # (desk id, item) whose card's media has large forms to make
         self.phone = Phone(self)
         self.off_counts = {}  # desk id -> (mtime, roster.counts) for desks that are off
+        self.choices = Choices(aoe_bin, self.t.call)
         self.sandbox_disk = SandboxDisk(aoe_bin, lambda: self.jobs.put(("__disk__", {})))
 
     # which desks there are -------------------------------------------------------------------
@@ -698,12 +701,16 @@ class Host:
     def media_part(self, params):
         """What a page's request gets: of a card's picture {desk, id, at} its bytes from `at` on, SLICE at most (of a file
         not sent yet, only with the {pass} of a signed-in page), and for
-        a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it."""
+        a card {desk, key} its media, when another page's card is the one in focus; of a {label} the cards that have it; for the
+        settings of the desk {choices} what there is to choose from (choices.py)."""
         q = params if isinstance(params, dict) else {}
         did, fid, at, key = q.get("desk"), q.get("id"), q.get("at"), q.get("key")
         if isinstance(q.get("label"), str):
             with self.lock:
                 return {"rows": self.labels.groups().get(q["label"], [])}
+        if isinstance(q.get("choices"), str):
+            w = self.workers.get(q["choices"])
+            return w.choices(q.get("agent"), bool(q.get("probe")), bool(q.get("again")), CHOICES_WAIT) if w else {"gone": True}
         w = self.workers.get(did) if isinstance(did, str) else None
         if w and isinstance(key, str):
             with self.lock, as_desk(did):

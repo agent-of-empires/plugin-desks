@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import aoe
 from .box import Confirm, Editor
-from .draft import Draft, filled, rows
+from .draft import Draft, filled, one_line, rows
 from .screen import PLAIN, REACH, SPLIT, Pane, folding, frame, ink, keybar, lines, look, painted, titled
 from .text import clean
 
@@ -119,6 +119,13 @@ class App:
 
     def draft(self, do):
         return self.drafts.setdefault((do["desk"], do.get("key")) if "desk" in do else self.open, Draft())
+
+    def chosen(self):
+        """On a desk's own page: the agent that is picked there and not saved, and whether the models are looked at."""
+        if not self.open or self.open[1] != "desk":
+            return {}
+        agent = self.draft(dict(zip(("desk", "key"), self.open))).fields.get("agent")
+        return {**({} if agent is None else {"agent": agent}), **({"models": True} if self.folds.get(("Model",)) else {})}
 
     def waiting(self):
         """The cards that wait for an answer, in the list's order."""
@@ -491,30 +498,6 @@ class App:
             self.box, self.sending, self.went = None, box.do, self.draft(box.do).state()
             self.out.append((box.do, box.params))
 
-    def field_base(self, do):
-        """The saved overrides a field draft starts from, as the view before a refresh named them."""
-        if "base" in do:
-            return dict(do["base"])
-        views = [self.cards.get((do.get("desk"), do.get("key"))), self.list]
-        found = False
-        for view in views:
-            for s in (view or {}).get("sections") or []:
-                for r in s.get("rows") or []:
-                    o = r.get("open") or {}
-                    if o.get("act") == "do" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") \
-                            and do.get("name") in (o.get("fields") or {}).values() and "base" in (o.get("params") or {}):
-                        return dict(o["params"]["base"])
-        base = {}
-        for view in views:
-            for s in (view or {}).get("sections") or []:
-                for r in s.get("rows") or []:
-                    o = r.get("open") or {}
-                    if o.get("act") == "field" and o.get("desk") == do.get("desk") and o.get("key") == do.get("key") and "value" in o:
-                        found = True
-                        if o.get("value"):
-                            base[o["name"]] = o["value"]
-        return base if found else None
-
     def keep(self):
         """The field's words into the draft."""
         box, self.box = self.box, None
@@ -524,18 +507,13 @@ class App:
             draft.question = text
             return
         if do["act"] == "field":
-            if text == do.get("value", "") and not self.sending:
-                draft.fields.pop(do["name"], None)
-                draft.baseFields.discard(do["name"])
-                if not draft.baseFields:
-                    draft.fieldBase = None
+            if "saved" in do:  # the Other of a list: emptied, the saved choice is back
+                self.chose(draft, do, one_line(text) or do["saved"])
             else:
-                base = self.field_base(do)
-                if base is not None:
-                    if draft.fieldBase is None:
-                        draft.fieldBase = base
-                    draft.baseFields.add(do["name"])
-                draft.fields[do["name"]] = text
+                draft.put(do["name"], text, None if self.sending else "")
+            return
+        if do["act"] == "find":
+            draft.find[do["name"]] = one_line(text)
             return
         draft.sent = False
         if do["act"] == "reply":
@@ -583,11 +561,16 @@ class App:
             params = {"method": "ask", **to, **({"card": do["card"]} if "card" in do else {}), "text": draft.question}
             self.box = Confirm({**do, "title": f"Send this? {do['title']}"}, rows(draft.question), params, self.clock())
         elif do["act"] == "do":
-            defaults = do.get("defaults") or {}
+            defaults, blank = do.get("defaults") or {}, do.get("blank") or {}
             words = {to: draft.fields.get(name, defaults.get(name, "")) for to, name in (do.get("fields") or {}).items()}
             on = draft.starts(do) if "ticks" in do else []
-            say = [{"text": do["ticks"][x]} for x in on] + [x for text in do.get("say") or [] for x in rows(text)] + [
-                x for name, text in words.items() if text.strip() for x in ({"text": f"{name[:1].upper()}{name[1:]}:", "style": "dim"}, *rows(text))]
+            say = [{"text": do["ticks"][x]} for x in on] + [x for text in do.get("say") or [] for x in rows(text)]
+            for name, text in words.items():
+                title = f"{name[:1].upper()}{name[1:]}:"
+                if name in blank:  # chosen from a list
+                    say.append({"text": f"{title} {text.strip() or blank[name]}"})
+                elif text.strip():
+                    say += [{"text": title, "style": "dim"}, *rows(text)]
             params = {"method": do["method"], "desk": do["desk"], **(do.get("params") or {}), **({"starters": on} if on else {}), **words}
             if draft.fields and draft.fieldBase is not None:
                 params["base"] = dict(draft.fieldBase)
@@ -614,10 +597,20 @@ class App:
         else:
             self.note = "This card takes no answer now."
 
+    def chose(self, draft, do, value):
+        """One of a list, picked or typed. While a save is on its way the saved values are about to change, so also those are kept."""
+        def put(name, value, saved):
+            draft.put(name, value, None if self.sending else saved, do["base"])
+        if draft.fields.get(do["name"], do["saved"]) != value:
+            for name, saved in (do.get("with") or {}).items():  # another agent has other models
+                put(name, saved if value == do["saved"] else "", saved)
+                draft.find.pop(name, None)
+        put(do["name"], value, do["saved"])
+
     def choose(self, do):
         """A part of the answer, or a question."""
         act, draft = do["act"], self.draft(do)
-        if act not in ("ask", "undo", "field", "set", "do"):
+        if act not in ("ask", "undo", "field", "find", "set", "do"):
             draft.sent = False
         if act == "old":
             draft.reply = "\n\n".join(x for x in (draft.reply, draft.old.pop(do["i"])) if x.strip())
@@ -632,6 +625,8 @@ class App:
             draft.skips ^= {do["i"]}
         elif act == "unedit":
             draft.edits.pop(do["i"], None)
+        elif act == "set" and "saved" in do:
+            self.chose(draft, do, do["value"])
         elif act == "set":
             if draft.fields.get(do["name"]) == do["value"]:
                 draft.fields.pop(do["name"], None)
@@ -641,9 +636,9 @@ class App:
             self.confirm(do)
         else:
             text = {"ask": lambda: draft.question, "reply": lambda: draft.reply, "other": lambda: draft.other.get(do["q"], ""),
-                    "field": lambda: draft.fields.get(do["name"], do.get("value", "")),
+                    "field": lambda: draft.fields.get(do["name"], ""), "find": lambda: draft.find.get(do["name"], ""),
                     "edit": lambda: draft.edits.get(do["i"]) or self.drafted(do)}[act]()
-            self.box = Editor(do if act in ("ask", "field") else {**do, "card": draft.card}, text)
+            self.box = Editor(do if act in ("ask", "field", "find") else {**do, "card": draft.card}, text)
 
     def leave(self):
         """Back to the list; the card beside it shows from its top."""
@@ -706,11 +701,12 @@ class Feed(threading.Thread):
     def __init__(self, poke):
         super().__init__(daemon=True)
         self.poke, self.want, self.order, self.due, self.got, self.told, self.style = poke, None, None, threading.Event(), queue.SimpleQueue(), queue.SimpleQueue(), PLAIN
-        self.quiet = queue.SimpleQueue()
+        self.quiet, self.chosen = queue.SimpleQueue(), None
 
-    def ask(self, want, order=None):
-        if (want, order) != (self.want, self.order):
-            self.want, self.order = want, order
+    def ask(self, want, order=None, chosen=None):
+        """chosen: what the open desk's choices depend on (App.chosen)."""
+        if (want, order, chosen) != (self.want, self.order, self.chosen):
+            self.want, self.order, self.chosen = want, order, chosen
             self.due.set()
 
     def send(self, do, params):
@@ -751,9 +747,9 @@ class Feed(threading.Thread):
         self.style = look(*aoe.theme())
         while True:
             self.due.clear()
-            want, view, card, error = self.want, None, None, ""
+            want, chosen, view, card, error = self.want, self.chosen or {}, None, None, ""
             try:
-                card = aoe.view(*want) if want else None
+                card = aoe.view(*want, **chosen) if want else None
                 view = aoe.view(order=self.order)
             except aoe.Failed as e:
                 error = str(e)
@@ -788,7 +784,7 @@ def loop(app, ours):
         if fresh:
             size, app.style = os.get_terminal_size(), feed.style
             out = painted(app.draw(*size), app.style)
-        feed.ask(app.open, app.order)
+        feed.ask(app.open, app.order, app.chosen())
         if (size, out) != last:
             last = size, out
             sys.stdout.write("\x1b[?2026h\x1b[H" + "\r\n".join(x + "\x1b[K" for x in out) + "\x1b[J\x1b[?2026l")

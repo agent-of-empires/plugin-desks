@@ -68,7 +68,7 @@ def view(host, params):
     elif key == DESK and p.get("desk") in host.registry:
         did = p["desk"]
         page = f"{slots.PAGE}?link={did}"
-        sections = places.desk(host, did, one_desk(host, w) if w else [])
+        sections = places.desk(host, did, one_desk(host, w) if w else [], p.get("agent"), bool(p.get("models")))
     elif w and key.startswith(INSTRUCTIONS):
         page = f"{slots.PAGE}?link={w.desk.id}.{INSTRUCTIONS}"
         sections = places.version(w, key[len(INSTRUCTIONS) + 1:]) if "." in key else places.instructions(w)

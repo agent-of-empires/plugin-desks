@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { SCENES } from "../harness/fixtures";
-import { card, deskTabs, open, pageFrame, sentActions, SHOTS } from "./harness";
+import { card, deskPage, deskTabs, open, pageFrame, sentActions, SHOTS } from "./harness";
 
 /** The frame aoe gives a page: the browser window minus the dashboard's top bar (56px), and a phone. */
 const SIZES = [
@@ -88,34 +88,26 @@ test("the desk's page turns notifications about new cards on and off", async ({ 
   ]);
 });
 
-test("the desk's page sets the orchestrator agent and model after a confirm", async ({ page }) => {
-  const { frame } = await open(page);
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const view = frame.getByRole("main", { name: "This desk" });
-  const agent = view.getByRole("textbox", { name: "Orchestrator agent" });
-  const model = view.getByRole("textbox", { name: "Orchestrator model" });
-  await expect(view.getByText(/Now: claude/)).toBeVisible();
-  await agent.fill("pi");
-  await model.fill("aoe-free");
-  await view.getByRole("button", { name: "Save orchestrator session" }).click();
-  expect((await sentActions(page)).filter((a) => a.method === "orch.set")).toEqual([]);
-  await view.getByRole("button", { name: "Change the session" }).click();
-  await expect(view.getByText(/Now: pi \/ aoe-free/)).toBeVisible();
-  const sent = (await sentActions(page)).filter((a) => a.method === "orch.set");
-  expect(sent.map((a) => a.params)).toEqual([{ agent: "pi", model: "aoe-free", base: {}, desk: "build" }]);
-});
-
-test("the desk's page keeps a label beside the Agent and Model inputs at 390px", async ({ page }) => {
-  const { frame } = await open(page, { width: 390, height: 844 });
-  await frame.getByRole("button", { name: /^Desk status/ }).click();
-  const view = frame.getByRole("main", { name: "This desk" });
-  for (const name of ["Agent", "Model"]) {
-    const label = await view.getByText(name, { exact: true }).boundingBox();
-    const input = await view.getByRole("textbox", { name: `Orchestrator ${name.toLowerCase()}` }).boundingBox();
-    expect(label!.width, `${name}'s label keeps the room for its words`).toBeGreaterThanOrEqual(80);
-    expect(label!.x + label!.width, `${name}'s label does not run under the input`).toBeLessThanOrEqual(input!.x + 1);
-  }
-});
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 744 }])
+  test(`the desk's page chooses the orchestrator's agent and model from lists, ${size.width}px`, async ({ page }) => {
+    const { frame, errors } = await open(page, size);
+    const view = await deskPage(frame);
+    const list = view.getByRole("group", { name: /^Orchestrator/ });
+    for (const [name, what] of [["Agent", "pi"], ["Model", "aoe free"]]) {
+      await view.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+      await expect(list.getByRole("button", { name: /^Default: / })).toHaveAttribute("aria-pressed", "true");
+      for (const b of await list.getByRole("button").all()) expect((await b.boundingBox())!.height, await b.innerText()).toBeGreaterThanOrEqual(44);
+      await list.getByRole("button", { name: what }).click();
+      await expect(list).toHaveCount(0);
+    }
+    await view.getByRole("button", { name: "Save orchestrator session" }).click();
+    expect((await sentActions(page)).filter((a) => a.method === "orch.set")).toEqual([]);
+    await view.getByRole("button", { name: "Change the session" }).click();
+    await expect(view.getByText(/Now: pi \/ aoe-free/)).toBeVisible();
+    const sent = (await sentActions(page)).filter((a) => a.method === "orch.set");
+    expect(sent.map((a) => a.params)).toEqual([{ agent: "pi", model: "aoe-free", base: {}, desk: "build" }]);
+    expect(errors).toEqual([]);
+  });
 
 for (const size of [{ name: "wide", width: 1280, height: 800 }, { name: "phone", width: 390, height: 844 }])
   test(`${size.name}: when notifications come, for all desks and for one`, async ({ page }) => {

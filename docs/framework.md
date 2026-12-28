@@ -431,6 +431,7 @@ from `at` on with `b` in base64, or `{gone: true}`. It asks for one slice at a t
 one pipe. It asks for `orig` once the opened picture is zoomed in, and for `film` once the video is opened, in a browser that
 plays H.264. There `play` is never asked for; else the page shows it, with a note of what it leaves out.
 `desks.media {label}` gives `{rows}`, the cards of a label: a row of `waiting` each, with `n` (the card's number), `buttons` and `rec?`.
+`desks.media {choices: desk, agent, probe?, again?}` gives what the desk's orchestrator can run on (`desk_core/choices.py`).
 `desks.media {desk, key}` gives the `media` of a card that is not the one in focus, for a second page.
 
 An id names only a file of a card the desk shows now; nothing the page sends is a path. Pictures never cost a row of the
