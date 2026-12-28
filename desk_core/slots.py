@@ -1,5 +1,5 @@
 """The plugin's section on the dashboard overview (home-pane), pushed with ui.state.set next to the
-page states: a row per desk that needs the maintainer, which opens the page on it. aoe draws the pane title as plain text."""
+page states: a title that opens the page on All, and a row per desk that needs the maintainer, which opens the page on it."""
 import re
 
 from .config import PLUGIN_ID
@@ -81,4 +81,4 @@ def build_slots(desks, designs=()):
                 {"label": "Choose your desks", "tone": LOUD, "tooltip": "Open the Desks page to choose them"})
     if said:
         blocks.append({"kind": "row", "icon": ICON, "value": "Open desks", "href": PAGE, **said})
-    return [("home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "blocks": blocks})]
+    return [("home-pane", HOME_ID, {"title": TITLE, "icon": ICON, "href": PAGE, "blocks": blocks})]

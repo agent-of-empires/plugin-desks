@@ -542,8 +542,8 @@ Two names stand in place of a desk's id. `all` is the overview, where a page wit
 worker it shows the card's desk, as on that desk's tab. `manage` is Manage desks: `{v, manage: true, about, every, starters, counts, removed, designs?, design?, wait?, msg?}`,
 what there is when there is no desk. A desk that is off gets `{v, off: true, id, title, turnOn, why?, msg?, msgAt?}` (`why` it is held back,
 `turnOn` false when only its definition can fix that, `msg` a refused click). Every action
-the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a row per
-desk that needs the maintainer (`slots.py`), a link to the desk.
+the page sends carries `desk`. The home pane (`home-pane`, id `desk`) has a title that
+links to the page without a desk, and a row per desk that needs the maintainer (`slots.py`), a link to the desk.
 
 The payload: `{v, status: {disk?, sandboxDisk?}, items, focus, details?, omitted, ctx: {paused,
 noProjects, setup, step?, folds, layout, notify, every, everyAll, noPhone?, aside, msgs}, orch, sessions, desk: {id, title, prefix, stages},
