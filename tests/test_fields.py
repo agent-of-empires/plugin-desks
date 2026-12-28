@@ -29,7 +29,7 @@ CALLS = [
     ("card.put", {"key": "KEY", "body": "Post?", "buttons": ["Comment", "Hold"], "review": True, "session": "N1"}),
     ("card.put", {"title": "New", "body": "Start?", "buttons": ["Start", "Not now"], **CONTEXT}),
     ("item.update", {"key": "KEY", "card": 1, "text": "Asked."}), ("card.drop", {"key": "KEY", "card": 4}),
-    ("view.set", {"order": ["KEY"], "memory": "m"}), ("session.forget", {"session": "N2"}),
+    ("choices", {}), ("view.set", {"order": ["KEY"], "memory": "m"}), ("session.forget", {"session": "N2"}),
     ("session.forget", {"key": "KEY", "session": "N1"}), ("session.forget", {"key": "KEY", "session": "N1"}),  # again, once it is gone
     ("item.end", {"key": "KEY", "as": "done", "why": "Merged."}),
     ("instructions.put", {"text": "It's \"new\".", "why": "w"}),

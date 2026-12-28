@@ -3,8 +3,9 @@ import json
 import unittest
 from unittest import mock
 
-from desk_core import choices
+from desk_core import choices, commands
 from desk_core.rpc import HostError
+from tests.base import Case
 
 AGENTS = """Supported AI coding agents:
 
@@ -23,6 +24,29 @@ OPUS = {"id": "opus", "display_name": "Opus"}
 
 def catalog(*models, status="discovered"):
     return {"agents": [{"id": "claude", "catalog_status": status, "models": [{"id": "default", "display_name": "Default"}, *models] if models else []}]}
+
+
+class Command(Case):
+    """What the orchestrator offers in the setup's questions, by `build.choices`."""
+    def ask(self, got, **p):
+        self.w.choices = lambda agent, probe, again, wait: self.asked.append((agent, probe)) or {
+            "agents": [{"id": "claude"}], "models": [], "gone": {}, "reading": False, **got}
+        return commands.run(self.w, "build.choices", p)
+
+    def test_it_lists_what_there_is_and_says_what_it_could_not_read(self):
+        self.asked, self.aoe = [], {"work": []}
+        self.assertEqual(self.ask({}), {"ok": True, "profiles": [{"id": "main", "default": True}, {"id": "work"}], "agents": [{"id": "claude"}]})
+        opus = [{"id": "opus", "name": "Opus"}]
+        self.assertEqual(self.ask({"models": opus}, agent="claude"), {"ok": True, "agent": "claude", "models": opus})
+        self.assertEqual(self.asked, [(None, False), ("claude", True)])
+        for models in ("later", [], None, "failed", "reading"):  # no list: it says what to ask instead
+            got = self.ask({"models": models}, agent="claude")
+            self.assertEqual((got["models"], bool(got["note"])), ([], True))
+        self.assertIn("does not list this agent", self.ask({"gone": {"mine": {"mark": "Not in the list"}}}, agent="mine")["note"])
+        self.assertIn("droid is not installed", self.ask({"gone": {"droid": {"mark": "Not installed"}}}, agent="droid")["error"])
+        self.w.run_aoe = lambda args, timeout=60: (1, "", "no config")
+        got = self.ask({"agents": "failed"})
+        self.assertEqual([x in got["note"] for x in ("aoe's profiles could not", "aoe's agents could not")], [True, True])
 
 
 class ChoicesTest(unittest.TestCase):
