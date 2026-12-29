@@ -411,9 +411,9 @@ with `before: true` the text it replaced in place of the one in use (`instructio
 
 **Page.** One built page (`page/desk.html`) for every desk, opened as the one page entry `desks`:
 the overview of every desk, the list beside the open card, a home pane (with one desk), the warning banner, the phone layout, Instructions and History. The list groups items as
-Needs you (`open`, including a parked item with an open card), In progress (`answered`, chip Sent, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
+Needs you (`open`, including a parked item with an open card), In progress (`answered`, as *Sent*, and `active`, in the order of the stages), Waiting and Queued (`active` in a stage
 the desk gives that `group`), Parked (`parked: true` or the stage `parked`, and not open, answered or ended) and
-Done. All but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
+Done. The first is a frame that does not fold, all but the first two start folded, and only In progress is in the in-progress count. The card view shows the item's title, a line with its PR's link or its own, its stage and state, its context, the body, the
 media, the ask (the form, the buttons or Send, and the reply box), or once answered what was sent
 with Undo; then Updates (the feed's lines that no card record shows, read-only: the last 3, the
 rest folded), then its records. On a desktop the title and that line are a bar over the card, with the buttons and the reply box in one under that, and from 46rem
@@ -559,7 +559,9 @@ its own), so the desks share its 64 KiB: `{v, desks, waiting, aoe, viewed, acks,
   their last card `asked`), and what was finished today (the machine's day). `status` is the one thing to say of a job, `at` since when: for a stage the item's `stageAt`,
   which moves only when the stage or `parked` does. Every desk's first job and its count of done ones go first, then each one's next; `way` and `left` of the desk's row less the rows is what was cut. It is at most
   10 KiB, and is shortened to 6 or 3 KiB, without results and with a short status, before a desk's body is cut or left out for it.
-- `aoe: {count, label}` is `need` again, for the page's row in an aoe sidebar that shows a count.
+- `aoe: {count, label, sessions}` is for aoe: `count` is `need` again, for the page's row in the sidebar. `sessions` has the ids of the sessions
+  that count speaks for, so that aoe does not count them as well: the desks' own, those of their items and the designer's, at most 8 KiB. A session that waits on a
+  question of its own with no card open for its item is left out, so aoe counts it. A desk that is off names none.
 - `bodies` has each desk's payload (below) by its id. The desks that open pages show come first, the others while they
   fit, so that a switch has them at once. When they don't all fit as they are, they go as `{z}`, base64 of their zlib-packed
   JSON (`unpack.ts`). A desk with no room even so is left out, and two pages on such desks take turns.

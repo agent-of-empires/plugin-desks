@@ -28,7 +28,7 @@ test("desktop: Parked folded, with the open card still in Needs you", async ({ p
   const { frame } = await open(page, { link: "w31", width: 1280, height: 800, data: data("w31") });
   const park = frame.getByRole("region", { name: "Parked" });
   await expect(park.locator("[data-key]")).toHaveCount(0);
-  await expect(frame.getByRole("region", { name: "Needs you" }).locator('[data-key="w31"]')).toBeVisible();
+  await expect(frame.getByRole("list", { name: "Needs you" }).locator('[data-key="w31"]')).toBeVisible();
   await expect(card(frame).locator("[data-watch]")).toHaveText(NOTHING);
   await shot(page, "desktop-parked-folded");
 });
@@ -51,7 +51,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
     if (name === "phone") await frame.getByRole("button", { name: "Back to the cards" }).click();
     await deskTabs(page).getByRole("tab", { name: /^Build desk/ }).click();
     const row = frame.getByRole("region", { name: "In progress" }).locator('[data-key="w31"]');
-    await expect(row.locator("[data-chip]")).toHaveText("Sent");
+    await expect(row.locator("[data-job-status]")).toHaveText(/^Sent/);
     await row.click();
     await card(frame).getByRole("region", { name: "Your answer" }).getByRole("button", { name: "Undo" }).click();
     await expect(card(frame).getByRole("button", { name: "Leave it parked" })).toBeVisible();
