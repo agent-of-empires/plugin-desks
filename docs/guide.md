@@ -471,7 +471,7 @@ listings, long files in parts) and to read the brief once.
   changed in your projects' repositories, else every 2 hours. An answer, a
   session's question file and a review session's result wake it at once. Each message makes it read its whole conversation again, so what
   seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
-  a session that went Idle without saying why, changed issues and PRs. Two failed creates or
+  a session that went Idle without saying why. Changed issues and PRs wait up to 2 hours. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
 - **Sessions**: `session.plan` answers with what the desk owns and an example `aoe add`. The
