@@ -13,19 +13,30 @@ def shown(it):
     out = line(it)
     if not out:
         return None
-    prs = follows(it)
-    own = it.get("repo")
-    rows = [(f"{'' if repo == own else repo}#{n}", watch_of(it, repo, n)) for repo, n in prs]
-    do = []
-    for i, (ref, st) in enumerate(rows):
-        do += [(who, what if i == 0 else f"{what} on {ref}") for who, what in todo(st, (it.get("author") if i == 0 else None) or "its author")]
-        if st.get("error"):
-            do.append((DESK, f"check {ref} (unreadable)"))
+    rows, do = jobs(it)
     out["todo"] = f"PR {rows[0][0]}{joined(do)}" if do else f"PR {rows[0][0]}: {bare(rows[0][1])}"
     more = [f"PR {ref}: {whole(st)}" for ref, st in rows]
     if more != [out["todo"]]:
         out["more"] = more
     return out
+
+
+def jobs(it):
+    """(each of the item's PRs as (its name, its last read), [(who, what)] they need now)."""
+    own = it.get("repo")
+    rows = [(f"{'' if repo == own else repo}#{n}", watch_of(it, repo, n)) for repo, n in follows(it)]
+    do = []
+    for i, (ref, st) in enumerate(rows):
+        do += [(who, what if i == 0 else f"{what} on {ref}") for who, what in todo(st, (it.get("author") if i == 0 else None) or "its author")]
+        if st.get("error"):
+            do.append((DESK, f"check {ref} (unreadable)"))
+    return rows, do
+
+
+def job(it):
+    """The item's PR line while somebody has something to do on it, else None."""
+    rows, do = jobs(it)
+    return f"PR {rows[0][0]}{joined(do)}" if do else None
 
 
 def todo(st, author):

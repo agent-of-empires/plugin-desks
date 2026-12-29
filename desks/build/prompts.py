@@ -76,7 +76,7 @@ Build desk instructions: how ideas and issues become merged PRs here.
 - Waiting: blocked on someone or something else, such as CI, a reviewer, the author, a release or another item.
 - Parked: shelved by the maintainer, or nothing to do until something outside changes.
 - Queued: waiting for a free session slot.
-- The specifics go in the item's note ("plan ready", "waiting on the author's rebase").
+- The specifics go in the item's note ("plan ready", "waiting on the author's rebase"). CI, reviews, a session at work or stopped and waits are shown by the desk: don't type them.
 
 ## Driving work to done
 - At every refresh, who has the next move comes from the PR itself (its latest reviews, pushes, comments and checks), never from the item's last note or a session's report. If the newest review asks for changes and nothing that answers it came after it, the move is ours: set the item to Working and start on it.

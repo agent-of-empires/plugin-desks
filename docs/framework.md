@@ -218,6 +218,12 @@ once as `not_asked_again` and stays in the PR's line. A request to a whole team 
 
 The desk merges nothing.
 
+**The status line.** (`desk_core.state.status_line`) The overview, the rows of the page and of the terminal view and
+the card header show one line for an item that has not ended, the first of: its answer not read yet, its open card, its
+session's question, what somebody has to do on its PR, a session working, stopped or in error, what it waits for, its
+`note`, a session idle, its stage. Typed text is never shown over a fact, and there is no override of one. A row has
+the stage beside the line only when the line is typed text.
+
 **Promises and waits.** (`desk_core.due`) `item.put` sets `item.due = {what, at}`, what the orchestrator said happens by a time, and `item.waits =
 {for, on: people | checks, since}`; `{}` takes either away, and the same one sent again keeps its record. Each tick (30 seconds) compares them with the clock:
 - at its time a promise is a `due {key, what, by}` event that wakes the orchestrator at once. Still open 10 minutes later it is `late`: the item is listed

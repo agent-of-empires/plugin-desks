@@ -78,7 +78,7 @@ Review desk instructions: which PRs and issues need me, and how they are reviewe
 - Waiting: blocked on someone or something else, such as CI, a reviewer, the author, a release or another item.
 - Parked: shelved by the maintainer, or nothing to do until something outside changes.
 - Queued: waiting for a free session slot.
-- The specifics go in the item's note ("plan ready", "waiting on the author's rebase").
+- The specifics go in the item's note ("plan ready", "waiting on the author's rebase"). CI, reviews, a session at work or stopped and waits are shown by the desk: don't type them.
 
 ## Card style
 - Every item's context (about, origin, now) is written before its first card and kept current; the body leads with the verdict and what to decide.
