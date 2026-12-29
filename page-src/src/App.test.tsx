@@ -218,7 +218,7 @@ describe("the desk", () => {
     const t = await setup(p);
     const call = t.bridge.call;
     t.bridge.call = async <T,>(method: string, params?: object) => {
-      const r = await call<T>(method, params);
+      const r = structuredClone(await call<T>(method, params));
       if (method === "plugins.uiState") Object.assign((r as ReturnType<typeof uiBody>).entries[1].payload, { progress: { build: { done: { n: 1, rows: [{ key: "w11", title: "Plan" }] } } } });
       return r;
     };
@@ -226,6 +226,11 @@ describe("the desk", () => {
     expect(screen.queryByRole("region", { name: "In progress" })).toBeNull();
     expect(screen.getByRole("button", { name: /^Done/ }).textContent).toContain("1 today");
     expect(row("w1").textContent).not.toContain("widgets#");
+    p.items = p.items!.filter((it) => it.group !== "done"); // the worker had no room for them
+    p.omitted = 1;
+    p.ctx = { ...p.ctx, rev: 98 };
+    await act(() => t.store.poll());
+    expect(screen.getByRole("button", { name: /^Done/ }).textContent).toBe("Done· 1 today");
     delete p.items.find((it) => it.num && it.key !== "w1")!.repo;
     p.ctx = { ...p.ctx, rev: 99 };
     await act(() => t.store.poll());
@@ -306,14 +311,22 @@ describe("the desk", () => {
 
   it("a row: ref, title, stage, author and note; Sent for an answer not read yet", async () => {
     const p = deskPayload();
-    p.items = p.items!.map((it) => (it.key === "w3" ? { ...it, due: { what: "Starts", at: new Date(Date.now() - 3 * 3600_000).toISOString(), late: true } } : it));
+    const more: Record<string, Partial<Item>> = {
+      w3: { due: { what: "Starts", at: new Date(Date.now() - 3 * 3600_000).toISOString(), late: true } },
+      w5: { holdMs: 60_000, lastAnswer: undefined },
+      w8: { repo: "acme/left" },
+    };
+    p.items = p.items!.map((it) => ({ ...it, ...more[it.key] }));
     await setup(p);
     expect(row("w3").textContent).toContain("3h late");
     const w2 = within(row("w2"));
-    expect(w2.getByText("#52")).toBeTruthy(); // every row is of one repository
+    expect(w2.getByText("widgets#52")).toBeTruthy();
     expect(w2.getByText("Plan · grace")).toBeTruthy();
     expect(row("w2").textContent).toContain(FULL.w2.note!);
     expect(row("w4").textContent).toMatch(/Sent .+ ago: Merge$/);
+    expect(row("w5").textContent).toMatch(/Sending$/); // held, and the worker had no room for the answer
+    expect(row("w8").textContent).toContain("left#70"); // of more than one repository
+    expect(row("w9").textContent).toContain("w9");
     expect(row("w2").textContent).not.toContain("Sent");
     expect(within(row("w6")).getByText("w6")).toBeTruthy();
   });
@@ -1618,6 +1631,26 @@ describe("one page for every desk", () => {
 
   const waits = () => within(screen.getByRole("navigation", { name: "What waits" }));
   const all = () => within(screen.getByRole("main", { name: "All desks" }));
+
+  it("a job of the open card leaves All's list where the maintainer scrolled it", async () => {
+    const t = twoDesks({ link: "all" });
+    t.more.progress = { build: { rows: [{ key: "w2", title: FULL.w2.title!, you: true, open: true, status: "You asked" }] } };
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const list = within(await screen.findByRole("list", { name: "Needs you" })).getAllByRole("button");
+      await t.user.click(list.find((b) => b.dataset.key === "build:w2")!);
+      await act(() => t.store.poll());
+      expect(waits().getAllByRole("button", { current: true })).toHaveLength(2); // the card and its job
+      scroll.mockClear();
+      await tab(t, /Review desk/).click();
+      await tab(t, /All desks/).click();
+      await t.user.click(waits().getAllByRole("button").find((b) => b.dataset.key === "build:w2")!);
+      expect(scroll.mock.contexts.filter((x) => !(x as HTMLElement).dataset.key)).toEqual([]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
 
   it("All beside its cards: a card opens there as on its desk, and after an answer the next one, whatever desk it is from", async () => {
     const t = twoDesks({ link: "all" });

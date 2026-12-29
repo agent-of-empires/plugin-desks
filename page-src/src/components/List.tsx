@@ -14,12 +14,12 @@ import { HeadRow } from "./Status";
 import { Note, ShortLink } from "./ui";
 
 /** An item as a job: its status line, or its stage and note, or how its answer went. Since when is the line's, or that of its row on All. */
-function jobOf(d: Desk, e: Entry, live: boolean): Job {
+function jobOf(d: Desk, e: Entry, live: boolean, bare: boolean): Job {
   const { payload: p, progress, desk } = d.s;
   const it = e.item;
-  const base = { key: e.key, title: titleOf(it), ...(it.num ? { num: +it.num } : {}), live, left: e.group === "park", you: !!it.message };
+  const base = { key: e.key, title: titleOf(it), name: it.message && !it.num ? "" : nameOf(it, bare), live, left: e.group === "park", you: !!it.message };
   const said = lastAnswerNote(it);
-  if (it.state === "answered") return { ...base, status: said || "Sent" };
+  if (it.state === "answered") return { ...base, status: said || (it.holdMs ? "Sending" : "Sent") };
   const dropped = it.state === "dropped" && !/^dropped\b/i.test(it.result || "");
   if (e.group === "done") return { ...base, status: [dropped && "Dropped", it.result].filter(Boolean).join(" · "), at: it.closedAt };
   const yours = asksOf(it) || it.waits ? undefined : it.message;
@@ -29,6 +29,9 @@ function jobOf(d: Desk, e: Entry, live: boolean): Job {
   const at = fact ? fact.at : arr(progress[desk]?.rows).find((x) => x.key === e.key)?.at;
   return { ...base, status: [stage === GROUPS.find((g) => g.name === e.group)!.label ? "" : stage, byOf(d, it), fact?.text ?? noteOf(it)].filter(Boolean).join(" · "), at, said };
 }
+
+/** `bare`: its number alone, where every row is of one repository. */
+const nameOf = (it: Item, bare: boolean) => (bare && it.num ? `#${it.num}` : refOf(it));
 
 /** Its stage, unless its line says what the desk knows: that may be another by now. */
 const typedStage = (p: Payload | null, it: Item) => (factOf(it) ? "" : stageLabel(p, it.stage));
@@ -118,7 +121,7 @@ function Items({ d }: { d: Desk }) {
                 key={e.key}
                 {...row(e)}
                 c={{ desk: s.desk, key: e.key, title: it.title, at: card?.at, ask: (factOf(it) && noteOf(it)) || card?.ask || noteOf(it) }}
-                num={it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : bare && it.num ? `#${it.num}` : refOf(it)}
+                num={it.message && !it.num ? <MessageCircle size={14} role="img" aria-label="Your message" data-you /> : nameOf(it, bare)}
                 due={it.due}
                 from={from && <span className="max-w-[45%] flex-none truncate">{from}</span>}
                 tip={!phone}
@@ -130,7 +133,8 @@ function Items({ d }: { d: Desk }) {
       <div className={wide ? undefined : "mx-1 mb-3 divide-y divide-surface-700 overflow-hidden rounded-xl border border-surface-700 bg-surface-900 empty:hidden"}>
         {GROUPS.map(({ name, label }) => {
           const n = d.all.filter((e) => e.group === name).length;
-          if (!n || name === "need") return null;
+          // the worker may have no room for the ended ones, but still counts today's
+          if (name === "need" || (!n && !(name === "done" && today))) return null;
           const folded = !!s.folded[name];
           return (
             <section key={name} id={`s-${name}`} aria-label={label} className={wide ? "mb-2" : undefined}>
@@ -146,20 +150,20 @@ function Items({ d }: { d: Desk }) {
                 >
                   <ChevronRight size={13} aria-hidden className={clsx("transition-transform", !folded && "rotate-90")} />
                   {label}
-                  <span className="ml-0.5 font-mono text-text-muted">{n}</span>
+                  {n > 0 && <span className="ml-0.5 font-mono text-text-muted">{n}</span>}
                   {name === "done" && !!today && <span className="font-normal text-text-muted">· {today} today</span>}
                 </button>
               </h2>
               {!folded && (
                 <ul className="m-0 list-none p-0">
                   {d.list.filter((e) => e.group === name).map((e) => (
-                    <JobRow key={e.key} {...row(e)} x={jobOf(d, e, works.has(e.key))} due={e.item.due} old={e.item.line?.of === "waits" && e.item.waits?.old} line={wide ? "rounded-lg px-2 py-1.5" : "border-t border-surface-700 px-3 py-2"} />
+                    <JobRow key={e.key} {...row(e)} x={jobOf(d, e, works.has(e.key), bare)} due={e.item.due} old={e.item.line?.of === "waits" && e.item.waits?.old} line={wide ? "rounded-lg px-2 py-1.5" : "border-t border-surface-700 px-3 py-2"} />
                   ))}
                 </ul>
               )}
               {!folded && name === "done" && (p.omitted || 0) > 0 && (
                 <p data-omitted className="m-0 px-3 py-1 text-xs text-text-muted">
-                  showing the latest {n}
+                  {n ? `showing the latest ${n}` : "no room to list them here"}
                 </p>
               )}
             </section>

@@ -18,10 +18,11 @@ export const HERE = "bg-surface-800 text-text-bright shadow-[inset_2px_0_0_var(-
 const DOT = { works: "bg-accent-500", needs: "bg-status-warning", idle: "bg-surface-600", left: "border-[1.5px] border-text-muted" };
 export const Dot = ({ is }: { is: keyof typeof DOT }) => <span aria-hidden data-dot={is} className={clsx("size-2 flex-none rounded-full", DOT[is])} />;
 
-// the open card's row is scrolled into view once: the one that opens by itself after an answer may be further down
+// the open card's row is scrolled into view once: the one that opens by itself after an answer may be further down.
+// A job on All has no key: its card's row is the one to scroll to
 let scrolled = "";
 const seen = (key: string, here: boolean) => (el: HTMLElement | null) => {
-  if (!here || !el || scrolled === key) return;
+  if (!here || !key || !el || scrolled === key) return;
   scrolled = key;
   el.scrollIntoView?.({ block: "nearest" });
 };
@@ -88,8 +89,8 @@ export const CardRow = ({ c, num, from, due, tip, ...rest }: {
 /** How jobs are listed: under the title, or as a `row` in a column of its own. `wraps`: a long title takes a second line. */
 export type JobsAs = "row" | "wraps" | undefined;
 
-/** A job as a row has it. `said`: how its last answer went, after its status. */
-export type Job = ProgressRow & { said?: string };
+/** A job as a row has it. `name`: how it is named, else by its number. `said`: how its last answer went, after its status. */
+export type Job = ProgressRow & { name?: string; said?: string };
 
 /** A job, with one status and for how long. `line`: how it looks. */
 export function JobRow({ x, due, old, as, line, here = false, disabled, tabIndex, onClick, ...rest }: {
@@ -99,9 +100,10 @@ export function JobRow({ x, due, old, as, line, here = false, disabled, tabIndex
   as?: JobsAs; line: string; here?: boolean; disabled?: boolean; tabIndex?: number; onClick: () => void; "data-key"?: string;
 }) {
   const since = x.asked ? `asked ${day(x.asked)}` : x.at ? age(x.at) : "";
-  const num = (!!x.num || as === "row") && (
-    <span className={clsx("flex-none font-mono text-xs font-normal text-text-secondary tabular-nums", as === "row" && "min-w-11 leading-5", as === "wraps" && "mr-2")}>
-      {x.num ? `#${x.num}` : ""}
+  const name = x.name ?? (x.num ? `#${x.num}` : "");
+  const num = (!!name || as === "row") && (
+    <span className={clsx("max-w-[7rem] flex-none truncate font-mono text-xs font-normal text-text-secondary tabular-nums", as === "row" && "min-w-11 leading-5", as === "wraps" && "mr-2")}>
+      {name}
     </span>
   );
   const status = (x.status || since || x.said) && (
