@@ -3,9 +3,8 @@ its drafts again."""
 import json
 from pathlib import Path
 
-from desk_core import watch
+from desk_core import view, watch
 from desk_core.state import build
-from desk_core.view import ask
 from tests.base import ask
 from tests.helpers import REPO
 from tests.test_review_card import RESULT, Drafts
@@ -34,6 +33,13 @@ class Final(Drafts):
         self.w.undo({"key": "w1", "origin": "dashboard"})
         self.assertIsNone(self.item().get("answer"))
         self.assertFalse(self.w.final_path("w1", 1).parent.exists())
+
+    def test_it_is_written_when_the_cards_session_is_gone(self):
+        self.card()
+        self.w.gone("S1", "purged")
+        self.answer(button="Comment", replies=[{"i": 0, "body": "Please add a test."}])
+        _, got = self.final()
+        self.assertEqual(got["replies"][0]["body"], "Please add a test.")
 
     def test_a_failed_write_says_to_post_nothing(self):
         self.card()
@@ -73,7 +79,7 @@ class Rewritten(Drafts):
         watch.mark_card(self.w, self.item(), f"{REPO}#12", "b" * 40)
         card = build(self.w.store.data, "w1")["focus"]["card"]
         self.assertEqual((card["outdated"], card["rewritten"]), (True, True))
-        rows = [r.get("text") for s in ask(self.w, self.item(), self.item()["card"], None) for r in s["rows"]]
+        rows = [r.get("text") for s in view.ask(self.w, self.item(), self.item()["card"], None) for r in s["rows"]]
         self.assertIn(REWRITTEN, rows)
         self.answer(button="Comment")
         (a,) = self.run_("events")["answers"]

@@ -84,7 +84,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
 a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
 on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
-event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
+event (a session's question file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
@@ -266,7 +266,8 @@ review round is one card; the body may then be empty. `review: true` (with `sess
 `pr`, buttons, questions or none) puts that session's `result.json` review in the same list: its `draft` as
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
-24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. Drafts
+(replies or a review) with questions are at most 36 KiB together, as the page gets them. The
 page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
 others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
@@ -632,7 +633,7 @@ check the head and state first.
 ## The Review desk
 
 `desks/review/`, prefix `review`, item keys `j12` (items from before keep `owner/repo#123`). Role
-`review` (files result, question urgent; its brief asks for the verdict, findings and the drafted
+`review` (files result urgent, question urgent; its brief asks for the verdict, findings and the drafted
 review or reply, and does not say who posts). Its rules: find the PRs and issues the instructions name
 with `gh`, start a review session, show the verdict and the draft (under a fold, as it would
 post) on a card. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, nudges, closes, merges, or approves fork CI is the desk
