@@ -61,17 +61,17 @@ function Block({ text, children }: { text: string; children: ReactNode }) {
   const plain = toCopy(text);
   const [done, copy] = useCopy(plain);
   // what the worker cuts short ends with "…" (state.py clip): half a command must not be copied
-  if (!useContext(WholeCtx) || !plain || plain.endsWith("…")) return <pre>{children}</pre>;
+  if (!useContext(WholeCtx) || !plain.trim() || plain.trimEnd().endsWith("…")) return <pre>{children}</pre>;
   return (
     <div className="md-block">
       <pre ref={pre}>{children}</pre>
       <button
         type="button"
         onClick={async () => {
-          if (!(await copy())) getSelection()?.selectAllChildren(pre.current!);
+          if (!(await copy()) && pre.current) getSelection()?.selectAllChildren(pre.current); // the card may be gone by then
         }}
         title={done === "no" ? "Not copied: the text is selected, so copy it by hand" : "Copy"}
-        aria-label={`Copy ${plain.split("\n", 1)[0].slice(0, 60)}`}
+        aria-label={`Copy ${plain.trimStart().split("\n", 1)[0].slice(0, 60)}`}
       >
         <CopyMark done={done} />
         {done && <span aria-hidden>{done === "ok" ? "Copied" : "Not copied"}</span>}
