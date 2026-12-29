@@ -5,7 +5,7 @@ import os
 import time
 from unittest import mock
 
-from desk_core import requests
+from desk_core import orchestrator, requests
 from desk_core.store import Store
 from tests.base import Case
 from tests.test_wakeups import Awake
@@ -122,6 +122,8 @@ class Requests(Awake, Case):
         self.w.session_status("S1", "Running")
         self.w.session_status("S1", "Idle")
         self.assertEqual([e["type"] for e in self.w.orch.st["events"]], ["session_line", "session_status"])
+        for n in range(orchestrator.MAX_EVENTS + 10):  # others don't push them out
+            self.w.event({"type": "session_file", "session": "S2", "file": str(n)}, wake=False)
         self.assertEqual(self.told(), ["PLAN x", "QUESTION: which base?", "SLOT wait"])
 
     def test_a_line_with_the_same_words_as_an_old_one_counts_as_new(self):
@@ -136,13 +138,13 @@ class Requests(Awake, Case):
             self.assertEqual((len(self.typed()), self.told()), (1, [*more, line]))
 
     def test_what_is_new_at_a_stop_is_on_the_item_whatever_line_the_file_ends_in(self):
-        notes = ("y" * 80 + "\n") * 100
+        notes = ("y" * 80 + "\n") * 120  # over 8 KB
         for text, asks in (("QUESTION: a?\nHEAD abc\n", "QUESTION: a?"),
                            ("QUESTION: a?\nHEAD abc\nQUESTION: b?\nHEAD abc\n", "QUESTION: b?"),
                            ("QUESTION: c?\nHEAD abc\n", "QUESTION: c?"),  # written anew
                            ("QUESTION: c?\nHEAD abc\nQUESTION: c?\nHEAD abc\n", "QUESTION: c?"),  # asked again
-                           ("QUESTION: d?\n" + notes[:4050] + "QUESTION: e?\n" + notes, "QUESTION: e?"),
-                           ("QUESTION: d?\n" + notes[:4050] + "QUESTION: e?\n" + notes[:4050], None)):  # d? is back in sight
+                           (notes + "QUESTION: d?\nHEAD abc\n", "QUESTION: d?"),
+                           ("QUESTION: e?\nHEAD abc\n", "QUESTION: e?")):  # a long file written anew, short
             self.at = getattr(self, "at", 0) + 1
             self.state("state.txt", text, ago=-self.at)
             self.stop()

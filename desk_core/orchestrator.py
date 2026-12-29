@@ -417,9 +417,9 @@ def headline(evs):
 
 
 # events told only once, so never dropped to make room ("message": typed on the page when it still had a box, left in
-# the store by that version)
+# the store by that version; "session_line": one a session, event joins them)
 ONCE = ("due", "wait_old")
-KEPT = (*URGENT, "message", "question", "broadcast", *ONCE)
+KEPT = (*URGENT, "message", "question", "broadcast", "session_line", *ONCE)
 
 
 def about(e):

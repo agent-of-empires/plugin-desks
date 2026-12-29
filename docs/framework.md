@@ -64,7 +64,7 @@ it is, and once it is corrected or deleted the next tick starts the desk.
 holds items, sessions, the orchestrator's state, the instructions and their history (last 50),
 and the page's list folds and layout. Growth is bounded: an item that ended goes 14 days after it closed; feeds
 keep their last 30 lines, items their last 30 card records, each record its last 10 reports;
-notes and events are capped, but an answer is never dropped, and of a session's
+notes and events are capped, but an answer and a session's line are never dropped, and of a session's
 statuses only the latest waits. Its own GitHub reads are who is signed in and the quota left,
 every refresh (about 15 minutes), the look for new work and the GitHub watch below.
 

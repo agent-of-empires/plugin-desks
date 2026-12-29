@@ -6,8 +6,6 @@ import os
 import re
 import stat
 import unicodedata
-from collections import Counter
-from difflib import SequenceMatcher
 
 from . import folder as folders
 
@@ -56,22 +54,18 @@ def lines(data):
 
 
 def added(rel, data, at, was):
-    """The lines that were not there at the last look: those after its end when the file only grew, else those it did not have."""
+    """The lines that were not there at the last look: those after its end when the file only grew, else those it did not
+    have. In doubt a line is told again, never lost."""
     _, size, old = was
     cut = max(0, size - at)
     before = [digest(rel, x) for x in lines(data[:cut])]
     if at + len(data) > size and (not cut or b"\n" in (data[cut - 1:cut], data[cut:cut + 1])) \
             and before == old[len(old) - len(before):] and (at or len(before) == len(old)):
         return lines(data[cut:])
-    found = lines(data)
-    if at + len(data) < size and (size > TAIL or len(old) == LINES):
-        # it got shorter and its start was out of sight: what comes before the lines it still has is old, back in sight
-        same = SequenceMatcher(None, old, [digest(rel, x) for x in found], False).find_longest_match()
-        old, found = old[same.a + same.size:], found[same.b + same.size:]
-    had, out = Counter(old), []
-    for line in found:
-        if had[digest(rel, line)]:
-            had[digest(rel, line)] -= 1
+    had, out = list(old), []
+    for line in lines(data):
+        if digest(rel, line) in had:
+            had.remove(digest(rel, line))
         else:
             out.append(line)
     return out
