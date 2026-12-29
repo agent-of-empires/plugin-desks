@@ -197,6 +197,12 @@ class OwningSession(Watched):
         (ev,) = self.news(ci="failure")
         self.assertEqual((self.told, "sentTo" in ev), ([], False))
 
+    def test_with_two_work_sessions_the_orchestrator_decides(self):
+        sessions = self.w.store.data["sessions"]
+        sessions["S2"] = {**sessions["S1"], "session": "S2"}
+        (ev,) = self.news(ci="failure")
+        self.assertEqual((self.told, "sentTo" in ev), ([], False))
+
     def test_someone_elses_pr_is_not_sent(self):
         self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "erin"}}
         self.clock += watch.WHOLE_EVERY

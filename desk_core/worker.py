@@ -459,7 +459,7 @@ class Worker:
         except Exception as e:  # whatever went wrong, the orchestrator gets the news as before
             log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
             sent = None
-        watch.tell_orchestrator(self, it, *r["news"], sent=sent)
+        watch.tell_orchestrator(self, it, *r["news"], sent=sent, failed=sent is None)
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""

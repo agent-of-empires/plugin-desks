@@ -179,14 +179,17 @@ afresh once; what that finds from before its last read raises nothing. After the
 path?, line?, inReplyTo?, url, text?}]}` (at most 20). Reviews and comments by the maintainer's own
 login are left out: the sessions post as them.
 
+`pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
+
 **Notices to the owning session.** On the maintainer's own open PR that is the item's own (not one of `otherPrs`), what
-must be acted on goes to the item's newest live session whose role has a branch: a change request, a review with text or a
+must be acted on goes to the item's live session whose role has a branch, when it has exactly one: a change request, a commented review or a
 review comment (from a bot or someone whose `author_association` is owner, member or collaborator), such a person's
 comment, failed CI and a conflict. The session gets one typed line in the desk's words with the PR's link and no text from
 GitHub. The orchestrator gets the same entries as a `github` event with `sentTo`, with a later message (a change request
-still wakes it). When there is no such session, or it does not take the line, the event goes as below, without `sentTo`. `pushed` carries the new `head`, and `card` when it left that open card behind. A CI entry comes when the checks settle on its `head` (a failure names the failed checks), on every new head again.
-An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A CI failure and a
-change request wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
+still wakes it). When there is no such session, the event goes as below, without `sentTo`; when it does not take the
+line, the same, and it wakes the orchestrator.
+An open card keeps the head it is about (`card.head`: card.put's, else the first one read after the card) and is `outdated` once the PR's head differs; it can still be answered, and the answer carries both. A change request, and a CI failure no
+session took, wake the orchestrator at once; the rest go in the next batch, except what waits for the next message (above). A merged
 PR is read no more, and a closed one every 15 minutes, since it may be opened again; a failed read is logged on the item (`watch.error`), shown in the PR's line and tried at the next
 turn; a PR that is not there (404), or a second failure in a row, is told once as `unread`. The full item carries the last read as `watch: {pr, state, ci?, conflict?, approved, changes, moves?,
 next?, at, error?}`. `moves` is each reviewer's latest deciding review, the maintainer's own too (`you`), `{by, state, at?, commit?,
