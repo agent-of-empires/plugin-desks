@@ -42,9 +42,9 @@ def card(k, **more):
 LIST = {"ok": True, "head": "2 need you", "page": "/desks", "sections": [
     {"title": "Build desk", "note": "2 need you", "rows": [card("w1"), card("w2", text="w2 日本語のタイトル 🎉 " * 5)]},
     {"title": "Parked", "note": "1", "fold": True, "rows": [{"text": "w3 Later", "open": {"desk": "build", "key": "w3"}}]}]}
-TABS = [{"desk": "needs", "title": "Needs you", "count": 2, "needs": 2, "key": "1"},
-        {"desk": "build", "title": "Build", "count": 1, "needs": 1, "key": "2"},
-        {"desk": "notes", "title": "Notes", "count": 0, "needs": 0, "key": "3"}]
+TABS = [{"desk": "_needs", "title": "Needs you", "needs": 2},
+        {"desk": "build", "title": "Build", "needs": 1},
+        {"desk": "notes", "title": "Notes", "needs": 0}]
 CARD = {"ok": True, "head": "2 need you", "page": "/desks?link=build.w1", "sections": [
     {"rows": [{"text": "w1 A title", "style": "title"}, {"text": HOSTILE}, {"text": "x " * 300},
               {"text": "https://x.y/1", "open": {"url": "https://x.y/1"}}]},

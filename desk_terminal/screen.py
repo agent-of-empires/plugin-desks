@@ -286,7 +286,7 @@ def titled(name, width, style, active, over=False, down=False):
 def keybar(hints, cols, style, most=1, over=None, down=False):
     """The keys, in as many rows as they need and may have, and where each stands: (rows, {(row, from, to): what a click on it presses}).
     over: what the one under the mouse presses; down: so is the button. A hint that does not fit leaves `… ?` at the end:
-    the bar never drops an action silently (FF-02)."""
+    the bar never drops an action silently."""
     rows_h, at, dropped = [[]], 0, False
     for item in hints:
         key, word = item[0], item[1]
@@ -322,7 +322,7 @@ def keybar(hints, cols, style, most=1, over=None, down=False):
 
 
 def tabbar(tabs, active, cols, style, over=None, down=False):
-    """One row of tabs: the active tab is always fully drawn, and a clipped bar ends with `…` (FF-16).
+    """One row of tabs: the active tab is always fully drawn, and a clipped bar ends with `…`.
     Returns (row, [(from, to, press)]), the press being `tab:<desk>` when a tab is clicked."""
     if not tabs:
         return None, []
@@ -350,6 +350,23 @@ def tabbar(tabs, active, cols, style, over=None, down=False):
                     chosen, room = trial, True
             if len(chosen) == len(pieces) and chosen == list(range(len(pieces))):
                 break
+    # fit the titles into the room left by the markers and separators
+    left = 2 if chosen[0] > 0 else 0
+    right = 2 if chosen[-1] < len(pieces) - 1 else 0
+    room = max(0, cols - left - right - 3 * (len(chosen) - 1))
+    raw = [cells(pieces[i][1]) for i in chosen]
+    widths = list(raw)
+    if sum(widths) > room:
+        n = len(chosen)
+        widths = [1] * n if room >= n else [0] * n
+        extra = room - sum(widths)
+        order = ([chosen.index(at)] if at in chosen else []) + [i for i in range(n) if i != (chosen.index(at) if at in chosen else -1)]
+        for pos in order:
+            if extra <= 0:
+                break
+            add = min(max(0, raw[pos] - widths[pos]), extra)
+            widths[pos] += add
+            extra -= add
     out, x, spots = [], 0, []
 
     def put(text, code, desk=None):
@@ -366,15 +383,16 @@ def tabbar(tabs, active, cols, style, over=None, down=False):
         if n:
             put(" · ", style["off"])
         desk, text = pieces[i]
+        text = fit(text, widths[n]) if widths[n] > 0 else ""
         if desk == active or (over == f"tab:{desk}" and down):
-            put(fit(text, max(1, cols)), style["fill"], desk)
+            put(text, style["fill"], desk)
         elif over == f"tab:{desk}":
-            put(fit(text, max(1, cols)), style["soft"], desk)
+            put(text, style["soft"], desk)
         else:
-            put(fit(text, max(1, cols)), style["off"], desk)
+            put(text, style["off"], desk)
     if chosen[-1] < len(pieces) - 1:
         put(" …", style["off"])
-    return ("" if x > cols else "".join(out)), spots
+    return ("".join(out), spots) if x <= cols else ("", [])
 
 
 def linked(note, cols):

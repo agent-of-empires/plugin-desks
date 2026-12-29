@@ -1,12 +1,16 @@
 """desks.view, what the terminal program shows: the list, a card whole, and a card's Markdown as plain rows."""
 import copy
+import io
 import json
 import os
 import time
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from desk_core import plain, seal, state, store, view
+from desk_core import plain, roster, seal, state, store, view
+from desk_core import worker as W
+from desk_core.host import Host
 from desk_core.state import GROUPS, group_of
 from desk_core.times import iso
 from desk_terminal import aoe
@@ -61,16 +65,31 @@ class View(Shown):
     def test_the_view_names_the_tab_strip_in_registry_order_and_one_desk_per_tab(self):
         out = self.view()
         tabs = out["tabs"]
-        self.assertEqual([(t["desk"], t["title"], t["key"]) for t in tabs],
-                         [("needs", "Needs you", "1"), ("build", "Build", "2"), ("notes", "Notes", "3")])
-        self.assertEqual((tabs[0]["needs"], tabs[0]["count"]), (1, 1))
-        self.assertEqual(out["active"], "needs")
+        self.assertEqual([(t["desk"], t["title"]) for t in tabs],
+                         [("_needs", "Needs you"), ("build", "Build"), ("notes", "Notes")])
+        self.assertEqual(tabs[0]["needs"], 1)
+        self.assertEqual(out["active"], "_needs")
         build = self.view(tab="build")
         self.assertEqual(build["active"], "build")
         rows = [r for s in build["sections"] for r in s["rows"]]
         self.assertTrue(rows and all((r.get("open") or {}).get("desk") == "build" for r in rows))
         self.assertFalse(any("Notes desk" in (s.get("title") or "") for s in build["sections"]))
         self.assertEqual([t["desk"] for t in build["tabs"]], [t["desk"] for t in tabs])
+
+    def test_one_desk_hides_the_tabs(self):
+        root = Path(self.tmp.name) / "one"
+        (root / "build").mkdir(parents=True)
+        roster.save(root, ["build"])
+        host = Host({"build": DESK}, io.StringIO(), io.StringIO(), gh=self.gh, root=root)
+        host.call = lambda m, p=None, **k: {"value": None} if m == "config.get" else {"sessions": []} if m == "sessions.list" else {"projects": []} if m == "projects.list" else {}
+        host.disk_free_gb = lambda: 500.0
+        with mock.patch.object(W.Worker, "spawn", lambda *a, **k: None):
+            host.start()
+            out = host.provider_call("provider.desks.view", {})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual((out["tabs"], out["active"]), ([], "_needs"))
+        rows = [r for s in out["sections"] for r in s["rows"]]
+        self.assertTrue(any((r.get("open") or {}).get("desk") == "build" for r in rows))
 
     def test_a_picture_is_its_name_length_size_and_file(self):
         it = self.w.store.items[self.key]

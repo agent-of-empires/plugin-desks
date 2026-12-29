@@ -335,6 +335,22 @@ class Answer(unittest.TestCase):
         self.app.took(None, {**LIST, "sections": LIST["sections"][1:]}, None, "")  # answered elsewhere
         self.assertEqual(self.app.unsent(), [])
 
+    def test_words_left_on_another_tabs_card_stay_unsent_and_hold_quit(self):
+        self.click("Your reply")
+        self.type("Mine")
+        self.type("\x1b")  # keeps the words and closes the field
+        self.assertEqual(self.app.draft(TO).reply, "Mine")
+        tabs = [{"desk": "_needs", "title": "Needs you", "needs": 1}, {"desk": "notes", "title": "Notes", "needs": 0}]
+        self.app.took(None, {**LIST, "tabs": tabs, "active": "_needs"}, None, "")
+        self.type("]")  # to the Notes tab
+        self.app.took(None, {"ok": True, "head": "0 needs you", "page": "/desks", "active": "notes", "tabs": tabs,
+                             "sections": [{"title": "Notes desk", "rows": []}]}, None, "")
+        self.assertEqual(self.app.tab, "notes")
+        self.assertEqual(self.app.unsent(), ["w1"])
+        self.type("q")
+        self.assertFalse(self.app.done)
+        self.assertIn("not sent", self.app.note)
+
     def test_every_size_holds_a_field_and_a_confirm_and_every_key_shows(self):
         for opened in ("Your reply", "[ Send the answer ]"):
             self.click(opened)

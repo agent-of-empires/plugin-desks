@@ -75,6 +75,18 @@ def keys(data, over=False):
     return out, rest
 
 
+def joined(rest, text, late):
+    """The keys of bytes that follow a begun sequence in `rest`. late: its time ran out while they waited; it then
+    goes on only if they complete a key or still leave it unfinished, and what follows them is read on its own."""
+    got, left = keys(rest + text)
+    if late and rest:
+        before, pending = keys(rest)
+        cross = got[len(before):len(before) + 1]
+        if pending and not left and cross and not (isinstance(cross[0], str) and cross[0] in KEYS):
+            got, left = [*keys(rest, over=True)[0], *keys(text)[0]], keys(text)[1]
+    return got, left
+
+
 def near(a, b):
     """Whether a hand that meant to hold still may have moved the mouse from one cell to the other."""
     return abs(a[0] - b[0]) < 2 and abs(a[1] - b[1]) < 2
@@ -107,6 +119,7 @@ class App:
         self.clock, self.last, self.told = clock, 0.0, None  # told: the card the worker knows to be open
         self.tab = TAB_NEEDS  # the active tab: TAB_NEEDS (every desk) or a desk id
         self.memory, self.restore_mem, self.tabs_seen = {}, None, None  # per-tab selection, scroll, open card and trail
+        self.waiting_cards = {}  # tab -> {(desk, key)} of the cards that wait there, across tabs
         self.help_open, self.help_pane = False, Pane()  # ? help over the same state, Esc closes it
         self.done = False  # q or Ctrl-C asked to quit
         self.tabs_at, self.tab_spots = None, []  # the tab row's line and the click spots on it
@@ -116,8 +129,10 @@ class App:
         """A look's answer. What was read last stays while there is no new one."""
         self.trouble = f"No answer from the desks, trying again: {error}" if error else ""
         if view:
-            self.list = view
             self.sync_tabs(view)
+            if view.get("active") in (None, self.tab):  # a list for another tab is out of date
+                self.list = view
+                self.see_tab(view)
         if card:
             self.cards[want] = card
             hold, was = card.get("hold"), self.undoable
@@ -149,9 +164,19 @@ class App:
         """The cards that wait for an answer, in the list's order."""
         return [r["open"] for s in (self.list or {}).get("sections") or [] for r in s["rows"] if "sub" in r]
 
+    def see_tab(self, view):
+        """Which cards wait on the list's tab: kept per tab, so that words for another tab's card still count as unsent."""
+        pairs = {(r["open"]["desk"], r["open"]["key"]) for s in view.get("sections") or [] for r in s["rows"] if "sub" in r}
+        pairs |= {(o["desk"], o["key"]) for s in view.get("sections") or [] for r in s["rows"] if (o := r.get("open") or {}).get("desk") == "all"}
+        active = view.get("active") or TAB_NEEDS
+        if active == TAB_NEEDS:  # every desk at once
+            self.waiting_cards = {TAB_NEEDS: pairs}
+        else:
+            self.waiting_cards[active] = pairs
+
     def unsent(self):
-        """Whose words an update of the program would lose: an answer counts while its card waits."""
-        cards = {(x["desk"], x["key"]) for x in self.waiting()}
+        """Whose words an update of the program would lose: an answer counts while its card waits, on any tab."""
+        cards = set().union(*self.waiting_cards.values()) if self.waiting_cards else set()
         cards |= {(x["desk"], x["key"]) for s in (self.list or {}).get("sections") or [] for r in s["rows"] if (x := r.get("open") or {}).get("desk") == "all"}
         cards |= {self.open} if (self.cards.get(self.open) or {}).get("cards") else set()
         # a field draft counts while it has words, and a cleared override too: blanking one is a change
@@ -218,7 +243,7 @@ class App:
         return "card" if self.reading else "list"
 
     def hints(self):
-        """The key bar's hints for the current context: every one is a real binding (FF-03)."""
+        """The key bar's hints for the current context: every one is a real binding."""
         if self.help_open:
             return [("Esc", "close", "back"), ("↑↓", "scroll", None), ("q", "quit", "quit")]
         if isinstance(self.box, Editor):
@@ -271,7 +296,7 @@ class App:
             self.body = int(named), height
             if wide or not self.reading:
                 self.left.show(lines(filled(self.list or {}, self.draft), listed, self.folds, compact=True), height)
-                if self.restore_mem is not None:
+                if self.restore_mem is not None and (self.list or {}).get("active") in (None, self.tab):
                     mem, self.restore_mem = self.restore_mem, None
                     pane = self.left
                     if mem.get("fresh"):
@@ -355,7 +380,8 @@ class App:
             else:
                 self.drag(x, y)
         elif button in WHEEL:
-            (self.right if (self.reading if self.split is None else x > self.split) else self.left).scroll(WHEEL[button])
+            pane = self.help_pane if self.help_open else self.right if (self.reading if self.split is None else x > self.split) else self.left
+            pane.scroll(WHEEL[button])
             if self.picked:
                 self.drag(x, y)
         elif button == 0 and pressed:
@@ -525,9 +551,15 @@ class App:
     def sync_tabs(self, view):
         """Keep the active tab in the tabs the view gives; a desk that disappeared moves to its neighbour and says so."""
         tabs = (view or {}).get("tabs") or []
-        if not tabs:
-            return
         ids = [t["desk"] for t in tabs]
+        for gone in [t["desk"] for t in (self.tabs_seen or []) if t["desk"] not in ids]:
+            self.waiting_cards.pop(gone, None)
+        if not tabs:  # one desk at most: it and Needs you show the same list
+            self.tabs_seen = None
+            if self.tab != TAB_NEEDS:
+                self.tab = TAB_NEEDS
+                self.load_tab()
+            return
         if self.tab not in ids:
             old = [t["desk"] for t in (self.tabs_seen or [])]
             at = old.index(self.tab) if self.tab in old else 0
@@ -588,6 +620,8 @@ class App:
         if key == "quit":
             if isinstance(self.box, Editor) and self.box.text.strip():
                 self.note = "Not quit: your words are not sent. Esc keeps them and closes the field."
+            elif words := self.unsent():
+                self.note = f"Not quit: what you wrote on {', '.join(map(clean, words))} is not sent. Open it to send it, or clear the field and close it to discard it."
             else:
                 self.done = True
             return
@@ -964,7 +998,7 @@ def loop(app, ours):
         waits = [PULL] * bool(app.pulls()) + ([] if until is None else [max(0, until - time.monotonic())]) + ([] if tick is None else [tick])
         ready = select.select([0, r], [], [], min(waits) if waits else None)[0]
         fresh = app.pull() or r in ready or tick is not None
-        if until is not None and time.monotonic() >= until:  # a sequence that timed out while the output was busy
+        if until is not None and time.monotonic() >= until and 0 not in ready:  # timed out, and nothing more of it is on its way
             (got, rest), until = keys(rest, over=True), None
             fresh = app.typed(got) or fresh
         if r in ready:
@@ -980,7 +1014,8 @@ def loop(app, ours):
             data = os.read(0, 65536)
             if not data:
                 sys.exit(0)
-            got, rest = keys(rest + decoded.decode(data))
+            late = until is not None and time.monotonic() >= until
+            got, rest = joined(rest, decoded.decode(data), late)
             now = time.monotonic()
             if any(isinstance(x, tuple) and len(x) == 4 for x in got):
                 reported = now
