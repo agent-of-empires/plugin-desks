@@ -44,6 +44,7 @@ MANAGE = "manage"  # where desks are chosen, added and removed
 ABOUT_BYTES = 6 * 1024  # of the page's payload for what each desk is for, on Manage desks
 REMOVED_BYTES = 6 * 1024  # of the page's payload for the removed desks
 LIST_BYTES = 8 * 1024  # of the page's payload for the list of desks, however many there are
+SESSIONS_BYTES = 8 * 1024  # and for the sessions aoe leaves to its count
 CHOICES_WAIT = 8  # seconds the page's request waits for the lists; then it asks again
 SLICE = 2 * 1024 * 1024  # bytes of a picture in one reply; in base64 it stays under max_bytes of desks.media in aoe-plugin.toml
 DRAFTS_SHOWN = 5  # of the desks being designed, on the overview
@@ -921,10 +922,22 @@ class Host:
             out.append(r)
         return out
 
+    def covered_sessions(self):
+        """The sessions of the desks and of the designer that `need` speaks for, as many as fit in SESSIONS_BYTES: aoe counts
+        the others itself."""
+        out, room = [], SESSIONS_BYTES
+        designs = [x["session"] for x in self.designer.designs if isinstance(x.get("session"), str)]
+        for sid in dict.fromkeys([*(sid for w in self.workers.values() for sid in w.covered_sessions()), *designs]):
+            room -= state.size(sid) + 2
+            if room < 0:
+                break
+            out.append(sid)
+        return out
+
     def front(self):
         """What every page gets, whichever desk it shows: the list of desks, or as many from `list_from` on as fit in
         LIST_BYTES, with how many cards (`cards`) and what in all (`need`) waits for the maintainer; the cards
-        that wait; the desks being designed that need the maintainer; and the count for aoe's sidebar."""
+        that wait; the desks being designed that need the maintainer; and the count for aoe's sidebar, with the sessions it covers."""
         rows = [self.desk_row(did) for did in self.registry]
         at = min(max(self.list_from, 0), max(len(rows) - 1, 0))
         if state.size(rows) <= LIST_BYTES:
@@ -948,7 +961,8 @@ class Host:
                                                                  for x in drafts[:DRAFTS_SHOWN]]} if drafts else {})},
                 **({"labels": found} if (found := self.labels.counts()[:LABELS_SHOWN]) else {}),
                 **({"press": press} if (press := self.labels.public()) else {}),
-                "waiting": self.waiting(), "aoe": {"count": need, "label": slots.need_text(need)}}
+                "waiting": self.waiting(),
+                "aoe": {"count": need, "label": slots.need_text(need), "sessions": self.covered_sessions()}}
 
     def reads_wait(self):
         """{until, used?} while the desks read no PRs, the same for each: they share one quota."""

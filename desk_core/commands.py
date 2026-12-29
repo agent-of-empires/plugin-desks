@@ -810,6 +810,8 @@ def attach(w, p):
     # the state now, from the listed status, but lastStatus stays unset so the first poll still reads
     # its state files (an existing QUESTION line is reported and added to the item's asks)
     rec["state"] = session_state({**rec, "lastStatus": row.get("status")})
+    if row.get("status") == "Waiting":
+        rec["waited"] = True  # for covered_sessions, until lastStatus is set
     w.store.data["sessions"][sid] = rec
     w.point_item_session(item)
     item["updatedAt"] = w.stamp()
