@@ -88,17 +88,21 @@ function inline(kids: El[]): El[] {
   return walk(kids, []);
 }
 
-/** After the sanitizer: a div that is not a callout is unwrapped, each fold is numbered, and a link holds one line
- *  of text. */
+/** A block's text as it shows, since its button copies it: any line break is one, and nothing unseen is in it. */
+const inBlock = (s: string) => s.replace(/\r\n?/g, "\n").replace(UNSEEN, "").replace(/(?![\t\n])\p{Cc}/gu, "");
+
+/** After the sanitizer: a div that is not a callout is unwrapped, each fold is numbered, a link holds one line of
+ *  text, and a block only what shows. */
 function settle() {
   return (tree: El) => {
     let fold = 0;
-    const walk = (n: El) => {
+    const walk = (n: El, block = false) => {
       if (!n.children) return;
       n.children = n.children.flatMap((c) => {
+        if (block && c.type === "text") return [{ ...c, value: inBlock(c.value || "") }];
         if (c.type !== "element") return [c];
         if (c.tagName === "a") return [{ ...c, children: inline(c.children || []) }];
-        walk(c);
+        walk(c, block || c.tagName === "pre");
         const cls = c.properties?.className;
         if (c.tagName === "div" && !(Array.isArray(cls) && cls.includes("callout"))) return c.children || [];
         if (c.tagName === "details") c.properties = { ...c.properties, dataFold: fold++ };

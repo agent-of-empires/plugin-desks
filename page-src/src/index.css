@@ -289,11 +289,70 @@ label:has(> input[type="checkbox"]),
   border: 1px solid var(--color-surface-700);
   border-radius: 8px;
   padding: 0.5rem 0.75rem;
-  overflow-x: auto;
+  white-space: pre-wrap;
 }
 .draft-md pre code {
   background: none;
   padding: 0;
+}
+/* A block with its copy button: the text wraps beside the button, never under it. */
+.draft-md .md-block {
+  display: flex;
+  background: var(--color-surface-950);
+  border: 1px solid var(--color-surface-700);
+  border-radius: 8px;
+}
+.draft-md .md-block pre {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding-right: 0;
+}
+.draft-md .md-block button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.375rem;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+/* not on touch, where it would stay after a tap */
+@media (hover: hover) {
+  .draft-md .md-block button:hover {
+    background: var(--color-surface-800);
+    color: var(--color-text-primary);
+  }
+}
+.draft-md .md-block button:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+}
+/* for a moment after a copy, beside the icon and over the text, so that nothing moves */
+.draft-md .md-block button span[aria-hidden] {
+  position: absolute;
+  right: 100%;
+  padding: 0 0.375rem;
+  border-radius: 6px;
+  background: var(--color-surface-950);
+  color: var(--color-text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.5rem;
+  white-space: nowrap;
+}
+.draft-md .md-block {
+  @variant tap {
+    & pre {
+      padding-block: 0.75rem;
+    }
+    & button {
+      width: 2.75rem;
+      height: 2.75rem;
+      margin: 0;
+    }
+  }
 }
 .draft-md blockquote {
   border-left: 2px solid var(--color-surface-600);
