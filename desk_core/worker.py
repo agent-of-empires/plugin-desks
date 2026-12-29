@@ -1520,7 +1520,7 @@ class Worker:
     @staticmethod
     def may_repeat(s):
         """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
-        s["files"] = {name: [was[0] if isinstance(was, list) else was, None] for name, was in s["files"].items()}
+        s["files"] = {name: [was[0] if isinstance(was, list) else was, None] for name, was in (s.get("files") or {}).items()}
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
