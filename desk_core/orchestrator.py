@@ -29,6 +29,7 @@ CREATE_GAP = timedelta(seconds=60)  # after a failure, the next create waits thi
 LOG_LINES = 4  # of the desk's own log, kept for the card of a start that failed
 OWN_WORDS = ("create_failed", "session_error")  # failures whose reason is the desk's words, not a line of a pane or a value of aoe's
 SIGNED_OUT = "The orchestrator's agent is signed out."
+SIGN_IN_HINT = "sign in to the agent, then Retry"
 ADDRESS = re.compile(r"\w+://\S+")
 TOOK_MAX = 600  # seconds of a start that are shown
 FAILS_TO_BLOCK = 2  # creates or sessions that fail in a row before the desk waits for Retry
@@ -745,7 +746,7 @@ class Orchestrator:
         """What an older version kept of a failure: a line that aoe printed, or one of the agent's that can hold a sign-in address."""
         f = self.st.get("failure") or {}
         if f.get("code") == "agent_auth":
-            f["reason"] = SIGNED_OUT
+            f.update({"reason": SIGNED_OUT, "hint": SIGN_IN_HINT})
             if (self.st.get("reason") or "").startswith("agent_auth"):
                 self.st["reason"] = f"agent_auth: {SIGNED_OUT}".rstrip(".")
         if f.get("code") == "create_failed":
@@ -778,7 +779,7 @@ class Orchestrator:
         """The agent is signed out: retire the session, whose brief stays unsent, and fail. A new session fails the same way and
         blocks the desk until Retry, which a sign in precedes."""
         self.retire("The agent is signed out.")
-        self.failed({"code": "agent_auth", "reason": SIGNED_OUT, "hint": "sign in to the agent, then Retry"})
+        self.failed({"code": "agent_auth", "reason": SIGNED_OUT, "hint": SIGN_IN_HINT})
 
     def forget(self):
         self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None, "sentTo": None,
