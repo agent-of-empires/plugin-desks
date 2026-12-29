@@ -54,6 +54,8 @@ class Notifications(unittest.TestCase):
     def told(self):
         out = [p for m, p in self.calls if m == "ui.notify"]
         self.calls.clear()
+        for p in out:
+            self.assertRegex(p["push"]["tag"], r"^[A-Za-z0-9._~-]{1,128}$")
         return out
 
     def titles(self):
@@ -146,7 +148,7 @@ class Notifications(unittest.TestCase):
             self.assertEqual(run("item.update", key=key, card=1, text=f"**Answer** {i}.")["answered"], f"Question {i}?")
         link = f"build.{key}"
         self.assertEqual(self.told(), [{"title": "Answer: Add a thing", "body": f"Answer {i}.", "link": {"page": "desks", "value": link},
-                                        "push": {"tag": f"answer:{link}"}, "toast": False} for i in range(phone.ANSWERS)])
+                                        "push": {"tag": f"answer-{link}"}, "toast": False} for i in range(phone.ANSWERS)])
         run("item.update", key=key, card=1, text="Progress, no answer.")
         self.clock += phone.WINDOW
         w.ask({"key": key, "card": 1, "text": "Again?", "origin": "dashboard"})

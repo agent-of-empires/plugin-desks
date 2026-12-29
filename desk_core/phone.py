@@ -212,7 +212,7 @@ class Phone:
     def one_answer(self, w, it, text):
         to = slots.link_to(w.desk, it["key"])
         title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Answer: "))
-        return self.send("Answer: " + title, slots.at_word(text, BODY_MAX), to, f"answer:{to}")
+        return self.send("Answer: " + title, slots.at_word(text, BODY_MAX), to, f"answer-{to}")
 
     def room(self):
         """Take one of the ANSWERS places, when there is one."""
@@ -257,7 +257,7 @@ class Phone:
     def one_late(self, w, it, due):
         to = slots.link_to(w.desk, it["key"])
         title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Late: "))
-        return self.send("Late: " + title, f"Promised: {due['what']} by {ts(due['at']).astimezone().strftime('%H:%M')}", to, f"late:{to}")
+        return self.send("Late: " + title, f"Promised: {due['what']} by {ts(due['at']).astimezone().strftime('%H:%M')}", to, f"late-{to}")
 
     def untold(self):
         """The new cards that still wait, on the desks whose switch is on: [(worker, item)]."""
