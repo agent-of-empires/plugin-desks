@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
-/** Copy text: the frame's permissions policy usually blocks the Clipboard API, so a
- *  selected off-screen textarea and execCommand go first. */
+/** Copy text: over plain http there is no Clipboard API, and an aoe before 1.31 doesn't allow it in the page's
+ *  frame, so a selected off-screen textarea and execCommand go first. */
 async function copyText(text: string) {
   const at = document.activeElement as HTMLElement | null;
   const t = document.createElement("textarea");
@@ -17,7 +17,7 @@ async function copyText(text: string) {
     ok = false;
   }
   t.remove();
-  at?.focus(); // the textarea had taken it
+  at?.focus({ preventScroll: true }); // the textarea had taken it
   if (!ok && navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(text);
@@ -29,16 +29,27 @@ async function copyText(text: string) {
   return ok;
 }
 
+/** What of a block goes to the clipboard: without the last line break, which would run a command where it is pasted,
+ *  and without the signs of a prompt when every line is a command or goes on with one. */
+export const toCopy = (text: string) => {
+  const t = text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const lines = t.split("\n");
+  const commands = lines.every((l, i) => !l.trim() || /^\$ (?!\d)/.test(l) || lines[i - 1]?.endsWith("\\"));
+  return commands ? t.replace(/^\$ /gm, "") : t;
+};
+
 export type Copied = "" | "ok" | "no";
 
 /** How the last copy went, for a moment, and the copying itself. */
-export function useCopy(text: string): [Copied, () => Promise<void>] {
+export function useCopy(text: string): [Copied, () => Promise<boolean>] {
   const [done, setDone] = useState<Copied>("");
   const timer = useRef(0);
   const copy = async () => {
-    setDone((await copyText(text)) ? "ok" : "no");
+    const ok = await copyText(text);
+    setDone(ok ? "ok" : "no");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setDone(""), 1500);
+    return ok;
   };
   return [done, copy];
 }

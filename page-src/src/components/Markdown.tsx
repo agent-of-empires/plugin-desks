@@ -3,6 +3,8 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { ImagesCtx, goesTo, webUrl } from "../links";
 import { REHYPE, REMARK, TONES } from "../sanitize";
 import type { MediaItem } from "../types";
+import { toCopy, useCopy } from "../useCopy";
+import { CopyMark } from "./ui";
 import { Viewer } from "./Viewer";
 import { WebLink } from "./WebLink";
 
@@ -41,6 +43,42 @@ const textOf = (n: Node | undefined): string =>
   n?.value ?? (n?.tagName === "img" ? `[${n.properties?.alt || "image"}]` : (n?.children || []).map(textOf).join(""));
 
 const hasImage = (n: Node | undefined): boolean => n?.tagName === "img" || !!n?.children?.some(hasImage);
+
+/** The text of a block that holds nothing else, else "": markup in it may hide some, and only what shows is copied. */
+const plainOf = (n: Node | undefined): string => {
+  const kids = n?.children || [];
+  if (kids.every((c) => c.value !== undefined)) return kids.map((c) => c.value).join("");
+  const [code, ...more] = kids.filter((c) => c.value?.trim() !== "");
+  return n?.tagName === "pre" && code.tagName === "code" && !more.length ? plainOf(code) : "";
+};
+
+/** Whether the page shows a body whole; one cut short has no copy buttons, since its last block may be cut too. */
+const WholeCtx = createContext(true);
+
+/** A block of text and its copy button, beside it so that it covers none. */
+function Block({ text, children }: { text: string; children: ReactNode }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const plain = toCopy(text);
+  const [done, copy] = useCopy(plain);
+  // what the worker cuts short ends with "…" (state.py clip): half a command must not be copied
+  if (!useContext(WholeCtx) || !plain || plain.endsWith("…")) return <pre>{children}</pre>;
+  return (
+    <div className="md-block">
+      <pre ref={pre}>{children}</pre>
+      <button
+        type="button"
+        onClick={async () => {
+          if (!(await copy())) getSelection()?.selectAllChildren(pre.current!);
+        }}
+        title={done === "no" ? "Not copied: the text is selected, so copy it by hand" : "Copy"}
+        aria-label={`Copy ${plain.split("\n", 1)[0].slice(0, 60)}`}
+      >
+        <CopyMark done={done} />
+        {done && <span aria-hidden>{done === "ok" ? "Copied" : "Not copied"}</span>}
+      </button>
+    </div>
+  );
+}
 
 const InLinkCtx = createContext(false);
 /** Opens a picture of the text in the viewer. */
@@ -136,6 +174,7 @@ const COMPONENTS: Components = {
         <table>{children}</table>
       </div>
     ),
+  pre: ({ node, children }) => <Block text={plainOf(node as Node)}>{children}</Block>,
   details: ({ node, children }) => (
       <Fold i={node?.properties?.dataFold} dflt={!!node?.properties?.open}>
         {children}
@@ -157,7 +196,7 @@ const COMPONENTS: Components = {
 const NO_MEDIA = { pics: { get: () => null, retry: () => {} }, readOnly: false, playing: false, setPlaying: () => {}, original: false, setZoomed: () => {} };
 
 /** A body as GitHub will render it: GFM, single newlines as breaks, and the HTML SCHEMA allows. */
-export function Markdown({ text, folds }: { text: string; folds?: Folds }) {
+export function Markdown({ text, folds, cut = false }: { text: string; folds?: Folds; cut?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const from = useRef<HTMLElement>(null);
   const [shown, setShown] = useState<{ items: MediaItem[]; at: number } | null>(null);
@@ -170,9 +209,11 @@ export function Markdown({ text, folds }: { text: string; folds?: Folds }) {
     <FoldsCtx.Provider value={folds}>
       <OpenCtx value={open}>
         <div ref={box} className="draft-md">
-          <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={COMPONENTS}>
-            {text}
-          </ReactMarkdown>
+          <WholeCtx value={!cut}>
+            <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE as never} components={COMPONENTS}>
+              {text}
+            </ReactMarkdown>
+          </WholeCtx>
         </div>
       </OpenCtx>
       {shown && (

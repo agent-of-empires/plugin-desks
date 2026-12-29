@@ -189,7 +189,7 @@ function Body({ d, k, text, most, what, className = "mt-3 text-sm" }: {
   return (
     <div className={clsx("card-brief select-text", className)}>
       <div className={clsx(rest && !more && "fade-last")}>
-        <Markdown text={more || !rest ? text : shown} folds={foldsOf(d, `${k}:body`)} />
+        <Markdown text={more || !rest ? text : shown} cut={!!rest && !more} folds={foldsOf(d, `${k}:body`)} />
       </div>
       {rest && <ShowAll all={more} what={what} onClick={() => d.dispatch({ type: "toggle", key, open: !more })} className="mt-2" />}
     </div>
