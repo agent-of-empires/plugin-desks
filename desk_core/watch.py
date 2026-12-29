@@ -293,7 +293,7 @@ def tell_orchestrator(w, it, repo, n, new, sent=None, failed=False):
     w.event({"type": "github", "key": it["key"], "repo": repo, "pr": n,
              **({"session": it["session"]} if it.get("session") else {}), **({"sentTo": sent} if sent else {}),
              "new": [fenced(x) for x in new[:NEW_MAX]], **({"more": len(new) - NEW_MAX} if len(new) > NEW_MAX else {})},
-            wake=urgent if sent else not all(rides(x, it) for x in new), urgent=urgent)
+            wake=urgent if sent else failed or not all(rides(x, it) for x in new), urgent=urgent)
 
 
 def fenced(x):
