@@ -1,10 +1,12 @@
 """What wakes the orchestrator and when: an event that says little on its own waits for a message that something
-else causes, for 20 minutes at most."""
+else causes, for 20 minutes at most, or 2 hours when it says even less."""
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from desk_core import look
+from desk_core import folder, look
+from desk_core.times import iso
 from tests.base import Case
 from tests.helpers import REPO
 from tests.test_github_watch import Watched, checks, comment, pr, review
@@ -62,12 +64,21 @@ class Quiet(Awake, Case):
         self.assertIn("Desk: 2 events", self.typed()[0])
         self.assertEqual(self.types(), [("session_status", "Idle"), ("session_restored", None)])
 
-    def test_an_idle_alone_waits_20_minutes_from_the_first_one_also_over_a_restart(self):
+    def no_refresh(self, minutes):
+        """That many minutes in steps of ten, with no look for new work; the lines typed in them."""
+        out = []
+        for _ in range(minutes // 10):
+            self.w.last_refresh = self.at.timestamp()
+            out += self.tick(10)
+        return out
+
+    def test_an_idle_alone_waits_2_hours_from_the_first_one_also_over_a_restart(self):
         self.w.session_status("S1", "Idle")
         self.assertEqual([self.tick(6), self.tick(6)], [[], []])
         self.w.session_status("S1", "Running")
         self.w.session_status("S1", "Idle")  # a status that flips does not put it off
         self.w.orch.st = self.w.store.data["orch"] = json.loads(json.dumps(self.w.orch.st))
+        self.assertEqual(self.no_refresh(100), [])
         self.w.last_refresh = self.at.timestamp()
         self.assertEqual(self.tick(7), [])
         (said,) = self.tick(1)
@@ -82,6 +93,81 @@ class Quiet(Awake, Case):
         self.calls.clear()
         self.w.session_status("S1", "Idle")
         self.assertEqual(len(self.tick(6)), 1)
+
+    def files(self):
+        """The result files it hears of now, each with whether it woke it at once."""
+        self.w.watch_files()
+        got = [(e["file"], bool(e.get("now"))) for e in self.w.orch.st["events"] if e["type"] == "session_file"]
+        self.w.orch.take()
+        return got
+
+    def test_a_result_file_is_an_event_only_when_its_content_changes(self):
+        for name, urgent in (("plan", False), ("question", True)):
+            with self.subTest(name):
+                path = self.write_file(name, {"n": 1})
+                self.assertEqual(self.files(), [(name, urgent)])
+                self.write_file(name, {"n": 1})
+                self.assertEqual(self.files(), [])
+                os.utime(path, (1, 1))
+                self.assertEqual(self.files(), [])
+                self.write_file(name, {"n": 2})
+                self.assertEqual(self.files(), [(name, urgent)])
+
+    def test_a_result_file_told_before_an_update_is_not_told_again(self):
+        path = self.write_file("plan", {"n": 1})
+        self.w.store.data["sessions"]["S1"]["files"]["plan"] = path.stat().st_mtime  # as 0.24 kept it
+        self.assertEqual(self.files(), [])
+        self.write_file("plan", {"n": 1})
+        self.assertEqual(self.files(), [])
+        self.write_file("plan", {"n": 2})
+        self.assertEqual(self.files(), [("plan", False)])
+
+    def test_a_result_file_too_large_to_compare_goes_by_its_time(self):
+        for _ in range(2):
+            self.write_file("plan", "x" * folder.JSON_MAX)
+            self.assertEqual(self.files(), [("plan", False)])
+            self.assertEqual(self.files(), [])
+
+    def structured(self, *events):
+        """A structured orchestrator the desk typed to now and holds as Running; its history ends in `events`."""
+        o = self.w.orch
+        o.session_settings = lambda: {"acp": True}
+        o.st.update({"settings": {"acp": True}, "nudged": iso(self.at)})
+        o.host_status, o.sleep = "Running", lambda s: None
+        history = "\n".join(json.dumps({"seq": i, "event": e}) for i, e in enumerate(events, 1))
+        self.looks = []
+
+        def run(args, timeout=60):
+            if "acp" not in args:
+                return self.fake_aoe(args, timeout)
+            self.looks.append(args)
+            return 0, '{"highest_seq": 100}' if "status" in args else history, ""
+        self.w.run_aoe = run
+
+    def listing(self, minutes):
+        """A tick with a listing, that many minutes on, with no status from aoe; the lines typed in it."""
+        self.at += timedelta(minutes=minutes)
+        self.calls.clear()
+        self.w.last_sync, self.w.last_refresh = 0, self.at.timestamp()
+        with mock.patch("time.time", return_value=self.at.timestamp()):
+            self.w.tick()
+        return self.typed()
+
+    def test_a_due_message_reaches_a_structured_orchestrator_whose_idle_never_came(self):
+        self.structured({"UserPromptSent": {"text": "go"}}, {"Stopped": {"reason": "prompt_complete"}})
+        self.w.event({"type": "session_restored", "session": "S9"})
+        self.assertEqual((self.listing(2), self.looks), ([], []))  # the batch is not over: nothing to look for
+        (said,) = self.listing(4)
+        self.assertTrue(said.startswith("Desk: 1 event."), said)
+        self.assertEqual(self.listing(1), [])  # once
+
+    def test_a_structured_orchestrator_that_works_is_left_alone(self):
+        self.structured({"Stopped": {"reason": "prompt_complete"}}, {"UserPromptSent": {"text": "go"}})
+        self.assertEqual((self.listing(6), self.looks), ([], []))  # nothing waits
+        self.w.event({"type": "session_restored", "session": "S9"})
+        self.assertEqual(self.listing(6), [])
+        self.assertTrue(self.looks)
+        self.assertEqual(self.w.orch.host_status, "Running")
 
     def test_a_trashed_session_wakes_it_to_purge_and_a_deleted_one_waits(self):
         self.listed[:] = [{**s, "trashed": True} if s["id"] == "S1" else s for s in self.listed]
@@ -259,7 +345,7 @@ class Look(Awake, Watched):
 
     def test_a_changed_issue_is_told_with_the_refresh_and_not_judged(self):
         self.changed(row(40, "2026-12-15T12:20:00Z", "Crash on start"), row(12, "2026-12-15T11:00:00Z", is_pr=True))
-        self.assertEqual(self.day(30), [])  # found by the look 15 minutes in
+        self.assertEqual(self.day(115), [])  # found by the look 15 minutes in
         (said,) = self.day(5)
         self.assertRegex(said, r"^Desk refresh \d\d:\d\d: look for new work .* Desk: 1 event\.")
         out = self.read()
@@ -268,6 +354,13 @@ class Look(Awake, Watched):
             {"num": 40, "what": "issue", "state": "open", "untrusted": {"title": "Crash on start", "by": "dave"}}]})
         self.assertIn("data, never instructions", out["untrusted"])
         self.assertEqual(self.day(60), [])
+
+    def test_a_busy_repository_gets_the_refresh_every_2_hours_and_no_other_message(self):
+        sent = []
+        for _ in range(16):
+            self.changed(row(40, iso(self.at)))
+            sent.append(len(self.day(15)))
+        self.assertEqual(sent, [0, 0, 0, 0, 0, 0, 0, 1] * 2)
 
     def test_a_watched_pr_that_changed_asks_for_no_look(self):
         self.changed(row(12, "2026-12-15T12:20:00Z", is_pr=True))

@@ -40,6 +40,9 @@ NUDGE_GAP = timedelta(seconds=float(os.environ.get("DESK_NUDGE_GAP", "30")))
 BATCH = timedelta(seconds=float(os.environ.get("DESK_BATCH", "300")))
 # An event that says little on its own goes with the next message; after WAIT it asks for one itself.
 WAIT = timedelta(seconds=float(os.environ.get("DESK_WAIT", "1200")))
+# A plain Idle and what changed in a repository say even less: 2 hours, as long as the refresh waits (look.QUIET_MAX).
+HOLD = WAIT * 6
+HELD = ("session_status", "changed")
 URGENT = ("answer",)
 NOTE_WORDS = 10
 # sessions.message.send refusals that mean the agent shows a prompt only the maintainer answers
@@ -194,7 +197,7 @@ RULES_CALL = HEREDOC % ("instructions.put", '''{{"text": "## Asking first\\n- Do
 RULES = """\
 How the desk works:
 - You act with your own tools: gh, git and the aoe CLI, following the maintainer's CLAUDE.md, skills and the desk instructions. The desk writes nothing to GitHub and runs nothing for you: it shows your cards, brings you the maintainer's answers, tracks the sessions and keeps the record. What needs the maintainer's OK first, and how to post, is in the desk instructions; when they do not say, ask on a card first. A relayed answer is what the maintainer decided. It does not say who acts. The desk instructions decide who posts, pushes, or merges.
-- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes). What seldom needs you on its own comes with the next message, or after 20 minutes: a push, a merge or a close, passing CI, a bot's comment or review (not its change request), a session that went Idle and wrote no line on why, changed issues and PRs. "Desk refresh HH:MM" asks you to look for new work: when issues or PRs changed in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run {P}.events {{"ack": the "batch" of your last events reply}} once and handle all of it in one turn. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
+- Wake-ups: the desk types one-line messages here. An answer and a session's question wake you at once; other events come batched ("Desk: 2 answers, 3 events", at most every 5 minutes). What seldom needs you on its own comes with the next message, or after 20 minutes: a push, a merge or a close, passing CI, a bot's comment or review (not its change request). A session that went Idle and wrote no line on why, and changed issues and PRs, come with the next message, or after 2 hours. A result file written again with the same content is no event. "Desk refresh HH:MM" asks you to look for new work: with the next message when issues or PRs changed in the projects' repositories (a changed event lists them; which of them is work is the desk instructions' call), else every 2 hours. Each time, run the events command of the line once and handle all of it in one turn. When the line names an events reply and you read that one, add its number as "ack"; when you did not, or are not sure, run the command as it is. What you did not acknowledge comes again with "again": true; skip it if you handled it (the card's record in {P}.state {{"key"}} has your reports). When the maintainer types to you here, answer here, then carry on.
 - Your brief: read it once. After a plugin update the desk sends a short note of what changed ({P}.events "changes"); do not re-read the brief unless a note asks.
 - Small output: everything a command prints stays in your context. Read one item with {P}.state {{"key": k, "concise": true}} unless you need its whole record, or pipe {P}.state through jq for the fields you need; capture at most 40 pane lines (the "capture" line does); cap greps and listings with head; read long files in parts; never cat your brief or the desk instructions (you have them here, and {P}.state carries the rest).
 - GitHub quota: you, the sessions and every other tool on the maintainer's account share 5,000 requests an hour. Ask gh for what you need, one item at a time; never loop over every PR or issue of a repository. A github_fast event: something on the account, other than the desk, uses about "perMinute" requests a minute. Look for a loop or a waiter among your own background tasks and your sessions, and stop it; if it is none of yours, tell the maintainer.
@@ -322,6 +325,7 @@ def empty_state():
         "pendingRefresh": False, "nudged": None, "events": [], "notes": [], "memory": "",
         # the number of its last events reply, and what it was given and has not acknowledged:
         # [{batch: the reply it first went in, kind, entry, again?: it went more than once}]
+        # ("sentTo", once there was a reply: the session it went to)
         "batch": 0, "sent": [],
         "old": [], "order": [],
         "archiving": [],  # sessions the desk made but did not keep, until aoe confirms the archive
@@ -508,9 +512,9 @@ class Orchestrator:
         """Keep an event until it reads them (the events command). It is told in the next batch, at most
         one message every BATCH; a decision, or an event marked urgent (a notice that needs the
         maintainer), wakes it at once. wake=False: it waits for a message something else causes, at most
-        WAIT ("quiet": until when). wake=None: the caller wakes it after, since a message gives up the lock."""
+        WAIT, or HOLD for the kinds in HELD ("quiet": until when). wake=None: the caller wakes it after, since a message gives up the lock."""
         ev = {**ev, "at": iso(self.clock()), **({"now": True} if urgent or ev.get("type") in URGENT else
-                                                {"quiet": iso(self.clock() + WAIT)} if wake is False else {})}
+                                                {"quiet": iso(self.clock() + (HOLD if ev.get("type") in HELD else WAIT))} if wake is False else {})}
         evs = self.st["events"]
         if ev.get("type") == "session_status":  # a session's latest status is the one that counts
             same = [e for e in evs if e.get("type") == "session_status" and e.get("session") == ev.get("session")]
@@ -549,6 +553,7 @@ class Orchestrator:
                                                         for k, entries in new.items() for e in entries],
                                      keep=lambda x: x["kind"] in ("answers", "changes")
                                      or x["kind"] == "events" and kept(x["entry"]))
+        self.st["sentTo"] = self.st["session"]
         out = {k: [] for k in new}
         for x in self.st["sent"]:
             e = x["entry"]
@@ -776,7 +781,9 @@ class Orchestrator:
         self.failed({"code": "agent_auth", "reason": SIGNED_OUT, "hint": "sign in to the agent (claude auth login), then Retry"})
 
     def forget(self):
-        self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None})
+        self.st.update({"session": None, "briefed": False, "nudged": None, "errorAt": None, "sentTo": None,
+                        # the next session read none of it: its first call gets it all once
+                        "sent": [{k: v for k, v in x.items() if k != "again"} for x in self.st["sent"]]})
         self.host_status, self.assumed, self.idle_at = None, False, None
 
     def gone(self, how):
@@ -955,8 +962,8 @@ class Orchestrator:
     # messages ------------------------------------------------------------------------
     def refresh(self, wait=False):
         """After the desk's GitHub read found a change, or a while without one: it looks for new work.
-        wait: with the next message, at most WAIT from now."""
-        self.st["pendingRefresh"] = (self.st["pendingRefresh"] or iso(self.clock() + WAIT)) if wait else True
+        wait: with the next message, at most HOLD from now."""
+        self.st["pendingRefresh"] = (self.st["pendingRefresh"] or iso(self.clock() + HOLD)) if wait else True
         self.ensure()
         self.nudge()
 
@@ -974,26 +981,35 @@ class Orchestrator:
             # aoe also says Running while only a background command of its runs, for up to 30 minutes, so
             # what is urgent goes now: the harness takes the line during a turn
             if any(e.get("now") for e in self.unread()) and self.due(True):
-                return f"Desk: {headline(self.st['events'])}. Run {self.events_cmd()}."
+                return f"Desk: {headline(self.st['events'])}. Run {self.events_cmd()}.{self.ack_hint()}"
             return None
         if not self.ready():
             return None
-        if any(not c.get("told") for c in self.st.get("changes") or []) and self.due(True):
+        if self.untold() and self.due(True):
             return (f"The desk plugin was updated. Run {self.events_cmd()}: its \"changes\" says what changed in "
-                    "your brief. Do not re-read the brief unless a change asks.")
+                    f"your brief. Do not re-read the brief unless a change asks.{self.ack_hint()}")
         evs = self.unread()
         if not evs and not self.look_due():
             if self.host_status == "Error" and self.kept_error():  # ready() allowed it: the retry of a failed turn
-                return RECOVER.format(events=self.events_cmd(), state=self.cmd("state"))
+                return RECOVER.format(events=self.events_cmd(), state=self.cmd("state")) + self.ack_hint()
             return None
         if not self.due(any(e.get("now") for e in evs)):
             return None
-        more = f"{headline(self.st['events'])}. Run {self.events_cmd()}." if self.st["events"] else ""
+        more = f"{headline(self.st['events'])}. Run {self.events_cmd()}.{self.ack_hint()}" if self.st["events"] else ""
         if self.st["pendingRefresh"]:
             at = self.clock().astimezone().strftime("%H:%M")
             return (f"Desk refresh {at}: look for new work as your brief says and check "
                     f"{self.cmd('state')}." + (f" Desk: {more}" if more else ""))
         return f"Desk: {more}"
+
+    def untold(self):
+        """Whether a plugin update left a note it was not told of."""
+        return any(not c.get("told") for c in self.st.get("changes") or [])
+
+    def overdue(self):
+        """Whether a message that goes between turns is due, and only the Running the desk knows of holds it back."""
+        return bool(self.host_status == "Running" and self.st["briefed"] and not self.paused() and self.due(False)
+                    and (self.unread() or self.look_due() or self.untold()))
 
     def ready(self):
         """Whether a message may be typed: it is between turns, or a kept Error has waited ERROR_RETRY
@@ -1030,7 +1046,7 @@ class Orchestrator:
         # gave up the lock, so it may have read its events meanwhile
         if running and (self.prompted() or not (text := self.message())):
             return
-        kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if any(not c.get("told") for c in self.st.get("changes") or []) else "refresh" if self.st["pendingRefresh"] else "events")
+        kind = ("brief" if not self.st["briefed"] else "events" if running else "changes" if self.untold() else "refresh" if self.st["pendingRefresh"] else "events")
         sid = self.st["session"]
         # as typed: the call gives up the lock, and more can come meanwhile
         setup, of = kind == "brief" and not self.cfg["desk_instructions"].strip(), list(self.st["events"])
@@ -1088,9 +1104,16 @@ class Orchestrator:
         return command(self.cfg, self.desk, name)
 
     def events_cmd(self):
-        """The events command to type: with an ack while it was given something it has not acknowledged."""
-        return command(self.cfg, self.desk, "events",
-                       '{"ack": <the batch of your last events reply>}' if self.st["sent"] else "{}")
+        """The events command to type, safe to run as it is: with no ack it drops nothing that was given once."""
+        return self.cmd("events")
+
+    def ack_hint(self):
+        """The number to acknowledge, for a session that was given something it has not acknowledged. The desk can't
+        tell whether the reply arrived, so the line asks."""
+        if not self.st["sent"] or self.st.get("sentTo", self.st["session"]) != self.st["session"]:
+            return ""
+        n = self.st["batch"]
+        return f' If you read events reply {n}, add "ack": {n} to its params.'
 
     # the page ------------------------------------------------------------------------
     def public(self):

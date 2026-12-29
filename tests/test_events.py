@@ -133,13 +133,41 @@ class Batches(Case):
         out = commands.run(w2, "build.events", {})
         self.assertEqual([(a["card"], a["again"]) for a in out["answers"]], [(1, True)])
 
-    def test_the_line_it_is_sent_names_the_ack_once_there_is_a_batch(self):
-        self.assertIn("--params '{}'", self.w.orch.events_cmd())
+    def line(self, session="O1"):
+        """The line typed to that session for one more event."""
+        o = self.w.orch
+        o.st.update({"session": session, "briefed": True, "settings": o.session_settings(), "nudged": None})
+        o.host_status = "Idle"
+        o.st["events"] = [{"type": "session_restored", "session": "S9"}]
+        line = o.message()
+        o.st["events"] = []
+        self.assertIn("build.events --params '{}'.", line)  # it runs as it is
+        self.assertNotIn("<", line)
+        return line
+
+    def test_the_line_it_is_sent_names_the_reply_it_may_acknowledge(self):
+        self.assertNotIn("ack", self.line())
         self.ask("Go")
         batch, _ = self.got()
-        self.assertIn('--params \'{"ack": <the batch of your last events reply>}\'', self.w.orch.events_cmd())
+        self.assertTrue(self.line().endswith(f'If you read events reply {batch}, add "ack": {batch} to its params.'), self.line())
         self.got(ack=batch)
-        self.assertIn("--params '{}'", self.w.orch.events_cmd())
+        self.assertNotIn("ack", self.line())
+
+    def test_the_line_as_it_is_brings_an_answer_whose_reply_got_lost(self):
+        self.line()
+        self.ask("Go")
+        self.got()  # lost
+        self.line()
+        self.assertEqual(self.got(), (1, [("Go", True)]))
+
+    def test_a_session_that_takes_over_is_asked_for_no_reply_and_gets_what_the_last_one_left(self):
+        self.line()
+        self.ask("Go")
+        self.got()
+        self.got()  # twice, and not acknowledged
+        self.w.orch.forget()
+        self.assertNotIn("ack", self.line("O2"))
+        self.assertEqual(self.got(), (1, [("Go", True)]))
 
     def test_what_is_kept_for_an_orchestrator_that_never_acknowledges_is_bounded(self):
         for i in range(3 * MAX_EVENTS):

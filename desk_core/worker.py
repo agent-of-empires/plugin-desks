@@ -12,6 +12,7 @@ order, so each store has a single writer; page clicks and commands take the same
 """
 import collections
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -1444,8 +1445,9 @@ class Worker:
         self.push()
 
     def watch_files(self, only=None):
-        """A result file a session wrote, new or rewritten since last told, is an event; a question
-        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at."""
+        """A result file a session wrote, new or with other content than last told, is an event; a question
+        file (an urgent one) wakes the orchestrator at once. `only(record)`: the sessions to look at. "files" keeps
+        [mtime, digest] of each; one that can't be read whole has no digest and goes by its mtime."""
         for sid, s in list(self.store.data["sessions"].items()):
             if only and not only(s):
                 continue
@@ -1458,9 +1460,17 @@ class Worker:
                     at = folders.stat(folder, path.name).st_mtime
                 except OSError:
                     continue
-                if s["files"].get(f.name) == at:
+                was = s["files"].get(f.name)
+                before, digest = was if isinstance(was, list) else (was, None)  # a number: from before the digests
+                if was == [at, digest]:
                     continue
-                s["files"][f.name] = at
+                try:
+                    got = hashlib.sha256(folders.read(folder, path.name, folders.JSON_MAX)).hexdigest()
+                except OSError:
+                    got = None
+                s["files"][f.name] = [at, got]
+                if before == at or got and got == digest:
+                    continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
     def watched(self, s):
@@ -1935,6 +1945,11 @@ class Worker:
                 # the read at start failed, and an idle session says nothing more: try its history again
                 if st := self.acp_orch_status():
                     self.orch_status(st)
+            elif sid and sid == o["session"] and self.orch_view() == "acp" and self.orch.overdue():
+                # its Idle may not have reached the desk, and an idle session says nothing more
+                if self.acp_orch_status() == "Idle" and self.orch.overdue():
+                    log("orchestrator: its history says Idle, which the desk was not told; a message was due")
+                    self.orch_status("Idle")
         self.forget_gone(sessions, listed_then)
         for sid, status, row in pending:
             self.session_status(sid, status, row)
