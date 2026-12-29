@@ -84,7 +84,7 @@ messaged with `sessions.message.send` when it is Idle, at most one batch every 5
 with the next message, whatever causes that, and asks for one itself after 20 minutes (`WAIT`; a session's Idle counts from the first one not told):
 a push, a merge, a close, passing CI unless the item's `waits` is on checks, a bot's comment or review that requests no changes, an Idle with no line
 on why, `changed`, and a closed session with nothing left to purge. An answer and an urgent
-event (a session's question file) wake it at once, also while it is Running: aoe says that for up to 30 minutes
+event (a session's question file, or a Review desk session's result) wake it at once, also while it is Running: aoe says that for up to 30 minutes
 when only a background command of its still runs, and during a turn the harness takes the line itself. Before such
 a line the desk reads the pane (`aoe session capture --json`) and types nothing into a prompt. When aoe refuses the line because its input box
 holds text someone typed and did not send (`input_line_busy`), the status is `unsent` and the next
@@ -259,19 +259,20 @@ rec?, multi?}`, each also taking an Other answer), or `buttons` (1 to 4 labels, 
 recommended one, shown first and filled), or neither; the page always adds a reply box. Code
 checks the shape only and attaches no meaning to any option or button. `session` names one of
 the item's sessions the answer also goes to; `media` picks up to four files from that session's
-folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons or none, not questions) puts that session's
+folder, or with no `session` from the orchestrator's own; the card remembers which ("Pictures" below). `replies: true` (with `session`, and buttons, questions or none) puts that session's
 `replies.json` (else `reply.json`) on the card: 1 to 30 replies `{i, pr, inReplyTo?, comment? or
 commentUrl?, path?, line?, body}`, each body at most 4000 characters and 24000 in all, so a whole
 review round is one card; the body may then be empty. `review: true` (with `session`, on an item with a
-`pr`, buttons or none) puts that session's `result.json` review in the same list: its `draft` as
+`pr`, buttons, questions or none) puts that session's `result.json` review in the same list: its `draft` as
 `{i: 0, kind: review, pr, body}` and each of its `inline` comments as `{i: 1.., kind: inline, pr, path, line?, body}`,
 and its `head` becomes the card's. At most 8000 characters of review text, 4000 a comment, 30 parts,
-24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. The
+24000 characters in all and 36 KiB as the page gets it; past one, `card.put` is refused with that limit. A card
+with drafts (replies or a review) is at most 48 KiB with its body and questions, as the page gets them. The
 page gets a reply with the comment it answers (`comment`, else `inReplyTo`) as `quote: {by, text}`, from the last 100
 others' comments the PR's watch read (300 characters each, `watch.said`); quotes are the first thing dropped when the
 payload is too big. The page shows each part to read, groups the parts by file once they are about two files or more,
 and edits one after Edit. The
-verdict is only a button's label. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
+verdict is only a button's label, or the pick of a question when the card asks more than that. A new card replaces an open one (closed as `replaced`); `<prefix>.card.drop` withdraws
 it (`withdrawn`). `labels` are up to 5 free labels of at most 40 characters, kept in lower case, with single spaces and once each
 (`desk_core.labels`); code attaches no meaning to them. A card is refused while an answer waits to be read. Cards are numbered per
 item.
@@ -291,6 +292,12 @@ arrive is a `relay_failed` event, `{key, card, session, why}`, unless the item e
 the desk no longer tracks the session nothing is sent, and the answer's `relay` says so). For a replies card it lists every reply
 as drafted, edited, or skipped, with the text, and does not say who posts. The relay is the
 answer only. The desk instructions decide who posts, pushes, or merges.
+
+**Final drafts file.** Reading the answer to a card with drafts writes `final/<key>-<card>.json` in the desk's data folder:
+`{desk, key, card, at, button?, answers?, text?, head?, outdated?, rewritten?, replies}`, `replies` as the maintainer left
+them (edits applied, skipped ones out). The answer's `final` is its path (`finalLost` when it could not be written), and
+whoever posts takes the texts from it only. It goes with its item. A card is `rewritten` while its session's drafts no
+longer read as the card's copy; it can still be answered, and the file has the card's copy.
 
 **Batches.** A reply to `<prefix>.events` can get lost, so what it held stays in `orch.sent` until a
 call acknowledges it. Each reply has a `batch` number; `{"ack": n}` clears what was first given in
@@ -556,8 +563,8 @@ result?, updatedAt, session?, closedAt?, card?: {n}, lastFeed?}`; `group` is the
 `state.py`), for the page and the terminal alike. The full item adds `prUrl`
 (its PR's link, when `url` is another one: an item that began as an issue keeps the issue's), `context:
 {about?, origin?, originUrl?, now?, sessions?: [{id, role?, status?}]}`, `watch` (the PR's line, `desk_core.prline`: `todo`, what needs doing now and by whom, cut to about two lines on a phone, and `more`, a line for each PR, behind a tap; with `moves` and `next`), `card: {n, body,
-questions?, buttons?, replies?, outdated?, cut?}` (replies cut to 400 characters each, with `cut`, when the
-payload would pass its cap; a drafted review is not cut: the item's feed, records and context make way), `answer` (while `answered`), `feed` and `history` (records, the
+questions?, buttons?, replies?, outdated?, rewritten?, cut?}` (replies cut to 400 characters each, with `cut`, when the
+payload would pass its cap, after the item's feed, records and context have made way; a drafted review, and drafts with questions, are never cut), `answer` (while `answered`), `feed` and `history` (records, the
 answer in a line as `summary`). Text the page renders as Markdown (a body, the context, an
 option's description, a feed line, the instructions) goes through rehype-raw and
 rehype-sanitize with `page-src/src/sanitize.ts`'s schema. A refusal comes back in
@@ -626,7 +633,7 @@ check the head and state first.
 ## The Review desk
 
 `desks/review/`, prefix `review`, item keys `j12` (items from before keep `owner/repo#123`). Role
-`review` (files result, question urgent; its brief asks for the verdict, findings and the drafted
+`review` (files result urgent, question urgent; its brief asks for the verdict, findings and the drafted
 review or reply, and does not say who posts). Its rules: find the PRs and issues the instructions name
 with `gh`, start a review session, show the verdict and the draft (under a fold, as it would
 post) on a card. When it starts or plans a session, the first message quotes what the desk instructions say about who acts. Who posts, nudges, closes, merges, or approves fork CI is the desk

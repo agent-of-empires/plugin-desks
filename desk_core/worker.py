@@ -35,7 +35,7 @@ from .gh import GhError, short_reason
 from .orchestrator import ADDRESS, Orchestrator, clip, folder_name
 from .rpc import HostError, log
 from .state import ASKED, GROUPS, WORDS_ID, build, clip, group_of, job_status, latest, left_status, message, ordered, own_words, words_id
-from .store import HISTORY_MAX, Store, write_text
+from .store import HISTORY_MAX, Store, write_json, write_text
 from .times import iso, ts
 
 DAY = 86400
@@ -386,11 +386,17 @@ class Worker:
     def take_answer(self, it):
         """The orchestrator read an item's answer: the card closes into its record, the answer waits to
         go into the card's session when it names one (relay), and its feed shows it."""
+        self.check_drafts(it)
         c, a = it["card"], it["answer"]
         whole = a
         out = {"key": it["key"], "title": it.get("title"), "card": a["n"], "at": a["at"],
                **{k: a[k] for k in ("button", "answers", "text", "replies", "review", "label") if a.get(k)},
-               **{k: c[k] for k in ("head", "outdated") if c.get(k)}}
+               **{k: c[k] for k in ("head", "outdated", "rewritten") if c.get(k)}}
+        if c.get("replies"):
+            try:
+                out["final"] = self.final_file(it, c, a)
+            except OSError as e:
+                out["finalLost"] = f"could not be written ({e}); post nothing, and put the card again"
         files, where = a.get("files") or [], {}
         if files:
             try:
@@ -408,6 +414,8 @@ class Worker:
         elif sid:
             out.update({"session": sid, "relay": "goes to the session now; a relay_failed event says if it did not"})
             about = [attachments.said(where[sid])] if where.get(sid) else [attachments.unsaid(whole["files"])] if whole.get("files") else []
+            if "finalLost" in out:
+                about.append("Post nothing from this card: the desk could not save its final texts.")
             self.store.data["relays"].append({"session": sid, "key": it["key"], "card": a["n"], "text": "\n\n".join([cards.session_text(c, a), *about])})
         self.close_card(it, "answered", {k: v for k, v in a.items() if k not in ("n", "by")})
         line, words = "; ".join(cards.picked(a)), a.get("text")
@@ -417,6 +425,37 @@ class Worker:
         if c.get("rules") and self.decided(it, c, a):
             out["instructions"] = "in use now"
         return out
+
+    def final_path(self, key, n):
+        return self.store.path.parent / "final" / f"{media.copies(key)}-{n}.json"
+
+    def final_file(self, it, c, a):
+        """The card's drafts as the maintainer left them, for whoever posts: edits applied, skipped ones left
+        out. In the desk's own folder, which no sandboxed session mounts."""
+        by_i = {e["i"]: e for e in a.get("replies") or []}
+        kept = [{**r, "body": by_i.get(r["i"], {}).get("body") or r["body"]} for r in c["replies"]
+                if not by_i.get(r["i"], {}).get("skip")]
+        path = self.final_path(it["key"], a["n"])
+        write_json(path, {"desk": self.desk.id, "key": it["key"], "card": a["n"], "at": a["at"],
+                          **{k: a[k] for k in ("button", "answers", "text") if a.get(k)},
+                          **{k: c[k] for k in ("head", "outdated", "rewritten") if c.get(k)}, "replies": kept})
+        return str(path)
+
+    def check_drafts(self, it):
+        """Mark the open card when its session's drafts no longer read as the card's copy (not `outdated`:
+        a PR read sets that one from the head), and take the mark off when they do again."""
+        c = it.get("card") or {}
+        drafted, sid = c.get("replies"), c.get("session")
+        if not drafted or sid not in self.store.data["sessions"]:
+            return
+        folder = self.session_dir(sid)
+        try:
+            found = cards.review(folder, drafted[0]["pr"])[0] if drafted[0].get("kind") else cards.replies(folder)
+        except CommandError:
+            found = None
+        if (found != drafted) != bool(c.get("rewritten")):
+            c["rewritten"] = found != drafted
+            it["updatedAt"] = stamp()
 
     def relay_soon(self):
         """The waiting answers into their sessions, after the reply that gave them: a session can be
@@ -1462,6 +1501,8 @@ class Worker:
                     continue
                 s["files"][f.name] = at
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
+        for it in self.store.items.values():
+            self.check_drafts(it)
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1730,6 +1771,9 @@ class Worker:
 
     def forget(self, key):
         self.store.items.pop(key, None)
+        for f in self.final_path(key, 0).parent.glob(f"{media.copies(key)}-*.json"):
+            with contextlib.suppress(OSError):
+                f.unlink()
         o = self.store.data["orch"]
         o["order"] = [k for k in o["order"] if k != key]
         self.media.pop(key, None)
