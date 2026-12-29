@@ -4,6 +4,7 @@ shows it too). One for each card, and when many come, one that says how many wai
 question asked on the page; and a promise that is late (due.py), once. The desks share a phone and aoe's cap of 10 in 10
 minutes, so they share this too. With an interval, one for all desks or a desk's own, all of these wait in the desk's
 store for the next mark on the clock, and go as one."""
+import hashlib
 import html
 import json
 import re
@@ -62,6 +63,13 @@ def mark(every, now):
     """The last time a batch was due, on the clock of this computer's time zone."""
     zone, step = datetime.fromtimestamp(now).astimezone().utcoffset().total_seconds(), every * 60
     return (now + zone) // step * step - zone
+
+
+def tag(kind, to):
+    """The push tag of one card's notification: kind and its link, within aoe's 1 to 128 character rule and distinct
+    per card even when the link is near the limit."""
+    s = f"{kind}-{to}"
+    return s if len(s) <= 128 else f"{kind}-{hashlib.sha256(to.encode()).hexdigest()[:32]}"
 
 
 class Phone:
@@ -212,7 +220,7 @@ class Phone:
     def one_answer(self, w, it, text):
         to = slots.link_to(w.desk, it["key"])
         title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Answer: "))
-        return self.send("Answer: " + title, slots.at_word(text, BODY_MAX), to, f"answer-{to}")
+        return self.send("Answer: " + title, slots.at_word(text, BODY_MAX), to, tag("answer", to))
 
     def room(self):
         """Take one of the ANSWERS places, when there is one."""
@@ -257,7 +265,7 @@ class Phone:
     def one_late(self, w, it, due):
         to = slots.link_to(w.desk, it["key"])
         title = slots.at_word(it.get("title") or it["key"], TITLE_MAX - len("Late: "))
-        return self.send("Late: " + title, f"Promised: {due['what']} by {ts(due['at']).astimezone().strftime('%H:%M')}", to, f"late-{to}")
+        return self.send("Late: " + title, f"Promised: {due['what']} by {ts(due['at']).astimezone().strftime('%H:%M')}", to, tag("late", to))
 
     def untold(self):
         """The new cards that still wait, on the desks whose switch is on: [(worker, item)]."""

@@ -186,6 +186,28 @@ class Notifications(unittest.TestCase):
         due.tick(w, now + timedelta(hours=2))
         return out["key"]
 
+    def test_push_tags_for_a_long_key_fit_the_rule_and_stay_distinct(self):
+        w, now = self.host.workers["build"], datetime.now(timezone.utc)
+        keys = []
+        for c in "abc":
+            short = self.put("Long")
+            it = w.store.items.pop(short)
+            it["key"] = key = "k" * 121 + c
+            w.store.items[key] = it
+            keys.append(key)
+        self.told()  # the cards told under the short keys
+        for i, key in enumerate(keys[:2]):
+            w.ask({"key": key, "card": 1, "text": f"Q{i}?", "origin": "dashboard"})
+            commands.run(w, "build.item.update", {"key": key, "card": 1, "text": "Done."})
+        commands.run(w, "build.item.put", {"key": keys[2], "title": "Long",
+                                           "due": {"what": "Starts", "at": iso(now + timedelta(hours=1))}})
+        due.tick(w, now + timedelta(hours=2))
+        self.after(phone.WINDOW + 30)  # past the answers' share of the cap, so the late one goes too
+        tags = [p["push"]["tag"] for p in self.told()]
+        self.assertEqual(len(tags), 3)
+        self.assertEqual(len(set(tags)), len(tags))
+        self.assertTrue(all(t.startswith(("answer-", "late-")) for t in tags))
+
     def test_a_late_promise_is_told_once_also_after_a_restart(self):
         key = self.promise("Benchmark the build")
         self.after(30)
