@@ -463,7 +463,7 @@ listings, long files in parts) and to read the brief once.
   and "Desk refresh HH:MM", when it looks for new work: after issues or PRs
   changed in your projects' repositories, else every 2 hours. An answer and a
   session's question file wake it at once. Each message makes it read its whole conversation again, so what
-  seldom needs it comes with the next one, or after 20 minutes: a push, passing CI, a bot's comment or review,
+  seldom needs it comes with the next one, or after 20 minutes: a push, a merge, a close, passing CI, a bot's comment or review,
   a session that went Idle without saying why, changed issues and PRs. Two failed creates or
   sessions in a row stop it until you click Retry. If its sessions end before they read the brief, Claude probably asks
   whether to trust the desk's folder: open the session the page names in aoe, restart it, answer, then click Retry.
@@ -514,10 +514,10 @@ listings, long files in parts) and to read the brief once.
 - **GitHub watch**: the desk reads each live item's PRs about every 5 minutes with conditional
   requests (no quota while nothing changed) and tells the orchestrator about new reviews,
   comments, a CI result, a conflict, leaving the merge queue, a merge or a close; a failure or a change request
-  wakes it at once. On your own open PR that is the item's own, when the item has exactly one live work
-  session, the desk sends that session a short notice with the link (never the comment's text) for a change request, a
-  commented review, a review comment or a member's comment, failed CI or a conflict; the orchestrator wakes for
-  it only on a change request, not for a failure it delivered. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
+  wakes it at once. When your desk instructions let a work session act on such news by itself, the orchestrator can name
+  it on the item. On your own PR the desk then sends that session a short notice with the link (never the comment's text)
+  for a change request, a commented review, a review comment or a member's comment, failed CI or a conflict. It sends
+  nothing to a Stopped or Error session or on a parked item. The card's header says in two lines at most what its PRs need now, and by whom. A tap shows the rest, a
   line for each PR: state, CI, approvals, what keeps it from merging, and the reviews. CI means the latest run of each check the
   branch rules require. On your own PRs this counts what reviewers said that nobody answered, and names a reviewer whose points
   are all answered but who was not asked to look again. The orchestrator is told of your open PRs that no item names.

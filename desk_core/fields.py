@@ -27,7 +27,7 @@ COMMANDS = {
     "choices": of("agent"),
     "state": of("key cursor", number="limit", flag="concise", list_="states"),
     "view.set": of("memory", list_="order"),
-    "item.put": {**KEY, **ITEM, **of(flag="parked", list_="settled")},
+    "item.put": {**KEY, **ITEM, **of("news", flag="parked", list_="settled")},
     "item.update": of("key text", number="card"),
     "item.end": of("key as why"),
     "card.put": {**KEY, **of("body session rec head", list_="questions buttons media labels", flag="replies review"), **ITEM},

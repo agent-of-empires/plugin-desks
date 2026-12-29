@@ -79,7 +79,7 @@ CHANGES = [
     (54, """\
 - {P}.item.put with a "stage" reopens an ended item as active and drops its old result and close time; without a stage an ended item refuses it.""", None),
     (55, """\
-- The desk now tells the session that owns a PR itself (a link, no GitHub text) about a change request, a review or review comment, a member's comment, failed CI and a conflict, on the maintainer's own PRs. A github event with "sentTo" is that: do not pass it on. It wakes you only for a change request. One without "sentTo" is yours to pass on, as before. A merge or a close now comes in the next batch.""", None),
+- The desk can tell a session about its PR itself (a link, no GitHub text): name it on the item with {P}.item.put {"key", "news": its session id} ("" takes it off), when the desk instructions let it act on PR news without an OK for each round. It then hears of a change request, a commented review or review comment, a member's comment, failed CI and a conflict on the maintainer's own open PR. A github event with "sentTo" is that: do not pass it on. With none named, on a parked item, or when that session is Stopped or Error, the event is as before and yours to pass on.""", None),
 ]
 
 VERSION = max(v for v, _, _ in CHANGES)

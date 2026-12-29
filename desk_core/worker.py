@@ -427,8 +427,8 @@ class Worker:
             self.relay()
 
     def relay(self):
-        """Each waiting answer into its card's session, and each PR notice into the session that owns
-        the PR (watch.notice). An answer that does not arrive is an event, unless its item ended
+        """Each waiting answer into its card's session, and each PR notice into the session named for
+        it (watch.notice). An answer that does not arrive is an event, unless its item ended
         meanwhile; a notice's news goes to the orchestrator either way, marked "sentTo" when it arrived.
         One a restart or a failed save left waiting goes at the next tick."""
         waiting = self.store.data["relays"]
@@ -450,22 +450,31 @@ class Worker:
             waiting.pop(0)
 
     def relay_news(self, r):
+        row = self.session_row(r["session"])  # before the checks: it gives up the lock
         it = self.store.items.get(r["key"])
         if not it:
             return
         repo, n, new = r["news"]
-        if it.get("state") in ENDED:  # nothing to act on any more, but it is still news
-            watch.tell_orchestrator(self, it, repo, n, new)
-            return
-        sent = r["session"]
-        try:
-            if watch.owner(self, it, repo, n, watch.watch_of(it, repo, n)) != sent:
-                raise CommandError("the PR is no longer this session's")
-            self.send_line(sent, r["text"])
-        except Exception as e:  # whatever went wrong, the orchestrator gets the news as before
-            log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
+        sent, failed = r["session"], False
+        if (it.get("state") in ENDED or watch.owner(self, it, repo, n, watch.watch_of(it, repo, n)) != sent
+                or not self.awake(sent, row)):
             sent = None
-        watch.tell_orchestrator(self, it, repo, n, new, sent=sent, failed=sent is None)
+        else:
+            try:
+                self.send_line(sent, r["text"])
+            except Exception as e:  # whatever went wrong, the orchestrator gets the news and is woken
+                log(f"{r['key']}: {sent} did not hear of its PR: {clip(e, 300)}")
+                sent, failed = None, True
+        watch.tell_orchestrator(self, it, repo, n, new, sent=sent, failed=failed)
+
+    def awake(self, sid, row):
+        """Whether a line of the desk's own may go to the session: aoe starts a stopped one again when it
+        gets a message. `row`: aoe's listing of it now, which holds no live status of a structured one."""
+        known = {(self.store.data["sessions"].get(sid) or {}).get("lastStatus")}
+        if not self.structured_row(sid, self.store.data["orch"]):
+            known.add((row or {}).get("status"))
+        known.discard(None)
+        return bool(row) and bool(known) and not known & {"Stopped", "Error"}
 
     def end(self, item, state, result):
         """The item ended: done or dropped, its card withdrawn, its sessions for the orchestrator to purge."""

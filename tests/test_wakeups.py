@@ -195,13 +195,15 @@ class QuietGithub(Awake, Watched):
         self.gh.routes[f"{P}/pulls/12/reviews?per_page=100"] = [review(3, "coderabbit[bot]", "CHANGES_REQUESTED")]
         self.assertEqual(len(self.tick(6) + self.tick(6)), 1)  # the tick of a look reads no PR
 
-    def test_a_push_and_passing_ci_wait_and_go_with_a_merge(self):
+    def test_a_push_a_merge_and_passing_ci_come_with_the_next_message(self):
         ci, done = f"{P}/commits/h2/check-runs?per_page=100", checks(("test", "completed", "success"))
         self.gh.routes.update({f"{P}/pulls/12": pr(head="h2"), ci: done})
         self.assertEqual(self.tick(6), [])
         self.gh.routes[f"{P}/pulls/12"] = pr("closed", merged=True, head="h2")
-        (said,) = self.tick(6)
-        self.assertTrue(said.startswith("Desk: 2 events."), said)
+        self.assertEqual(self.tick(6), [])
+        self.w.event({"type": "session_restored", "session": "S9"})
+        (said,) = self.typed()
+        self.assertTrue(said.startswith("Desk: 3 events."), said)
         self.assertEqual([x["what"] for e in self.read()["events"] for x in e.get("new", [])], ["pushed", "ci", "merged"])
 
     def test_passing_ci_wakes_it_when_the_item_waits_for_checks(self):

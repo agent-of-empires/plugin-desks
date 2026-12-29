@@ -3,7 +3,7 @@ worker reads the PR, its reviews, its review comments and its conversation with 
 requests (a 304 costs no quota), and its checks and whether it can merge with one GraphQL query for
 all of them (picture.py), and raises a `github` event for what is new since the last
 read: a push, a review, a comment, a CI conclusion, a conflict, a merge or a close. What the session
-that owns the PR must act on is sent to it as a link (split, worker.relay). The first
+named on the item must act on is sent to it as a link (owner, worker.relay_news). The first
 read of a PR only records where it stands. The maintainer's own posts (and so the sessions',
 which post as them) raise nothing. On the maintainer's own PRs it also keeps what reviewers said open until
 it is answered (findings). It reads; it writes nothing to GitHub."""
@@ -251,13 +251,12 @@ def poll(w, it, repo, n, pic=None, pic_error=None):
 
 
 def owner(w, it, repo, n, st):
-    """The session that hears of the PR itself: the item's one live session whose role has its own
-    branch, for the item's own PR when the maintainer opened it; else None. With two such sessions
-    the desk cannot tell whose PR it is, so the orchestrator decides."""
-    if not st.get("mine") or st.get("state") != "open" or follows(it)[0] != (repo, n):
+    """The session that hears of the PR itself: the one the orchestrator named on the item ("news"),
+    for the item's own PR when the maintainer opened it and the item is not parked; else None."""
+    s = w.store.data["sessions"].get(it.get("news")) or {}
+    if it.get("parked") or not st.get("mine") or st.get("state") != "open" or follows(it)[0] != (repo, n):
         return None
-    mine = [s for s in w.live_sessions(it) if (role := w.desk.role(s.get("role") or "")) and role.branch]
-    return mine[0]["session"] if len(mine) == 1 else None
+    return s["session"] if s.get("key") == it["key"] and w.session_is_live(s) else None
 
 
 def theirs(x):
@@ -307,7 +306,7 @@ def rides(x, it):
     """Whether a new thing says too little to wake the orchestrator for it alone."""
     if x["what"] == "ci":  # a desk may merge on it
         return x.get("state") == "success" and (it.get("waits") or {}).get("on") != "checks"
-    return x["what"] == "pushed" or (bool(x.get("bot")) and x.get("state") != "CHANGES_REQUESTED")
+    return x["what"] in ("pushed", "merged", "closed") or (bool(x.get("bot")) and x.get("state") != "CHANGES_REQUESTED")
 
 
 def tie(it):

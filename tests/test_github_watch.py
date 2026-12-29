@@ -145,6 +145,7 @@ class OwningSession(Watched):
         self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "alice"}}
         self.told = []
         self.w.send_line = lambda sid, message: self.told.append((sid, message))
+        self.assertTrue(self.run_("item.put", key="w1", news="S1").get("ok"))
         self.poll()
 
     def news(self, **routes):
@@ -176,13 +177,6 @@ class OwningSession(Watched):
             self.news(review=member(review(2, "carol", "CHANGES_REQUESTED")))
             wake.assert_called()
         self.assertIn("a change request", self.told[-1][1])
-
-    def test_an_outsider_and_a_bots_summary_stay_with_the_orchestrator(self):
-        (ev,) = self.news(comment=comment(9, "dave", "hi"))
-        self.assertNotIn("sentTo", ev)
-        (ev,) = self.news(comment=member(comment(10, "rabbit[bot]", "summary")))
-        self.assertNotIn("sentTo", ev)
-        self.assertEqual(self.told, [])
 
     def test_a_refused_line_gives_the_orchestrator_the_event(self):
         def refuse(sid, message):
@@ -216,22 +210,43 @@ class OwningSession(Watched):
         (ev,) = self.w.orch.take()["events"]
         self.assertEqual((self.told, ev["new"][0]["what"]), ([], "ci"))
 
-    def test_a_session_whose_role_has_no_branch_hears_nothing(self):
-        self.w.store.data["sessions"]["S1"]["role"] = "review"
-        (ev,) = self.news(ci="failure")
-        self.assertEqual((self.told, "sentTo" in ev), ([], False))
+    def test_who_gets_the_news(self):
+        def session(**kw):
+            return lambda: self.w.store.data["sessions"]["S1"].update(kw)
 
-    def test_with_two_work_sessions_the_orchestrator_decides(self):
-        sessions = self.w.store.data["sessions"]
-        sessions["S2"] = {**sessions["S1"], "session": "S2"}
-        (ev,) = self.news(ci="failure")
-        self.assertEqual((self.told, "sentTo" in ev), ([], False))
+        def theirs():
+            self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "erin"}}
+            self.clock += watch.WHOLE_EVERY
 
-    def test_someone_elses_pr_is_not_sent(self):
-        self.gh.routes[f"{P}/pulls/12"] = {**pr(), "user": {"login": "erin"}}
-        self.clock += watch.WHOLE_EVERY
-        (ev,) = self.news(ci="failure")
-        self.assertEqual((self.told, "sentTo" in ev), ([], False))
+        failed = {"ci": "failure"}
+        for name, change, news, sent in (
+                ("named", None, failed, True),
+                ("a member's comment", None, {"comment": member(comment(9, "dave", "hi"))}, True),
+                ("a bot's review", None, {"review": review(2, "rabbit[bot]", "COMMENTED", "nit")}, True),
+                ("an outsider's comment", None, {"comment": comment(9, "dave", "hi")}, False),
+                ("a bot's summary", None, {"comment": member(comment(9, "rabbit[bot]", "hi"))}, False),
+                ("an approval", None, {"review": member(review(2, "carol", "APPROVED"))}, False),
+                ("none named", lambda: self.run_("item.put", key="w1", news=""), failed, False),
+                ("parked", lambda: self.item().update(parked=True), failed, False),
+                ("of another item", session(key="w9"), failed, False),
+                ("archived", session(archived=True), failed, False),
+                ("Stopped as last seen", session(lastStatus="Stopped"), failed, False),
+                ("Error as last seen", session(lastStatus="Error"), failed, False),
+                ("Stopped as listed now", lambda: self.listed[0].update(status="Stopped"), failed, False),
+                ("not listed", self.listed.clear, failed, False),
+                ("someone else's PR", theirs, failed, False)):
+            with self.subTest(name):
+                self.setUp()
+                if change:
+                    change()
+                (ev,) = self.news(**news)
+                self.assertEqual((len(self.told), ev.get("sentTo")), (1, "S1") if sent else (0, None))
+
+    def test_news_names_a_session_of_the_item(self):
+        self.assertFalse(self.run_("item.put", key="w1", news="S9").get("ok"))
+        self.assertEqual(self.item()["news"], "S1")
+        self.run_("item.put", key="w1", news="")
+        self.assertNotIn("news", self.item())
 
 
 class Watch(Watched):
@@ -320,7 +335,7 @@ class Watch(Watched):
         with mock.patch("desk_core.watch.time.time", return_value=self.clock):
             watch.tick(self.w)
         (e,) = self.w.store.data["orch"]["events"]
-        self.assertEqual((e["new"], "quiet" in e), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], False))
+        self.assertEqual((e["new"], "quiet" in e), ([{"what": "merged", "url": f"https://github.com/{REPO}/pull/12", "by": "bob"}], True))
 
     def test_a_merged_or_closed_pr_is_read_no_more(self):
         self.poll()
