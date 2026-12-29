@@ -11,11 +11,11 @@ from desks import registry
 from tests.helpers import cfg
 
 # sha256 of the brief, {(desk, with instructions)}
-AT = (59, {
+AT = (60, {
     ("build", False): "ac163b626a21824613c9fd4eab83780296ae339be9d9287fe9573b4902c67f0a",
-    ("build", True): "119ebbcc191cbef544f94591b2f506ce7a042e50215579b2ace9ba9260070d1a",
+    ("build", True): "584ac5abaf83bcf7dc8fb19b58cf2fdcc91e55cc2bdb35b267f84d2626a025c1",
     ("review", False): "ba3ba8e6ba412879209c0b3f7e365d9bd7b62e87012fb00b11d626e75dc95af9",
-    ("review", True): "ef61ef5156de577ae9bb5cc42ffbe5e24a9a43d0e85ac272ce25ab2e67d8a6b8",
+    ("review", True): "8587d75e68b19015ae52d184cbc9ce174b3f2496650857fe5784495bff5c569f",
 })
 
 
