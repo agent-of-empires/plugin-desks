@@ -122,7 +122,7 @@ no brief, for an item or a new one (role `job`, files `question` and `result`); 
 only for the orchestrator's own session, a session another item holds, and one aoe does not
 list in that profile. The result files a session's role declares are watched in its aoe
 artifact folder: each file written (new, or with other content) is a `session_file` event (the same content counts
-again once an answer went to the session, and for an urgent file once the session works again), and aoe's
+again once an answer went to the session or it began to work again), and aoe's
 status changes are `session_status` events. On a change to Idle or Waiting the worker also reads the end (8 KB) of
 the session's state files, `state`, `state.md` and `state.txt`, there and one folder down (20 folders at most), and the newest line that starts
 `NEED-`, `PLAN-`, `DONE-`, `SLOT-`, `READY` or `QUESTION` and was not reported yet (`requests` on the session's record keeps the last 20) goes on

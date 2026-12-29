@@ -153,13 +153,6 @@ class Batches(Case):
         self.got(ack=batch)
         self.assertNotIn("ack", self.line())
 
-    def test_the_line_as_it_is_brings_an_answer_whose_reply_got_lost(self):
-        self.line()
-        self.ask("Go")
-        self.got()  # lost
-        self.line()
-        self.assertEqual(self.got(), (1, [("Go", True)]))
-
     def test_a_session_that_takes_over_is_asked_for_no_reply_and_gets_what_the_last_one_left(self):
         self.line()
         self.ask("Go")

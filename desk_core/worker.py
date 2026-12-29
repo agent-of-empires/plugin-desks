@@ -1474,12 +1474,10 @@ class Worker:
                     continue
                 self.event({"type": "session_file", "key": s.get("key"), "session": sid, "file": f.name, "path": str(path)}, urgent=f.urgent)
 
-    def may_repeat(self, s, asks_only=False):
-        """The session goes on from what it asked: a file it writes from now is told, also with the content it had.
-        asks_only: the urgent ones, its questions."""
-        for f in self.watched(s):
-            if (f.urgent or not asks_only) and isinstance(was := s["files"].get(f.name), list):
-                was[1] = None
+    @staticmethod
+    def may_repeat(s):
+        """The session goes on from what it asked: a file it writes from now is told, also with the content it had."""
+        s["files"] = {name: [was[0] if isinstance(was, list) else was, None] for name, was in s["files"].items()}
 
     def watched(self, s):
         """The files of the session's role, and those it was started with: an edit of the desk may have renamed or dropped them."""
@@ -1497,7 +1495,7 @@ class Worker:
             turned = True
         if status not in ("Idle", "Waiting", "Stopped", "Error"):
             s.pop("stall", None)  # working again
-            self.may_repeat(s, asks_only=True)  # the orchestrator may have answered it with no card
+            self.may_repeat(s)  # the orchestrator may have answered it with no card
             it = self.store.items.get(s.get("key") or "")
             if it and (it.get("asks") or {}).get("session") == sid:
                 it.pop("asks")

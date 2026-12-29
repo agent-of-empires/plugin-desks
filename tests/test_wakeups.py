@@ -99,7 +99,7 @@ class Quiet(Awake, Case):
             self.write_file("plan", {"n": n})
             self.assertEqual(self.files(), told)
 
-    def test_the_same_question_again_is_told_once_the_session_was_answered_or_works_again(self):
+    def test_the_same_question_again_is_told_once_the_session_was_answered_or_worked_again(self):
         def again(*names):
             for name in names:
                 self.write_file(name, {"n": 1})
@@ -111,7 +111,7 @@ class Quiet(Awake, Case):
         self.assertEqual((again("demo", "question"), again("demo", "question")), (both, []))
         self.w.session_status("S1", "Idle")
         self.w.session_status("S1", "Running")  # told by the orchestrator itself
-        self.assertEqual(again("demo", "question"), both[1:])
+        self.assertEqual(again("demo", "question"), both)
 
     def structured(self, *events):
         """A structured orchestrator the desk typed to now and holds as Running; its history ends in `events`."""
