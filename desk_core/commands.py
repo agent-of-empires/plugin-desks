@@ -462,13 +462,19 @@ def take_off(it, gone, before, said):
 def put_item(w, p):
     """Create an item for any job (no key), or change one's fields, stage, note and context.
     parked true puts it in the page's Parked group; false takes it out. The stage stays.
+    A stage on an ended item reopens it as active, without its old result and close time.
     "" as pr or issue takes that number off an item.
     settled: the open findings on its PRs that were answered."""
     if w.setting_up():
         raise CommandError(SETTING_UP)
     flag = parked_of(p)
     if p.get("key"):
-        it = live_item(w, p)
+        it = w.item(p)
+        stage = stage_of(p)
+        # a stage on an ended item reopens it; its old outcome and close time go
+        reopen = it.get("state") in ENDED and stage is not None
+        if not reopen:
+            it = live_item(w, p)
         said = {**item_fields(p, it), **context_of(p)}
         gone = taken_off(p, it, said)
         if p.get("settled"):
@@ -477,6 +483,10 @@ def put_item(w, p):
             except ValueError as e:
                 raise CommandError(f"settled: {e}; nothing changed") from None
         was, before = staged(it), dict(it)
+        if reopen:
+            it.update({"state": "active", "stageAt": w.iso_now()})
+            it.pop("closedAt", None)
+            it.pop("result", None)
         it.update({**said, "updatedAt": w.stamp()})
         take_off(it, gone, before, said)
         apply_parked(it, flag)
