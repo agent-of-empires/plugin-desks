@@ -391,8 +391,8 @@ def build(data, focus_key=None, ctx=None, limit=LIMIT - MARGIN, extra=None, stat
     for k in ("history", "feed"):  # the oldest first: an older answer never costs the card its own
         while f and f.get("card") and f[k] and size(payload) > limit:
             f[k] = f[k][1:]
-    if f and is_review(f.get("card") or {}) and size(payload) > limit:
-        # a drafted review is never cut (card.REVIEW_SENT): the rest of the item makes way
+    if f and (is_review(c := f.get("card") or {}) or c.get("replies") and c.get("questions")) and size(payload) > limit:
+        # a drafted review, or drafts with questions, is never cut (card.REVIEW_SENT): the rest of the item makes way
         if f.get("context"):
             f["context"] = {k: clip(v, 300) if k in ("about", "origin", "now") else v for k, v in f["context"].items()}
     if f and (f.get("card") or {}).get("replies") and size(payload) > limit:

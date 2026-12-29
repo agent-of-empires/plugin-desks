@@ -58,6 +58,15 @@ class Final(Drafts):
         self.assertIn("with the drafts, at most", out["error"])
         self.assertIsNone(self.item().get("card"))
 
+    def test_a_replies_card_with_questions_at_the_limit_is_not_cut_for_the_page(self):
+        self.started()
+        wide, wider = "中", "\U0001F600"  # 6 and 12 bytes each as the page gets them
+        self.write_file("replies", [{"pr": 12, "body": wide * 990}] * 6)
+        out = self.run_("card.put", key="w1", body=wide * 2000, session="S1", replies=True, about=wider * 1200,
+                        origin=wider * 400, now=wider * 400, questions=[ask("Post", "Post them?", "Yes", "No")])
+        self.assertTrue(out["ok"], out)
+        self.assertFalse(build(self.w.store.data, "w1")["focus"]["card"].get("cut"))
+
     def test_a_removed_item_takes_its_files(self):
         self.card()
         self.answer(button="Comment")
