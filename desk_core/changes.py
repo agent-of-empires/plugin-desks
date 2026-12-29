@@ -83,6 +83,8 @@ CHANGES = [
 - An answer to such a card gets "final": a file with the drafts as the maintainer left them (skipped ones out), with the button and the answers. Post from that file only, never from a session's replies.json or result.json (a session that posts takes the texts of its relayed answer); with "finalLost" post nothing and ask again. "rewritten": true: the session wrote its drafts again after the card, and the file has the card's.""", None),
     (55, """\
 - A review session's result.json wakes you at once now, unless your desk's own definition of the role says otherwise.""", ("review",)),
+    (56, """\
+- Text the maintainer should copy (a command, a prompt, a message to send) goes in a fenced code block of its own, without prompt signs or notes in it: the page puts a copy button on each block that copies all of it.""", None),
     (58, """\
 - A row now shows one status line the desk works out: a card, an answer, a session's question, a wait, what a PR needs, a session working or stopped, your note, a session idle, else the stage. Don't keep "note" or "now" current for what the desk sees itself; write what only you know: what happened and why.""", None),
 ]

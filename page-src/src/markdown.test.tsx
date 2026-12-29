@@ -16,10 +16,11 @@ const ATTRS = new Set(["colspan", "rowspan", "open", "class", "title", "role", "
 
 function clean(root: Element) {
   for (const el of root.querySelectorAll("*")) {
+    if (el.closest(".md-block > button")) continue; // the page's own
     expect(SAFE.has(el.tagName), el.outerHTML).toBe(true);
     for (const a of el.getAttributeNames()) expect(ATTRS.has(a), `${a} on ${el.outerHTML}`).toBe(true);
     const cls = el.getAttribute("class");
-    if (cls !== null) expect(["md-link", "md-table"]).toContain(cls);
+    if (cls !== null) expect(["md-link", "md-table", "md-block"]).toContain(cls);
   }
 }
 
@@ -93,6 +94,39 @@ describe("the body sanitizer", () => {
     expect(root.querySelector("details")?.hasAttribute("open")).toBe(false);
     expect(root.textContent).toContain("☑ done");
     expect(root.textContent).toContain("☐ not yet");
+  });
+
+  it("a whole block of plain text has a copy button, which copies what shows without prompts and the last line break", () => {
+    let copied: string | undefined;
+    document.execCommand = () => ((copied = document.querySelector("textarea")?.value), true);
+    for (const [body, want] of [
+      ["```sh\n$ npm ci\n\n$ npm test \\\n    --watch\n```", "npm ci\n\nnpm test \\\n    --watch"],
+      // a `$` that is no prompt stays: in a file, before a command's output, in a price
+      ["```\n$ cat > a\n$ text\nEOF\n```", "$ cat > a\n$ text\nEOF"],
+      ["```\n$ 5 per seat\n```", "$ 5 per seat"],
+      ["```\nprice: $ 5\n\n  <b>two</b>\n```", "price: $ 5\n\n  <b>two</b>"],
+      ["<pre>raw &amp; plain</pre>", "raw & plain"],
+      ["<pre><code>make</code>\n</pre>", "make"],
+      // a line break that didn't show, and signs that turn the direction or don't show at all
+      ["```\necho hello\rrm -rf x\u202e\u200b\u001b[0m\n```", "echo hello\nrm -rf x[0m"],
+      // a closed fold in it doesn't show, so it must not be copied unseen
+      ["<pre>make<details><summary>x</summary>rm -rf ~</details></pre>", null],
+      ["Run `make` now.", null],
+      ["```\nrm -rf /tmp/bui…", null], // the worker cut it
+      ["```\nmake\n``…", null],
+      ["```\n\n```", null],
+    ] as const) {
+      const { container, unmount } = render(<Markdown text={body} />);
+      const button = container.querySelector("button");
+      if (want === null) expect(button, body).toBeNull();
+      else {
+        fireEvent.click(button!);
+        expect(copied).toBe(want);
+        expect(container.textContent, "it shows each line break it copies").not.toContain("\r");
+      }
+      unmount();
+    }
+    expect(render(<Markdown text={"```\nfirst of ma"} cut />).container.querySelector("button")).toBeNull();
   });
 
   it("an item's link is named a PR only when it goes to github.com", () => {
