@@ -58,6 +58,20 @@ class Shown(Desks):
 
 
 class View(Shown):
+    def test_the_view_names_the_tab_strip_in_registry_order_and_one_desk_per_tab(self):
+        out = self.view()
+        tabs = out["tabs"]
+        self.assertEqual([(t["desk"], t["title"], t["key"]) for t in tabs],
+                         [("needs", "Needs you", "1"), ("build", "Build", "2"), ("notes", "Notes", "3")])
+        self.assertEqual((tabs[0]["needs"], tabs[0]["count"]), (1, 1))
+        self.assertEqual(out["active"], "needs")
+        build = self.view(tab="build")
+        self.assertEqual(build["active"], "build")
+        rows = [r for s in build["sections"] for r in s["rows"]]
+        self.assertTrue(rows and all((r.get("open") or {}).get("desk") == "build" for r in rows))
+        self.assertFalse(any("Notes desk" in (s.get("title") or "") for s in build["sections"]))
+        self.assertEqual([t["desk"] for t in build["tabs"]], [t["desk"] for t in tabs])
+
     def test_a_picture_is_its_name_length_size_and_file(self):
         it = self.w.store.items[self.key]
         it["card"].update(session="S1", media=[{"file": "demo/run.mp4", "caption": "The run", "secs": 12}, {"file": "a.png", "kept": "w2/1-0.png"},
